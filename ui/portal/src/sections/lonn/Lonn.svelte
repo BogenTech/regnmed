@@ -14,6 +14,8 @@
   import Lonnskjoring from "./Lonnskjoring.svelte";
   import Skattekort from "./Skattekort.svelte";
   import Trekkpalegg from "./Trekkpalegg.svelte";
+  import Inntektsmelding from "./Inntektsmelding.svelte";
+  import { harRett } from "../../lib/me.svelte.js";
 
   let { companyId } = $props();
 
@@ -81,4 +83,7 @@
   />
   <Skattekort {companyId} ansatte={data.ansatte} onDone={reload} />
   <Trekkpalegg {companyId} employees={data.ansatte} />
+  {#if harRett(companyId, "LONN_KJOR")}
+    <Inntektsmelding {companyId} ansatte={data.ansatte} />
+  {/if}
 {/if}

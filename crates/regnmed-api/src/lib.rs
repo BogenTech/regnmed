@@ -52,6 +52,7 @@ pub mod sales_document;
 pub mod schedule;
 pub mod settings;
 pub mod share_register;
+pub mod sick_pay;
 pub mod subledger;
 pub mod subscription;
 pub mod tax_card;
@@ -912,6 +913,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/payroll/hours/{employee_id}",
             get(payroll::payroll_hours),
+        )
+        .route(
+            "/companies/{company_id}/employees/{employee_id}/income-report",
+            get(sick_pay::income_preview),
         )
         .route(
             "/companies/{company_id}/shareholders",
