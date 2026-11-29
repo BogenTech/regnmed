@@ -18,11 +18,17 @@ export const TABS = [
   ["saft", "SAF-T"],
 ];
 
+// The annual accounts can only be filed for a year that is over, so that
+// tab opens on last year; every other report opens on this year.
+export function defaultYear(tab, thisYear) {
+  return tab === "arsregnskap" ? thisYear - 1 : thisYear;
+}
+
 export function parseAddress(extra, query, thisYear) {
   const q = new URLSearchParams(query || "");
   const tab = TABS.some(([key]) => key === extra) ? extra : "saldobalanse";
   const y = Number(q.get("year"));
-  const year = Number.isInteger(y) && y >= 1900 && y <= 2999 ? y : thisYear;
+  const year = Number.isInteger(y) && y >= 1900 && y <= 2999 ? y : defaultYear(tab, thisYear);
   q.delete("year");
   return { tab, year, params: Object.fromEntries(q) };
 }

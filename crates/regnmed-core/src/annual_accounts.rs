@@ -67,6 +67,7 @@ pub const LINES: &[LineDef] = &[
     line("sumDriftskostnad", "resultatregnskapDriftsresultat/kostnad/sumDriftskostnad", 17126, 17127, "Sum kostnader", true),
     line("driftsresultat", "resultatregnskapDriftsresultat/driftsresultat", 146, 7026, "Driftsresultat", true),
     line("investeringDatterforetakTilknyttetSelskap", "resultatregnskapFinansinntekt/finansinntekt/investeringDatterforetakTilknyttetSelskap", 27934, 27935, "Inntekt på investering i datterselskap og tilknyttet selskap", false),
+    line("andreInvesteringer", "resultatregnskapFinansinntekt/finansinntekt/andreInvesteringer", 27936, 27937, "Inntekt på andre investeringer", false),
     line("renteinntektSammeKonsern", "resultatregnskapFinansinntekt/finansinntekt/renteinntektSammeKonsern", 149, 7029, "Renteinntekt fra foretak i samme konsern", false),
     line("annenRenteinntekt", "resultatregnskapFinansinntekt/finansinntekt/annenRenteinntekt", 150, 7030, "Annen renteinntekt", false),
     line("annenFinansinntekt", "resultatregnskapFinansinntekt/finansinntekt/annenFinansinntekt", 152, 7032, "Annen finansinntekt", false),
@@ -82,6 +83,7 @@ pub const LINES: &[LineDef] = &[
     line("resultatFoerSkattekostnad", "resultatregnskapResultat/resultat/resultatFoerSkattekostnad", 167, 7042, "Resultat før skattekostnad", true),
     line("skattekostnad", "resultatregnskapResultat/resultat/skattekostnad", 11835, 11836, "Skattekostnad", false),
     line("aarsresultat", "resultatregnskapResultat/resultat/aarsresultat", 172, 7054, "Årsresultat", true),
+    line("overfoeringUdekketTap", "resultatregnskapResultat/overfoeringer/udekketTap", 185, 7070, "Udekket tap", false),
     line("overfoeringTilFraAnnenEgenkapital", "resultatregnskapResultat/overfoeringer/overfoeringTilFraAnnenEgenkapital", 7065, 7066, "Overføringer til/fra annen egenkapital", false),
     line("sumOverfoeringerOgDisponeringer", "resultatregnskapResultat/overfoeringer/sumOverfoeringerOgDisponeringer", 7071, 7072, "Sum overføringer og disponeringer", true),
     line("forskningUtvikling", "balanseAnleggsmidlerOmloepsmidler/balanseAnleggsmidler/immaterielleEiendelerVarigeDriftsmidler/immaterielleEiendeler/forskningUtvikling", 7073, 7074, "Forskning og utvikling", false),
@@ -111,7 +113,6 @@ pub const LINES: &[LineDef] = &[
     line("konsernfordringer", "balanseAnleggsmidlerOmloepsmidler/balanseOmloepsmidler/balanseOmloepsmidlerVarerFordringer/fordringer/konsernfordringer", 7128, 6946, "Fordringer på foretak i samme konsern", false),
     line("kravInnbetalingSelskapskapital", "balanseAnleggsmidlerOmloepsmidler/balanseOmloepsmidler/balanseOmloepsmidlerVarerFordringer/fordringer/kravInnbetalingSelskapskapital", 7113, 7114, "Krav på innbetaling av selskapskapital", false),
     line("sumFordringer", "balanseAnleggsmidlerOmloepsmidler/balanseOmloepsmidler/balanseOmloepsmidlerVarerFordringer/fordringer/sumFordringer", 80, 8015, "Sum fordringer", true),
-    line("aksjerAndelerForetakSammeKonsern", "balanseAnleggsmidlerOmloepsmidler/balanseOmloepsmidler/balanseOmloepsmidlerInvesteringerBankinnskuddKontanter/investering/aksjerAndelerForetakSammeKonsern", 7728, 8016, "Aksjer og andeler i foretak i samme konsern", false),
     line("markedsbaserteAksjer", "balanseAnleggsmidlerOmloepsmidler/balanseOmloepsmidler/balanseOmloepsmidlerInvesteringerBankinnskuddKontanter/investering/markedsbaserteAksjer", 7117, 7118, "Markedsbaserte aksjer", false),
     line("markedsbaserteObligasjoner", "balanseAnleggsmidlerOmloepsmidler/balanseOmloepsmidler/balanseOmloepsmidlerInvesteringerBankinnskuddKontanter/investering/markedsbaserteObligasjoner", 9687, 10291, "Markedsbaserte obligasjoner", false),
     line("andreFinansielleInstrumenter", "balanseAnleggsmidlerOmloepsmidler/balanseOmloepsmidler/balanseOmloepsmidlerInvesteringerBankinnskuddKontanter/investering/andreFinansielleInstrumenter", 6429, 7123, "Andre finansielle instrumenter", false),
@@ -201,13 +202,17 @@ const RANGES: &[(u32, u32, &str)] = &[
     (1360, 1369, "obligasjon"),
     (1370, 1399, "annenFordring"),
     (1400, 1499, "lagerbeholdning"),
-    (1500, 1529, "kundefordringer"),
+    (1500, 1500, "kundefordringer"),
+    (1501, 1501, "konsernfordringer"),
+    (1502, 1529, "kundefordringer"),
     (1530, 1559, "andreFordringer"),
-    (1560, 1569, "konsernfordringer"),
-    (1570, 1779, "andreFordringer"),
+    (1560, 1564, "konsernfordringer"),
+    // 1565 is a receivable on an owner or board member, not on a group company.
+    (1565, 1779, "andreFordringer"),
     (1780, 1789, "kravInnbetalingSelskapskapital"),
     (1790, 1799, "andreFordringer"),
-    (1800, 1809, "aksjerAndelerForetakSammeKonsern"),
+    // Skatteetatens 1800 is non-market shares, not group shares.
+    (1800, 1809, "andreFinansielleInstrumenter"),
     (1810, 1819, "markedsbaserteAksjer"),
     (1820, 1839, "markedsbaserteObligasjoner"),
     (1840, 1899, "andreFinansielleInstrumenter"),
@@ -221,7 +226,9 @@ const RANGES: &[(u32, u32, &str)] = &[
     (2080, 2099, "udekketTap"),
     (2100, 2119, "pensjonsforpliktelse"),
     (2120, 2129, "utsattSkatt"),
-    (2130, 2199, "andreAvsetningerForpliktelser"),
+    // 2130 derivatives and 2160 unearned income are debt, not provisions.
+    (2130, 2179, "oevrigLangsiktigGjeld"),
+    (2180, 2199, "andreAvsetningerForpliktelser"),
     (2200, 2209, "langsiktigKonvertibleLaan"),
     (2210, 2219, "obligasjonslaan"),
     (2220, 2249, "langsiktigGjeldKredittinstitusjoner"),
@@ -234,7 +241,9 @@ const RANGES: &[(u32, u32, &str)] = &[
     (2320, 2349, "annenKortsiktigGjeld"),
     (2350, 2359, "sertifikatlaan"),
     (2360, 2399, "kortsiktigGjeldKredittinstitusjoner"),
-    (2400, 2499, "leverandoergjeld"),
+    (2400, 2459, "leverandoergjeld"),
+    (2460, 2469, "kortsiktigKonserngjeld"),
+    (2470, 2499, "annenKortsiktigGjeld"),
     (2500, 2599, "betalbarSkatt"),
     (2600, 2799, "skyldigeOffentligeAvgifter"),
     (2800, 2899, "utbytte"),
@@ -249,17 +258,19 @@ const RANGES: &[(u32, u32, &str)] = &[
     (6050, 6099, "nedskrivning"),
     (6100, 7999, "annenDriftskostnad"),
     (8000, 8029, "investeringDatterforetakTilknyttetSelskap"),
-    (8030, 8049, "renteinntektSammeKonsern"),
-    (8050, 8059, "annenRenteinntekt"),
-    (8060, 8079, "annenFinansinntekt"),
+    (8030, 8039, "renteinntektSammeKonsern"),
+    (8040, 8053, "annenRenteinntekt"),
+    // 8054/8059 are guarantee income, not interest.
+    (8054, 8079, "annenFinansinntekt"),
     (8080, 8089, "verdioekningFinansielleInstrumenter"),
-    (8090, 8099, "annenFinansinntekt"),
+    (8090, 8099, "andreInvesteringer"),
     (8100, 8104, "verdireduksjonFinansielleInstrumenter"),
     (8105, 8109, "annenFinanskostnad"),
     (8110, 8119, "nedskrivningFinansielleEiendeler"),
     (8120, 8129, "annenFinanskostnad"),
-    (8130, 8149, "rentekostnad"),
-    (8150, 8159, "annenRentekostnad"),
+    (8130, 8139, "rentekostnad"),
+    (8140, 8153, "annenRentekostnad"),
+    (8154, 8159, "annenFinanskostnad"),
     (8160, 8199, "annenFinanskostnad"),
     (8300, 8399, "skattekostnad"),
 ];
@@ -281,8 +292,7 @@ fn kroner(ore: i64) -> i64 {
 #[derive(Debug, Clone, Default)]
 pub struct Year {
     pub amounts: BTreeMap<&'static str, i64>,
-    /// Kroner added to annen egenkapital (or udekket tap) so the rounded
-    /// balance balances.
+    /// Kroner added to annen egenkapital so the rounded balance balances.
     pub rounding_kr: i64,
     /// Why this year cannot be filed as it stands (Norwegian, shown).
     pub obstacles: Vec<String>,
@@ -334,14 +344,11 @@ impl Year {
             }
         }
         for line in balance {
-            if matches!(class_of(&line.number), Some(1 | 2)) {
+            // Classes 1–2 are the balance; 0, 9 and anything not starting
+            // with a digit land on no line and so become obstacles.
+            if !matches!(class_of(&line.number), Some(3..=8)) {
                 take(line);
             }
-        }
-        // A negative annen egenkapital is an udekket tap (rskl. § 6-2).
-        if ore.get("annenEgenkapital").is_some_and(|v| *v < 0) {
-            let v = ore.remove("annenEgenkapital").unwrap_or(0);
-            *ore.entry("udekketTap").or_default() += v;
         }
         let undisposed: i64 = -balance
             .iter()
@@ -362,10 +369,13 @@ impl Year {
         };
         y.compute_sums();
         let difference = y.get("sumEiendeler") - y.get("sumEgenkapitalGjeld");
-        // Each rounded line moves the total by at most half a krone, so
-        // anything larger is a ledger that does not balance, not rounding.
-        // An undisposed result is itself the gap, and already said.
-        let rounded_lines = LINES.iter().filter(|l| !l.sum && y.get(l.key) != 0).count() as u64;
+        // Each rounded balance line moves its side by at most half a
+        // krone, so anything larger is a ledger that does not balance, not
+        // rounding. An undisposed result is itself the gap, and already said.
+        let rounded_lines = LINES
+            .iter()
+            .filter(|l| !l.sum && l.path.starts_with("balanse") && y.get(l.key) != 0)
+            .count() as u64;
         if undisposed == 0 && difference.unsigned_abs() * 2 > rounded_lines {
             y.obstacles.push(format!(
                 "Balansen for {year} går ikke opp: eiendelene er {} kr og egenkapital og gjeld {} kr.",
@@ -373,15 +383,26 @@ impl Year {
                 y.get("sumEgenkapitalGjeld")
             ));
         } else if undisposed == 0 && difference != 0 {
-            let key = if y.get("annenEgenkapital") == 0 && y.get("udekketTap") != 0 {
-                "udekketTap"
-            } else {
-                "annenEgenkapital"
-            };
-            *y.amounts.entry(key).or_default() += difference;
+            *y.amounts.entry("annenEgenkapital").or_default() += difference;
             y.rounding_kr = difference;
-            y.compute_sums();
         }
+
+        // A negative annen egenkapital is an udekket tap (rskl. § 6-2).
+        // Moved after the rounding, so a remainder cannot leave −1 behind.
+        let other_equity = y.get("annenEgenkapital");
+        if other_equity < 0 {
+            y.set("annenEgenkapital", 0);
+            *y.amounts.entry("udekketTap").or_default() += other_equity;
+        }
+        // The disposition says the same as the balance: the part of the
+        // result that changed the uncovered loss is udekket tap, the rest
+        // went to annen egenkapital. The opening is closing − result,
+        // since the year-end moves the result to 2050
+        // (docs/arsavslutning.md).
+        let result = y.get("aarsresultat");
+        let uncovered = other_equity.min(0) - (other_equity - result).min(0);
+        y.set("overfoeringUdekketTap", uncovered);
+        y.compute_sums();
         y
     }
 
@@ -418,6 +439,7 @@ impl Year {
                 self,
                 &[
                     "investeringDatterforetakTilknyttetSelskap",
+                    "andreInvesteringer",
                     "renteinntektSammeKonsern",
                     "annenRenteinntekt",
                     "annenFinansinntekt",
@@ -450,11 +472,11 @@ impl Year {
             "aarsresultat",
             self.get("resultatFoerSkattekostnad") - self.get("skattekostnad"),
         );
-        // regnmed's year-end moves the whole result to annen egenkapital
-        // (docs/arsavslutning.md), and that is what the disposition says.
+        // regnmed's year-end moves the whole result to 2050
+        // (docs/arsavslutning.md); `from_ledger` splits off the udekket tap.
         self.set(
             "overfoeringTilFraAnnenEgenkapital",
-            self.get("aarsresultat"),
+            self.get("aarsresultat") - self.get("overfoeringUdekketTap"),
         );
         self.set("sumOverfoeringerOgDisponeringer", self.get("aarsresultat"));
 
@@ -527,7 +549,6 @@ impl Year {
             s(
                 self,
                 &[
-                    "aksjerAndelerForetakSammeKonsern",
                     "markedsbaserteAksjer",
                     "markedsbaserteObligasjoner",
                     "andreFinansielleInstrumenter",
@@ -1330,14 +1351,158 @@ mod tests {
         );
     }
 
+    /// `aarsresultat` is the sum of rounded lines, so it may differ from
+    /// the booked result by at most half a krone per line, never more.
     #[test]
-    fn the_result_agrees_with_the_income_statement() {
-        let (income, _) = closed_year();
-        let y = sub_form().this_year;
-        assert_eq!(
-            y.get("aarsresultat") * 100,
-            crate::statements::result(&income).annual_result_ore
+    fn the_result_agrees_with_the_income_statement_within_rounding() {
+        let income = vec![
+            line("3000", -200_000_49),
+            line("3400", -1_000_49),
+            line("4300", 50_000_49),
+            line("5000", 40_000_49),
+            line("6300", 6_000_49),
+            line("8300", 22_000_49),
+        ];
+        let y = Year::from_ledger(2026, &income, &[]);
+        let booked = crate::statements::result(&income).annual_result_ore;
+        let lines = income.len() as i64;
+        assert!(
+            (y.get("aarsresultat") * 100 - booked).abs() <= lines * 50,
+            "{} kr mot {booked} øre",
+            y.get("aarsresultat")
         );
+    }
+
+    /// An AS with 30 000 in aksjekapital loses 20 000 in its first year:
+    /// the balance shows udekket tap, and the disposition must say the
+    /// same, not «overført fra annen egenkapital».
+    #[test]
+    fn a_loss_beyond_other_equity_is_disposed_as_udekket_tap() {
+        let income = vec![line("3000", -10_000_00), line("6300", 30_000_00)];
+        let balance = vec![
+            line("1920", 10_000_00),
+            line("2000", -30_000_00),
+            line("2050", 20_000_00),
+        ];
+        let y = Year::from_ledger(2026, &income, &balance);
+        assert!(y.obstacles.is_empty(), "{:?}", y.obstacles);
+        assert_eq!(y.get("aarsresultat"), -20_000);
+        assert_eq!(y.get("annenEgenkapital"), 0);
+        assert_eq!(y.get("udekketTap"), -20_000);
+        assert_eq!(y.get("overfoeringUdekketTap"), -20_000);
+        assert_eq!(y.get("overfoeringTilFraAnnenEgenkapital"), 0);
+        assert_eq!(y.get("sumOverfoeringerOgDisponeringer"), -20_000);
+
+        // The next year earns 5 000 back: it covers part of the loss.
+        let income = vec![line("3000", -5_000_00)];
+        let balance = vec![
+            line("1920", 15_000_00),
+            line("2000", -30_000_00),
+            line("2050", 15_000_00),
+        ];
+        let next = Year::from_ledger(2027, &income, &balance);
+        assert_eq!(next.get("overfoeringUdekketTap"), 5_000);
+        assert_eq!(next.get("overfoeringTilFraAnnenEgenkapital"), 0);
+        assert_eq!(next.get("udekketTap"), -15_000);
+
+        let form = SubForm {
+            this_year: next,
+            last_year: Some(y),
+            employees_fte: None,
+        };
+        let xml = render_sub_form(&form).unwrap();
+        validate(&xml, SUB_SCHEMA).unwrap_or_else(|e| panic!("{e}\n{xml}"));
+        assert!(xml.contains(r#"<aarets orid="185">5000</aarets>"#), "{xml}");
+    }
+
+    #[test]
+    fn a_negative_rounding_remainder_does_not_leave_minus_one() {
+        // Two assets of 1,49 round down to 1 kr each, aksjekapital 2,98
+        // rounds up to 3: the −1 kr remainder must not sit on annen
+        // egenkapital as −1, it is an udekket tap.
+        let balance = vec![line("1920", 1_49), line("1500", 1_49), line("2000", -2_98)];
+        let y = Year::from_ledger(2026, &[], &balance);
+        assert_eq!(y.rounding_kr, -1);
+        assert_eq!(y.get("annenEgenkapital"), 0, "{:?}", y.amounts);
+        assert_eq!(y.get("udekketTap"), -1);
+        assert_eq!(y.get("sumEiendeler"), y.get("sumEgenkapitalGjeld"));
+    }
+
+    #[test]
+    fn a_balance_outside_classes_1_to_8_is_an_obstacle() {
+        let balance = vec![line("1920", 100_00), line("9000", -100_00)];
+        let y = Year::from_ledger(2026, &[], &balance);
+        assert!(
+            y.obstacles.iter().any(|o| o.contains("Konto 9000")),
+            "{:?}",
+            y.obstacles
+        );
+    }
+
+    /// The account plan regnmed seeds is Skatteetatens standard list
+    /// (vendored for SAF-T). Every code in it must land in the section its
+    /// own grouping category names, and the group lines must hold exactly
+    /// the codes that say «samme konsern» — not 1565 (owner receivable),
+    /// not 8040/8140.
+    #[test]
+    fn the_standard_accounts_land_in_their_own_category() {
+        let csv = include_str!("../../../docs/saft/naeringsspesifikasjon_2025-2026.csv");
+        let group_lines = [
+            "konsernfordringer",
+            "kortsiktigKonserngjeld",
+            "langsiktigKonserngjeld",
+            "laanForetakSammeKonsern",
+            "investeringAnnetForetakSammeKonsern",
+            "investeringDatterselskap",
+            "renteinntektSammeKonsern",
+            "rentekostnad",
+        ];
+        // Group items the oppstillingsplan has no group line for.
+        let no_group_line = ["8054", "8075", "8154", "8175"];
+        let mut checked = 0;
+        for row in csv.lines().skip(1) {
+            let cols: Vec<&str> = row.split(';').collect();
+            let (category, code, text) = (cols[0], cols[3], cols[4]);
+            if code.len() != 4 || !code.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            if category == "resultatDisponeringForSAF-T" {
+                assert_eq!(code, ALLOCATION_ACCOUNT);
+                continue;
+            }
+            let key = line_for(code).unwrap_or_else(|| panic!("{code} {text}"));
+            let def = LINES.iter().find(|l| l.key == key).unwrap();
+            let fits = match category {
+                "balanseverdiForAnleggsmiddel" => def.path.contains("/balanseAnleggsmidler/"),
+                "balanseverdiForOmloepsmiddel" => def.path.contains("/balanseOmloepsmidler/"),
+                "egenkapital" => def
+                    .path
+                    .contains("/balanseEgenkapitalInnskuttOpptjentEgenkapital/"),
+                "langsiktigGjeld" => def
+                    .path
+                    .contains("/balanseGjeldAvsetningerForpliktelserAnnenLangsiktigGjeld/"),
+                "kortsiktigGjeld" => def.path.contains("/balanseKortsiktigGjeld/"),
+                "salgsinntekt" => key == "salgsinntekt",
+                "annenDriftsinntekt" => key == "driftsinntekt",
+                "varekostnad" => key == "varekostnad",
+                "loennskostnad" => key == "loennskostnad",
+                "annenDriftskostnad" => {
+                    def.path.contains("/kostnad/") && key != "varekostnad" && key != "loennskostnad"
+                }
+                "finansinntekt" => def.path.contains("/finansinntekt/"),
+                "finanskostnad" => def.path.contains("/finanskostnad/"),
+                "skattekostnad" => key == "skattekostnad",
+                other => panic!("ukjent kategori {other} for {code}"),
+            };
+            assert!(fits, "{code} {text} ({category}) havnet på {key}");
+            let says_group = text.contains("samme konsern") || text.contains("konsernselskap");
+            let on_group_line = group_lines.contains(&key);
+            if !no_group_line.contains(&code) {
+                assert_eq!(on_group_line, says_group, "{code} {text} havnet på {key}");
+            }
+            checked += 1;
+        }
+        assert!(checked > 200, "bare {checked} koder sjekket");
     }
 
     #[test]
@@ -1382,7 +1547,9 @@ mod tests {
         };
         let xml = render_sub_form(&form).unwrap();
         validate(&xml, SUB_SCHEMA).unwrap_or_else(|e| panic!("{e}\n{xml}"));
-        for l in LINES {
+        // The disposition's udekket tap has no account; the loss-year
+        // test walks it.
+        for l in LINES.iter().filter(|l| l.key != "overfoeringUdekketTap") {
             assert!(
                 xml.contains(&format!("orid=\"{}\"", l.orid_this)),
                 "{} mangler",

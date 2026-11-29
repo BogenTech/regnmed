@@ -18,7 +18,7 @@
   import Balansedokumentasjon from "./Balansedokumentasjon.svelte";
   import Saft from "./Saft.svelte";
   import Arsregnskap from "./Arsregnskap.svelte";
-  import { TABS, buildAddress, parseAddress } from "./reportAddress.js";
+  import { TABS, buildAddress, defaultYear, parseAddress } from "./reportAddress.js";
 
   let { companyId, extra, query = "" } = $props();
 
@@ -53,6 +53,7 @@
 
   function velg(key) {
     if (key === rapport) return;
+    if (year === thisYear) year = defaultYear(key, thisYear);
     rapport = key;
     params = {};
   }

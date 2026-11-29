@@ -249,14 +249,13 @@ kontoer som nektes.
 | 1360–1369 | Obligasjoner |
 | 1370–1399 | Andre fordringer (anleggsmidler) |
 | 1400–1499 | Lager av varer og annen beholdning |
-| 1500–1529 | Kundefordringer |
-| 1560–1569 | Fordringer på foretak i samme konsern |
+| 1500, 1502–1529 | Kundefordringer |
+| 1501, 1560–1564 | Fordringer på foretak i samme konsern |
 | 1780–1789 | Krav på innbetaling av selskapskapital |
-| 1530–1559, 1570–1779, 1790–1799 | Andre fordringer |
-| 1800–1809 | Aksjer og andeler i foretak i samme konsern |
+| 1530–1559, 1565–1779, 1790–1799 | Andre fordringer (1565 er fordring på eier eller styremedlem, ikke konsern) |
 | 1810–1819 | Markedsbaserte aksjer |
 | 1820–1839 | Markedsbaserte obligasjoner |
-| 1840–1899 | Andre finansielle instrumenter |
+| 1800–1809, 1840–1899 | Andre finansielle instrumenter (Skatteetatens 1800 er ikke-markedsbaserte aksjer) |
 | 1900–1999 | Bankinnskudd, kontanter o.l. |
 | 2000–2009 | Selskapskapital |
 | 2010–2019 | Egne aksjer |
@@ -267,22 +266,22 @@ kontoer som nektes.
 | 2080–2099 | Udekket tap |
 | 2100–2119 | Pensjonsforpliktelser |
 | 2120–2129 | Utsatt skatt |
-| 2130–2199 | Andre avsetninger for forpliktelser |
+| 2180–2199 | Andre avsetninger for forpliktelser |
 | 2200–2209 | Konvertible lån (langsiktig) |
 | 2210–2219 | Obligasjonslån |
 | 2220–2249 | Gjeld til kredittinstitusjoner (langsiktig) |
 | 2260–2269 | Langsiktig gjeld til foretak i samme konsern |
 | 2280–2289 | Ansvarlig lånekapital |
-| 2250–2259, 2270–2279, 2290–2299 | Øvrig langsiktig gjeld |
+| 2130–2179, 2250–2259, 2270–2279, 2290–2299 | Øvrig langsiktig gjeld (2130 derivater og 2160 uopptjent inntekt er gjeld, ikke avsetninger) |
 | 2300–2319 | Konvertible lån (kortsiktig) |
 | 2350–2359 | Sertifikatlån |
 | 2360–2399 | Gjeld til kredittinstitusjoner (kortsiktig) |
-| 2400–2499 | Leverandørgjeld |
+| 2400–2459 | Leverandørgjeld |
 | 2500–2599 | Betalbar skatt |
 | 2600–2799 | Skyldige offentlige avgifter |
 | 2800–2899 | Utbytte |
-| 2920–2929 | Kortsiktig gjeld til foretak i samme konsern |
-| 2320–2349, 2900–2919, 2930–2999 | Annen kortsiktig gjeld |
+| 2460–2469, 2920–2929 | Kortsiktig gjeld til foretak i samme konsern |
+| 2320–2349, 2470–2499, 2900–2919, 2930–2999 | Annen kortsiktig gjeld |
 | 3000–3399 | Salgsinntekt |
 | 3400–3999 | Annen driftsinntekt |
 | 4000–4999 | Varekostnad |
@@ -291,29 +290,39 @@ kontoer som nektes.
 | 6050–6099 | Nedskrivning |
 | 6100–7999 | Annen driftskostnad |
 | 8000–8029 | Inntekt på investering i datterselskap og tilknyttet selskap |
-| 8030–8049 | Renteinntekt fra foretak i samme konsern |
-| 8050–8059 | Annen renteinntekt |
+| 8030–8039 | Renteinntekt fra foretak i samme konsern |
+| 8040–8053 | Annen renteinntekt |
 | 8080–8089 | Verdiøkning av finansielle instrumenter |
-| 8060–8079, 8090–8099 | Annen finansinntekt |
+| 8090–8099 | Inntekt på andre investeringer |
+| 8054–8079 | Annen finansinntekt (8054/8059 er garantiinntekter) |
 | 8100–8104 | Verdireduksjon av finansielle instrumenter |
 | 8110–8119 | Nedskrivning av finansielle eiendeler |
-| 8130–8149 | Rentekostnad til foretak i samme konsern |
-| 8150–8159 | Annen rentekostnad |
-| 8105–8109, 8120–8129, 8160–8199 | Annen finanskostnad |
+| 8130–8139 | Rentekostnad til foretak i samme konsern |
+| 8140–8153 | Annen rentekostnad |
+| 8105–8109, 8120–8129, 8154–8199 | Annen finanskostnad |
 | 8300–8399 | Skattekostnad |
 | 8800 | Disponering. Inngår ikke i resultatet ([arsavslutning.md](arsavslutning.md)) |
 
 Grensene følger NS 4102 og Skatteetatens grupperingskodeliste, som
 SAF-T-eksporten alt bruker (`saft/naeringsspesifikasjon_2025-2026.csv`).
+Kontoplanen regnmed sår, er den samme listen. En test går gjennom hver kode
+i listen og krever to ting:
+
+- koden havner i delen kodelistens egen kategori sier, for eksempel
+  kortsiktig gjeld eller finanskostnad
+- konsernlinjene har nøyaktig de kodene som sier «samme konsern». Unntaket
+  er garanti- og finansposter mot konsern (8054, 8075, 8154, 8175), som
+  oppstillingsplanen ikke har egen konsernlinje for
+
+Testen er sett feile på 1565 lagt på konsernfordringer.
 Kontoplanen er standard, men hvilken linje en kontoserie hører til, er en
 vurdering. Tabellen bør derfor gås over av en regnskapsfører før første
 innsending.
 
 **Det som ikke kan plasseres, stopper innsendingen.** Det gjelder 8200–8299,
-8400–8799, 8801–8999 og kontonumre som ikke begynner med fire sifre. Har en
-slik konto saldo, vises den som en hindring, og filen lages ikke
-(bokføringsloven § 4 nr. 2). Den forsvinner aldri i stillhet. Klasse 9
-er utenfor regnskapet, som i rapportene.
+8400–8799, 8801–8999, klasse 0 og 9, og kontonumre som ikke begynner med
+fire sifre. Har en slik konto saldo, vises den som en hindring, og filen
+lages ikke (bokføringsloven § 4 nr. 2). Den forsvinner aldri i stillhet.
 
 **Fortegn:** Inntekter, finansinntekter, egenkapital og gjeld vises
 positive. Kostnader og eiendeler vises som bokført.
@@ -322,13 +331,30 @@ positive. Kostnader og eiendeler vises som bokført.
 null. Hver sum er summen av de avrundede linjene, så skjemaet går opp.
 Avrundingen kan gi noen kroner forskjell mellom eiendelene og egenkapital
 og gjeld. Forskjellen legges på annen egenkapital, og beløpet vises i
-portalen. En forskjell større enn avrundingen kan forklare, er ikke
+portalen. Hver balanselinje kan flytte summen med høyst en halv krone, så
+en forskjell større enn halvparten av antall balanselinjer er ikke
 avrunding. Da er balansen feil, og det vises som en hindring.
 
+Årsresultatet er summen av de avrundede resultatlinjene. Det kan derfor
+avvike fra det bokførte resultatet med høyst en halv krone per linje. Den
+samme forskjellen havner i annen egenkapital gjennom avrundingen over.
+
 **Disponeringen** følger det årsavslutningen bokfører
-([arsavslutning.md](arsavslutning.md)): hele årsresultatet går til annen
-egenkapital. Linjen er «Overføringer til/fra annen egenkapital», og summen
-er lik årsresultatet.
+([arsavslutning.md](arsavslutning.md)): årsresultatet føres på 2050.
+
+- En negativ annen egenkapital vises i balansen som udekket tap
+  (rskl. § 6-2). Flyttingen gjøres etter avrundingen, så en
+  avrundingsrest ikke kan stå igjen som −1 kr annen egenkapital.
+- Disponeringen sier det samme som balansen. Den delen av resultatet som
+  endret det udekkede tapet, står på «Udekket tap». Resten står på
+  «Overføringer til/fra annen egenkapital».
+- Inngangen regnes som annen egenkapital ved årets slutt minus
+  årsresultatet. Andre bevegelser på 2050 i året, for eksempel utbytte,
+  gjør dette anslaget unøyaktig.
+- Et AS med 30 000 kr i aksjekapital som taper 20 000 kr første år, får
+  udekket tap −20 000 både i balansen og i disponeringen.
+- Fortegnet på disponeringens «Udekket tap» er ikke bekreftet av
+  Brønnøysund. Det er lagt til spørsmålene nedenfor.
 
 **Hindringer.** Filen lages ikke før alle disse er borte:
 
@@ -379,7 +405,8 @@ Uten `year` gjelder svaret fjoråret.
 hindringene så lenge det finnes noen. `aarsverk` er notelinjen om antall
 årsverk.
 
-**Portalen:** fanen **Årsregnskap** under Rapporter. Den viser linjene i
+**Portalen:** fanen **Årsregnskap** under Rapporter. Den åpner på
+fjoråret, siden inneværende år aldri kan sendes inn. Den viser linjene i
 skjemaets rekkefølge med årets og fjorårets tall, delt i
 resultatregnskap, disponering, eiendeler og egenkapital og gjeld.
 Hindringene står øverst. Nedlastingen er sperret så lenge det finnes
@@ -389,6 +416,15 @@ hindringer.
 
 - `regnmed-core::annual_accounts`:
   - alle kontoer fra 1000 til 8999 treffer nøyaktig én linje eller nektes
+  - hver kode i Skatteetatens standardliste havner i sin egen kategori, og
+    konsernlinjene har nøyaktig konsernkodene
+  - et underskudd utover annen egenkapital disponeres som udekket tap, og
+    et senere overskudd dekker det
+  - en negativ avrundingsrest blir udekket tap, ikke −1 kr annen
+    egenkapital
+  - saldo på klasse 9 stopper filen
+  - årsresultatet avviker fra det bokførte med høyst en halv krone per
+    linje
   - et avsluttet år går opp og validerer mot skjemaet
   - årsresultatet stemmer med resultatregnskapet
   - fjorårstallene er med og validerer
@@ -425,6 +461,8 @@ Altinn.
      organisasjonsnumre? Webinaret 13. mars 2025 sier det.
    - Kan signeringen gjøres med et personlig ID-porten-token gjennom
      API-et (vei 2 over)?
+   - Hvilket fortegn skal disponeringens «Udekket tap» (orid 185) ha
+     ved underskudd?
 2. **Velge signeringsvei** (vei 1 eller 2 over). Anbefalingen er vei 2,
    som gjenbruker mva-meldingens ID-porten-godkjenning.
 3. **Til test i TT02:** et syntetisk aksjeselskap i
