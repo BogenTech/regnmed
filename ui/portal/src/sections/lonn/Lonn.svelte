@@ -8,14 +8,20 @@
   // serveren nekter, portalen skjuler.
   import { api } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
+  import { harRett } from "../../lib/me.svelte.js";
   import LoadError from "../../components/LoadError.svelte";
   import Ansatte from "./Ansatte.svelte";
   import KjorLonn from "./KjorLonn.svelte";
   import Lonnskjoring from "./Lonnskjoring.svelte";
+  import Sammenstilling from "./Sammenstilling.svelte";
   import Skattekort from "./Skattekort.svelte";
   import Trekkpalegg from "./Trekkpalegg.svelte";
 
   let { companyId } = $props();
+
+  // An employee without LONN_LES sees only what is theirs: the yearly
+  // statement. The server decides; this only avoids loading what it refuses.
+  let lonnLes = $derived(harRett(companyId, "LONN_LES"));
 
   let data = $state(null);
   let feil = $state(null);
@@ -51,11 +57,13 @@
   $effect(() => {
     companyId;
     data = null;
-    reload();
+    if (lonnLes) reload();
   });
 </script>
 
-{#if feil}
+{#if !lonnLes}
+  <Sammenstilling {companyId} />
+{:else if feil}
   <LoadError error={feil} retry={reload} />
 {:else if !data}
   <span class="loading loading-spinner loading-lg" aria-label="Laster lønn"></span>
@@ -81,4 +89,5 @@
   />
   <Skattekort {companyId} ansatte={data.ansatte} onDone={reload} />
   <Trekkpalegg {companyId} employees={data.ansatte} />
+  <Sammenstilling {companyId} />
 {/if}

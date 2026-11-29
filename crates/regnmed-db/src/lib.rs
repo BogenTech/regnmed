@@ -10,6 +10,7 @@ pub mod agentllm;
 pub mod altinn_system_user;
 pub mod amelding_submission;
 pub mod anchor;
+pub mod annual_statement;
 pub mod approval;
 pub mod asset;
 pub mod attachment;
