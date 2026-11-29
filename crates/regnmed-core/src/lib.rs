@@ -54,6 +54,7 @@ pub mod saft_import;
 pub mod secret;
 pub mod share_register;
 pub mod shareholder_return;
+pub mod sick_pay;
 pub mod statements;
 pub mod subscription;
 pub mod travel;

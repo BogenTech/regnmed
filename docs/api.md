@@ -217,6 +217,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/payroll/statements/{year}/{employee_id}/send` | POST |
 | `/companies/{company_id}/payroll/{run_id}/slip/{employee_id}` | GET |
 | `/companies/{company_id}/payroll/hours/{employee_id}` | GET |
+| `/companies/{company_id}/employees/{employee_id}/income-report` | GET |
 | `/companies/{company_id}/import/contacts` | POST |
 | `/companies/{company_id}/import/open-items` | POST |
 | `/companies/{company_id}/import/saft` | POST |

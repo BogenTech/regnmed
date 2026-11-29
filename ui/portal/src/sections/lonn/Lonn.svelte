@@ -8,7 +8,6 @@
   // serveren nekter, portalen skjuler.
   import { api } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
-  import { harRett } from "../../lib/me.svelte.js";
   import LoadError from "../../components/LoadError.svelte";
   import Ansatte from "./Ansatte.svelte";
   import KjorLonn from "./KjorLonn.svelte";
@@ -16,6 +15,8 @@
   import Sammenstilling from "./Sammenstilling.svelte";
   import Skattekort from "./Skattekort.svelte";
   import Trekkpalegg from "./Trekkpalegg.svelte";
+  import Inntektsmelding from "./Inntektsmelding.svelte";
+  import { harRett } from "../../lib/me.svelte.js";
 
   let { companyId } = $props();
 
@@ -90,4 +91,7 @@
   <Skattekort {companyId} ansatte={data.ansatte} onDone={reload} />
   <Trekkpalegg {companyId} employees={data.ansatte} />
   <Sammenstilling {companyId} />
+  {#if harRett(companyId, "LONN_KJOR")}
+    <Inntektsmelding {companyId} ansatte={data.ansatte} />
+  {/if}
 {/if}

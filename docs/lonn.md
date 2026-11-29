@@ -690,6 +690,7 @@ listingen.
 | GET | `/companies/{id}/payroll/statements?ar=` (sammenstillingene for året) |
 | GET | `/companies/{id}/payroll/statements/{år}/{employee}` (PDF) |
 | POST | `/companies/{id}/payroll/statements/{år}/{employee}/send` (e-post til den ansatte) |
+| GET | `/companies/{id}/employees/{employee}/income-report?inntektsdato=` (månedsinntekt til inntektsmeldingen, docs/inntektsmelding.md; `LONN_KJOR`) |
 | GET/POST | `/companies/{id}/payroll/garnishments` (trekkpålegg, docs/trekkpalegg.md §2 og §6) |
 | POST | `/companies/{id}/payroll/garnishments/fetch` (hent fra Skatteetaten) |
 | POST | `/companies/{id}/payroll/garnishments/letters?filename=` (brevet, rå kropp) |
@@ -1116,7 +1117,9 @@ Rekkefølgen er omtrent den de bør tas i.
 3. **Inntektsmelding til Nav** (#184). Når Nav ber om inntektsmelding
    for en sykmeldt, må selskapet sende den selv, på nav.no eller i et
    annet system. regnmed registrerer ikke fravær. Navs API tar bare
-   imot svar på en forespørsel fra Nav. Forslaget står i docs/inntektsmelding.md.
+   imot svar på en forespørsel fra Nav. Månedsinntekten etter § 8-28
+   kan forhåndsvises fra lønnslinjene (Lønn → «Inntektsmelding til
+   Nav»); resten venter på tilgang, se docs/inntektsmelding.md.
 4. **Sykepengerefusjon, naturalytelser, pensjonstrekk, tariff-logikk,
    OTP** — uttrykkelig utenfor v1 i #46 selv.
 

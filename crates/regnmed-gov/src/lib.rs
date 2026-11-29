@@ -12,6 +12,8 @@
 //!   feedback arrives as an event instead of being asked for.
 //! - [`tax_card`]: skattekort til arbeidsgiver -- ordering the cards and
 //!   reading what each one means for the employee's withholding.
+//! - [`sick_pay`]: Nav's sykepenger API -- the employer's
+//!   inntektsmelding (not wired; docs/inntektsmelding.md).
 //! - [`garnishment`]: trekkpålegg -- the employer's whole list of
 //!   utleggstrekk orders, read without a float.
 //! - [`recommand`] and [`peppol_directory`]: the Peppol access point and
@@ -50,6 +52,7 @@ pub mod recommand;
 pub mod regnid;
 pub mod routing;
 pub mod shareholder_return;
+pub mod sick_pay;
 pub mod stripe;
 pub mod tax_card;
 pub mod textreader;

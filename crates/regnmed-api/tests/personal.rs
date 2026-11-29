@@ -20,6 +20,8 @@ mod assets;
 mod expenses;
 #[path = "grupper/garnishment_fetch.rs"]
 mod garnishment_fetch;
+#[path = "grupper/inntektsmelding.rs"]
+mod inntektsmelding;
 #[path = "grupper/payroll_prefill.rs"]
 mod payroll_prefill;
 #[path = "grupper/share_register.rs"]
