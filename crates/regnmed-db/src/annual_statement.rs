@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use regnmed_core::annual_statement::{self as core, Statement};
+use regnmed_core::hash::sha256;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -26,8 +27,9 @@ pub struct EmployeeStatement {
     pub email: Option<String>,
     /// (to, sent_by, sent_at) of every e-mailed statement.
     pub sent: Vec<(String, String, DateTime<Utc>)>,
-    /// A melding about this employee was taken after the last send:
-    /// Skatteetaten asks for an updated statement then.
+    /// The statement renders differently from the last one sent (a melding
+    /// taken, rejected or replaced since, a new run): Skatteetaten asks for
+    /// an updated statement then.
     pub changed_since_sent: bool,
 }
 
@@ -110,14 +112,13 @@ struct Counted {
     run_id: Option<Uuid>,
     period: String,
     body: String,
-    delivered_at: DateTime<Utc>,
 }
 
 /// The meldinger for the year's months that Skatteetaten holds.
 async fn counted(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Vec<Counted>> {
     let rows = sqlx::query(
         "select s.run_id, s.melding_id, s.replaces_melding_id, s.period, s.body,
-                r.created_at as delivered_at, f.detail as feedback
+                f.detail as feedback
          from amelding_submission s
          join amelding_submission_event r on r.submission_id = s.id and r.kind = 'receipt'
          left join amelding_submission_event f on f.submission_id = s.id and f.kind = 'feedback'
@@ -147,7 +148,6 @@ async fn counted(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Vec<Count
             run_id: r.get("run_id"),
             period: r.get("period"),
             body: r.get("body"),
-            delivered_at: r.get("delivered_at"),
         })
         .collect())
 }
@@ -158,14 +158,13 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
     let meldinger = counted(pool, company_id, year).await?;
     let settings = crate::company_settings(pool, company_id).await?;
 
-    // Per employee: the statement and when the newest melding about them was taken.
-    let mut by_employee: HashMap<Uuid, (Statement, DateTime<Utc>)> = HashMap::new();
+    let mut by_employee: HashMap<Uuid, Statement> = HashMap::new();
     for m in &meldinger {
         let body: serde_json::Value = serde_json::from_str(&m.body)?;
         // The payer as reported, not as the company is named today.
         let orgnumber = body["leveranse"]["opplysningspliktig"]["norskIdentifikator"]
             .as_str()
-            .context("a stored a-melding has no opplysningspliktig")?
+            .context("en lagret a-melding mangler opplysningspliktig")?
             .to_string();
         for r in reported(&m.body).map_err(anyhow::Error::msg)? {
             if r.income.is_empty() && r.withholding_kr == 0 && r.garnishments.is_empty() {
@@ -174,21 +173,17 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
             let employee_id: Uuid = r
                 .employment_id
                 .parse()
-                .context("an arbeidsforholdId in a stored a-melding is not an employee id")?;
-            let (s, last) = by_employee.entry(employee_id).or_insert_with(|| {
-                (
-                    Statement {
-                        payer_name: settings.name.clone(),
-                        payer_orgnumber: orgnumber.clone(),
-                        payer_address: settings.address.clone(),
-                        year,
-                        ..Default::default()
-                    },
-                    m.delivered_at,
-                )
-            });
-            s.add(&m.period, &r);
-            *last = (*last).max(m.delivered_at);
+                .context("en arbeidsforholdId i en lagret a-melding er ikke en ansatt")?;
+            by_employee
+                .entry(employee_id)
+                .or_insert_with(|| Statement {
+                    payer_name: settings.name.clone(),
+                    payer_orgnumber: orgnumber.clone(),
+                    payer_address: settings.address.clone(),
+                    year,
+                    ..Default::default()
+                })
+                .add(&m.period, &r);
         }
     }
 
@@ -209,7 +204,8 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
     .fetch_all(pool)
     .await?;
     let sent = sqlx::query(
-        "select statement_employee_id, to_email, sent_by, created_at from utsendelse
+        "select statement_employee_id, statement_sha256, to_email, sent_by, created_at
+         from utsendelse
          where company_id = $1 and statement_year = $2 order by created_at",
     )
     .bind(company_id)
@@ -220,17 +216,23 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
     let mut statements = Vec::new();
     for e in &employees {
         let employee_id: Uuid = e.get("id");
-        let (mut statement, last_taken) = by_employee.remove(&employee_id).expect("queried by id");
+        let mut statement = by_employee.remove(&employee_id).expect("queried by id");
         statement.employee_name = e.get("navn");
         statement.holiday_pay_basis_ore = e.get("holiday_basis");
-        let sent: Vec<(String, String, DateTime<Utc>)> = sent
+        let mine: Vec<_> = sent
             .iter()
             .filter(|r| r.get::<Uuid, _>("statement_employee_id") == employee_id)
+            .collect();
+        let changed_since_sent = mine.last().is_some_and(|r| {
+            r.get::<Vec<u8>, _>("statement_sha256") != sha256(&core::render_pdf(&statement))
+        });
+        let sent: Vec<(String, String, DateTime<Utc>)> = mine
+            .iter()
             .map(|r| (r.get("to_email"), r.get("sent_by"), r.get("created_at")))
             .collect();
         statements.push(EmployeeStatement {
             employee_id,
-            changed_since_sent: sent.last().is_some_and(|s| s.2 < last_taken),
+            changed_since_sent,
             statement,
             email: e
                 .get::<Option<String>, _>("email")
@@ -240,7 +242,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
     }
     anyhow::ensure!(
         by_employee.is_empty(),
-        "a stored a-melding reports an arbeidsforhold that is not an employee of this company"
+        "en lagret a-melding rapporterer et arbeidsforhold som ikke er en ansatt i selskapet"
     );
     statements.sort_by(|a, b| a.statement.employee_name.cmp(&b.statement.employee_name));
 
@@ -315,7 +317,8 @@ pub fn email_payload(
     })
 }
 
-/// Logs a sent statement; the id is the queue's Nats-Msg-Id, as for every send.
+/// Logs a sent statement with the hash of the PDF that went out; the id is
+/// the queue's Nats-Msg-Id, as for every send.
 #[allow(clippy::too_many_arguments)]
 pub async fn log_dispatch(
     pool: &PgPool,
@@ -323,19 +326,22 @@ pub async fn log_dispatch(
     company_id: Uuid,
     employee_id: Uuid,
     year: i32,
+    pdf: &[u8],
     to: &str,
     subject: &str,
     sent_by: &str,
 ) -> Result<()> {
     sqlx::query(
         "insert into utsendelse
-             (id, company_id, statement_employee_id, statement_year, to_email, subject, sent_by)
-         values ($1,$2,$3,$4,$5,$6,$7)",
+             (id, company_id, statement_employee_id, statement_year, statement_sha256,
+              to_email, subject, sent_by)
+         values ($1,$2,$3,$4,$5,$6,$7,$8)",
     )
     .bind(id)
     .bind(company_id)
     .bind(employee_id)
     .bind(year)
+    .bind(sha256(pdf).to_vec())
     .bind(to)
     .bind(subject)
     .bind(sent_by)

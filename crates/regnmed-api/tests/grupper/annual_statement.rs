@@ -197,9 +197,15 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
         submission::prepare_submission(&state.pool, company, Source::Run(march), true, "t")
             .await
             .unwrap();
-    submission::record_receipt(&state.pool, replacement.id, "d", "f", "t")
-        .await
-        .unwrap();
+    submission::record_receipt(
+        &state.pool,
+        replacement.id,
+        &Uuid::new_v4().to_string(),
+        "f",
+        "t",
+    )
+    .await
+    .unwrap();
     // April: stored, never taken.
     run_and_report(&state, company, &employees, 4, false).await;
     // May: taken, then rejected in the feedback.

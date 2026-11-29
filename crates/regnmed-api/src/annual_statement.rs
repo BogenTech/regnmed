@@ -145,6 +145,11 @@ pub async fn send(
         company_id,
         employee_id,
         year,
+        &payload
+            .attachment
+            .as_ref()
+            .expect("a statement mail carries its PDF")
+            .pdf,
         &payload.to,
         &payload.subject,
         person.display(),

@@ -13,6 +13,7 @@
   import Card from "../../components/Card.svelte";
   import LoadError from "../../components/LoadError.svelte";
   import YearPicker from "../../components/YearPicker.svelte";
+  import { statementFilename } from "./periode.js";
 
   let { companyId } = $props();
 
@@ -117,7 +118,7 @@
                 <button
                   class="btn btn-ghost btn-xs"
                   aria-label={"Sammenstilling " + year + " for " + s.navn + " som PDF"}
-                  onclick={() => download(base() + "/" + year + "/" + s.employee_id, "sammenstilling-" + year + ".pdf")}
+                  onclick={() => download(base() + "/" + year + "/" + s.employee_id, statementFilename(year, s.navn))}
                   >PDF</button
                 >
                 {#if kanSende && data.utsending_mulig && s.epost}

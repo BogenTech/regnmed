@@ -194,6 +194,11 @@ pub fn render_pdf(s: &Statement) -> Vec<u8> {
 
     let mut ly = 210.0;
     let heading = |pdf: &mut Pdf, ly: &mut f32, t: &str| {
+        // A heading near the bottom moves to the next page with its rows.
+        if *ly > BOTTOM - 40.0 {
+            pdf.next_page();
+            *ly = 60.0;
+        }
         pdf.text(MARGIN, *ly, 11.0, Font::Bold, t);
         *ly += 8.0;
         pdf.rule(MARGIN, RIGHT, *ly, 0.7);

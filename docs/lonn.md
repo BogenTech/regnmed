@@ -1329,9 +1329,11 @@ melding som teller, står som advarsel over listen («Lønn utbetalt … er
 ikke levert i noen a-melding»). Den lønnen er ikke med, og
 sammenstillingen er ufullstendig til meldingen er levert.
 
-**Ny sammenstilling etter endringer.** Tas en melding om personen imot
-etter at sammenstillingen ble sendt, merkes raden «endret — send på
-nytt». Det dekker veiledningens krav om oppdatert sammenstilling.
+**Ny sammenstilling etter endringer.** Utsendelsesloggen lagrer
+SHA-256 av PDF-en som ble sendt. Ser sammenstillingen annerledes ut i dag,
+merkes raden «endret — send på nytt», uansett hvorfor: en melding tatt
+imot, avvist eller erstattet etter sendingen, eller en ny lønnskjøring.
+Det dekker veiledningens krav om oppdatert sammenstilling.
 
 **Hvem ser og sender.** Lesing følger lønnsslippen: `LONNSSLIPP_LES_ALLE`
 ser alle, en ansatt med `LONNSSLIPP_LES_EGEN` sin egen, og alle andre får
@@ -1430,7 +1432,7 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
   PDF har sitt eget fødselsnummer og ingen andres, listen har ingen, den
   ansatte ser bare sin egen, ingen tilgang gir 404, lesing er ikke
   sending, en ansatt uten kobling får ingen e-post, den sendte PDF-en er
-  den nedlastbare, og en melding tatt imot etter sendingen merker raden.
+  den nedlastbare, og en melding tatt imot etter sendingen gir en annen PDF og merker raden.
   Sett feile på tre måter: med meldinger uten kvittering talt med, med
   erstatningene talt med, og med inntekten regnet på nytt fra
   lønnslinjene. Lesingen av meldingen og summeringen har enhetstester i
