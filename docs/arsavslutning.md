@@ -183,7 +183,6 @@ To følger av regelen:
 
 ## 8. Ikke bygget
 
-Utsatt skatt, oppstillingsplanen etter rskl. §6-1/§6-1a/§6-2 (vår NS
-4102-gruppering er §3-1-presentasjonen) og notene — de to siste hører
-til [#12](https://github.com/BogenTech/regnmed/issues/12) og er nevnt
-der.
+Utsatt skatt og notene. Oppstillingsplanen etter rskl. §6-1/§6-2 finnes
+nå som RR-0002-linjene i [aarsregnskap.md](aarsregnskap.md); notene står
+der som en åpen avgjørelse.

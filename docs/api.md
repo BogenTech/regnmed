@@ -299,6 +299,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies` | GET |
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}` | GET |
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}/send` | POST |
+| `/companies/{company_id}/reports/arsregnskap` | GET |
 | `/companies/{company_id}/reports/avvik` | GET |
 | `/companies/{company_id}/reports/balanse` | GET |
 | `/companies/{company_id}/reports/bokforingsspesifikasjon` | GET |

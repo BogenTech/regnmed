@@ -13,6 +13,7 @@ export const TABS = [
   ["reskontrospesifikasjon", "Reskontro"],
   ["bokforingsspesifikasjon", "Bokføringsspesifikasjon"],
   ["balansedokumentasjon", "Balansedokumentasjon"],
+  ["arsregnskap", "Årsregnskap"],
   ["revisjon", "Revisjon"],
   ["saft", "SAF-T"],
 ];
