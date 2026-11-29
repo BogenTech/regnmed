@@ -27,6 +27,10 @@ struct Altinn {
     clients: Vec<String>,
     /// Every grant assertion Maskinporten received, decoded.
     grants: Vec<Value>,
+    /// Altinn's error code for the next agent request.
+    refuse_with: Option<&'static str>,
+    /// authorizedparties answers 403, as after the system user is deleted.
+    listing_fails: bool,
 }
 
 type Mock = Arc<Mutex<Altinn>>;
@@ -69,6 +73,9 @@ async fn mock_altinn() -> (String, Mock) {
             post(
                 |State(m): State<Mock>, Json(body): Json<Value>| async move {
                     let mut m = m.lock().unwrap();
+                    if let Some(code) = m.refuse_with {
+                        return (StatusCode::BAD_REQUEST, Json(json!({ "code": code })));
+                    }
                     let id = Uuid::new_v4().to_string();
                     m.requests.push((id.clone(), "New".into(), body));
                     (StatusCode::CREATED, Json(answer(&id, "New")))
@@ -93,12 +100,18 @@ async fn mock_altinn() -> (String, Mock) {
             "/accessmanagement/api/v1/enduser/authorizedparties",
             get(|State(m): State<Mock>| async move {
                 let m = m.lock().unwrap();
+                if m.listing_fails {
+                    return (StatusCode::FORBIDDEN, Json(json!({})));
+                }
                 let parties: Vec<Value> = m
                     .clients
                     .iter()
                     .map(|org| json!({"organizationNumber": org, "type": "Organization"}))
                     .collect();
-                Json(json!({"links": {"next": null}, "data": [parties]}))
+                (
+                    StatusCode::OK,
+                    Json(json!({"links": {"next": null}, "data": [parties]})),
+                )
             }),
         )
         .with_state(mock.clone());
@@ -474,4 +487,92 @@ async fn only_a_regnskap_firm_admin_reaches_the_client_system_user() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(audit.altinn.lock().unwrap().requests.is_empty());
+}
+
+#[tokio::test]
+async fn a_client_list_altinn_refuses_leaves_no_client_delegated() {
+    let Some(s) = setup("regnskap").await else {
+        return;
+    };
+    let check = format!("/firms/{}/altinn/client-system-user/check", s.firm);
+    connect(&s).await;
+
+    // The firm deletes the system user in Altinn; the request still reads
+    // Accepted, but the client listing is refused.
+    s.altinn.lock().unwrap().listing_fails = true;
+    let (status, body) = call(&s.state, &s.admin.1, "POST", &check, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["klientliste_feilet"], true);
+    assert_eq!(body["klienter"][0]["delegert"], false);
+    assert_eq!(
+        regnmed_db::altinn_agent::route(&s.state.pool, s.client, None)
+            .await
+            .unwrap(),
+        Route::Own
+    );
+}
+
+#[tokio::test]
+async fn an_approval_altinn_reported_cannot_be_replaced_and_names_no_package() {
+    let Some(s) = setup("regnskap").await else {
+        return;
+    };
+    let uri = format!("/firms/{}/altinn/client-system-user", s.firm);
+
+    // The firm's OWN standard system user is not a client system user.
+    s.altinn.lock().unwrap().refuse_with = Some("AUTH-00004");
+    let (status, _) = call(
+        &s.state,
+        &s.admin.1,
+        "POST",
+        &uri,
+        json!({ "pakke": PACKAGE }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        regnmed_db::altinn_agent::get(&s.state.pool, s.firm)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    s.altinn.lock().unwrap().refuse_with = Some("AUTH-00006");
+    let (status, body) = call(
+        &s.state,
+        &s.admin.1,
+        "POST",
+        &uri,
+        json!({ "pakke": PACKAGE }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["godkjent"], true);
+    assert!(body["tilgangspakke"].is_null(), "{body}");
+
+    s.altinn.lock().unwrap().clients = vec![s.client_orgnumber.clone()];
+    call(
+        &s.state,
+        &s.admin.1,
+        "POST",
+        &format!("{uri}/check"),
+        json!({}),
+    )
+    .await;
+    let (status, _) = call(
+        &s.state,
+        &s.admin.1,
+        "POST",
+        &uri,
+        json!({ "pakke": PACKAGE }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        regnmed_db::altinn_agent::clients(&s.state.pool, s.firm)
+            .await
+            .unwrap(),
+        [s.client_orgnumber.clone()],
+        "a refused second request keeps the delegated clients"
+    );
 }

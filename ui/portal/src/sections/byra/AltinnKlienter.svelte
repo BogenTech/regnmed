@@ -76,10 +76,17 @@
   <Card title="Altinn for klientene">
     {#if state_.godkjent}
       <p>
-        regnmed er godkjent i Altinn for byrået
-        ({PAKKER[state_.tilgangspakke] || state_.tilgangspakke}). Byrået leverer for en klient
-        når den både har oppdrag her og er delegert til regnmed i Altinn.
+        regnmed er godkjent i Altinn for byrået{state_.tilgangspakke
+          ? " (" + (PAKKER[state_.tilgangspakke] || state_.tilgangspakke) + ")"
+          : ""}. Byrået leverer for en klient når den både har oppdrag her og er delegert til
+        regnmed i Altinn.
       </p>
+      {#if state_.klientliste_feilet}
+        <p class="mt-2 text-sm font-medium" role="status">
+          Altinn ga ikke listen over klientene. Til den kan leses, leverer ikke regnmed for noen
+          klient i byråets navn. Er systembrukeren slettet i Altinn, må byrået koble til på nytt.
+        </p>
+      {/if}
       {#if mangler}
         <p class="mt-2 text-sm font-medium" role="status">
           {mangler === 1

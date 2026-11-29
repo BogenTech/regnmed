@@ -183,7 +183,13 @@ pub async fn request(
 use regnmed_db::altinn_agent::{self, AgentRow};
 use regnmed_gov::altinn_system_user::AGENT_PACKAGES;
 
-async fn firm_view(state: &AppState, firm_id: Uuid) -> Result<Value, ApiError> {
+/// `listing_failed`: the last check could not read the clients from Altinn,
+/// so none are counted as delegated until one succeeds.
+async fn firm_view(
+    state: &AppState,
+    firm_id: Uuid,
+    listing_failed: bool,
+) -> Result<Value, ApiError> {
     let row = altinn_agent::get(&state.pool, firm_id).await?;
     let status = row.as_ref().map(|r| r.status.as_str());
     let clients: Vec<Value> = altinn_agent::client_lines(&state.pool, firm_id)
@@ -202,7 +208,11 @@ async fn firm_view(state: &AppState, firm_id: Uuid) -> Result<Value, ApiError> {
         "tilgjengelig": state.system_user.is_some(),
         "status": status,
         "godkjent": status == Some(ACCEPTED),
-        "tilgangspakke": row.as_ref().map(|r| &r.access_package),
+        // Only a request regnmed sent says which package Altinn has.
+        "tilgangspakke": row
+            .as_ref()
+            .filter(|r| r.altinn_request_id.is_some())
+            .map(|r| &r.access_package),
         "tilgangspakker": AGENT_PACKAGES,
         "godkjenningslenke": row
             .as_ref()
@@ -210,6 +220,7 @@ async fn firm_view(state: &AppState, firm_id: Uuid) -> Result<Value, ApiError> {
             .and_then(|r| r.confirm_url.as_deref()),
         "klienter_sjekket": row.as_ref().and_then(|r| r.clients_checked_at),
         "klienter": clients,
+        "klientliste_feilet": listing_failed,
     }))
 }
 
@@ -237,13 +248,17 @@ async fn require_agent_firm(
 /// removed, the regnskapsfører relation ended in Enhetsregisteret) shows up
 /// here as a status that is not `Accepted` or a client that is gone, and
 /// either takes the client out of `altinn_agent::route` at once.
+///
+/// A client listing that fails clears the clients (fail closed): a deleted
+/// system user, or an approval regnmed has no request to recheck, shows up
+/// as exactly that failure. Answers whether the listing failed.
 async fn refresh_agent(
     state: &AppState,
     rail: &SystemUserRail,
     firm_id: Uuid,
     firm_orgnumber: &str,
     row: AgentRow,
-) -> Result<(), ApiError> {
+) -> Result<bool, ApiError> {
     let failed = |e: anyhow::Error| {
         eprintln!("altinn client system user for firm {firm_id}: {e:#}");
         ApiError::BadRequest("Altinn svarte ikke som forventet. Prøv igjen senere.".into())
@@ -272,14 +287,18 @@ async fn refresh_agent(
         .await?
         .is_some_and(|r| r.status == ACCEPTED)
     {
-        let clients = rail
+        let listed = rail
             .clients
             .delegated_clients(&rail.client_tokens, firm_orgnumber)
-            .await
-            .map_err(failed)?;
+            .await;
+        let clients = listed.as_ref().cloned().unwrap_or_default();
         altinn_agent::replace_clients(&state.pool, firm_id, &clients).await?;
+        if let Err(e) = listed {
+            eprintln!("altinn client list for firm {firm_id}: {e:#}");
+            return Ok(true);
+        }
     }
-    Ok(())
+    Ok(false)
 }
 
 pub async fn firm_status(
@@ -288,7 +307,7 @@ pub async fn firm_status(
     Path(firm_id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     require_agent_firm(&state, &person, firm_id).await?;
-    Ok(Json(firm_view(&state, firm_id).await?))
+    Ok(Json(firm_view(&state, firm_id, false).await?))
 }
 
 /// Never creates a request, so the portal runs it whenever the card opens.
@@ -299,10 +318,11 @@ pub async fn firm_check(
 ) -> Result<Json<Value>, ApiError> {
     let orgnumber = require_agent_firm(&state, &person, firm_id).await?;
     let row = altinn_agent::get(&state.pool, firm_id).await?;
+    let mut listing_failed = false;
     if let (Some(rail), Some(row)) = (state.system_user.clone(), row) {
-        refresh_agent(&state, &rail, firm_id, &orgnumber, row).await?;
+        listing_failed = refresh_agent(&state, &rail, firm_id, &orgnumber, row).await?;
     }
-    Ok(Json(firm_view(&state, firm_id).await?))
+    Ok(Json(firm_view(&state, firm_id, listing_failed).await?))
 }
 
 #[derive(serde::Deserialize)]
@@ -334,20 +354,22 @@ pub async fn firm_request(
         ApiError::BadRequest("Altinn svarte ikke som forventet. Prøv igjen senere.".into())
     };
 
-    if let Some(row) = altinn_agent::get(&state.pool, firm_id).await?
+    let existing = altinn_agent::get(&state.pool, firm_id).await?;
+    // Also without a request id: saving a new row would drop the clients.
+    if existing.as_ref().is_some_and(|row| row.status == ACCEPTED) {
+        return Err(ApiError::BadRequest(
+            "Byrået har alt godkjent regnmed i Altinn. En klient-systembruker kan ikke \
+             endres — skal tilgangspakken byttes, slett den i Altinn først."
+                .into(),
+        ));
+    }
+    if let Some(row) = existing
         && let Some(id) = row.altinn_request_id.clone()
     {
         // An open request is checked, never replaced by a second one.
         if row.status == PENDING {
-            refresh_agent(&state, &rail, firm_id, &orgnumber, row).await?;
-            return Ok(Json(firm_view(&state, firm_id).await?));
-        }
-        if row.status == ACCEPTED {
-            return Err(ApiError::BadRequest(
-                "Byrået har alt godkjent regnmed i Altinn. En klient-systembruker kan ikke \
-                 endres — skal tilgangspakken byttes, slett den i Altinn først."
-                    .into(),
-            ));
+            let listing_failed = refresh_agent(&state, &rail, firm_id, &orgnumber, row).await?;
+            return Ok(Json(firm_view(&state, firm_id, listing_failed).await?));
         }
         // Rejected (or another final answer): Altinn answers a new request
         // with the old one until it is deleted.
@@ -387,5 +409,5 @@ pub async fn firm_request(
         },
     };
     altinn_agent::save(&state.pool, firm_id, &row, person.display()).await?;
-    Ok(Json(firm_view(&state, firm_id).await?))
+    Ok(Json(firm_view(&state, firm_id, false).await?))
 }

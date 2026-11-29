@@ -808,7 +808,11 @@ Daglig leder (eller en med tilgangsstyring) i byrået godkjenner i Altinn
 via `confirmUrl`, akkurat som for egen virksomhet. Bare lenker til
 `altinn.no` vises. En godkjent klient-systembruker kan **ikke endres**
 (Altinn krever sletting og ny forespørsel), så regnmed nekter en ny
-forespørsel mens den gamle er godkjent og sier det.
+forespørsel mens den gamle er godkjent og sier det. Svarer Altinn
+`AUTH-00006` (systembrukeren med vår `externalRef` er alt godkjent),
+regnes byrået som tilkoblet, men pakken vises ikke — regnmed vet ikke
+hvilken Altinn har. `AUTH-00004` regnes IKKE som godkjent for en
+klient-systembruker: den kan være byråets egen standard systembruker.
 
 **`externalRef` må være satt.** Altinn setter den ellers til orgnr — som
 byråets EGEN standard systembruker alt har, hvis byrået også fører sitt
@@ -837,8 +841,11 @@ systembrukertoken for BYRÅET (`systemuser_org` = byråets orgnr +
 `externalRef`), vekslet til Altinn-token, mot
 `GET /accessmanagement/api/v1/enduser/authorizedparties`. Svaret
 erstatter `altinn_agent_client` i sin helhet (migrasjon 0114) — en klient
-byrået fjernet i Altinn forsvinner også her. Byrået selv og slettede
-enheter regnes aldri som klienter. Kortet viser hver klient med to
+byrået fjernet i Altinn forsvinner også her. Byrået selv, dets egne
+underenheter og slettede enheter regnes aldri som klienter. **Feiler
+listen, tømmes den** (feil lukket), og kortet sier fra: en slettet
+systembruker viser seg nettopp slik, også når regnmed ikke har noen
+forespørsel å sjekke på nytt. Kortet viser hver klient med to
 avhukinger: **oppdrag i regnmed** og **delegert i Altinn**, så byrået ser
 hvem som mangler hva. Navn vises bare for selskaper byrået har oppdrag
 for.
@@ -852,7 +859,11 @@ tar en `SystemUserTokens` (en `TokenProvider` bundet til en `Route`),
 så ingen kall kan hoppe over valget. Regelen:
 
 1. Har selskapet **sin egen** godkjente systembruker, brukes den. Selskapet
-   ga den selv, og det er slik det virket før.
+   ga den selv, og det er slik det virket før. «Godkjent» betyr her en
+   godkjenning regnmed har registrert (`altinn_system_user`, status
+   `Accepted`) — en systembruker godkjent utenom portalen, som
+   311032240 med skriptet, teller ikke før «Koble til Altinn» har
+   registrert den.
 2. Ellers byråets klient-systembruker, men bare når ALT holder i dag:
    aktivt `regnskap`-oppdrag mellom byrået og selskapet (samme eksklusive
    `valid_to` som tilgangen — et avsluttet oppdrag stopper byrået samme

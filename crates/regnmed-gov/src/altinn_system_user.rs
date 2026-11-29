@@ -116,14 +116,18 @@ impl SystemUserClient {
         if let Some(url) = redirect_url {
             body["redirectUrl"] = url.into();
         }
-        self.post(tokens, self.url(""), body).await
+        self.post(tokens, self.url(""), body, false).await
     }
 
+    /// `agent`: AUTH-00004 (a system user for this system at this org) may be
+    /// the firm's OWN standard system user, so only AUTH-00006 (this
+    /// externalRef, accepted) says the client system user exists.
     async fn post(
         &self,
         tokens: &TokenProvider,
         url: String,
         body: Value,
+        agent: bool,
     ) -> Result<CreateOutcome> {
         let response = self
             .http
@@ -140,7 +144,7 @@ impl SystemUserClient {
             return parse_request(&text).map(CreateOutcome::Requested);
         }
         let error: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if error["code"] == EXISTING_SYSTEM_USER || error["code"] == ALREADY_ACCEPTED {
+        if error["code"] == ALREADY_ACCEPTED || (!agent && error["code"] == EXISTING_SYSTEM_USER) {
             return Ok(CreateOutcome::AlreadyApproved);
         }
         bail!("Altinn refused the system user request: {status}: {text}");
@@ -172,7 +176,7 @@ impl SystemUserClient {
         if let Some(url) = redirect_url {
             body["redirectUrl"] = url.into();
         }
-        self.post(tokens, self.url("/agent"), body).await
+        self.post(tokens, self.url("/agent"), body, true).await
     }
 
     /// `None` when Altinn no longer has the request, as after a timeout.
@@ -308,9 +312,13 @@ fn collect_parties(value: &Value, firm_orgnumber: &str, out: &mut Vec<String>) {
             if let Some(data) = map.get("data") {
                 return collect_parties(data, firm_orgnumber, out);
             }
+            let org = map.get("organizationNumber").and_then(Value::as_str);
+            // The firm and its own subunits are never its clients.
+            if org == Some(firm_orgnumber) {
+                return;
+            }
             if map.get("isDeleted") != Some(&Value::Bool(true))
-                && let Some(org) = map.get("organizationNumber").and_then(Value::as_str)
-                && org != firm_orgnumber
+                && let Some(org) = org
                 && regnmed_core::orgnumber::is_valid(org)
             {
                 out.push(org.to_string());
@@ -373,10 +381,11 @@ mod tests {
     #[test]
     fn the_firm_and_deleted_parties_are_not_clients() {
         let body = json!({"links": {"next": null}, "data": [[
-            {"organizationNumber": "935115086", "type": "Organization"},
+            {"organizationNumber": "935115086", "type": "Organization",
+             "subunits": [{"organizationNumber": "974760673"}]},
             {"organizationNumber": "311032240", "isDeleted": false,
              "subunits": [{"organizationNumber": "314752538"}]},
-            {"organizationNumber": "974760673", "isDeleted": true},
+            {"organizationNumber": "889640782", "isDeleted": true},
             {"type": "Person", "name": "Kari"},
         ]]});
         let mut out = Vec::new();
