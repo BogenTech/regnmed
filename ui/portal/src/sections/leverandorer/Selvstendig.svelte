@@ -5,9 +5,9 @@
   // sendes til Skatteetaten når serveren har Maskinporten (docs/selvstendig.md).
   import { api, post } from "../../lib/api.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
-  import { kr, formatDate } from "../../lib/format.js";
+  import { kr, formatDate, formatTime } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
-  import { saveText } from "../../lib/download.js";
+  import { saveText, download } from "../../lib/download.js";
   import { harRett } from "../../lib/me.svelte.js";
   import Card from "../../components/Card.svelte";
   import LoadError from "../../components/LoadError.svelte";
@@ -22,7 +22,13 @@
   let innsending = $state({ mulig: false, innsendinger: [] });
   let sender = $state(false);
   let kanSkrive = $derived(harRett(companyId, "RESKONTRO_SKRIV"));
-  let levert = $derived(innsending.innsendinger.some((i) => i.status !== "ikke_levert"));
+  let levert = $derived(
+    innsending.innsendinger.some((i) => !["ikke_levert", "lastet_ned"].includes(i.status)),
+  );
+  // Kopien til mottakerne (skatteforvaltningsloven § 7-14 (3)) for én
+  // innsending om gangen: { id, kopier, mulig } eller { id, error }.
+  let copies = $state(null);
+  let sendingCopy = $state(false);
 
   const base = () => "/companies/" + companyId + "/reports/selvstendig";
   const sti = () => base() + "/submissions?year=" + year;
@@ -35,7 +41,45 @@
     godkjent: "Godkjent av Skatteetaten",
     avvist: "Avvist av Skatteetaten",
     behandlet: "Behandlet av Skatteetaten",
+    lastet_ned: "Lastet ned for innsending for hånd",
   };
+  const DELIVERED = ["levert", "godkjent", "behandlet"];
+  const COPYABLE = [...DELIVERED, "lastet_ned"];
+  // A download is not known to be filed, so it replaces only an older download.
+  const supersedes = (newer, older) =>
+    DELIVERED.includes(newer.status) || (newer.status === "lastet_ned" && older.status === "lastet_ned");
+
+  async function toggleCopies(i) {
+    if (copies?.id === i.id) return (copies = null);
+    copies = { id: i.id };
+    await loadCopies(i.id);
+  }
+  async function loadCopies(id) {
+    try {
+      const svar = await api(base() + "/submissions/" + id + "/copies");
+      if (copies?.id === id) copies = { id, kopier: svar.kopier, mulig: svar.utsending_mulig };
+    } catch (error) {
+      if (copies?.id === id) copies = { id, error: error.message };
+    }
+  }
+  async function sendCopy(k) {
+    const ok = await bekreft("Sende årsoppgaven til " + k.navn + " på " + k.epost + "?", {
+      tittel: "Send kopi til mottakeren",
+      ok: "Send",
+    });
+    if (!ok || sendingCopy) return;
+    const id = copies.id;
+    sendingCopy = true;
+    try {
+      await post(base() + "/submissions/" + id + "/copies/" + k.nr + "/send", {});
+      toast("Kopien er sendt til " + k.epost, true);
+    } catch (error) {
+      toast(error.message, false);
+    } finally {
+      sendingCopy = false;
+    }
+    await loadCopies(id);
+  }
 
   async function last() {
     const y = year;
@@ -211,7 +255,7 @@
   {#if innsending.innsendinger.length}
     <h3 class="font-semibold text-sm mt-3">Innsendinger</h3>
     <ul class="text-sm divide-y divide-base-200">
-      {#each innsending.innsendinger as i (i.id)}
+      {#each innsending.innsendinger as i, idx (i.id)}
         <li class="py-1 flex flex-wrap items-center gap-x-2">
           <span class="opacity-70">{new Date(i.opprettet).toLocaleString("nb-NO")}</span>
           <span class={i.status === "avvist" ? "text-error" : ""}>{STATUS[i.status]}</span>
@@ -227,6 +271,72 @@
           {/each}
           {#if i.status === "levert" && innsending.mulig}
             <button class="btn btn-ghost btn-xs" onclick={() => hentSvar(i)}>Hent svar fra Skatteetaten</button>
+          {/if}
+          {#if COPYABLE.includes(i.status)}
+            {#if innsending.innsendinger.slice(0, idx).some((newer) => supersedes(newer, i))}
+              <span class="text-xs opacity-60">erstattet av en nyere</span>
+            {/if}
+            <button class="btn btn-ghost btn-xs" aria-expanded={copies?.id === i.id} onclick={() => toggleCopies(i)}>
+              Kopi til mottakerne
+            </button>
+          {/if}
+          {#if copies?.id === i.id}
+            <div class="w-full mt-1 mb-2">
+              <p class="text-xs opacity-70 mb-1">
+                Hver mottaker skal ha en kopi av det som er rapportert om dem innen 15. februar {i.inntektsar + 1}.
+                Beløpene er de som står i denne innsendingen.
+                {#if copies.kopier && !copies.mulig}E-post er ikke satt opp på denne serveren, så last ned kopiene og send dem selv.{/if}
+              </p>
+              {#if copies.error}
+                <LoadError error={copies.error} retry={() => loadCopies(i.id)} />
+              {:else if !copies.kopier}
+                <span class="loading loading-spinner loading-sm" aria-label="Laster kopiene"></span>
+              {:else}
+                <table class="table table-sm">
+                  <caption class="sr-only">Kopier til mottakerne</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Mottaker</th>
+                      <th scope="col" class="text-right">Rapportert</th>
+                      <th scope="col"><span class="sr-only">Handlinger</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each copies.kopier as k (k.nr)}
+                      <tr>
+                        <td>{k.navn}</td>
+                        <td class="text-right tabular-nums">
+                          {k.trukket_tilbake ? "0 kr (trukket tilbake)" : n(k.rapportert_kr) + " kr"}
+                        </td>
+                        <td class="text-right whitespace-nowrap">
+                          <button
+                            class="btn btn-ghost btn-xs"
+                            onclick={() =>
+                              download(
+                                base() + "/submissions/" + i.id + "/copies/" + k.nr,
+                                "arsoppgave-selvstendig-" + i.inntektsar + "-" + (k.nr + 1) + ".pdf",
+                              )}>PDF</button
+                          >
+                          {#if kanSkrive && copies.mulig && k.epost}
+                            <button class="btn btn-ghost btn-xs" disabled={sendingCopy} onclick={() => sendCopy(k)}>
+                              {k.utsendelser.length ? "Send igjen" : "Send på e-post"}
+                            </button>
+                          {:else if !k.epost}
+                            <span class="text-xs opacity-60">ingen e-postadresse</span>
+                          {/if}
+                          {#if k.utsendelser.length}
+                            {@const siste = k.utsendelser[k.utsendelser.length - 1]}
+                            <span class="text-xs opacity-60" title={"Sendt av " + siste.sent_by}>
+                              sendt {formatTime(siste.sent_at)}
+                            </span>
+                          {/if}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+            </div>
           {/if}
         </li>
       {/each}

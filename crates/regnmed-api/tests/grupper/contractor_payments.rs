@@ -6,7 +6,7 @@
 //!
 //! Requires DATABASE_URL — skips politely otherwise.
 
-use crate::common::{TestIdp, test_state, unique_orgnumber};
+use crate::common::{TestIdp, start_nats, test_state, unique_orgnumber};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::NaiveDate;
@@ -482,6 +482,24 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
         body["error"].as_str().unwrap().contains("GLD_017"),
         "{body}"
     );
+    // An attempt without a receipt is not delivered: no copies of it.
+    let (_, list) = call(&state, &token, "GET", &submissions, None).await;
+    let attempt = list["innsendinger"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(list["innsendinger"][0]["status"], "ikke_levert", "{list}");
+    let (status, body) = call(
+        &state,
+        &token,
+        "GET",
+        &format!("{base}/reports/selvstendig/submissions/{attempt}/copies"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("levert"), "{body}");
+    // A download before the retry is no attempt: the retry still sends
+    // the stored delivery with its key.
+    let (status, _) = call(&state, &token, "GET", &format!("{report}&format=fil"), None).await;
+    assert_eq!(status, StatusCode::OK);
     let (status, body) = call(&state, &token, "POST", &submissions, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["status"], "levert");
@@ -551,9 +569,28 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     assert_eq!(status, StatusCode::OK);
     let (_, body) = call(&state, &token, "GET", &submissions, None).await;
     let list = body["innsendinger"].as_array().unwrap();
-    assert_eq!(list.len(), 2);
-    assert_eq!(list[0]["status"], "godkjent", "{body}");
-    assert_eq!(list[1]["status"], "levert");
+    // The downloads are stored too, to make their recipients' copies
+    // from; neither stopped the same set from being sent.
+    let statuses: Vec<&str> = list.iter().map(|s| s["status"].as_str().unwrap()).collect();
+    assert_eq!(
+        statuses,
+        ["godkjent", "lastet_ned", "levert", "lastet_ned"],
+        "{body}"
+    );
+
+    // The correction's copies: the painter's record is a withdrawal.
+    let (status, copies) = call(
+        &state,
+        &token,
+        "GET",
+        &format!("{base}/reports/selvstendig/submissions/{id}/copies"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{copies}");
+    assert_eq!(copies["kopier"][1]["navn"], "Maler Hansen ENK");
+    assert_eq!(copies["kopier"][1]["rapportert_kr"], 0);
+    assert_eq!(copies["kopier"][1]["trukket_tilbake"], true);
 
     // The terms' register lists every delivery.
     let (_, body) = call(
@@ -572,4 +609,400 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
         .filter(|c| c.to_string().contains("betalinger-selvstendig"))
         .count();
     assert_eq!(n, 2, "{body}");
+}
+
+/// GET returning the raw body, for the PDFs.
+async fn raw(state: &AppState, token: &str, uri: &str) -> (StatusCode, Vec<u8>) {
+    let response = router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    (status, bytes.to_vec())
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|w| w == needle.as_bytes())
+}
+
+/// § 7-14 (3), #364: each recipient's copy carries exactly the amount the
+/// stored delivery reported for them, a fødselsnummer appears only in that
+/// person's own copy, the copies sit behind the report's rights, and
+/// sending one puts it on the mail rail and in the send log.
+#[tokio::test]
+async fn each_recipient_gets_a_copy_of_what_was_reported_about_them() {
+    const NIN: &str = "26829398612";
+    let idp = TestIdp::new();
+    let Some(mut state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = state.pool.clone();
+    let person = |name: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let sub = format!("test|{}", Uuid::new_v4());
+            let id = regnmed_db::ensure_person(&pool, &sub, Some(name), None)
+                .await
+                .unwrap();
+            (id, sub)
+        }
+    };
+    let (admin, admin_sub) = person("Kari Kontor").await;
+    let (reader, reader_sub) = person("Lise Leser").await;
+    let (_, outsider_sub) = person("Utenforstående").await;
+    let company = regnmed_db::create_company(&pool, &valid_orgnumber(), "Oppdrag AS")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&pool, company, admin, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&pool, company, reader, "les")
+        .await
+        .unwrap();
+    let token = idp.token(&admin_sub, "Kari Kontor");
+    let reader_token = idp.token(&reader_sub, "Lise Leser");
+    let outsider_token = idp.token(&outsider_sub, "Utenforstående");
+    regnmed_db::ensure_journal(&pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("2400", "Leverandørgjeld"),
+        ("2710", "Inngående mva"),
+        ("4000", "Innkjøp"),
+    ] {
+        regnmed_db::ensure_account(&pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&pool, company, "2400", Some("leverandor"))
+        .await
+        .unwrap();
+    let maler_org = valid_orgnumber();
+    // A supplier registered earlier with the painter's orgnr, never judged
+    // self-employed: the copy goes to the judged one (seen to fail when
+    // picked by party number).
+    let (decoy, _) = regnmed_db::create_party(
+        &pool,
+        company,
+        "leverandor",
+        "Hansen Maling AS",
+        Some(&maler_org),
+        None,
+    )
+    .await
+    .unwrap();
+    regnmed_db::update_party_contact(
+        &pool,
+        company,
+        decoy,
+        None,
+        Some("decoy@example.test"),
+        None,
+    )
+    .await
+    .unwrap();
+    let (maler, maler_no) = regnmed_db::create_party(
+        &pool,
+        company,
+        "leverandor",
+        "Maler Hansen ENK",
+        Some(&maler_org),
+        None,
+    )
+    .await
+    .unwrap();
+    let (snekker, snekker_no) =
+        regnmed_db::create_party(&pool, company, "leverandor", "Ola Snekker", None, None)
+            .await
+            .unwrap();
+    regnmed_db::update_party_contact(
+        &pool,
+        company,
+        snekker,
+        None,
+        Some("snekker@example.test"),
+        None,
+    )
+    .await
+    .unwrap();
+    let invoice = |no: String, ore: i64, vat: i64| {
+        vec![
+            line("4000", ore, None),
+            line("2710", vat, None),
+            line("2400", -ore - vat, Some(&no)),
+        ]
+        .into_iter()
+        .filter(|e| e.amount != Ore(0))
+        .collect::<Vec<_>>()
+    };
+    post(
+        &state,
+        company,
+        (2026, 3, 1),
+        invoice(snekker_no.clone(), 1_000_000, 250_000),
+    )
+    .await;
+    post(&state, company, (2026, 5, 1), invoice(maler_no, 400_050, 0)).await;
+
+    let base = format!("/companies/{company}");
+    for (party, body) in [
+        (maler, json!({"selvstendig": true})),
+        (snekker, json!({"selvstendig": true, "fodselsnummer": NIN})),
+    ] {
+        let (status, body) = call(
+            &state,
+            &token,
+            "POST",
+            &format!("{base}/parties/{party}/self-employed"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    // Filed by hand: the downloaded file is what the copies are made of.
+    let report = format!("{base}/reports/selvstendig?year=2026");
+    let (status, file) = call(&state, &token, "GET", &format!("{report}&format=fil"), None).await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    let (_, list) = call(
+        &state,
+        &token,
+        "GET",
+        &format!("{base}/reports/selvstendig/submissions?year=2026"),
+        None,
+    )
+    .await;
+    assert_eq!(list["innsendinger"][0]["status"], "lastet_ned", "{list}");
+    let sid = list["innsendinger"][0]["id"].as_str().unwrap().to_string();
+    let doc: serde_json::Value = serde_json::from_str(file["dokument"].as_str().unwrap()).unwrap();
+    assert_eq!(doc["leveranse"]["oppgavegiversLeveranseReferanse"], sid);
+
+    // The ledger moves on after the file went: the copy keeps what was
+    // reported (seen to fail when the copy read the report of today).
+    post(
+        &state,
+        company,
+        (2026, 9, 1),
+        invoice(snekker_no, 100_000, 0),
+    )
+    .await;
+    let (_, now) = call(&state, &token, "GET", &report, None).await;
+    assert_eq!(now["mottakere"][1]["rapporteres_kr"], 11_000, "{now}");
+    // The company's later rename does not reach the payer on a copy of
+    // what was reported.
+    sqlx::query("update company set name = 'Nytt Navn AS' where id = $1")
+        .bind(company)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let copies_uri = format!("{base}/reports/selvstendig/submissions/{sid}/copies");
+    let (status, copies) = call(&state, &token, "GET", &copies_uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{copies}");
+    let got: Vec<(String, i64)> = copies["kopier"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["navn"].as_str().unwrap().into(),
+                c["rapportert_kr"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("Maler Hansen ENK".into(), 4_001),
+            ("Ola Snekker".into(), 10_000)
+        ]
+    );
+    assert_eq!(copies["kopier"][1]["party_id"], snekker.to_string());
+    assert_eq!(copies["kopier"][1]["epost"], "snekker@example.test");
+    assert_eq!(copies["kopier"][1]["fodselsdato"], "1993-02-26");
+    assert_eq!(copies["kopier"][0]["party_id"], maler.to_string());
+    assert!(copies["kopier"][0]["epost"].is_null());
+    assert!(!copies.to_string().contains(NIN), "{copies}");
+
+    // The number is in the carpenter's own copy and in nobody else's.
+    let (status, own) = raw(&state, &token, &format!("{copies_uri}/1")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(own.starts_with(b"%PDF"));
+    assert!(contains(&own, NIN) && contains(&own, "10 000 kr"));
+    let (status, other) = raw(&state, &token, &format!("{copies_uri}/0")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(contains(&other, &maler_org) && contains(&other, "4 001 kr"));
+    assert!(contains(&other, "Oppdrag AS") && !contains(&other, "Nytt Navn AS"));
+    assert!(
+        !contains(&other, NIN),
+        "the number leaked into another's copy"
+    );
+    assert_eq!(
+        raw(&state, &token, &format!("{copies_uri}/2")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        raw(
+            &state,
+            &token,
+            &format!(
+                "{base}/reports/selvstendig/submissions/{}/copies/0",
+                Uuid::now_v7()
+            )
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Rights: the report's. An outsider learns nothing, a reader reads.
+    assert_eq!(
+        call(&state, &outsider_token, "GET", &copies_uri, None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        raw(&state, &outsider_token, &format!("{copies_uri}/1"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(
+            &state,
+            &outsider_token,
+            "POST",
+            &format!("{copies_uri}/1/send"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&state, &reader_token, "GET", &copies_uri, None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        raw(&state, &reader_token, &format!("{copies_uri}/1"))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &state,
+            &reader_token,
+            "POST",
+            &format!("{copies_uri}/1/send"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+
+    // No mail rail: a clear refusal, nothing logged.
+    let (status, body) = call(
+        &state,
+        &token,
+        "POST",
+        &format!("{copies_uri}/1/send"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("NATS_URL"),
+        "{body}"
+    );
+
+    let Some(nats) = start_nats().await else {
+        return;
+    };
+    let js = regnmed_api::mailq::connect(&nats.url, None, None)
+        .await
+        .unwrap();
+    state.mailq = Some(js.clone());
+    // No address on the painter: refused, naming what to do.
+    let (status, body) = call(
+        &state,
+        &token,
+        "POST",
+        &format!("{copies_uri}/0/send"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("e-postadresse"),
+        "{body}"
+    );
+
+    let (status, sent) = call(
+        &state,
+        &token,
+        "POST",
+        &format!("{copies_uri}/1/send"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(sent["to"], "snekker@example.test");
+
+    use base64::Engine as _;
+    use futures_util::StreamExt as _;
+    let stream = js.get_stream(regnmed_api::mailq::STREAM).await.unwrap();
+    let consumer: async_nats::jetstream::consumer::PullConsumer = stream
+        .get_or_create_consumer(
+            "kopi-reader",
+            async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some("kopi-reader".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut messages = consumer.messages().await.unwrap();
+    let message = tokio::time::timeout(std::time::Duration::from_secs(5), messages.next())
+        .await
+        .expect("the copy on the stream")
+        .unwrap()
+        .unwrap();
+    let mail: serde_json::Value = serde_json::from_slice(&message.payload).unwrap();
+    assert_eq!(mail["to"], "snekker@example.test");
+    assert!(
+        mail["text"].as_str().unwrap().contains("Skatteetaten"),
+        "{mail}"
+    );
+    let pdf = base64::engine::general_purpose::STANDARD
+        .decode(mail["attachments"][0]["content_base64"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(pdf, own, "the mailed copy is the downloadable one");
+    assert!(
+        !mail["text"].as_str().unwrap().contains(NIN)
+            && !mail["subject"].as_str().unwrap().contains(NIN),
+        "the number travels only inside the copy"
+    );
+
+    let (_, copies) = call(&state, &token, "GET", &copies_uri, None).await;
+    let log = copies["kopier"][1]["utsendelser"].as_array().unwrap();
+    assert_eq!(log.len(), 1, "{copies}");
+    assert_eq!(log[0]["to"], "snekker@example.test");
+    assert_eq!(log[0]["sent_by"], "Kari Kontor");
+    assert_eq!(copies["kopier"][0]["utsendelser"], json!([]));
 }

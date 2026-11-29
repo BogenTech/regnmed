@@ -263,6 +263,9 @@ pub async fn authority_calls(pool: &PgPool, company_id: Uuid) -> Result<Vec<Auth
          select 'betalinger-selvstendig', s.id, s.income_year::text, s.created_by,
                 s.created_at, {}
            from contractor_report_submission s where s.company_id = $1
+            -- A downloaded file is no call: the customer filed it, if at all.
+            and not exists (select 1 from contractor_report_submission_event d
+                            where d.submission_id = s.id and d.kind = 'downloaded')
          union all
          select 'altinn-hendelser', s.id, s.resource_filter, s.created_by, s.created_at,
                 '[]'::jsonb

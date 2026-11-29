@@ -971,6 +971,18 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(contractor_payments::outcome),
         )
         .route(
+            "/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies",
+            get(contractor_payments::copies),
+        )
+        .route(
+            "/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}",
+            get(contractor_payments::copy_pdf),
+        )
+        .route(
+            "/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}/send",
+            axum::routing::post(contractor_payments::send_copy),
+        )
+        .route(
             "/companies/{company_id}/parties/{party_id}/self-employed",
             get(contractor_payments::assessment).post(contractor_payments::assess),
         )
