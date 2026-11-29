@@ -10,6 +10,8 @@ mod common;
 mod altinn_system_user;
 #[path = "grupper/amelding.rs"]
 mod amelding;
+#[path = "grupper/annual_statement.rs"]
+mod annual_statement;
 #[path = "grupper/ansattkobling.rs"]
 mod ansattkobling;
 #[path = "grupper/assets.rs"]

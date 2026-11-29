@@ -7,6 +7,7 @@ pub mod agent_task;
 pub mod altinn;
 pub mod anchor;
 pub mod annual_accounts;
+pub mod annual_statement;
 pub mod approval;
 pub mod asset;
 pub mod auth;
@@ -911,6 +912,18 @@ pub fn router(state: AppState) -> Router {
         // Altinn Events' webhook (docs/lonn.md): public by necessity, and
         // therefore trusts nothing it is told.
         .route("/webhooks/altinn", axum::routing::post(payroll::altinn_event))
+        .route(
+            "/companies/{company_id}/payroll/statements",
+            get(annual_statement::list),
+        )
+        .route(
+            "/companies/{company_id}/payroll/statements/{year}/{employee_id}",
+            get(annual_statement::pdf),
+        )
+        .route(
+            "/companies/{company_id}/payroll/statements/{year}/{employee_id}/send",
+            axum::routing::post(annual_statement::send),
+        )
         .route(
             "/companies/{company_id}/payroll/{run_id}/slip/{employee_id}",
             get(payroll::payslip_pdf),

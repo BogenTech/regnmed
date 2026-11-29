@@ -212,6 +212,9 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/payroll/months/{period}/amelding` | GET |
 | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | GET POST |
 | `/companies/{company_id}/payroll/months/{period}/amelding/submissions/{submission_id}/feedback` | POST |
+| `/companies/{company_id}/payroll/statements` | GET |
+| `/companies/{company_id}/payroll/statements/{year}/{employee_id}` | GET |
+| `/companies/{company_id}/payroll/statements/{year}/{employee_id}/send` | POST |
 | `/companies/{company_id}/payroll/{run_id}/slip/{employee_id}` | GET |
 | `/companies/{company_id}/payroll/hours/{employee_id}` | GET |
 | `/companies/{company_id}/employees/{employee_id}/income-report` | GET |
