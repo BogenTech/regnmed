@@ -482,6 +482,20 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
         body["error"].as_str().unwrap().contains("GLD_017"),
         "{body}"
     );
+    // An attempt without a receipt is not delivered: no copies of it.
+    let (_, list) = call(&state, &token, "GET", &submissions, None).await;
+    let attempt = list["innsendinger"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(list["innsendinger"][0]["status"], "ikke_levert", "{list}");
+    let (status, body) = call(
+        &state,
+        &token,
+        "GET",
+        &format!("{base}/reports/selvstendig/submissions/{attempt}/copies"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("levert"), "{body}");
     // A download before the retry is no attempt: the retry still sends
     // the stored delivery with its key.
     let (status, _) = call(&state, &token, "GET", &format!("{report}&format=fil"), None).await;

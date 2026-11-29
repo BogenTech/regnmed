@@ -27,7 +27,7 @@
   );
   // Kopien til mottakerne (skatteforvaltningsloven § 7-14 (3)) for én
   // innsending om gangen: { id, kopier, mulig } eller { id, error }.
-  let kopi = $state(null);
+  let copies = $state(null);
 
   const base = () => "/companies/" + companyId + "/reports/selvstendig";
   const sti = () => base() + "/submissions?year=" + year;
@@ -42,35 +42,38 @@
     behandlet: "Behandlet av Skatteetaten",
     lastet_ned: "Lastet ned for innsending for hånd",
   };
-  const KOPIERBAR = ["levert", "godkjent", "behandlet", "lastet_ned"];
+  const COPYABLE = ["levert", "godkjent", "behandlet", "lastet_ned"];
 
-  async function visKopier(i) {
-    if (kopi?.id === i.id) return (kopi = null);
-    kopi = { id: i.id };
-    await hentKopier(i.id);
+  async function toggleCopies(i) {
+    if (copies?.id === i.id) return (copies = null);
+    copies = { id: i.id };
+    await loadCopies(i.id);
   }
-  async function hentKopier(id) {
+  async function loadCopies(id) {
     try {
       const svar = await api(base() + "/submissions/" + id + "/copies");
-      if (kopi?.id === id) kopi = { id, kopier: svar.kopier, mulig: svar.utsending_mulig };
+      if (copies?.id === id) copies = { id, kopier: svar.kopier, mulig: svar.utsending_mulig };
     } catch (error) {
-      if (kopi?.id === id) kopi = { id, error: error.message };
+      if (copies?.id === id) copies = { id, error: error.message };
     }
   }
-  async function sendKopi(k) {
+  async function sendCopy(k) {
     const ok = await bekreft("Sende årsoppgaven til " + k.navn + " på " + k.epost + "?", {
       tittel: "Send kopi til mottakeren",
       ok: "Send",
     });
-    if (!ok) return;
-    const id = kopi.id;
+    if (!ok || sendingCopy) return;
+    const id = copies.id;
+    sendingCopy = true;
     try {
       await post(base() + "/submissions/" + id + "/copies/" + k.nr + "/send", {});
       toast("Kopien er sendt til " + k.epost, true);
     } catch (error) {
       toast(error.message, false);
+    } finally {
+      sendingCopy = false;
     }
-    await hentKopier(id);
+    await loadCopies(id);
   }
 
   async function last() {
@@ -247,7 +250,7 @@
   {#if innsending.innsendinger.length}
     <h3 class="font-semibold text-sm mt-3">Innsendinger</h3>
     <ul class="text-sm divide-y divide-base-200">
-      {#each innsending.innsendinger as i (i.id)}
+      {#each innsending.innsendinger as i, idx (i.id)}
         <li class="py-1 flex flex-wrap items-center gap-x-2">
           <span class="opacity-70">{new Date(i.opprettet).toLocaleString("nb-NO")}</span>
           <span class={i.status === "avvist" ? "text-error" : ""}>{STATUS[i.status]}</span>
@@ -264,21 +267,24 @@
           {#if i.status === "levert" && innsending.mulig}
             <button class="btn btn-ghost btn-xs" onclick={() => hentSvar(i)}>Hent svar fra Skatteetaten</button>
           {/if}
-          {#if KOPIERBAR.includes(i.status)}
-            <button class="btn btn-ghost btn-xs" aria-expanded={kopi?.id === i.id} onclick={() => visKopier(i)}>
+          {#if COPYABLE.includes(i.status)}
+            {#if innsending.innsendinger.slice(0, idx).some((n) => COPYABLE.includes(n.status))}
+              <span class="text-xs opacity-60">erstattet av en nyere</span>
+            {/if}
+            <button class="btn btn-ghost btn-xs" aria-expanded={copies?.id === i.id} onclick={() => toggleCopies(i)}>
               Kopi til mottakerne
             </button>
           {/if}
-          {#if kopi?.id === i.id}
+          {#if copies?.id === i.id}
             <div class="w-full mt-1 mb-2">
               <p class="text-xs opacity-70 mb-1">
                 Hver mottaker skal ha en kopi av det som er rapportert om dem innen 15. februar {i.inntektsar + 1}.
                 Beløpene er de som står i denne innsendingen.
-                {#if kopi.kopier && !kopi.mulig}E-post er ikke satt opp på denne serveren, så last ned kopiene og send dem selv.{/if}
+                {#if copies.kopier && !copies.mulig}E-post er ikke satt opp på denne serveren, så last ned kopiene og send dem selv.{/if}
               </p>
-              {#if kopi.error}
-                <LoadError error={kopi.error} retry={() => hentKopier(i.id)} />
-              {:else if !kopi.kopier}
+              {#if copies.error}
+                <LoadError error={copies.error} retry={() => loadCopies(i.id)} />
+              {:else if !copies.kopier}
                 <span class="loading loading-spinner loading-sm" aria-label="Laster kopiene"></span>
               {:else}
                 <table class="table table-sm">
@@ -291,7 +297,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    {#each kopi.kopier as k (k.nr)}
+                    {#each copies.kopier as k (k.nr)}
                       <tr>
                         <td>{k.navn}</td>
                         <td class="text-right tabular-nums">
@@ -306,8 +312,8 @@
                                 "arsoppgave-selvstendig-" + i.inntektsar + "-" + (k.nr + 1) + ".pdf",
                               )}>PDF</button
                           >
-                          {#if kanSkrive && kopi.mulig && k.epost}
-                            <button class="btn btn-ghost btn-xs" onclick={() => sendKopi(k)}>
+                          {#if kanSkrive && copies.mulig && k.epost}
+                            <button class="btn btn-ghost btn-xs" disabled={sendingCopy} onclick={() => sendCopy(k)}>
                               {k.utsendelser.length ? "Send igjen" : "Send på e-post"}
                             </button>
                           {:else if !k.epost}

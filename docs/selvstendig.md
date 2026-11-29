@@ -247,7 +247,9 @@ over kopier viser hver sendt kopi (til, av hvem, når).
 | `POST …/copies/{nr}/send` | Send kopien på e-post |
 
 I portalen: Leverandører → Betalinger til selvstendig næringsdrivende →
-Innsendinger → «Kopi til mottakerne».
+Innsendinger → «Kopi til mottakerne». En innsending som en nyere levert
+eller nedlastet oppgave har erstattet, merkes «erstattet av en nyere», så
+ingen sender en kopi med beløp som ikke lenger gjelder uten å se det.
 
 ## Rettigheter
 

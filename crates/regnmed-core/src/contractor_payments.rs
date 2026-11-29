@@ -333,6 +333,8 @@ pub fn render_copy(c: &CopyInput) -> Vec<u8> {
     pdf.text(MARGIN, 144.0, 11.0, Font::Regular, &c.recipient_name);
     let id = match &c.recipient_id {
         RecipientId::Orgnumber(o) => format!("Org.nr {o}"),
+        // A D-nummer adds 4 to the first digit.
+        RecipientId::Nin(n) if n.starts_with(['4', '5', '6', '7']) => format!("D-nummer {n}"),
         RecipientId::Nin(n) => format!("Fødselsnummer {n}"),
     };
     pdf.text(MARGIN, 158.0, 9.0, Font::Regular, &id);
@@ -360,12 +362,10 @@ pub fn render_copy(c: &CopyInput) -> Vec<u8> {
     pdf.text_right(RIGHT, ly, 10.0, Font::Bold, &format!("{amount} kr"));
     ly += 30.0;
 
+    // No payer name inside the sentences: a long one would run off the page.
     let mut lines = vec![
-        format!(
-            "{} har rapportert dette beløpet om deg til Skatteetaten. Det samme",
-            c.payer_name
-        ),
-        "er sendt Skatteetaten (skatteforvaltningsloven § 7-14 tredje ledd).".to_string(),
+        "Dette er kopien av det oppdragsgiveren over har rapportert om deg.".to_string(),
+        "Det samme er sendt Skatteetaten (skatteforvaltningsloven § 7-14 tredje ledd).".to_string(),
     ];
     if c.amount_kr == 0 {
         lines.push(String::new());
@@ -376,7 +376,7 @@ pub fn render_copy(c: &CopyInput) -> Vec<u8> {
         lines.push(format!("for inntektsåret {}.", c.income_year));
     }
     lines.push(String::new());
-    lines.push(format!("Er noe feil, ta kontakt med {}.", c.payer_name));
+    lines.push("Er noe feil, ta kontakt med oppdragsgiveren.".to_string());
     for l in &lines {
         pdf.text(MARGIN, ly, 9.0, Font::Regular, l);
         ly += 13.0;
@@ -601,6 +601,8 @@ mod tests {
         assert!(!text.contains("trekker tilbake"), "{text}");
         let org = pdf_text(&copy(RecipientId::Orgnumber("974760673".into()), 5));
         assert!(org.contains("Org.nr 974760673") && !org.contains("dselsnummer"));
+        let d = pdf_text(&copy(RecipientId::Nin("41018012345".into()), 5));
+        assert!(d.contains("D-nummer 41018012345"), "{d}");
     }
 
     #[test]
