@@ -32,7 +32,14 @@ cd "$(dirname "$0")/.."
 # 24 is ~1.2x today's size. Stripping symbols would take ~3.4 MB off and
 # was measured and declined the same day: Cargo.toml keeps function names
 # for backtraces, and 24 MB is not worth reversing that.
-API_BIN_BUDGET_MB=24
+# Raised 24 -> 28 on 2026-11-29, deliberately: main sat at 24 MB and four
+# feature PRs at once (#368-#371: inntektsmelding, sammenstilling, client
+# systembruker, årsregnskap) each measured 25 MB. Growth is features again;
+# peak RSS, the resource that costs money, is still ~10 MB of 64. Splitting
+# the API into services was considered and declined: each would carry its
+# own tokio/axum/sqlx/rustls base, so total size and RAM would go up.
+# 28 is ~1.1x today's size, so a dependency jump still fails.
+API_BIN_BUDGET_MB=28
 CLI_BIN_BUDGET_MB=12
 # The hosted agent worker (docs/agent.md §8.3). It runs in the cluster as
 # its own CronJob, so it gets a budget like the other two — measured
