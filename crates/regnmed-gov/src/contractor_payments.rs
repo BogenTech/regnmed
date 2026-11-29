@@ -21,7 +21,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::SystemUserTokens;
 pub use crate::shareholder_return::Outcome;
 
 /// `digdir:dialogporten` to read the answer, `altinn:events.subscribe` as
@@ -87,7 +87,7 @@ impl ContractorPaymentsClient {
     /// same key must carry the same body to get the first answer back.
     pub async fn submit(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         income_year: i32,
         json: &str,
@@ -117,7 +117,7 @@ impl ContractorPaymentsClient {
     /// Skatteetaten's answer to the delivery, or `None` while there is none.
     pub async fn outcome(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         dialog_id: &str,
         forsendelse_id: &str,
@@ -208,7 +208,7 @@ mod tests {
         let key = Uuid::new_v4();
         let receipt = client
             .submit(
-                &TokenProvider::new(config),
+                &crate::maskinporten::TokenProvider::new(config).own(),
                 "311032240",
                 2026,
                 "{\"leveranse\":{}}",
@@ -235,7 +235,8 @@ mod tests {
     async fn a_refusal_carries_skatteetatens_own_words() {
         let (base, _) = mock(true).await;
         let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
-        let tokens = TokenProvider::new(config);
+        let provider = crate::maskinporten::TokenProvider::new(config);
+        let tokens = provider.own();
         let client = ContractorPaymentsClient::new(format!("{base}/v1"), "unused");
         client
             .submit(&tokens, "311032240", 2026, "{}", Uuid::new_v4())

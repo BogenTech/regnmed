@@ -13,6 +13,7 @@
   import Foresporsler from "./Foresporsler.svelte";
   import Klienter from "./Klienter.svelte";
   import Medlemmer from "./Medlemmer.svelte";
+  import AltinnKlienter from "./AltinnKlienter.svelte";
 
   let { firmId } = $props();
 
@@ -107,6 +108,7 @@
         invitasjoner={data.invitasjoner}
         onDone={load}
       />
+      {#if data.firm.kind === "regnskap"}<AltinnKlienter {firmId} />{/if}
       {#if data.innsyn}<PlattformInnsyn innsyn={data.innsyn} hvor="byrået" />{/if}
     {/if}
   {/if}

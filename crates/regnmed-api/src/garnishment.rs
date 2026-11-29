@@ -127,9 +127,15 @@ pub async fn fetch(
     };
     crate::terms::require_accepted(&state, company_id).await?;
     let by = person.display();
-    let summary = db::fetch(&state.pool, company_id, &rail, by)
-        .await
-        .map_err(bad)?;
+    let summary = db::fetch(
+        &state.pool,
+        company_id,
+        &rail,
+        by,
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+    )
+    .await
+    .map_err(bad)?;
     regnmed_db::schedule::ensure(
         &state.pool,
         company_id,

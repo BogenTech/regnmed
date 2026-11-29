@@ -9,6 +9,11 @@
     scripts/altinn-system.py change <orgnr>    # ask an EXISTING system user for the
                                                # rights added to SYSTEM since
     scripts/altinn-system.py change-status <id>  # a change request's status and confirmUrl
+    scripts/altinn-system.py request-agent <byrå-orgnr> [pakke]  # client system user for
+                                               # an accounting firm, ONE package
+    scripts/altinn-system.py agent-status <id>   # its status and confirmUrl
+    scripts/altinn-system.py agent-clients <byrå-orgnr>  # what authorizedparties lists
+                                               # for it (needs the scope below)
 
 A new resource in `rights` only reaches new system users. One that is
 already approved gets it through a change request (`change`), which the
@@ -38,6 +43,11 @@ REQUESTS = f"{AUTH}/systemuser/request/vendor"
 CHANGES = f"{AUTH}/systemuser/changerequest/vendor"
 VENDOR = "935115086"
 SYSTEM_ID = f"{VENDOR}_regnmed"
+# Must match AGENT_EXTERNAL_REF in crates/regnmed-gov/src/maskinporten.rs:
+# Altinn defaults externalRef to the org number, which the firm's OWN
+# standard system user already has.
+AGENT_EXTERNAL_REF = "regnmed-klient"
+CLIENTS_SCOPE = "altinn:accessmanagement/authorizedparties"
 
 
 def b64(b):
@@ -107,7 +117,7 @@ SYSTEM = {
 }
 
 
-def token(scope):
+def token(scope, systemuser=None):
     now = int(time.time())
     header = {"alg": "RS256", "typ": "JWT"}
     if env.get("MASKINPORTEN_KID"):
@@ -120,6 +130,13 @@ def token(scope):
         "exp": now + 60,
         "jti": str(uuid.uuid4()),
     }
+    if systemuser:
+        org, external_ref = systemuser
+        claims["authorization_details"] = [{
+            "type": "urn:altinn:systemuser",
+            "systemuser_org": {"authority": "iso6523-actorid-upis", "ID": f"0192:{org}"},
+            "externalRef": external_ref,
+        }]
     signing_input = (
         f"{b64(json.dumps(header, separators=(',', ':')).encode())}."
         f"{b64(json.dumps(claims, separators=(',', ':')).encode())}"
@@ -192,6 +209,36 @@ if __name__ == "__main__":
             {"correlation-id": str(uuid.uuid4()), "system-user-id": found["id"]})
         call("POST", f"{CHANGES}?{params}", {"requiredRights": SYSTEM["rights"]},
              scope="altinn:authentication/systemuser.request.write")
+    elif cmd == "request-agent" and len(sys.argv) in (3, 4):
+        # Regnskapsfører: ONE package, since packages on a client system user
+        # are AND (docs/gov.md). The firm approves at confirmUrl, then
+        # delegates its clients to the system user in Altinn.
+        package = sys.argv[3] if len(sys.argv) == 4 else "regnskapsforer-med-signeringsrettighet"
+        urns = [p["urn"] for p in SYSTEM["accessPackages"]]
+        urn = f"urn:altinn:accesspackage:{package}"
+        if urn not in urns:
+            sys.exit(f"{package} is not one of {urns}")
+        call("POST", f"{REQUESTS}/agent", {
+            "externalRef": AGENT_EXTERNAL_REF,
+            "systemId": SYSTEM_ID,
+            "partyOrgNo": sys.argv[2],
+            "accessPackages": [{"urn": urn}],
+        }, scope="altinn:authentication/systemuser.request.write")
+    elif cmd == "agent-status" and len(sys.argv) == 3:
+        call("GET", f"{REQUESTS}/agent/{sys.argv[2]}",
+             scope="altinn:authentication/systemuser.request.read")
+    elif cmd == "agent-clients" and len(sys.argv) == 3:
+        mp = token(CLIENTS_SCOPE, (sys.argv[2], AGENT_EXTERNAL_REF))
+        req = urllib.request.Request(f"{AUTH}/exchange/maskinporten",
+                                     headers={"Authorization": f"Bearer {mp}"})
+        with urllib.request.urlopen(req) as r:
+            altinn = r.read().decode().strip().strip('"')
+        req = urllib.request.Request(
+            f"{AUTH.split('/authentication')[0]}/accessmanagement/api/v1/enduser/authorizedparties"
+            "?includeAccessPackages=true",
+            headers={"Authorization": f"Bearer {altinn}", "Accept": "application/json"})
+        with urllib.request.urlopen(req) as r:
+            print(json.dumps(json.load(r), indent=2, ensure_ascii=False))
     elif cmd == "change-status" and len(sys.argv) == 3:
         call("GET", f"{CHANGES}/{sys.argv[2]}",
              scope="altinn:authentication/systemuser.request.read")

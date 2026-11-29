@@ -599,10 +599,19 @@ pub async fn submit_tax_return(
             idempotency_key: *key,
         })
         .collect();
+    let route = regnmed_db::altinn_agent::route(
+        &state.pool,
+        company_id,
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+        "shareholder_return",
+        s.id,
+    )
+    .await?;
+    let tokens = rail.tokens.via(&route);
     match rail
         .client
         .submit(
-            &rail.tokens,
+            &tokens,
             &orgnumber,
             s.income_year,
             Form {
@@ -626,7 +635,7 @@ pub async fn submit_tax_return(
             .await?;
             crate::payroll::ensure_event_subscription(
                 &state,
-                &rail.tokens,
+                &tokens,
                 &rail.events,
                 rail.events_endpoint.as_deref(),
                 company_id,
@@ -684,9 +693,18 @@ pub async fn tax_return_outcome(
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
+    let acting = regnmed_db::altinn_agent::Acting::Person(person.person_id);
+    let route = regnmed_db::altinn_agent::route(
+        &state.pool,
+        company_id,
+        acting,
+        "shareholder_return",
+        submission_id,
+    )
+    .await?;
     crate::payroll::ensure_event_subscription(
         &state,
-        &rail.tokens,
+        &rail.tokens.via(&route),
         &rail.events,
         rail.events_endpoint.as_deref(),
         company_id,
@@ -695,9 +713,16 @@ pub async fn tax_return_outcome(
         person.display(),
     )
     .await;
-    fetch_outcome(&state, &rail, company_id, submission_id, person.display())
-        .await
-        .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente svaret: {e:#}")))?;
+    fetch_outcome(
+        &state,
+        &rail,
+        company_id,
+        submission_id,
+        person.display(),
+        acting,
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente svaret: {e:#}")))?;
     let (s, status) = db::submission(&state.pool, company_id, submission_id).await?;
     Ok(Json(submission_json(&s, &status)))
 }
@@ -711,6 +736,7 @@ async fn fetch_outcome(
     company_id: Uuid,
     submission_id: Uuid,
     by: &str,
+    acting: regnmed_db::altinn_agent::Acting,
 ) -> anyhow::Result<()> {
     use regnmed_db::shareholder_return_submission as db;
     let (s, status) = db::submission(&state.pool, company_id, submission_id).await?;
@@ -726,9 +752,22 @@ async fn fetch_outcome(
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
+    let route = regnmed_db::altinn_agent::route(
+        &state.pool,
+        company_id,
+        acting,
+        "shareholder_return",
+        submission_id,
+    )
+    .await?;
     if let Some(o) = rail
         .client
-        .outcome(&rail.tokens, &orgnumber, dialog_id, forsendelse_id)
+        .outcome(
+            &rail.tokens.via(&route),
+            &orgnumber,
+            dialog_id,
+            forsendelse_id,
+        )
         .await?
     {
         db::record_outcome(&state.pool, s.id, serde_json::to_value(o)?, by).await?;
@@ -757,8 +796,15 @@ pub(crate) async fn outcome_event(state: &AppState, dialog_id: &str) {
         }
     };
     for (company_id, submission_id) in waiting {
-        if let Err(e) =
-            fetch_outcome(state, &rail, company_id, submission_id, "altinn-events").await
+        if let Err(e) = fetch_outcome(
+            state,
+            &rail,
+            company_id,
+            submission_id,
+            "altinn-events",
+            regnmed_db::altinn_agent::Acting::FollowUp,
+        )
+        .await
         {
             eprintln!("altinn events: answer for filing {submission_id}: {e:#}");
         }

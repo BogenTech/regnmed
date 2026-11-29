@@ -15,6 +15,13 @@
 //! innrapportering APIs (a-melding, skattekort, RF-1086) refuse anything
 //! else. One customer per token, so the cache is per customer.
 //!
+//! An accounting firm's **client system user** (klient-systembruker) is
+//! the same grant naming the FIRM, plus [`AGENT_EXTERNAL_REF`]. The token
+//! never names the client: the API learns it from the party in the call,
+//! and Altinn checks that the client delegated itself to the firm's
+//! system user. Which of the two a filing goes through is a [`Route`],
+//! decided by regnmed's own authorization (docs/gov.md).
+//!
 //! Environments: test `https://test.maskinporten.no`, production
 //! `https://maskinporten.no`. Client registration happens in Digdir's
 //! Samarbeidsportalen; see docs/gov.md for the operational steps.
@@ -66,14 +73,73 @@ impl MaskinportenConfig {
     }
 }
 
+/// The `externalRef` of every firm's client system user. Altinn defaults
+/// it to the org number, which a firm's OWN standard system user (the firm
+/// as a regnmed company) already uses, so the two would be ambiguous.
+pub const AGENT_EXTERNAL_REF: &str = "regnmed-klient";
+
+/// An answer that asking again will not change: Maskinporten refused the
+/// grant, or Altinn answered 401/403. Unlike a timeout or a 5xx, it is a
+/// statement about the access itself.
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Whether `e` is, or was caused by, a [`Refused`].
+pub fn is_refused(e: &anyhow::Error) -> bool {
+    e.chain().any(|cause| cause.is::<Refused>())
+}
+
+/// Whose system user a call for a customer goes through (docs/gov.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// The customer's own standard system user.
+    Own,
+    /// The client system user of the accounting firm with this org number.
+    Firm(String),
+}
+
+static OWN: Route = Route::Own;
+
+/// A [`TokenProvider`] bound to a [`Route`]: what every filing client
+/// takes, so no call site can skip choosing.
+pub struct SystemUserTokens<'a> {
+    provider: &'a TokenProvider,
+    route: &'a Route,
+}
+
+impl SystemUserTokens<'_> {
+    /// The token for a call whose party is `orgnumber`.
+    pub async fn token_for_systemuser(&self, orgnumber: &str) -> Result<String> {
+        match self.route {
+            Route::Own => self.provider.token_for_systemuser(orgnumber).await,
+            Route::Firm(firm) => self.provider.token_for_agent(firm).await,
+        }
+    }
+
+    pub fn route(&self) -> &Route {
+        self.route
+    }
+}
+
 /// Fetches and caches Maskinporten access tokens.
 pub struct TokenProvider {
     config: MaskinportenConfig,
     http: reqwest::Client,
-    /// Keyed by the system user's owner org number; `None` is our own
-    /// organisation's plain token.
-    cache: Mutex<HashMap<Option<String>, CachedToken>>,
+    /// Keyed by the system user's owner org number and externalRef; `None`
+    /// is our own organisation's plain token.
+    cache: Mutex<HashMap<Option<SystemUserKey>, CachedToken>>,
 }
+
+/// A system user's owner org number and externalRef.
+type SystemUserKey = (String, Option<&'static str>);
 
 struct CachedToken {
     access_token: String,
@@ -109,18 +175,41 @@ impl TokenProvider {
             regnmed_core::orgnumber::is_valid(orgnumber),
             "invalid org number for system user token: {orgnumber}"
         );
-        self.fetch(Some(orgnumber)).await
+        self.fetch(Some((orgnumber, None))).await
     }
 
-    async fn fetch(&self, systemuser_org: Option<&str>) -> Result<String> {
-        let key = systemuser_org.map(str::to_owned);
+    /// The client system user `firm_orgnumber` has approved for our system.
+    pub async fn token_for_agent(&self, firm_orgnumber: &str) -> Result<String> {
+        anyhow::ensure!(
+            regnmed_core::orgnumber::is_valid(firm_orgnumber),
+            "invalid org number for client system user token: {firm_orgnumber}"
+        );
+        self.fetch(Some((firm_orgnumber, Some(AGENT_EXTERNAL_REF))))
+            .await
+    }
+
+    pub fn via<'a>(&'a self, route: &'a Route) -> SystemUserTokens<'a> {
+        SystemUserTokens {
+            provider: self,
+            route,
+        }
+    }
+
+    /// The customer's own system user: background work for a company
+    /// with no firm in the picture, tests and the CLI.
+    pub fn own(&self) -> SystemUserTokens<'_> {
+        self.via(&OWN)
+    }
+
+    async fn fetch(&self, systemuser: Option<(&str, Option<&'static str>)>) -> Result<String> {
+        let key = systemuser.map(|(org, ext)| (org.to_owned(), ext));
         if let Some(cached) = self.cache.lock().unwrap().get(&key)
             && cached.valid_until > Instant::now()
         {
             return Ok(cached.access_token.clone());
         }
 
-        let assertion = self.grant_assertion(systemuser_org)?;
+        let assertion = self.grant_assertion(systemuser)?;
         let response = self
             .http
             .post(&self.config.token_endpoint)
@@ -135,7 +224,13 @@ impl TokenProvider {
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
-            anyhow::bail!("Maskinporten token request failed ({status}): {body}");
+            let message = format!("Maskinporten token request failed ({status}): {body}");
+            // A 4xx (MP-303 for a system user that no longer exists) will not
+            // change by asking again; a 5xx might.
+            if status.is_client_error() {
+                return Err(Refused(message).into());
+            }
+            anyhow::bail!(message);
         }
         let token: TokenResponse = response.json().await.context("parsing token response")?;
 
@@ -152,7 +247,7 @@ impl TokenProvider {
     }
 
     /// The signed JWT grant. Maskinporten requires exp − iat ≤ 120 s.
-    fn grant_assertion(&self, systemuser_org: Option<&str>) -> Result<String> {
+    fn grant_assertion(&self, systemuser: Option<(&str, Option<&str>)>) -> Result<String> {
         let mut header = Header::new(Algorithm::RS256);
         header.kid = self.config.kid.clone();
         let now = chrono::Utc::now().timestamp();
@@ -164,16 +259,20 @@ impl TokenProvider {
             "exp": now + 120,
             "jti": uuid::Uuid::new_v4().to_string(),
         });
-        if let Some(org) = systemuser_org {
-            // shortcut: no `externalRef`, so one system user per customer per
-            // system; add it if a customer ever needs several.
-            claims["authorization_details"] = serde_json::json!([{
+        if let Some((org, external_ref)) = systemuser {
+            // A standard system user keeps Altinn's default externalRef (the
+            // org number), so it is left out; a client system user names its own.
+            let mut details = serde_json::json!({
                 "type": "urn:altinn:systemuser",
                 "systemuser_org": {
                     "authority": "iso6523-actorid-upis",
                     "ID": format!("0192:{org}"),
                 },
-            }]);
+            });
+            if let Some(external_ref) = external_ref {
+                details["externalRef"] = external_ref.into();
+            }
+            claims["authorization_details"] = serde_json::json!([details]);
         }
         jsonwebtoken::encode(&header, &claims, &self.config.encoding_key)
             .context("signing Maskinporten grant")
@@ -262,7 +361,7 @@ pub(crate) mod tests {
     fn systemuser_grant_names_the_customer() {
         let (config, decoding) = test_config("http://unused.invalid/token");
         let provider = TokenProvider::new(config);
-        let assertion = provider.grant_assertion(Some("935115086")).unwrap();
+        let assertion = provider.grant_assertion(Some(("935115086", None))).unwrap();
 
         let mut validation = jsonwebtoken::Validation::new(Algorithm::RS256);
         validation.set_audience(&["https://test.maskinporten.no/"]);
@@ -276,6 +375,29 @@ pub(crate) mod tests {
             }])
         );
         assert_eq!(token.claims["scope"], "skatteetaten:mvameldingvalidering");
+    }
+
+    /// A firm's client system user: the FIRM in systemuser_org, never the
+    /// client, and our externalRef so it is not the firm's own system user.
+    #[test]
+    fn agent_grant_names_the_firm_and_its_external_ref() {
+        let (config, decoding) = test_config("http://unused.invalid/token");
+        let provider = TokenProvider::new(config);
+        let assertion = provider
+            .grant_assertion(Some(("935115086", Some(AGENT_EXTERNAL_REF))))
+            .unwrap();
+        let mut validation = jsonwebtoken::Validation::new(Algorithm::RS256);
+        validation.set_audience(&["https://test.maskinporten.no/"]);
+        let token =
+            jsonwebtoken::decode::<serde_json::Value>(&assertion, &decoding, &validation).unwrap();
+        assert_eq!(
+            token.claims["authorization_details"],
+            serde_json::json!([{
+                "type": "urn:altinn:systemuser",
+                "systemuser_org": {"authority": "iso6523-actorid-upis", "ID": "0192:935115086"},
+                "externalRef": "regnmed-klient",
+            }])
+        );
     }
 
     #[tokio::test]
@@ -347,6 +469,18 @@ pub(crate) mod tests {
             hits.load(Ordering::SeqCst),
             3,
             "another customer, another token"
+        );
+        // The firm's client system user is not its own system user.
+        provider.token_for_agent("974760673").await.unwrap();
+        provider
+            .via(&Route::Firm("974760673".into()))
+            .token_for_systemuser("935115086")
+            .await
+            .unwrap();
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            4,
+            "one agent token per firm, whatever the client"
         );
     }
 }

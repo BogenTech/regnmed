@@ -29,7 +29,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::SystemUserTokens;
 
 /// `altinn:events.subscribe` rides along so the same provider can create
 /// the answer subscription (`altinn_events`); without it Altinn says 403.
@@ -111,7 +111,7 @@ impl ShareholderReturnClient {
     /// while it has not been produced.
     pub async fn outcome(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         dialog_id: &str,
         forsendelse_id: &str,
@@ -130,7 +130,7 @@ impl ShareholderReturnClient {
     /// Files one oppgave: hovedskjema, every underskjema, bekreft.
     pub async fn submit(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         income_year: i32,
         main_form: Form<'_>,
@@ -347,7 +347,8 @@ mod tests {
     async fn files_main_form_every_sub_form_then_confirms() {
         let (base, seen) = mock(false).await;
         let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
-        let tokens = TokenProvider::new(config);
+        let provider = crate::maskinporten::TokenProvider::new(config);
+        let tokens = provider.own();
         let client = ShareholderReturnClient::new(format!("{base}/v1/"), "unused");
         let keys: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
         let form = |xml, i: usize| Form {
@@ -423,7 +424,7 @@ mod tests {
         };
         let err = client
             .submit(
-                &TokenProvider::new(config),
+                &crate::maskinporten::TokenProvider::new(config).own(),
                 "311032240",
                 2026,
                 f("<H/>"),

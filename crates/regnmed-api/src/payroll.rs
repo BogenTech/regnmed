@@ -714,10 +714,19 @@ async fn submit(
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
+    let route = regnmed_db::altinn_agent::route(
+        &state.pool,
+        company_id,
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+        "amelding",
+        s.id,
+    )
+    .await?;
+    let tokens = rail.tokens.via(&route);
     match rail
         .client
         .submit(
-            &rail.tokens,
+            &tokens,
             &orgnumber,
             &s.period,
             s.body.clone(),
@@ -736,7 +745,7 @@ async fn submit(
             .await?;
             ensure_event_subscription(
                 state,
-                &rail.tokens,
+                &tokens,
                 &rail.events,
                 rail.events_endpoint.as_deref(),
                 company_id,
@@ -772,6 +781,7 @@ async fn fetch_feedback(
     s: &regnmed_db::amelding_submission::Submission,
     status: &regnmed_db::amelding_submission::SubmissionStatus,
     by: &str,
+    acting: regnmed_db::altinn_agent::Acting,
 ) -> anyhow::Result<()> {
     let regnmed_db::amelding_submission::SubmissionStatus::Delivered {
         dialog_id,
@@ -788,9 +798,11 @@ async fn fetch_feedback(
         forsendelse_id: forsendelse_id.clone(),
         meldings_id: s.melding_id.clone(),
     };
+    let route =
+        regnmed_db::altinn_agent::route(&state.pool, company_id, acting, "amelding", s.id).await?;
     if let Some(feedback) = rail
         .client
-        .feedback(&rail.tokens, &orgnumber, &receipt)
+        .feedback(&rail.tokens.via(&route), &orgnumber, &receipt)
         .await?
     {
         regnmed_db::amelding_submission::record_feedback(&state.pool, s.id, feedback, by).await?;
@@ -806,7 +818,7 @@ async fn fetch_feedback(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn ensure_event_subscription(
     state: &AppState,
-    tokens: &regnmed_gov::maskinporten::TokenProvider,
+    tokens: &regnmed_gov::maskinporten::SystemUserTokens<'_>,
     events: &regnmed_gov::altinn_events::EventsClient,
     endpoint: Option<&str>,
     company_id: Uuid,
@@ -898,7 +910,16 @@ pub async fn altinn_event(
         let result = async {
             let (_, status) =
                 regnmed_db::amelding_submission::submission(&state.pool, company_id, s.id).await?;
-            fetch_feedback(&state, &rail, company_id, &s, &status, "altinn-events").await
+            fetch_feedback(
+                &state,
+                &rail,
+                company_id,
+                &s,
+                &status,
+                "altinn-events",
+                regnmed_db::altinn_agent::Acting::FollowUp,
+            )
+            .await
         }
         .await;
         if let Err(e) = result {
@@ -942,9 +963,17 @@ async fn feedback(
                 "innsending av a-melding er ikke satt opp på denne serveren (Maskinporten)".into(),
             ));
         };
-        fetch_feedback(state, &rail, company_id, &s, &status, person.display())
-            .await
-            .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente tilbakemeldingen: {e}")))?;
+        fetch_feedback(
+            state,
+            &rail,
+            company_id,
+            &s,
+            &status,
+            person.display(),
+            regnmed_db::altinn_agent::Acting::Person(person.person_id),
+        )
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente tilbakemeldingen: {e}")))?;
     }
     let (s, status) =
         regnmed_db::amelding_submission::submission(&state.pool, company_id, submission_id).await?;

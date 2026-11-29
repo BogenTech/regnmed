@@ -185,9 +185,16 @@ pub async fn submit(
     require(&state, person.person_id, company_id, Right::SubledgerWrite).await?;
     let rail = rail(&state)?;
     crate::terms::require_accepted(&state, company_id).await?;
-    let s = db::submit(&state.pool, company_id, &rail, q.year, person.display())
-        .await
-        .map_err(bad)?;
+    let s = db::submit(
+        &state.pool,
+        company_id,
+        &rail,
+        q.year,
+        person.display(),
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+    )
+    .await
+    .map_err(bad)?;
     Ok(Json(json!(s)))
 }
 
@@ -204,6 +211,7 @@ pub async fn outcome(
         &rail,
         submission_id,
         person.display(),
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
     .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente svaret: {e:#}")))?;

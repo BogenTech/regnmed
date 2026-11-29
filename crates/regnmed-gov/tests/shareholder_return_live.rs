@@ -173,7 +173,8 @@ async fn skatteetaten_takes_our_oppgave() {
 
     let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
     config.scopes = SCOPES.into();
-    let tokens = TokenProvider::new(config);
+    let provider = TokenProvider::new(config);
+    let tokens = provider.own();
     let client = ShareholderReturnClient::from_env();
     let k = Uuid::new_v4;
     let receipt = client
@@ -235,7 +236,8 @@ async fn altinn_subscribes_us_to_the_answers() {
     use regnmed_gov::altinn_events::{EventsClient, SHAREHOLDER_RETURN_RESOURCE};
     let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
     config.scopes = SCOPES.into();
-    let tokens = TokenProvider::new(config);
+    let provider = TokenProvider::new(config);
+    let tokens = provider.own();
     let events = EventsClient::from_env();
     let endpoint = "https://api.test.regnmed.no/webhooks/altinn";
     let created = events

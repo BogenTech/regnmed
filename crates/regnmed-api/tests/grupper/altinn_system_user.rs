@@ -142,6 +142,17 @@ fn rail(idp: &TestIdp, base: &str) -> Arc<regnmed_api::SystemUserRail> {
             },
         ),
         client: regnmed_gov::altinn_system_user::SystemUserClient::new(base, "935115086_regnmed"),
+        client_tokens: regnmed_gov::maskinporten::TokenProvider::new(
+            regnmed_gov::maskinporten::MaskinportenConfig {
+                token_endpoint: format!("{base}/token"),
+                audience: "https://test.maskinporten.no/".into(),
+                client_id: "regnmed-test".into(),
+                encoding_key: idp.encoding_key.clone(),
+                kid: None,
+                scopes: regnmed_gov::altinn_system_user::CLIENTS_SCOPE.into(),
+            },
+        ),
+        clients: regnmed_gov::altinn_system_user::ClientsLister::new(base),
     })
 }
 

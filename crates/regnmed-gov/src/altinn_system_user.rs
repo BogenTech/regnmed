@@ -3,15 +3,33 @@
 //! regnmed sends a request, and someone with authority at the customer
 //! approves it at the `confirmUrl`. Only then can Maskinporten issue a
 //! system user token for that company.
+//!
+//! An accounting firm approves a **client system user** the same way
+//! ([`SystemUserClient::create_agent`]), with ONE access package, and then
+//! delegates its clients to it in Altinn. [`SystemUserClient::delegated_clients`]
+//! asks Altinn which clients that is.
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::{AGENT_EXTERNAL_REF, TokenProvider};
 
 pub const SCOPES: &str =
     "altinn:authentication/systemuser.request.write altinn:authentication/systemuser.request.read";
+
+/// What listing a client system user's clients needs, on a token of its own
+/// so a missing grant cannot break the requests above.
+pub const CLIENTS_SCOPE: &str = "altinn:accessmanagement/authorizedparties";
+
+/// The packages a firm's client system user may ask for: the three the ER
+/// role «Regnskapsfører» carries. Packages on a client system user are AND,
+/// so a request asks for exactly one (docs/gov.md, regel 1).
+pub const AGENT_PACKAGES: [&str; 3] = [
+    "regnskapsforer-med-signeringsrettighet",
+    "regnskapsforer-uten-signeringsrettighet",
+    "regnskapsforer-lonn",
+];
 
 /// What a company reporting for itself grants regnmed.
 pub const RESOURCES: [&str; 3] = [
@@ -98,9 +116,23 @@ impl SystemUserClient {
         if let Some(url) = redirect_url {
             body["redirectUrl"] = url.into();
         }
+        self.post(tokens, self.url(""), body).await
+    }
+
+    /// AUTH-00004 and AUTH-00006 both say the system user exists. For a
+    /// client system user that is read from (system, org, externalRef), so it
+    /// is ours; should AUTH-00004 turn out to mean the firm's OWN standard
+    /// system user in TT02, the client listing is refused and the clients
+    /// stay empty (docs/gov.md, «Gjenstår»).
+    async fn post(
+        &self,
+        tokens: &TokenProvider,
+        url: String,
+        body: Value,
+    ) -> Result<CreateOutcome> {
         let response = self
             .http
-            .post(self.url(""))
+            .post(url)
             .bearer_auth(tokens.token().await?)
             .header("accept", "application/json")
             .json(&body)
@@ -113,10 +145,39 @@ impl SystemUserClient {
             return parse_request(&text).map(CreateOutcome::Requested);
         }
         let error: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if error["code"] == EXISTING_SYSTEM_USER || error["code"] == ALREADY_ACCEPTED {
+        if error["code"] == ALREADY_ACCEPTED || error["code"] == EXISTING_SYSTEM_USER {
             return Ok(CreateOutcome::AlreadyApproved);
         }
         bail!("Altinn refused the system user request: {status}: {text}");
+    }
+
+    /// Asks `firm_orgnumber` to approve a client system user with one of
+    /// [`AGENT_PACKAGES`].
+    pub async fn create_agent(
+        &self,
+        tokens: &TokenProvider,
+        firm_orgnumber: &str,
+        package: &str,
+        redirect_url: Option<&str>,
+    ) -> Result<CreateOutcome> {
+        anyhow::ensure!(
+            regnmed_core::orgnumber::is_valid(firm_orgnumber),
+            "invalid org number: {firm_orgnumber}"
+        );
+        anyhow::ensure!(
+            AGENT_PACKAGES.contains(&package),
+            "not a client package: {package}"
+        );
+        let mut body = json!({
+            "externalRef": AGENT_EXTERNAL_REF,
+            "systemId": self.system_id,
+            "partyOrgNo": firm_orgnumber,
+            "accessPackages": [{ "urn": format!("urn:altinn:accesspackage:{package}") }],
+        });
+        if let Some(url) = redirect_url {
+            body["redirectUrl"] = url.into();
+        }
+        self.post(tokens, self.url("/agent"), body).await
     }
 
     /// `None` when Altinn no longer has the request, as after a timeout.
@@ -125,9 +186,26 @@ impl SystemUserClient {
         tokens: &TokenProvider,
         id: &str,
     ) -> Result<Option<SystemUserRequest>> {
+        self.status_at(tokens, &format!("/{id}")).await
+    }
+
+    /// [`Self::status`] for a client system user request.
+    pub async fn agent_status(
+        &self,
+        tokens: &TokenProvider,
+        id: &str,
+    ) -> Result<Option<SystemUserRequest>> {
+        self.status_at(tokens, &format!("/agent/{id}")).await
+    }
+
+    async fn status_at(
+        &self,
+        tokens: &TokenProvider,
+        suffix: &str,
+    ) -> Result<Option<SystemUserRequest>> {
         let response = self
             .http
-            .get(self.url(&format!("/{id}")))
+            .get(self.url(suffix))
             .bearer_auth(tokens.token().await?)
             .header("accept", "application/json")
             .send()
@@ -161,6 +239,129 @@ impl SystemUserClient {
             return Ok(());
         }
         bail!("Altinn could not delete the request: {status}: {text}");
+    }
+}
+
+/// Lists the organisations a firm's client system user acts for.
+pub struct ClientsLister {
+    pub platform_url: String,
+    http: reqwest::Client,
+}
+
+impl ClientsLister {
+    pub fn new(platform_url: impl Into<String>) -> Self {
+        Self {
+            platform_url: platform_url.into().trim_end_matches('/').to_string(),
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(20))
+                .build()
+                .expect("a TLS backend"),
+        }
+    }
+
+    pub fn from_env() -> Self {
+        Self::new(
+            std::env::var("ALTINN_PLATFORM_URL")
+                .unwrap_or_else(|_| "https://platform.tt02.altinn.no".into()),
+        )
+    }
+
+    /// The org numbers delegated to `firm_orgnumber`'s client system user,
+    /// as Altinn sees them now. `tokens` must carry [`CLIENTS_SCOPE`].
+    pub async fn delegated_clients(
+        &self,
+        tokens: &TokenProvider,
+        firm_orgnumber: &str,
+    ) -> Result<Vec<String>> {
+        let maskinporten = tokens.token_for_agent(firm_orgnumber).await?;
+        let altinn =
+            crate::altinn_events::exchange(&self.http, &self.platform_url, &maskinporten).await?;
+        let mut url = format!(
+            "{}/accessmanagement/api/v1/enduser/authorizedparties?includeAccessPackages=true",
+            self.platform_url
+        );
+        let mut orgnumbers = Vec::new();
+        // Bounded, so a `next` that points back at itself cannot loop forever.
+        for _ in 0..100 {
+            let response = self
+                .http
+                .get(&url)
+                .bearer_auth(&altinn)
+                .header("accept", "application/json")
+                .send()
+                .await
+                .context("listing the client system user's parties")?;
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::UNAUTHORIZED
+                || status == reqwest::StatusCode::FORBIDDEN
+            {
+                return Err(crate::maskinporten::Refused(format!(
+                    "Altinn refused the authorized parties: {status}: {text}"
+                ))
+                .into());
+            }
+            if !status.is_success() {
+                bail!("Altinn could not list the authorized parties: {status}: {text}");
+            }
+            let body: Value = serde_json::from_str(&text).context("reading authorized parties")?;
+            collect_parties(&body, firm_orgnumber, &mut orgnumbers);
+            match body["links"]["next"]
+                .as_str()
+                .filter(|next| !next.is_empty())
+            {
+                None => {
+                    orgnumbers.sort();
+                    orgnumbers.dedup();
+                    return Ok(orgnumbers);
+                }
+                Some(next) => url = self.next_page(next)?,
+            }
+        }
+        bail!("Altinn's authorized parties did not end after 100 pages")
+    }
+
+    /// The token goes along, so the next page must be on Altinn's own host.
+    fn next_page(&self, next: &str) -> Result<String> {
+        if next.starts_with('/') && !next.starts_with("//") {
+            return Ok(format!("{}{next}", self.platform_url));
+        }
+        anyhow::ensure!(
+            next.starts_with(&format!("{}/", self.platform_url)),
+            "Altinn's next page is on another host: {next}"
+        );
+        Ok(next.to_string())
+    }
+}
+
+/// Every live organisation in an authorizedparties answer, subunits
+/// included, but never the firm itself. Altinn's own example nests `data`
+/// one array deeper than its prose, so any nesting is accepted.
+fn collect_parties(value: &Value, firm_orgnumber: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .for_each(|v| collect_parties(v, firm_orgnumber, out)),
+        Value::Object(map) => {
+            if let Some(data) = map.get("data") {
+                return collect_parties(data, firm_orgnumber, out);
+            }
+            let org = map.get("organizationNumber").and_then(Value::as_str);
+            // The firm and its own subunits are never its clients.
+            if org == Some(firm_orgnumber) {
+                return;
+            }
+            if map.get("isDeleted") != Some(&Value::Bool(true))
+                && let Some(org) = org
+                && regnmed_core::orgnumber::is_valid(org)
+            {
+                out.push(org.to_string());
+            }
+            if let Some(subunits) = map.get("subunits") {
+                collect_parties(subunits, firm_orgnumber, out);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -208,6 +409,42 @@ mod tests {
             "javascript:alert(1)",
         ] {
             assert!(!is_altinn_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_firm_and_deleted_parties_are_not_clients() {
+        let body = json!({"links": {"next": null}, "data": [[
+            {"organizationNumber": "935115086", "type": "Organization",
+             "subunits": [{"organizationNumber": "974760673"}]},
+            {"organizationNumber": "311032240", "isDeleted": false,
+             "subunits": [{"organizationNumber": "314752538"}]},
+            {"organizationNumber": "889640782", "isDeleted": true},
+            {"type": "Person", "name": "Kari"},
+        ]]});
+        let mut out = Vec::new();
+        collect_parties(&body, "935115086", &mut out);
+        assert_eq!(out, ["311032240", "314752538"]);
+    }
+
+    #[test]
+    fn the_next_page_stays_on_altinn() {
+        let lister = ClientsLister::new("https://platform.tt02.altinn.no");
+        assert_eq!(
+            lister.next_page("/accessmanagement/x?page=2").unwrap(),
+            "https://platform.tt02.altinn.no/accessmanagement/x?page=2"
+        );
+        assert!(
+            lister
+                .next_page("https://platform.tt02.altinn.no/accessmanagement/x?page=2")
+                .is_ok()
+        );
+        for foreign in [
+            "https://evil.example/x",
+            "//evil.example/x",
+            "https://platform.tt02.altinn.no.evil.example/x",
+        ] {
+            assert!(lister.next_page(foreign).is_err(), "{foreign}");
         }
     }
 

@@ -25,7 +25,8 @@ async fn cards_from_the_test_environment() {
     }
     let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
     config.scopes = SCOPES.into();
-    let tokens = TokenProvider::new(config);
+    let provider = TokenProvider::new(config);
+    let tokens = provider.own();
     let client = TaxCardClient::from_env();
 
     // From testpersoner_med_skattekort_EI_2026.xlsx: prosent lønn, tabell

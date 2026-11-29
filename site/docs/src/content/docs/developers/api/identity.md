@@ -52,6 +52,9 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | DELETE | `/firms/{firm_id}/access/{person_id}` | — |
 | PUT | `/firms/{firm_id}/access/{person_id}` | — |
 | POST | `/firms/{firm_id}/access/{person_id}/restore` | — |
+| GET | `/firms/{firm_id}/altinn/client-system-user` | — |
+| POST | `/firms/{firm_id}/altinn/client-system-user` | — |
+| POST | `/firms/{firm_id}/altinn/client-system-user/check` | — |
 | GET | `/firms/{firm_id}/clients` | — |
 | GET | `/firms/{firm_id}/contacts` | — |
 | PUT | `/firms/{firm_id}/engagements/{engagement_id}/contacts` | — |

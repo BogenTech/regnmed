@@ -147,6 +147,10 @@ pub struct IdportenRail {
 pub struct SystemUserRail {
     pub tokens: regnmed_gov::maskinporten::TokenProvider,
     pub client: regnmed_gov::altinn_system_user::SystemUserClient,
+    /// Carries `altinn_system_user::CLIENTS_SCOPE`, for asking Altinn which
+    /// clients a firm delegated to its client system user.
+    pub client_tokens: regnmed_gov::maskinporten::TokenProvider,
+    pub clients: regnmed_gov::altinn_system_user::ClientsLister,
 }
 
 pub struct TaxCardRail {
@@ -967,6 +971,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/altinn/system-user/check",
             axum::routing::post(altinn::check),
+        )
+        .route(
+            "/firms/{firm_id}/altinn/client-system-user",
+            get(altinn::firm_status).post(altinn::firm_request),
+        )
+        .route(
+            "/firms/{firm_id}/altinn/client-system-user/check",
+            axum::routing::post(altinn::firm_check),
         )
         .route(
             "/companies/{company_id}/tax-cards/{order_id}/answer",

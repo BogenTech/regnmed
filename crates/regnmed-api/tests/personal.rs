@@ -6,6 +6,8 @@
 
 mod common;
 
+#[path = "grupper/altinn_client_system_user.rs"]
+mod altinn_client_system_user;
 #[path = "grupper/altinn_system_user.rs"]
 mod altinn_system_user;
 #[path = "grupper/amelding.rs"]
