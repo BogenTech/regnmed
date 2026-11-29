@@ -140,20 +140,74 @@ pub async fn clients(pool: &PgPool, firm_id: Uuid) -> Result<Vec<String>> {
     .await?)
 }
 
+/// Who a call to Altinn is made for, which decides whether a firm's client
+/// system user may be used at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acting {
+    /// A person in a request: they must be an active member of the firm.
+    Person(Uuid),
+    /// regnmed following up something already filed, with nobody present:
+    /// Altinn's webhook. The engagement and delegation still decide.
+    FollowUp,
+    /// Work nobody at a firm chose to start, like the nightly trekkpålegg
+    /// fetch: only the company's own system user.
+    Unattended,
+}
+
 /// Which system user a call for `company_id` goes through.
 ///
 /// The company's own approved system user always wins: the company itself
 /// gave it. Otherwise a regnskapsfører firm's client system user, but only
 /// when ALL hold today — an active 'regnskap' engagement with the company,
 /// the firm's approval in Altinn, and the company among the clients Altinn
-/// listed at the last check. With `acting` set, the person must also be an
-/// active member of that firm: someone who comes through the company's own
-/// membership does not file in the firm's name. `None` (a webhook, a
-/// scheduled fetch) is regnmed acting on a filing someone already made.
+/// listed at the last check. For [`Acting::Person`] the person must also be
+/// an active member of that firm: someone who comes through the company's
+/// own membership does not file in the firm's name.
 ///
 /// Anything else is [`Route::Own`], which fails at Maskinporten exactly as
 /// it did before client system users existed.
-pub async fn route(pool: &PgPool, company_id: Uuid, acting: Option<Uuid>) -> Result<Route> {
+///
+/// Every answer is logged in `altinn_call_route` against `subject` and
+/// `subject_id` (the filing or fetch it is for), before the call is made.
+pub async fn route(
+    pool: &PgPool,
+    company_id: Uuid,
+    acting: Acting,
+    subject: &str,
+    subject_id: Uuid,
+) -> Result<Route> {
+    let route = choose(pool, company_id, acting).await?;
+    let (kind, person) = match acting {
+        Acting::Person(id) => ("person", Some(id)),
+        Acting::FollowUp => ("follow_up", None),
+        Acting::Unattended => ("unattended", None),
+    };
+    let firm = match &route {
+        Route::Firm(orgnr) => Some(orgnr.as_str()),
+        Route::Own => None,
+    };
+    sqlx::query(
+        "insert into altinn_call_route
+             (company_id, subject, subject_id, firm_orgnr, acting, person_id)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(company_id)
+    .bind(subject)
+    .bind(subject_id)
+    .bind(firm)
+    .bind(kind)
+    .bind(person)
+    .execute(pool)
+    .await?;
+    Ok(route)
+}
+
+async fn choose(pool: &PgPool, company_id: Uuid, acting: Acting) -> Result<Route> {
+    let person = match acting {
+        Acting::Person(id) => Some(id),
+        Acting::FollowUp => None,
+        Acting::Unattended => return Ok(Route::Own),
+    };
     let row = sqlx::query(
         "select
            exists (select 1 from altinn_system_user
@@ -174,7 +228,7 @@ pub async fn route(pool: &PgPool, company_id: Uuid, acting: Option<Uuid>) -> Res
             limit 1) as firm",
     )
     .bind(company_id)
-    .bind(acting)
+    .bind(person)
     .bind(ACCEPTED)
     .fetch_one(pool)
     .await?;

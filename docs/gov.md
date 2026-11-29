@@ -809,10 +809,12 @@ via `confirmUrl`, akkurat som for egen virksomhet. Bare lenker til
 `altinn.no` vises. En godkjent klient-systembruker kan **ikke endres**
 (Altinn krever sletting og ny forespørsel), så regnmed nekter en ny
 forespørsel mens den gamle er godkjent og sier det. Svarer Altinn
-`AUTH-00006` (systembrukeren med vår `externalRef` er alt godkjent),
-regnes byrået som tilkoblet, men pakken vises ikke — regnmed vet ikke
-hvilken Altinn har. `AUTH-00004` regnes IKKE som godkjent for en
-klient-systembruker: den kan være byråets egen standard systembruker.
+`AUTH-00006` eller `AUTH-00004` (systembrukeren finnes alt), regnes
+byrået som tilkoblet, men pakken vises ikke — regnmed vet ikke hvilken
+Altinn har. Altinn nøkler systembrukere på (system, orgnr,
+`externalRef`), så `AUTH-00004` er trolig vår; skulle det i TT02 vise
+seg å være byråets EGEN standard systembruker, nekter Maskinporten
+klientlisten og ingen klient regnes som delegert — feil lukket.
 
 **`externalRef` må være satt.** Altinn setter den ellers til orgnr — som
 byråets EGEN standard systembruker alt har, hvis byrået også fører sitt
@@ -842,10 +844,13 @@ systembrukertoken for BYRÅET (`systemuser_org` = byråets orgnr +
 `GET /accessmanagement/api/v1/enduser/authorizedparties`. Svaret
 erstatter `altinn_agent_client` i sin helhet (migrasjon 0114) — en klient
 byrået fjernet i Altinn forsvinner også her. Byrået selv, dets egne
-underenheter og slettede enheter regnes aldri som klienter. **Feiler
-listen, tømmes den** (feil lukket), og kortet sier fra: en slettet
-systembruker viser seg nettopp slik, også når regnmed ikke har noen
-forespørsel å sjekke på nytt. Kortet viser hver klient med to
+underenheter og slettede enheter regnes aldri som klienter. Svaret følges side for side
+(`links.next`, bare på Altinns egen vert, siden tokenet sendes med).
+**Nekter Maskinporten eller Altinn** (4xx fra Maskinporten, f.eks.
+MP-303; 401/403 fra Altinn), **tømmes listen** (feil lukket), og kortet
+sier fra: en slettet systembruker viser seg nettopp slik, også når
+regnmed ikke har noen forespørsel å sjekke på nytt. En timeout eller en
+5xx er ikke et svar om tilgangen, og den forrige listen står. Kortet viser hver klient med to
 avhukinger: **oppdrag i regnmed** og **delegert i Altinn**, så byrået ser
 hvem som mangler hva. Navn vises bare for selskaper byrået har oppdrag
 for.
@@ -871,16 +876,36 @@ så ingen kall kan hoppe over valget. Regelen:
    og selskapets orgnr var blant klientene Altinn listet ved siste
    sjekk. Når en person handler, må vedkommende i tillegg være aktivt
    medlem av DET byrået: en som kommer inn som selskapets egen ansatt,
-   leverer ikke i byråets navn.
+   leverer ikke i byråets navn — heller ikke når vedkommende henter
+   svaret på en innsending.
 3. Ellers selskapets egen (`Route::Own`), som feiler hos Maskinporten
    (MP-303) nøyaktig som før klient-systembrukere fantes.
 
 Tokenet nevner aldri klienten: `authorization_details` har byråets orgnr
 og `externalRef`, og API-et lærer klienten av orgnr i kallet. Altinns PDP
 sjekker delegeringen på nytt ved hvert kall — regnmeds liste er et
-filter, ikke autoriteten. Kall uten person (Altinn-webhooken, den daglige
-trekkpåleggshentingen, svarhentingen) følger opp en innsending noen alt
-har gjort, og bruker regel 1–3 uten medlemskravet.
+filter, ikke autoriteten.
+
+Hvem kallet gjøres for, er en egen type (`altinn_agent::Acting`), så
+hvert kallsted må si det:
+
+- `Person` — en forespørsel med en innlogget person: regel 1–3 med
+  medlemskravet. Alle portalknapper, også «hent svar».
+- `FollowUp` — Altinn-webhooken som henter svaret på noe som alt er
+  levert: regel 1–3 uten medlemskravet, siden ingen person er til stede.
+- `Unattended` — arbeid ingen i et byrå valgte å starte: **den daglige
+  trekkpåleggshentingen bruker bare selskapets egen systembruker**. Den
+  er en ny, gjentatt lesing av ansattes gjeld, ikke en oppfølging, og
+  tidsplanen gjelder uansett bare når selskapet selv har godkjent regnmed
+  (docs/trekkpalegg.md). Et byrå henter trekkpålegg for en klient med
+  knappen.
+
+**Hvert valg logges** i `altinn_call_route` (migrasjon 0114,
+innsettings-bar) før kallet: hva kallet gjaldt (`amelding`,
+`shareholder_return`, `contractor_report`, `tax_card`,
+`garnishment_fetch` + id), byråets orgnr eller null for selskapets egen,
+og hvem (`person`/`follow_up`/`unattended` + person). Innsendingsradene
+selv kan ikke si om en levering gikk gjennom et byrå; denne kan.
 
 **5. Tilbakekalling.** Tre veier, og alle fjerner klienten fra regel 2:
 
@@ -919,9 +944,17 @@ klient uten oppdrag.
    klient-systembruker vises i `authorizedparties` (Altinns side sier
    endepunktet brukes til å finne klientenes `partyUuid`, men ikke
    uttrykkelig), at `DELETE …/request/vendor/{id}` også sletter en avvist
-   klient-forespørsel, og at Altinn Events godtar et abonnement på
-   klientens dialoger med byråets token.
-5. Kundevilkårene (docs/kundevilkar.md) gjelder i dag per selskap.
+   klient-forespørsel, at Altinn Events godtar et abonnement på
+   klientens dialoger med byråets token, og hva `AUTH-00004` betyr for en
+   klient-forespørsel (se under).
+5. **Utsatt:** rutevalget logges, men brukes ikke ennå. Oppfølginger
+   (svarhenting, webhooken) velger på nytt i stedet for å bruke ruten
+   innsendingen gikk gjennom, og Altinn Events-abonnementet er per
+   selskap og ressurs uansett hvilken systembruker som opprettet det —
+   det abonneres ikke på nytt når ruten skifter. Avsluttes oppdraget
+   mellom innsending og svar, må selskapet selv (eller et nytt byrå)
+   hente svaret.
+6. Kundevilkårene (docs/kundevilkar.md) gjelder i dag per selskap.
    Klientens egne vilkår kreves fortsatt før hver innsending; om byrået
    også skal godta vilkår før det kobler til, er en avgjørelse som ikke
    er tatt.

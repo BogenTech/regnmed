@@ -476,9 +476,15 @@ async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Valu
                 .garnishment
                 .as_deref()
                 .context("henting av trekkpålegg er ikke satt opp på denne arbeideren")?;
-            let summary =
-                crate::garnishment::fetch(pool, job.company_id, rail, &job.created_by, None)
-                    .await?;
+            let summary = crate::garnishment::fetch(
+                pool,
+                job.company_id,
+                rail,
+                &job.created_by,
+                // Its schedule applies only with the company's own system user.
+                crate::altinn_agent::Acting::Unattended,
+            )
+            .await?;
             Ok(serde_json::to_value(summary)?)
         }
         None => bail!("unknown job kind {}", job.kind),

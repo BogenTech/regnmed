@@ -135,8 +135,14 @@ pub async fn order(
     // request, also one Skatteetaten refuses or that is lost on the way.
     regnmed_db::tax_card::record_request(&state.pool, order_id, company_id, q.year, nins.len(), by)
         .await?;
-    let route =
-        regnmed_db::altinn_agent::route(&state.pool, company_id, Some(person.person_id)).await?;
+    let route = regnmed_db::altinn_agent::route(
+        &state.pool,
+        company_id,
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+        "tax_card",
+        order_id,
+    )
+    .await?;
     let order = match rail
         .client
         .order(
@@ -175,7 +181,17 @@ pub async fn order(
     // it unanswered is what stops a second order being placed.
     for _ in 0..5 {
         tokio::time::sleep(Duration::from_secs(2)).await;
-        match fetch_answer(&state, &rail, company_id, order_id, &order.reference, by).await {
+        match fetch_answer(
+            &state,
+            &rail,
+            company_id,
+            order_id,
+            &order.reference,
+            by,
+            regnmed_db::altinn_agent::Acting::Person(person.person_id),
+        )
+        .await
+        {
             Ok(Poll::Answered) => break,
             Ok(Poll::NotReady) => {}
             // A rejection is an answer, not a hiccup: say so now.
@@ -225,6 +241,7 @@ pub async fn answer(
             order_id,
             &reference,
             person.display(),
+            regnmed_db::altinn_agent::Acting::Person(person.person_id),
         )
         .await?
         {
@@ -252,11 +269,14 @@ async fn fetch_answer(
     order_id: Uuid,
     reference: &str,
     by: &str,
+    acting: regnmed_db::altinn_agent::Acting,
 ) -> Result<Poll, ApiError> {
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
-    let route = regnmed_db::altinn_agent::route(&state.pool, company_id, None).await?;
+    let route =
+        regnmed_db::altinn_agent::route(&state.pool, company_id, acting, "tax_card", order_id)
+            .await?;
     let Some(answer) = rail
         .client
         .answer(&rail.tokens.via(&route), &orgnumber, reference)

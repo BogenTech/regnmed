@@ -28,5 +28,31 @@ create table altinn_agent_client (
     primary key (firm_id, orgnumber)
 );
 
+-- Which system user each call to Altinn went through, and for whom: the
+-- filing records themselves cannot say whether it was the company's own or
+-- an accounting firm's. One row per resolution, written before the call.
+create table altinn_call_route (
+    id          uuid primary key default gen_random_uuid(),
+    company_id  uuid not null references company (id),
+    -- What the call was for, and that record's id: 'amelding',
+    -- 'shareholder_return', 'contractor_report', 'tax_card', 'garnishment_fetch'.
+    subject     text not null check (subject <> ''),
+    subject_id  uuid not null,
+    -- The firm whose client system user was used; null = the company's own.
+    firm_orgnr  text check (firm_orgnr ~ '^[0-9]{9}$'),
+    acting      text not null check (acting in ('person', 'follow_up', 'unattended')),
+    person_id   uuid references person (id),
+    created_at  timestamptz not null default now(),
+    check ((acting = 'person') = (person_id is not null))
+);
+create index altinn_call_route_subject_idx on altinn_call_route (subject, subject_id);
+create trigger altinn_call_route_append_only
+    before update or delete on altinn_call_route
+    for each row execute function forbid_ledger_mutation();
+create trigger altinn_call_route_no_truncate
+    before truncate on altinn_call_route
+    for each statement execute function forbid_ledger_mutation();
+
 grant select, insert, update on altinn_agent_system_user to regnmed_app;
+grant select, insert on altinn_call_route to regnmed_app;
 grant select, insert, delete on altinn_agent_client to regnmed_app;

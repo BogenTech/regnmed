@@ -191,7 +191,7 @@ pub async fn submit(
         &rail,
         q.year,
         person.display(),
-        Some(person.person_id),
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
     .map_err(bad)?;
@@ -211,6 +211,7 @@ pub async fn outcome(
         &rail,
         submission_id,
         person.display(),
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
     .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente svaret: {e:#}")))?;

@@ -78,6 +78,25 @@ impl MaskinportenConfig {
 /// as a regnmed company) already uses, so the two would be ambiguous.
 pub const AGENT_EXTERNAL_REF: &str = "regnmed-klient";
 
+/// An answer that asking again will not change: Maskinporten refused the
+/// grant, or Altinn answered 401/403. Unlike a timeout or a 5xx, it is a
+/// statement about the access itself.
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Whether `e` is, or was caused by, a [`Refused`].
+pub fn is_refused(e: &anyhow::Error) -> bool {
+    e.chain().any(|cause| cause.is::<Refused>())
+}
+
 /// Whose system user a call for a customer goes through (docs/gov.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -205,7 +224,13 @@ impl TokenProvider {
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
-            anyhow::bail!("Maskinporten token request failed ({status}): {body}");
+            let message = format!("Maskinporten token request failed ({status}): {body}");
+            // A 4xx (MP-303 for a system user that no longer exists) will not
+            // change by asking again; a 5xx might.
+            if status.is_client_error() {
+                return Err(Refused(message).into());
+            }
+            anyhow::bail!(message);
         }
         let token: TokenResponse = response.json().await.context("parsing token response")?;
 

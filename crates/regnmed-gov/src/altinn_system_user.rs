@@ -116,18 +116,19 @@ impl SystemUserClient {
         if let Some(url) = redirect_url {
             body["redirectUrl"] = url.into();
         }
-        self.post(tokens, self.url(""), body, false).await
+        self.post(tokens, self.url(""), body).await
     }
 
-    /// `agent`: AUTH-00004 (a system user for this system at this org) may be
-    /// the firm's OWN standard system user, so only AUTH-00006 (this
-    /// externalRef, accepted) says the client system user exists.
+    /// AUTH-00004 and AUTH-00006 both say the system user exists. For a
+    /// client system user that is read from (system, org, externalRef), so it
+    /// is ours; should AUTH-00004 turn out to mean the firm's OWN standard
+    /// system user in TT02, the client listing is refused and the clients
+    /// stay empty (docs/gov.md, «Gjenstår»).
     async fn post(
         &self,
         tokens: &TokenProvider,
         url: String,
         body: Value,
-        agent: bool,
     ) -> Result<CreateOutcome> {
         let response = self
             .http
@@ -144,7 +145,7 @@ impl SystemUserClient {
             return parse_request(&text).map(CreateOutcome::Requested);
         }
         let error: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if error["code"] == ALREADY_ACCEPTED || (!agent && error["code"] == EXISTING_SYSTEM_USER) {
+        if error["code"] == ALREADY_ACCEPTED || error["code"] == EXISTING_SYSTEM_USER {
             return Ok(CreateOutcome::AlreadyApproved);
         }
         bail!("Altinn refused the system user request: {status}: {text}");
@@ -176,7 +177,7 @@ impl SystemUserClient {
         if let Some(url) = redirect_url {
             body["redirectUrl"] = url.into();
         }
-        self.post(tokens, self.url("/agent"), body, true).await
+        self.post(tokens, self.url("/agent"), body).await
     }
 
     /// `None` when Altinn no longer has the request, as after a timeout.
@@ -275,28 +276,61 @@ impl ClientsLister {
         let maskinporten = tokens.token_for_agent(firm_orgnumber).await?;
         let altinn =
             crate::altinn_events::exchange(&self.http, &self.platform_url, &maskinporten).await?;
-        let response = self
-            .http
-            .get(format!(
-                "{}/accessmanagement/api/v1/enduser/authorizedparties?includeAccessPackages=true",
-                self.platform_url
-            ))
-            .bearer_auth(altinn)
-            .header("accept", "application/json")
-            .send()
-            .await
-            .context("listing the client system user's parties")?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            bail!("Altinn could not list the authorized parties: {status}: {text}");
-        }
-        let body: Value = serde_json::from_str(&text).context("reading authorized parties")?;
+        let mut url = format!(
+            "{}/accessmanagement/api/v1/enduser/authorizedparties?includeAccessPackages=true",
+            self.platform_url
+        );
         let mut orgnumbers = Vec::new();
-        collect_parties(&body, firm_orgnumber, &mut orgnumbers);
-        orgnumbers.sort();
-        orgnumbers.dedup();
-        Ok(orgnumbers)
+        // Bounded, so a `next` that points back at itself cannot loop forever.
+        for _ in 0..100 {
+            let response = self
+                .http
+                .get(&url)
+                .bearer_auth(&altinn)
+                .header("accept", "application/json")
+                .send()
+                .await
+                .context("listing the client system user's parties")?;
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::UNAUTHORIZED
+                || status == reqwest::StatusCode::FORBIDDEN
+            {
+                return Err(crate::maskinporten::Refused(format!(
+                    "Altinn refused the authorized parties: {status}: {text}"
+                ))
+                .into());
+            }
+            if !status.is_success() {
+                bail!("Altinn could not list the authorized parties: {status}: {text}");
+            }
+            let body: Value = serde_json::from_str(&text).context("reading authorized parties")?;
+            collect_parties(&body, firm_orgnumber, &mut orgnumbers);
+            match body["links"]["next"]
+                .as_str()
+                .filter(|next| !next.is_empty())
+            {
+                None => {
+                    orgnumbers.sort();
+                    orgnumbers.dedup();
+                    return Ok(orgnumbers);
+                }
+                Some(next) => url = self.next_page(next)?,
+            }
+        }
+        bail!("Altinn's authorized parties did not end after 100 pages")
+    }
+
+    /// The token goes along, so the next page must be on Altinn's own host.
+    fn next_page(&self, next: &str) -> Result<String> {
+        if next.starts_with('/') && !next.starts_with("//") {
+            return Ok(format!("{}{next}", self.platform_url));
+        }
+        anyhow::ensure!(
+            next.starts_with(&format!("{}/", self.platform_url)),
+            "Altinn's next page is on another host: {next}"
+        );
+        Ok(next.to_string())
     }
 }
 
@@ -391,6 +425,27 @@ mod tests {
         let mut out = Vec::new();
         collect_parties(&body, "935115086", &mut out);
         assert_eq!(out, ["311032240", "314752538"]);
+    }
+
+    #[test]
+    fn the_next_page_stays_on_altinn() {
+        let lister = ClientsLister::new("https://platform.tt02.altinn.no");
+        assert_eq!(
+            lister.next_page("/accessmanagement/x?page=2").unwrap(),
+            "https://platform.tt02.altinn.no/accessmanagement/x?page=2"
+        );
+        assert!(
+            lister
+                .next_page("https://platform.tt02.altinn.no/accessmanagement/x?page=2")
+                .is_ok()
+        );
+        for foreign in [
+            "https://evil.example/x",
+            "//evil.example/x",
+            "https://platform.tt02.altinn.no.evil.example/x",
+        ] {
+            assert!(lister.next_page(foreign).is_err(), "{foreign}");
+        }
     }
 
     #[test]

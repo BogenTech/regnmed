@@ -249,9 +249,10 @@ async fn require_agent_firm(
 /// here as a status that is not `Accepted` or a client that is gone, and
 /// either takes the client out of `altinn_agent::route` at once.
 ///
-/// A client listing that fails clears the clients (fail closed): a deleted
-/// system user, or an approval regnmed has no request to recheck, shows up
-/// as exactly that failure. Answers whether the listing failed.
+/// A client listing Maskinporten or Altinn REFUSES clears the clients (fail
+/// closed): a deleted system user, or an approval regnmed has no request to
+/// recheck, shows up as exactly that. A timeout or a 5xx keeps the last
+/// list. Answers whether the listing failed.
 async fn refresh_agent(
     state: &AppState,
     rail: &SystemUserRail,
@@ -291,11 +292,18 @@ async fn refresh_agent(
             .clients
             .delegated_clients(&rail.client_tokens, firm_orgnumber)
             .await;
-        let clients = listed.as_ref().cloned().unwrap_or_default();
-        altinn_agent::replace_clients(&state.pool, firm_id, &clients).await?;
-        if let Err(e) = listed {
-            eprintln!("altinn client list for firm {firm_id}: {e:#}");
-            return Ok(true);
+        match listed {
+            Ok(clients) => altinn_agent::replace_clients(&state.pool, firm_id, &clients).await?,
+            Err(e) => {
+                eprintln!("altinn client list for firm {firm_id}: {e:#}");
+                // A refusal is about the access itself: no client is filed
+                // for until a listing succeeds. A timeout or a 5xx is not,
+                // and keeps the last answer.
+                if regnmed_gov::maskinporten::is_refused(&e) {
+                    altinn_agent::replace_clients(&state.pool, firm_id, &[]).await?;
+                }
+                return Ok(true);
+            }
         }
     }
     Ok(false)

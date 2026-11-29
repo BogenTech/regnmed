@@ -701,7 +701,7 @@ pub async fn fetch(
     company_id: Uuid,
     rail: &Rail,
     by: &str,
-    acting: Option<Uuid>,
+    acting: crate::altinn_agent::Acting,
 ) -> Result<FetchSummary> {
     // Here and not only in the portal handler: the daily job calls this too,
     // and a newer terms version the company has not accepted stops it.
@@ -716,7 +716,8 @@ pub async fn fetch(
         .fetch_one(pool)
         .await?;
     let fetch_id = record_fetch(pool, company_id, by).await?;
-    let route = crate::altinn_agent::route(pool, company_id, acting).await?;
+    let route =
+        crate::altinn_agent::route(pool, company_id, acting, "garnishment_fetch", fetch_id).await?;
     match rail.client.list(&rail.tokens.via(&route), &orgnumber).await {
         Ok(answer) => store_list(pool, company_id, fetch_id, &answer).await,
         Err(e) => {

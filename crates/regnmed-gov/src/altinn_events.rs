@@ -180,6 +180,12 @@ pub(crate) async fn exchange(
         .context("exchanging the Maskinporten token for an Altinn token")?;
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        return Err(crate::maskinporten::Refused(format!(
+            "Altinn token exchange returned {status}: {body}"
+        ))
+        .into());
+    }
     if !status.is_success() {
         bail!("Altinn token exchange returned {status}: {body}");
     }
