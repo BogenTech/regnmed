@@ -5,7 +5,7 @@ kjøpt av tjenester fra selvstendig næringsdrivende **uten fast
 forretningssted**. Ett beløp per mottaker per inntektsår, levert innen
 **15. februar** året etter. Den første som betyr noe for kundene er
 15. februar 2027, for inntektsåret 2026. Issue #363; kopien til mottakeren
-er #364.
+er #364 (se [Kopien til mottakeren](#kopien-til-mottakeren)).
 
 ## Regelverket
 
@@ -37,7 +37,8 @@ skatteetaten.no, lest 2026-11-28).
   beløp 0.
 - **Kopi til mottakeren.** Mottakeren skal ha en kopi innen 15. februar
   som sier at opplysningene også er sendt Skatteetaten (§ 7-14 (3),
-  § 7-13-1). Ikke bygget ennå: #364.
+  § 7-13-1). Ingen form er foreskrevet. Se
+  [Kopien til mottakeren](#kopien-til-mottakeren).
 - **Nulloppgave.** Ingen plikt funnet. API-et tar `ingenoppgaver`, men
   regnmed sender aldri en.
 
@@ -126,8 +127,9 @@ Tre utfall per leverandør med fakturaer i året:
 - En levering Skatteetaten avviser, regnes som ikke levert: den kan
   sendes igjen uendret, og den teller ikke når en korrigering avgjør hva
   som skal trekkes tilbake.
-- En fil kunden har lastet ned og levert selv, vet regnmed ikke om. En
-  korrigering trekker bare tilbake det **regnmed** har levert.
+- En fil kunden har lastet ned, lagres (se under), men regnmed vet ikke
+  om den ble levert. En korrigering trekker derfor bare tilbake det
+  **regnmed** har levert.
 
 ## Filen
 
@@ -147,7 +149,12 @@ mottaker, manglende inntektsår.
 
 **Last ned** (`GET …/reports/selvstendig?year=&format=fil`, i portalen
 under Leverandører → Betalinger til selvstendig næringsdrivende) gir
-filen, slik at kunden kan levere uten noen tilgang fra oss.
+filen, slik at kunden kan levere uten noen tilgang fra oss. Filen lagres
+som en innsending med hendelsen `downloaded` (migrasjon 0113) og står i
+listen som «Lastet ned for innsending for hånd», slik at kopiene til
+mottakerne lages av nøyaktig de bytene som ble gitt ut. En nedlasting er
+ikke et kall til myndighetene og står ikke i registeret over dem, og den
+hindrer ikke at samme oppgave sendes inn etterpå.
 
 ## Innsending
 
@@ -181,12 +188,73 @@ Samme skinne som a-meldingen og RF-1086:
 - **Registeret.** Hver innsending står i registeret over kall til
   myndighetene (`terms::authority_calls`, skjema `betalinger-selvstendig`).
 
+## Kopien til mottakeren
+
+Skatteforvaltningsloven § 7-14 (3): mottakeren skal ha en kopi av det som
+er rapportert om dem, med opplysning om at det samme er sendt
+Skatteetaten, innen 15. februar (§ 7-13-1). Issue #364.
+
+**Hva kopien er.** En PDF per mottaker (årsoppgave), laget med samme
+håndrullede, deterministiske PDF-skriver som lønnsslippen
+(`regnmed-core::contractor_payments::render_copy`): oppdragsgiver (navn,
+adresse, organisasjonsnummeret som står i oppgaven), mottaker (navn og
+identifikatoren som ble rapportert), inntektsåret, det rapporterte
+beløpet i hele kroner og setningen om at det samme er sendt Skatteetaten.
+Som lønnsslippen lagres den ikke: innsendingen den lages av er
+uforanderlig, så samme innsending gir samme kopi for alltid.
+
+**Beløpet leses fra den lagrede innsendingen, aldri fra reskontroen.**
+Kopien lages av én bestemt innsending (`…/submissions/{sid}/copies`), og
+beløpet er `betaltBeloep` i det lagrede dokumentet. Er bilagene endret
+etterpå, står kopien fortsatt på det som ble rapportert (testfestet:
+`each_recipient_gets_a_copy_of_what_was_reported_about_them`, sett feile
+med en kopi som regnet oppgaven på nytt). Kopier lages bare av en
+innsending som er **levert** (og ikke avvist) eller **lastet ned**; en
+innsending uten kvittering eller en avvist levering gir ingen kopi.
+
+**Fødselsnummeret** står bare i den personens egen kopi, der det er det
+mottakeren skal kontrollere. Listen over kopier viser fødselsdatoen,
+e-posten bærer bare PDF-en (ikke nummeret i emne eller tekst), og ingen
+andres kopi har det.
+
+**Trukket tilbake (0 kr).** En mottaker som en korrigering sender med
+0 kr, får også en kopi, med beløpet 0 kr og en setning om at det trekker
+tilbake en tidligere rapportert oppgave. Valgt fordi den som har fått en
+kopi med et beløp, ellers ville stått igjen med en kopi som ikke lenger
+gjelder. Den er ikke påtvunget: kunden velger selv om den sendes.
+
+**Hvem kopien gjelder.** En post i oppgaven knyttes til leverandøren med
+samme organisasjonsnummer, eller (fødselsnummer) til leverandøren
+vurderingen med det nummeret står på. Det gir e-postadressen. Kopien
+adresseres med postens nummer i dokumentet (`{nr}`, fra 0), som aldri
+flytter seg fordi dokumentet er uforanderlig.
+
+**Utsendelse** er en uttrykkelig handling, én kopi om gangen, aldri
+automatisk: `POST …/copies/{nr}/send` legger e-posten på den felles
+e-postskinnen (`regnid.mail.send`, som faktura og purring) til
+leverandørens lagrede adresse, med svar-til selskapets egen adresse, og
+logger den i `utsendelse` mot innsendingen og postens nummer (migrasjon
+0113). Uten adresse nektes det med beskjed om å legge den inn eller laste
+ned kopien. Uten NATS_URL er utsendelse av, og portalen sier det. Listen
+over kopier viser hver sendt kopi (til, av hvem, når).
+
+**Endepunktene:**
+
+| Endepunkt | Hva |
+| --- | --- |
+| `GET …/reports/selvstendig/submissions/{sid}/copies` | Postene i innsendingen: navn, orgnr eller fødselsdato, rapportert beløp, e-post, utsendelser |
+| `GET …/copies/{nr}` | Kopien som PDF |
+| `POST …/copies/{nr}/send` | Send kopien på e-post |
+
+I portalen: Leverandører → Betalinger til selvstendig næringsdrivende →
+Innsendinger → «Kopi til mottakerne».
+
 ## Rettigheter
 
 | Hva | Rettighet |
 | --- | --- |
-| Se vurderingen, oppgaven og innsendingene, laste ned filen | `RESKONTRO_LES` |
-| Vurdere en leverandør, sende inn | `RESKONTRO_SKRIV` |
+| Se vurderingen, oppgaven og innsendingene, laste ned filen og kopiene | `RESKONTRO_LES` |
+| Vurdere en leverandør, sende inn, sende kopi til mottakeren | `RESKONTRO_SKRIV` |
 
 Filen bærer fødselsnumre, akkurat som RF-1086-filen bak aksjebokens
 lesere. Eksport sperres ikke av et sperret abonnement.

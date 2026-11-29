@@ -5,7 +5,6 @@
 //! clear message. Needs DATABASE_URL and a `nats-server` binary on
 //! PATH (spawned with JetStream on an ephemeral port); skips otherwise.
 
-use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use crate::common::{
@@ -20,56 +19,7 @@ use uuid::Uuid;
 
 use regnmed_api::{AppState, mailq, router};
 
-pub(crate) struct NatsServer {
-    child: Child,
-    pub(crate) url: String,
-    dir: std::path::PathBuf,
-}
-
-impl Drop for NatsServer {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-pub(crate) async fn start_nats() -> Option<NatsServer> {
-    let dir = std::env::temp_dir().join(format!("regnmed-nats-{}", Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&dir).ok()?;
-    let port = free_port();
-    let child = match Command::new("nats-server")
-        .args(["-js", "-p", &port.to_string(), "-sd"])
-        .arg(&dir)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(_) => {
-            eprintln!("skipping: nats-server not found on PATH");
-            return None;
-        }
-    };
-    let url = format!("nats://127.0.0.1:{port}");
-    let server = NatsServer { child, url, dir };
-    // A loaded machine can take many seconds to start a JetStream server.
-    for _ in 0..300 {
-        if mailq::connect(&server.url, None, None).await.is_ok() {
-            return Some(server);
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("nats-server did not come up");
-}
+pub(crate) use crate::common::start_nats;
 
 async fn request(
     state: &AppState,

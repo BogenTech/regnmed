@@ -5,9 +5,9 @@
   // sendes til Skatteetaten når serveren har Maskinporten (docs/selvstendig.md).
   import { api, post } from "../../lib/api.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
-  import { kr, formatDate } from "../../lib/format.js";
+  import { kr, formatDate, formatTime } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
-  import { saveText } from "../../lib/download.js";
+  import { saveText, download } from "../../lib/download.js";
   import { harRett } from "../../lib/me.svelte.js";
   import Card from "../../components/Card.svelte";
   import LoadError from "../../components/LoadError.svelte";
@@ -22,7 +22,12 @@
   let innsending = $state({ mulig: false, innsendinger: [] });
   let sender = $state(false);
   let kanSkrive = $derived(harRett(companyId, "RESKONTRO_SKRIV"));
-  let levert = $derived(innsending.innsendinger.some((i) => i.status !== "ikke_levert"));
+  let levert = $derived(
+    innsending.innsendinger.some((i) => !["ikke_levert", "lastet_ned"].includes(i.status)),
+  );
+  // Kopien til mottakerne (skatteforvaltningsloven § 7-14 (3)) for én
+  // innsending om gangen: { id, kopier, mulig } eller { id, error }.
+  let kopi = $state(null);
 
   const base = () => "/companies/" + companyId + "/reports/selvstendig";
   const sti = () => base() + "/submissions?year=" + year;
@@ -35,7 +40,38 @@
     godkjent: "Godkjent av Skatteetaten",
     avvist: "Avvist av Skatteetaten",
     behandlet: "Behandlet av Skatteetaten",
+    lastet_ned: "Lastet ned for innsending for hånd",
   };
+  const KOPIERBAR = ["levert", "godkjent", "behandlet", "lastet_ned"];
+
+  async function visKopier(i) {
+    if (kopi?.id === i.id) return (kopi = null);
+    kopi = { id: i.id };
+    await hentKopier(i.id);
+  }
+  async function hentKopier(id) {
+    try {
+      const svar = await api(base() + "/submissions/" + id + "/copies");
+      if (kopi?.id === id) kopi = { id, kopier: svar.kopier, mulig: svar.utsending_mulig };
+    } catch (error) {
+      if (kopi?.id === id) kopi = { id, error: error.message };
+    }
+  }
+  async function sendKopi(k) {
+    const ok = await bekreft("Sende årsoppgaven til " + k.navn + " på " + k.epost + "?", {
+      tittel: "Send kopi til mottakeren",
+      ok: "Send",
+    });
+    if (!ok) return;
+    const id = kopi.id;
+    try {
+      await post(base() + "/submissions/" + id + "/copies/" + k.nr + "/send", {});
+      toast("Kopien er sendt til " + k.epost, true);
+    } catch (error) {
+      toast(error.message, false);
+    }
+    await hentKopier(id);
+  }
 
   async function last() {
     const y = year;
@@ -227,6 +263,69 @@
           {/each}
           {#if i.status === "levert" && innsending.mulig}
             <button class="btn btn-ghost btn-xs" onclick={() => hentSvar(i)}>Hent svar fra Skatteetaten</button>
+          {/if}
+          {#if KOPIERBAR.includes(i.status)}
+            <button class="btn btn-ghost btn-xs" aria-expanded={kopi?.id === i.id} onclick={() => visKopier(i)}>
+              Kopi til mottakerne
+            </button>
+          {/if}
+          {#if kopi?.id === i.id}
+            <div class="w-full mt-1 mb-2">
+              <p class="text-xs opacity-70 mb-1">
+                Hver mottaker skal ha en kopi av det som er rapportert om dem innen 15. februar {i.inntektsar + 1}.
+                Beløpene er de som står i denne innsendingen.
+                {#if kopi.kopier && !kopi.mulig}E-post er ikke satt opp på denne serveren, så last ned kopiene og send dem selv.{/if}
+              </p>
+              {#if kopi.error}
+                <LoadError error={kopi.error} retry={() => hentKopier(i.id)} />
+              {:else if !kopi.kopier}
+                <span class="loading loading-spinner loading-sm" aria-label="Laster kopiene"></span>
+              {:else}
+                <table class="table table-sm">
+                  <caption class="sr-only">Kopier til mottakerne</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Mottaker</th>
+                      <th scope="col" class="text-right">Rapportert</th>
+                      <th scope="col"><span class="sr-only">Handlinger</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each kopi.kopier as k (k.nr)}
+                      <tr>
+                        <td>{k.navn}</td>
+                        <td class="text-right tabular-nums">
+                          {k.trukket_tilbake ? "0 kr (trukket tilbake)" : n(k.rapportert_kr) + " kr"}
+                        </td>
+                        <td class="text-right whitespace-nowrap">
+                          <button
+                            class="btn btn-ghost btn-xs"
+                            onclick={() =>
+                              download(
+                                base() + "/submissions/" + i.id + "/copies/" + k.nr,
+                                "arsoppgave-selvstendig-" + i.inntektsar + "-" + (k.nr + 1) + ".pdf",
+                              )}>PDF</button
+                          >
+                          {#if kanSkrive && kopi.mulig && k.epost}
+                            <button class="btn btn-ghost btn-xs" onclick={() => sendKopi(k)}>
+                              {k.utsendelser.length ? "Send igjen" : "Send på e-post"}
+                            </button>
+                          {:else if !k.epost}
+                            <span class="text-xs opacity-60">ingen e-postadresse</span>
+                          {/if}
+                          {#if k.utsendelser.length}
+                            {@const siste = k.utsendelser[k.utsendelser.length - 1]}
+                            <span class="text-xs opacity-60" title={"Sendt av " + siste.sent_by}>
+                              sendt {formatTime(siste.sent_at)}
+                            </span>
+                          {/if}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+            </div>
           {/if}
         </li>
       {/each}

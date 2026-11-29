@@ -475,7 +475,8 @@ pub struct Submission {
     pub document: String,
     #[serde(skip)]
     pub idempotency_key: Uuid,
-    /// `ikke_levert`, `levert`, `godkjent`, `avvist` or `behandlet`.
+    /// `ikke_levert`, `levert`, `godkjent`, `avvist`, `behandlet`, or
+    /// `lastet_ned`: a file downloaded to file by hand, never sent by us.
     pub status: &'static str,
     #[serde(rename = "siste_feil")]
     pub last_error: Option<String>,
@@ -492,6 +493,8 @@ pub async fn submissions(pool: &PgPool, company_id: Uuid, year: i32) -> Result<V
     let rows = sqlx::query(
         "select s.id, s.income_year, s.document, s.idempotency_key, s.created_by, s.created_at,
                 r.dialog_id, r.forsendelse_id, o.detail as outcome,
+                exists(select 1 from contractor_report_submission_event d
+                        where d.submission_id = s.id and d.kind = 'downloaded') as downloaded,
                 (select f.detail->>'error' from contractor_report_submission_event f
                   where f.submission_id = s.id and f.kind = 'failed'
                   order by f.created_at desc limit 1) as last_error
@@ -513,6 +516,7 @@ pub async fn submissions(pool: &PgPool, company_id: Uuid, year: i32) -> Result<V
             let forsendelse_id: Option<String> = r.get("forsendelse_id");
             let outcome: Option<serde_json::Value> = r.get("outcome");
             let status = match (&forsendelse_id, &outcome) {
+                (None, _) if r.get::<bool, _>("downloaded") => "lastet_ned",
                 (None, _) => "ikke_levert",
                 (Some(_), None) => "levert",
                 (Some(_), Some(o)) => match o["kind"].as_str() {
@@ -557,16 +561,21 @@ async fn prepare(pool: &PgPool, company_id: Uuid, year: i32, by: &str) -> Result
     let unchanged = async |s: &Submission| -> Result<bool> {
         Ok(document(pool, company_id, year, &s.id.to_string()).await? == s.document)
     };
-    if let Some(s) = existing.first().filter(|s| s.status == "ikke_levert")
+    // A download in between is no attempt: the retry is still the newest
+    // stored one that was meant to be sent.
+    if let Some(s) = existing
+        .iter()
+        .find(|s| s.status != "lastet_ned")
+        .filter(|s| s.status == "ikke_levert")
         && unchanged(s).await?
     {
         return Ok(s.clone());
     }
     // A rejected report counts as not delivered (the rettledning), so the
-    // same one may go again.
+    // same one may go again; a downloaded file is not known to be filed.
     if let Some(d) = existing
         .iter()
-        .find(|s| s.status != "ikke_levert" && s.status != "avvist")
+        .find(|s| !matches!(s.status, "ikke_levert" | "avvist" | "lastet_ned"))
         && unchanged(d).await?
     {
         bail!(
@@ -729,6 +738,271 @@ async fn record(
     .bind(receipt.map(|r| r.1))
     .bind(detail)
     .bind(by)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// --- The recipient's copy (skatteforvaltningsloven § 7-14 (3), #364) ---------
+
+/// The file to file by hand, stored like a submission (marked
+/// `downloaded`) so the recipients' copies are made from the bytes handed
+/// out. Each download is its own delivery reference.
+pub async fn download(pool: &PgPool, company_id: Uuid, year: i32, by: &str) -> Result<String> {
+    let id = Uuid::now_v7();
+    let doc = document(pool, company_id, year, &id.to_string()).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "insert into contractor_report_submission
+             (id, company_id, income_year, document, idempotency_key, created_by)
+         values ($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(year)
+    .bind(&doc)
+    .bind(Uuid::new_v4())
+    .bind(by)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "insert into contractor_report_submission_event
+             (id, submission_id, kind, detail, created_by)
+         values ($1,$2,'downloaded','{}'::jsonb,$3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(id)
+    .bind(by)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(doc)
+}
+
+/// One record of a stored delivery, as its recipient's copy shows it.
+#[derive(Debug, Clone)]
+pub struct Copy {
+    /// Position in the stored document, which never changes.
+    pub record: usize,
+    pub name: String,
+    /// As delivered; may be a fødselsnummer, so only the copy itself
+    /// prints it.
+    pub id: RecipientId,
+    /// `betaltBeloep` as delivered. 0 withdraws an earlier record.
+    pub amount_kr: i64,
+    /// The supplier the record belongs to, found by its identifier, and
+    /// that supplier's e-mail address today.
+    pub party_id: Option<Uuid>,
+    pub email: Option<String>,
+    /// (to, sent_by, sent_at) of every copy sent by e-mail.
+    pub sent: Vec<(String, String, DateTime<Utc>)>,
+}
+
+/// The stored delivery copies are made from: delivered (and not rejected)
+/// or downloaded. None: no such submission in this company.
+async fn copy_source(
+    pool: &PgPool,
+    company_id: Uuid,
+    submission_id: Uuid,
+) -> Result<Option<Submission>> {
+    let Some(year): Option<i32> = sqlx::query_scalar(
+        "select income_year from contractor_report_submission where id = $1 and company_id = $2",
+    )
+    .bind(submission_id)
+    .bind(company_id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let s = submissions(pool, company_id, year)
+        .await?
+        .into_iter()
+        .find(|s| s.id == submission_id)
+        .context("ukjent innsending")?;
+    ensure!(
+        !matches!(s.status, "ikke_levert" | "avvist"),
+        "kopi til mottakerne lages bare av en oppgave som er levert eller lastet ned"
+    );
+    Ok(Some(s))
+}
+
+/// Every record in a stored delivery, with what is needed to send its copy.
+pub async fn copies(
+    pool: &PgPool,
+    company_id: Uuid,
+    submission_id: Uuid,
+) -> Result<Option<Vec<Copy>>> {
+    let Some(s) = copy_source(pool, company_id, submission_id).await? else {
+        return Ok(None);
+    };
+    let sent = sqlx::query(
+        "select contractor_record, to_email, sent_by, created_at from utsendelse
+         where contractor_submission_id = $1 order by created_at",
+    )
+    .bind(submission_id)
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::new();
+    for (record, (id, name, amount_kr)) in records_in(&s.document)?.into_iter().enumerate() {
+        let party = match &id {
+            RecipientId::Orgnumber(o) => {
+                sqlx::query(
+                    "select id, email from party
+                     where company_id = $1 and kind = 'leverandor' and orgnr = $2
+                     order by party_no limit 1",
+                )
+                .bind(company_id)
+                .bind(o)
+                .fetch_optional(pool)
+                .await?
+            }
+            RecipientId::Nin(n) => {
+                sqlx::query(
+                    "select p.id, p.email from contractor_assessment a
+                     join party p on p.company_id = a.company_id and p.id = a.party_id
+                     where a.company_id = $1 and a.nin = $2
+                     order by a.created_at desc, a.id desc limit 1",
+                )
+                .bind(company_id)
+                .bind(n)
+                .fetch_optional(pool)
+                .await?
+            }
+        };
+        out.push(Copy {
+            record,
+            name,
+            id,
+            amount_kr,
+            party_id: party.as_ref().map(|p| p.get("id")),
+            email: party
+                .as_ref()
+                .and_then(|p| p.get::<Option<String>, _>("email"))
+                .filter(|e| !e.trim().is_empty()),
+            sent: sent
+                .iter()
+                .filter(|r| r.get::<i32, _>("contractor_record") as usize == record)
+                .map(|r| (r.get("to_email"), r.get("sent_by"), r.get("created_at")))
+                .collect(),
+        });
+    }
+    Ok(Some(out))
+}
+
+/// One recipient's copy as (filename, PDF). None: no such submission or
+/// record.
+pub async fn copy_pdf(
+    pool: &PgPool,
+    company_id: Uuid,
+    submission_id: Uuid,
+    record: usize,
+) -> Result<Option<(String, Vec<u8>)>> {
+    let Some(s) = copy_source(pool, company_id, submission_id).await? else {
+        return Ok(None);
+    };
+    let Some((id, name, amount_kr)) = records_in(&s.document)?.into_iter().nth(record) else {
+        return Ok(None);
+    };
+    let doc: serde_json::Value = serde_json::from_str(&s.document)?;
+    let settings = crate::company_settings(pool, company_id).await?;
+    let pdf = core::render_copy(&core::CopyInput {
+        payer_name: settings.name,
+        // The payer as reported, not as the company reads today.
+        payer_orgnumber: doc["leveranse"]["oppgavegiver"]["organisasjonsnummer"]
+            .as_str()
+            .context("levert oppgave mangler oppgavegiver")?
+            .to_string(),
+        payer_address: settings.address,
+        income_year: s.income_year,
+        recipient_name: name,
+        recipient_id: id,
+        amount_kr,
+    });
+    Ok(Some((
+        format!(
+            "arsoppgave-selvstendig-{}-{}.pdf",
+            s.income_year,
+            record + 1
+        ),
+        pdf,
+    )))
+}
+
+/// The mail carrying one recipient's copy to the supplier's stored
+/// address. None: no such submission or record.
+pub async fn copy_email_payload(
+    pool: &PgPool,
+    company_id: Uuid,
+    submission_id: Uuid,
+    record: usize,
+) -> Result<Option<crate::EmailPayload>> {
+    let Some(copies) = copies(pool, company_id, submission_id).await? else {
+        return Ok(None);
+    };
+    let Some(copy) = copies.into_iter().nth(record) else {
+        return Ok(None);
+    };
+    let to = copy.email.with_context(|| {
+        format!(
+            "{} har ingen e-postadresse. Legg den inn på leverandøren, eller last ned kopien \
+             og send den selv",
+            copy.name
+        )
+    })?;
+    let Some((filename, pdf)) = copy_pdf(pool, company_id, submission_id, record).await? else {
+        return Ok(None);
+    };
+    let settings = crate::company_settings(pool, company_id).await?;
+    let year: i32 =
+        sqlx::query_scalar("select income_year from contractor_report_submission where id = $1")
+            .bind(submission_id)
+            .fetch_one(pool)
+            .await?;
+    let payer = settings.name;
+    Ok(Some(crate::EmailPayload {
+        to,
+        subject: format!(
+            "Årsoppgave for {year} fra {payer}: betalinger til selvstendig næringsdrivende"
+        ),
+        text: format!(
+            "Hei,\n\nVedlagt er årsoppgaven over det {payer} har rapportert til Skatteetaten om \
+             betalinger til deg som selvstendig næringsdrivende i {year}. Det samme er sendt \
+             Skatteetaten (skatteforvaltningsloven § 7-14 tredje ledd).\n\nEr noe feil, ta \
+             kontakt med {payer}.\n\nHilsen\n{payer}\n"
+        ),
+        reply_to: settings.email.filter(|e| !e.is_empty()),
+        attachment: Some(crate::MailDocument { filename, pdf }),
+        invoice_id: None,
+        reminder_id: None,
+        invitation_id: None,
+    }))
+}
+
+/// Logs a sent copy; the id is the queue's Nats-Msg-Id, as for every send.
+#[allow(clippy::too_many_arguments)]
+pub async fn log_copy_dispatch(
+    pool: &PgPool,
+    id: Uuid,
+    company_id: Uuid,
+    submission_id: Uuid,
+    record: usize,
+    to: &str,
+    subject: &str,
+    sent_by: &str,
+) -> Result<()> {
+    sqlx::query(
+        "insert into utsendelse
+             (id, company_id, contractor_submission_id, contractor_record, to_email, subject, sent_by)
+         values ($1,$2,$3,$4,$5,$6,$7)",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(submission_id)
+    .bind(i32::try_from(record)?)
+    .bind(to)
+    .bind(subject)
+    .bind(sent_by)
     .execute(pool)
     .await?;
     Ok(())

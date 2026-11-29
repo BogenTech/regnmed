@@ -282,6 +282,108 @@ fn field(out: &mut String, key: &str, value: &str) {
     out.push('"');
 }
 
+// --- The recipient's copy ----------------------------------------------------
+
+/// What one recipient's copy says (skatteforvaltningsloven § 7-14 (3)):
+/// every field is read from the stored delivery, never recomputed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyInput {
+    pub payer_name: String,
+    pub payer_orgnumber: String,
+    pub payer_address: Option<String>,
+    pub income_year: i32,
+    pub recipient_name: String,
+    /// The identifier as reported. A fødselsnummer is printed in full: it
+    /// is what the recipient is checking, and this copy goes to them alone.
+    pub recipient_id: RecipientId,
+    /// `betaltBeloep` as delivered, whole kroner. 0 is a withdrawal.
+    pub amount_kr: i64,
+}
+
+/// The copy as PDF, like the payslip: deterministic, nothing stored.
+pub fn render_copy(c: &CopyInput) -> Vec<u8> {
+    use crate::pdf::{Font, Pdf};
+    const MARGIN: f32 = 50.0;
+    const RIGHT: f32 = 545.0;
+    let mut pdf = Pdf::new();
+
+    pdf.text(MARGIN, 60.0, 13.0, Font::Bold, &c.payer_name);
+    let mut y = 76.0;
+    if let Some(address) = &c.payer_address {
+        pdf.text(MARGIN, y, 9.0, Font::Regular, address);
+        y += 12.0;
+    }
+    pdf.text(
+        MARGIN,
+        y,
+        9.0,
+        Font::Regular,
+        &format!("Org.nr {}", c.payer_orgnumber),
+    );
+    pdf.text_right(RIGHT, 60.0, 16.0, Font::Bold, "ÅRSOPPGAVE");
+    pdf.text_right(
+        RIGHT,
+        82.0,
+        9.0,
+        Font::Regular,
+        &format!("Inntektsåret {}", c.income_year),
+    );
+
+    pdf.text(MARGIN, 130.0, 8.0, Font::Bold, "MOTTAKER");
+    pdf.text(MARGIN, 144.0, 11.0, Font::Regular, &c.recipient_name);
+    let id = match &c.recipient_id {
+        RecipientId::Orgnumber(o) => format!("Org.nr {o}"),
+        RecipientId::Nin(n) => format!("Fødselsnummer {n}"),
+    };
+    pdf.text(MARGIN, 158.0, 9.0, Font::Regular, &id);
+
+    let mut ly = 210.0;
+    pdf.text(
+        MARGIN,
+        ly,
+        11.0,
+        Font::Bold,
+        "Betalinger til selvstendig næringsdrivende",
+    );
+    ly += 8.0;
+    pdf.rule(MARGIN, RIGHT, ly, 0.7);
+    ly += 18.0;
+    pdf.text(
+        MARGIN,
+        ly,
+        10.0,
+        Font::Regular,
+        &format!("Fakturert i {} eksklusive merverdiavgift", c.income_year),
+    );
+    let amount = crate::payslip::kr(c.amount_kr * 100);
+    let amount = amount.trim_end_matches(",00");
+    pdf.text_right(RIGHT, ly, 10.0, Font::Bold, &format!("{amount} kr"));
+    ly += 30.0;
+
+    let mut lines = vec![
+        format!(
+            "{} har rapportert dette beløpet om deg til Skatteetaten. Det samme",
+            c.payer_name
+        ),
+        "er sendt Skatteetaten (skatteforvaltningsloven § 7-14 tredje ledd).".to_string(),
+    ];
+    if c.amount_kr == 0 {
+        lines.push(String::new());
+        lines.push(
+            "Beløpet 0 kr trekker tilbake en oppgave som er rapportert om deg tidligere"
+                .to_string(),
+        );
+        lines.push(format!("for inntektsåret {}.", c.income_year));
+    }
+    lines.push(String::new());
+    lines.push(format!("Er noe feil, ta kontakt med {}.", c.payer_name));
+    for l in &lines {
+        pdf.text(MARGIN, ly, 9.0, Font::Regular, l);
+        ly += 13.0;
+    }
+    pdf.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,5 +558,57 @@ mod tests {
         assert_eq!(kroner(100), 1);
         assert_eq!(kroner(49), 0);
         assert_eq!(kroner(-150), -2);
+    }
+
+    fn copy(id: RecipientId, amount_kr: i64) -> CopyInput {
+        CopyInput {
+            payer_name: "Oppdrag AS".into(),
+            payer_orgnumber: "923609016".into(),
+            payer_address: Some("Storgata 1, 0155 OSLO".into()),
+            income_year: 2026,
+            recipient_name: "Ola Snekker".into(),
+            recipient_id: id,
+            amount_kr,
+        }
+    }
+
+    fn pdf_text(c: &CopyInput) -> String {
+        String::from_utf8_lossy(&render_copy(c)).to_string()
+    }
+
+    /// § 7-14 (3): payer, recipient, year, the amount and that the same
+    /// went to Skatteetaten.
+    #[test]
+    fn the_copy_says_what_was_reported_and_to_whom() {
+        let c = copy(RecipientId::Nin("26829398612".into()), 12_001);
+        let bytes = render_copy(&c);
+        assert!(bytes.starts_with(b"%PDF-1.4") && bytes.ends_with(b"%%EOF\n"));
+        assert_eq!(bytes, render_copy(&c), "deterministic");
+        let text = pdf_text(&c);
+        for needle in [
+            "Oppdrag AS",
+            "923609016",
+            "Ola Snekker",
+            "Inntekts",
+            "2026",
+            "12 001 kr",
+            "26829398612",
+            "sendt Skatteetaten",
+            "7-14",
+        ] {
+            assert!(text.contains(needle), "{needle}: {text}");
+        }
+        assert!(!text.contains("trekker tilbake"), "{text}");
+        let org = pdf_text(&copy(RecipientId::Orgnumber("974760673".into()), 5));
+        assert!(org.contains("Org.nr 974760673") && !org.contains("dselsnummer"));
+    }
+
+    #[test]
+    fn a_withdrawn_record_says_so() {
+        let text = pdf_text(&copy(RecipientId::Orgnumber("974760673".into()), 0));
+        assert!(
+            text.contains("0 kr") && text.contains("trekker tilbake"),
+            "{text}"
+        );
     }
 }

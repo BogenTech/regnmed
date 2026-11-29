@@ -7,12 +7,18 @@
 //! - GET  /companies/{id}/reports/selvstendig/submissions?year=  deliveries (RESKONTRO_LES)
 //! - POST /companies/{id}/reports/selvstendig/submissions?year=  file with Skatteetaten (RESKONTRO_SKRIV)
 //! - POST …/submissions/{sid}/outcome                            fetch Skatteetaten's answer (RESKONTRO_LES)
+//! - GET  …/submissions/{sid}/copies                             the recipients' copies (RESKONTRO_LES)
+//! - GET  …/submissions/{sid}/copies/{nr}                        one copy as PDF (RESKONTRO_LES)
+//! - POST …/submissions/{sid}/copies/{nr}/send                   e-mail it to the supplier (RESKONTRO_SKRIV)
 //!
 //! The file carries fødselsnumre, like the RF-1086 file behind the share
-//! register's read right; the preview never does (birth date only).
+//! register's read right; the preview never does (birth date only), and
+//! a copy carries only its own recipient's.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
+use regnmed_core::contractor_payments::RecipientId;
 use regnmed_db::contractor_payments as db;
 use serde::Deserialize;
 use serde_json::json;
@@ -21,6 +27,8 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::access::{Right, require};
 use crate::auth::{ApiError, AuthPerson};
+use crate::herding::{Vis, file_response};
+use crate::mailq::{OutboundMail, publish};
 
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::BadRequest(e.to_string())
@@ -114,8 +122,8 @@ pub async fn report(
     require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
     if q.format.as_deref() == Some("fil") {
         // A fresh reference per download: each file filed by hand is its
-        // own delivery.
-        let doc = db::document(&state.pool, company_id, q.year, &Uuid::now_v7().to_string())
+        // own delivery, stored so its recipients' copies match it.
+        let doc = db::download(&state.pool, company_id, q.year, person.display())
             .await
             .map_err(bad)?;
         return Ok(Json(json!({
@@ -203,4 +211,100 @@ pub async fn outcome(
         return Err(ApiError::NotFound);
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn copies(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, submission_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
+    let copies = db::copies(&state.pool, company_id, submission_id)
+        .await
+        .map_err(bad)?
+        .ok_or(ApiError::NotFound)?;
+    let rows: Vec<_> = copies
+        .iter()
+        .map(|c| {
+            let (orgnr, nin) = match &c.id {
+                RecipientId::Orgnumber(o) => (Some(o.clone()), None),
+                RecipientId::Nin(n) => (None, Some(n.clone())),
+            };
+            json!({
+                "nr": c.record,
+                "navn": c.name,
+                "party_id": c.party_id,
+                "orgnr": orgnr,
+                // Never the number: that is in the recipient's own copy only.
+                "fodselsdato": birth_date(&nin),
+                "rapportert_kr": c.amount_kr,
+                "trukket_tilbake": c.amount_kr == 0,
+                "epost": c.email,
+                "utsendelser": c.sent.iter().map(|(to, by, at)| json!({
+                    "to": to, "sent_by": by, "sent_at": at,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "utsending_mulig": state.mailq.is_some(),
+        "kopier": rows,
+    })))
+}
+
+pub async fn copy_pdf(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, submission_id, record)): Path<(Uuid, Uuid, usize)>,
+) -> Result<Response, ApiError> {
+    require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
+    let (filename, pdf) = db::copy_pdf(&state.pool, company_id, submission_id, record)
+        .await
+        .map_err(bad)?
+        .ok_or(ApiError::NotFound)?;
+    Ok(file_response(
+        Vis::Inline,
+        &filename,
+        "application/pdf",
+        pdf,
+    ))
+}
+
+/// Sending is a human's explicit action, one copy at a time, to the
+/// address stored on the supplier.
+pub async fn send_copy(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, submission_id, record)): Path<(Uuid, Uuid, usize)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::SubledgerWrite).await?;
+    let Some(js) = &state.mailq else {
+        return Err(ApiError::BadRequest(
+            "e-postutsendelse er ikke konfigurert (NATS_URL)".into(),
+        ));
+    };
+    let payload = db::copy_email_payload(&state.pool, company_id, submission_id, record)
+        .await
+        .map_err(bad)?
+        .ok_or(ApiError::NotFound)?;
+    let id = Uuid::now_v7();
+    publish(js, &OutboundMail::from_payload(id, &payload))
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("kunne ikke legge i utsendelseskøen: {e:#}")))?;
+    db::log_copy_dispatch(
+        &state.pool,
+        id,
+        company_id,
+        submission_id,
+        record,
+        &payload.to,
+        &payload.subject,
+        person.display(),
+    )
+    .await?;
+    Ok(Json(json!({
+        "utsendelse_id": id,
+        "to": payload.to,
+        "subject": payload.subject,
+    })))
 }

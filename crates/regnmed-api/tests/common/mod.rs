@@ -163,3 +163,60 @@ pub async fn give_parties_address(pool: &sqlx::PgPool, company_id: Uuid) {
     .await
     .unwrap();
 }
+
+/// A real `nats-server` with JetStream on an ephemeral port, for the mail
+/// rail tests. None (test skips) without the binary on PATH.
+pub struct NatsServer {
+    child: std::process::Child,
+    pub url: String,
+    dir: std::path::PathBuf,
+}
+
+impl Drop for NatsServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+pub async fn start_nats() -> Option<NatsServer> {
+    let dir = std::env::temp_dir().join(format!("regnmed-nats-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let port = free_port();
+    let child = match std::process::Command::new("nats-server")
+        // The port was probed on loopback, so listen there only.
+        .args(["-js", "-a", "127.0.0.1", "-p", &port.to_string(), "-sd"])
+        .arg(&dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => {
+            eprintln!("skipping: nats-server not found on PATH");
+            return None;
+        }
+    };
+    let url = format!("nats://127.0.0.1:{port}");
+    let server = NatsServer { child, url, dir };
+    // A loaded machine can take many seconds to start a JetStream server.
+    for _ in 0..300 {
+        if regnmed_api::mailq::connect(&server.url, None, None)
+            .await
+            .is_ok()
+        {
+            return Some(server);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("nats-server did not come up");
+}
