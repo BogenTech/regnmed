@@ -103,7 +103,7 @@ Linux-binær er omtrent 15 % større.
 | Skjelett med samme base (tokio, axum, sqlx, rustls, reqwest, NATS, JWT), én rute | 6,7 MB | 8,1 MB |
 
 - **Veksten er vår egen kode.** Ifølge `cargo bloat --crates` står «axum»
-  for 2,8 MiB, men 2,70 MiB av det er de 321 håndtererne våre, kompilert inn
+  for 2,8 MiB, men 2,70 MiB av det er håndtererne bak de rundt 340 rutene våre, kompilert inn
   i axums generiske kode. Innebygde data er små: portalen er 1,4 MB og
   migrasjonene 0,6 MB. En oppdeling fordeler veksten på flere binærer, men
   fjerner den ikke.
