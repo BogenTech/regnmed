@@ -845,7 +845,7 @@ parter byråets klient-systembruker er autorisert for:
 systembrukertoken for BYRÅET (`systemuser_org` = byråets orgnr +
 `externalRef`), vekslet til Altinn-token, mot
 `GET /accessmanagement/api/v1/enduser/authorizedparties`. Svaret
-erstatter `altinn_agent_client` i sin helhet (migrasjon 0114) — en klient
+erstatter `altinn_agent_client` i sin helhet (migrasjon 0115) — en klient
 byrået fjernet i Altinn forsvinner også her. Byrået selv, dets egne
 underenheter og slettede enheter regnes aldri som klienter. Svaret følges side for side
 (`links.next`, bare på Altinns egen vert, siden tokenet sendes med).
@@ -903,7 +903,7 @@ hvert kallsted må si det:
   (docs/trekkpalegg.md). Et byrå henter trekkpålegg for en klient med
   knappen.
 
-**Hvert valg logges** i `altinn_call_route` (migrasjon 0114,
+**Hvert valg logges** i `altinn_call_route` (migrasjon 0115,
 innsettings-bar) før kallet: hva kallet gjaldt (`amelding`,
 `shareholder_return`, `contractor_report`, `tax_card`,
 `garnishment_fetch` + id), byråets orgnr eller null for selskapets egen,
