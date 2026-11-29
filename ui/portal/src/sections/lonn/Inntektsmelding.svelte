@@ -30,19 +30,25 @@
   });
 
   let aktive = $derived(ansatte.filter((a) => !a.ansatt_til || a.ansatt_til >= dato));
+  // En ansatt datoen filtrerte bort skal ikke regnes for i det skjulte.
+  $effect(() => {
+    if (ansattId && !aktive.some((a) => a.id === ansattId)) ansattId = "";
+  });
 
   async function beregn(e) {
     e.preventDefault();
     arbeider = true;
     feil = null;
+    const [id, d] = [ansattId, dato];
     try {
-      svar = await api(
-        "/companies/" + companyId + "/employees/" + ansattId +
-          "/income-report?inntektsdato=" + encodeURIComponent(dato),
+      const r = await api(
+        "/companies/" + companyId + "/employees/" + id +
+          "/income-report?inntektsdato=" + encodeURIComponent(d),
       );
+      // Et svar for valg som er endret underveis, vises ikke.
+      if (id === ansattId && d === dato) svar = r;
     } catch (error) {
-      svar = null;
-      feil = error.message;
+      if (id === ansattId && d === dato) feil = error.message;
     } finally {
       arbeider = false;
     }

@@ -475,12 +475,30 @@ pub struct ValidationError {
 /// `InntektMedGjennomsnittResponse` from `GET /v1/inntekt`: the figure Nav
 /// itself validates against, to show beside regnmed's own. The month key
 /// format is not specified by the schema and is kept verbatim.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct NavIncome {
-    #[serde(rename = "inntektPerMaaned")]
-    pub per_month: std::collections::BTreeMap<String, Option<f64>>,
-    #[serde(rename = "gjennomsnittAvMaaneder", default)]
-    pub average: Option<f64>,
+    #[serde(rename = "inntektPerMaaned", deserialize_with = "ore_per_month")]
+    pub per_month: std::collections::BTreeMap<String, Option<i64>>,
+    #[serde(
+        rename = "gjennomsnittAvMaaneder",
+        default,
+        deserialize_with = "optional_ore"
+    )]
+    pub average_ore: Option<i64>,
+}
+
+fn ore_per_month<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<std::collections::BTreeMap<String, Option<i64>>, D::Error> {
+    let kr = std::collections::BTreeMap::<String, Option<f64>>::deserialize(d)?;
+    Ok(kr
+        .into_iter()
+        .map(|(k, v)| (k, v.map(kroner::from_f64)))
+        .collect())
+}
+
+fn optional_ore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.map(kroner::from_f64))
 }
 
 #[cfg(test)]
@@ -671,7 +689,9 @@ mod tests {
         });
         validate("InntektMedGjennomsnittResponse", &nav).unwrap();
         let n: NavIncome = serde_json::from_value(nav).unwrap();
+        assert_eq!(n.per_month["2026-07"], Some(4_500_000));
         assert_eq!(n.per_month["2026-08"], None);
+        assert_eq!(n.average_ore, Some(1_500_000));
 
         let receipt = json!({"innsendingId": "0b7c4e8a-1f0e-4c3e-8b2a-9d6c5e4f3a21"});
         validate("InnsendingResponse", &receipt).unwrap();
