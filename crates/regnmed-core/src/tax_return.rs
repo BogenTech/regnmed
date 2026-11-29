@@ -180,7 +180,9 @@ const NS4102: &[(u32, u32, &str)] = &[
     (1400, 1469, "1400"),
     (1502, 1529, "1500"),
     (1571, 1599, "1570"),
-    (1700, 1779, "1570"),
+    // Forskuddsbetalte kostnader only: påløpte inntekter (1750–) may be
+    // 1530 and are left to a person.
+    (1700, 1749, "1570"),
     (1901, 1919, "1900"),
     (1921, 1949, "1920"),
     (2051, 2079, "2050"),
@@ -197,7 +199,8 @@ const NS4102: &[(u32, u32, &str)] = &[
     (4000, 4000, "4005"),
     (4009, 4294, "4005"),
     (4296, 4499, "4005"),
-    (5001, 5299, "5000"),
+    // Not 52xx: a naturalytelse may be 5300, so it is left to a person.
+    (5001, 5199, "5000"),
     (5401, 5419, "5400"),
     (5901, 5949, "5900"),
     (6003, 6003, "6000"),
@@ -290,6 +293,12 @@ impl BusinessSpecification {
         };
         if let Err(e) = version(income_year) {
             spec.obstacles.push(e);
+        }
+        // Without a code list for the year no account can be placed; say so
+        // once rather than once per account.
+        if let Err(e) = saft::code_list_vintage(income_year) {
+            spec.obstacles.push(e);
+            return spec;
         }
         let mut placed: BTreeMap<(usize, &'static str), Line> = BTreeMap::new();
         let mut take = |line: &BalanceLine, spec: &mut BusinessSpecification| {
@@ -784,6 +793,14 @@ mod tests {
     fn an_empty_ledger_is_not_a_clean_one() {
         let s = BusinessSpecification::from_ledger(2025, &[], &[]);
         assert_eq!(s.obstacles, vec!["Hovedboken har ingen saldo for 2025."]);
+    }
+
+    #[test]
+    fn a_year_without_a_code_list_is_said_once() {
+        let (income, balance) = closed_year();
+        let s = BusinessSpecification::from_ledger(2024, &income, &balance);
+        assert_eq!(s.obstacles.len(), 2, "{:?}", s.obstacles);
+        assert!(s.lines.is_empty());
     }
 
     #[test]

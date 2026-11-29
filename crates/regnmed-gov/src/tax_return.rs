@@ -129,6 +129,46 @@ fn text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     texts(xml, tag).into_iter().next()
 }
 
+/// Character content as a person reads it: the predefined entities and
+/// numeric references resolved.
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let Some(end) = after.find(';') else {
+            out.push_str(&rest[i..]);
+            return out;
+        };
+        let entity = &after[..end];
+        let resolved = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => entity
+                .strip_prefix("#x")
+                .map(|h| u32::from_str_radix(h, 16).ok())
+                .unwrap_or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
+                .and_then(char::from_u32),
+        };
+        match resolved {
+            Some(c) => {
+                out.push(c);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn parse_current(xml: &str) -> Result<Current> {
     let document =
         text(xml, "skattemeldingdokument").context("the answer holds no skattemeldingdokument")?;
@@ -211,27 +251,28 @@ pub fn parse_validation(xml: &str) -> Result<Validation> {
     let deviations = texts(xml, "avvik")
         .into_iter()
         .map(|a| {
-            format!(
+            unescape(&format!(
                 "{}: {}",
                 text(a, "avvikstype").unwrap_or_default(),
                 text(a, "sti").unwrap_or_default()
-            )
+            ))
         })
         .collect();
     let guidance = texts(xml, "veiledning")
         .into_iter()
         .map(|v| {
-            text(v, "hjelpetekst")
-                .or(text(v, "veiledningstype"))
-                .unwrap_or_default()
-                .to_string()
+            unescape(
+                text(v, "hjelpetekst")
+                    .or(text(v, "veiledningstype"))
+                    .unwrap_or_default(),
+            )
         })
         .collect();
     Ok(Validation {
         ok,
         reasons: texts(xml, "aarsakTilValidertMedFeil")
             .into_iter()
-            .map(str::to_string)
+            .map(unescape)
             .collect(),
         deviations,
         guidance,
@@ -350,6 +391,15 @@ mod tests {
             v.guidance
                 .contains(&"Du må fordele hele årsresultatet ditt.".to_string())
         );
+    }
+
+    #[test]
+    fn texts_are_read_as_a_person_reads_them() {
+        assert_eq!(
+            unescape("Inntekt &amp; fradrag &#229;&#xE6; &lt;x&gt;"),
+            "Inntekt & fradrag åæ <x>"
+        );
+        assert_eq!(unescape("a & b &bogus; c"), "a & b &bogus; c");
     }
 
     #[test]

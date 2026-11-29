@@ -97,7 +97,10 @@ til 31.12. for balansen. `render_business_specification` skriver XML-en.
   Nærmeste kode etter nummer brukes **ikke**: det er godt nok som hint i
   SAF-T, men 4300 ligger ved siden av 4295, som er
   beholdningsendring for egenproduserte varer. En konto som ikke dekkes av
-  tabellen er en hindring.
+  tabellen er en hindring. Tabellen er bevisst smal der valget ikke er
+  opplagt: påløpte inntekter (1750–1799) kan høre til 1530 og
+  naturalytelser (52xx) til 5300, så de står igjen som hindringer til en
+  person har flyttet saldoen.
 - **Beløp i kroner med to desimaler**, som næringsspesifikasjonen tillater.
   Øre føres eksakt, ingenting avrundes. Inntekter, egenkapital og gjeld
   vises positive.
