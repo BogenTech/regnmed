@@ -85,6 +85,57 @@ Budgets may be raised — consciously. The change goes in
 own commit that says why the growth is worth it. The gate exists to
 force that sentence to be written, not to forbid growth.
 
+## Én API-prosess, ikke én per domene (vurdert 2026-11-29)
+
+Da API-binæren passerte 24 MB (#368–#371, budsjettet hevet til 28 MB i
+#372), ble det vurdert å dele `regnmed-api` i flere tjenester (hovedbok og
+rapporter, lønn, innrapportering, faktura/EHF, portal/identitet).
+**Avgjørelse: nei.** Det som skiller ut tungt eller utgående arbeid er
+allerede gjort på den billige måten, med jobbarbeideren, OCR-sidecaren,
+agentarbeideren og CronJobbene.
+
+Målt med release-bygg på macOS arm64, med samme profil som CI. CI-ens
+Linux-binær er omtrent 15 % større.
+
+| | Binær | RSS i tomgang |
+| --- | --- | --- |
+| `regnmed-api` | 21,7 MB (18,0 strippet) | 8,4 MB |
+| Skjelett med samme base (tokio, axum, sqlx, rustls, reqwest, NATS, JWT), én rute | 6,7 MB | 8,1 MB |
+
+- **Veksten er vår egen kode.** Ifølge `cargo bloat --crates` står «axum»
+  for 2,8 MiB, men 2,70 MiB av det er de 321 håndtererne våre, kompilert inn
+  i axums generiske kode. Innebygde data er små: portalen er 1,4 MB og
+  migrasjonene 0,6 MB. En oppdeling fordeler veksten på flere binærer, men
+  fjerner den ikke.
+- **Fem tjenester** ville gitt 9–13 MB per binær og omtrent 60–65 MB
+  totalt på Linux, mot 25 MB i dag. Minnet blir omtrent fem ganger så stort,
+  fordi nesten hele RSS-en er basen. Tilkoblingene blir 5 × 2 replikaer × 20
+  = 200, mot `max_connections` 100 i prod.
+- **Domenene deler transaksjonen.** 20 db-moduler bokfører med
+  `post_voucher_in` i sin egen transaksjon. `create_invoice_in` kalles fra
+  seks moduler, og i én transaksjon trekker den fakturanummeret, bokfører
+  bilaget og skriver fakturaen og lagerbevegelsen. Tilgangsvakten har 275
+  kallsteder. Med egne databaser må hver bokføring bli en saga. Med felles
+  database blir resultatet en distribuert monolitt: ett skjema, én migrator
+  og samtidig utrulling.
+- `opt-level = "s"` på API-craten alene ble prøvd og ga en *større* binær
+  (26,4 MB). Det er ikke en løsning.
+
+Binærbudsjettet måler funksjoner, og må heves bevisst når de kommer.
+RSS-porten er den som beskytter produktet.
+
+**Vurderes på nytt bare på bevis:**
+
+1. Ett domene trenger under reell last minne eller CPU som resten ikke
+   trenger, og arbeidet kan ikke flyttes til en arbeider.
+2. Et andre team eier et domene, og samtidig utrulling har faktisk holdt
+   tilbake en release.
+3. Et sikkerhets- eller regelverkskrav krever egen prosess. Prøv først å
+   flytte arbeidet til en arbeider.
+4. Tilkoblinger eller RSS nærmer seg grensen på grunn av ett domene.
+
+Binærstørrelse alene er ikke en grunn.
+
 ## Running locally
 
 ```sh
