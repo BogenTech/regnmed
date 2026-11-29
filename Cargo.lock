@@ -2129,6 +2129,7 @@ dependencies = [
  "anyhow",
  "axum",
  "base64",
+ "boon",
  "chrono",
  "jsonwebtoken",
  "rand 0.8.7",

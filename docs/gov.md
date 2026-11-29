@@ -258,6 +258,9 @@ Navs scope er åpne for alle (`accessibleForAll`) og hukes av på klienten
 i Samarbeidsportalen uten søknad. Tilgangen ligger i Altinn-ressursen på
 systembrukeren. Sykepenge-API-et godtar bare tokens med nøyaktig sitt
 eget scope, så det får sin egen token-leverandør (docs/inntektsmelding.md).
+Klienten finnes (`regnmed-gov::sick_pay`), med modellene validert mot
+Navs publiserte OpenAPI (docs/inntektsmelding/), men den er ikke koblet
+til noe og ikke prøvd mot Nav.
 
 | Scope | Altinn-ressurs | Til | Status |
 | --- | --- | --- | --- |
