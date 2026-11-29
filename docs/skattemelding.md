@@ -1,169 +1,177 @@
-# Skattemelding og næringsspesifikasjon (#11) — kartlagt, ikke bygget
+# Skattemelding og næringsspesifikasjon (#11)
 
-**Ingenting av dette er bygget.** Denne filen finnes fordi undersøkelsen
-avdekket to ting som endrer hva #11 faktisk er, og som er dyre å finne
-ut av på nytt: innsendingen går ikke på maskinporten-skinnen i det hele
-tatt, og hvilken XSD-versjon som gjelder inneværende inntektsår er ikke
-publisert noe sted vi har funnet.
+**Bygget (2026-11-29):** næringsspesifikasjonen for aksjeselskap fra
+hovedboken — resultatregnskap og balanse, validert mot Skatteetatens
+XSD — som forhåndsvisning i portalen, og klienten som henter gjeldende
+skattemelding og validerer hos Skatteetaten.
+**Ikke bygget:** innsendingen. Den venter på at test-klienten i
+ID-porten får scopet `skatteetaten:formueinntekt/skattemelding` (se
+under). Ingen skattemelding er sendt til Skatteetaten fra regnmed, heller
+ikke i TT02.
 
-Samme form som docs/regelverk.md-avsnittet om avvikende regnskapsår
-(#52): antakelsen navngis, kostnaden kartlegges, og koden skrives ikke
-på en gjetning.
+| Del | Status | Hvor |
+| --- | --- | --- |
+| Næringsspesifikasjon (resultat + balanse) fra hovedboken | bygget, XSD-validert | `regnmed-core::tax_return` |
+| Versjonsregister per inntektsår, med kilde | bygget; 2025 dekket, 2026 nektes | `tax_return::VERSIONS` |
+| Forhåndsvisning | bygget | `GET /companies/{id}/reports/skattemelding?year=`, Rapporter → Skattemelding |
+| Hent gjeldende skattemelding, konvolutt, validering | bygget, ikke kjørt mot Skatteetaten | `regnmed-gov::tax_return` |
+| Godkjenning med ID-porten og innsending via Altinn | ikke bygget | — |
+| ENK og selskap med deltakerfastsetting (ANS/DA) | ikke bygget, nektes | — |
 
-## Det som stopper saken: innsending krever ID-porten
+## Hvorfor en person må godkjenne
 
-Skatteetaten skriver det selv, om overgangen til Altinn 3 for
-skattemelding og mva:
-
-> «Validering og innsending må fortsatt gjøres med ID-porten»
-
-For inntektsår 2025 kan et sluttbrukersystem bruke **Maskinporten** til
-å *hente* gjeldende skattemelding og PDF av fastsatt skattemelding —
-men ikke til å validere eller sende inn.
-
-Det er ikke et scope vi kan bestille. ID-porten er innlogging av et
-**menneske**, ikke en maskinidentitet, og hele
-Maskinporten-fundamentet (docs/gov.md, `crates/regnmed-gov`) er bygget
-for det motsatte. Sammenlign med de andre innsendingene:
+Skatteetaten skriver det selv: validering og innsending av skattemeldingen
+gjøres med ID-porten, fordi de må vite hvilket menneske som sendte inn.
+Maskinporten bærer bare organisasjonsnummer. Det er samme grunn som for
+mva-meldingen (docs/gov.md), og samme løsning gjelder: en person godkjenner
+hver innsending med ID-porten rett fra regnmed (docs/mva.md, «Godkjenn og
+send»). Mva-flyten ble kjørt mot TT02 uten avvik 2026-11-22 og 2026-11-23.
 
 | Innsending | Skinne |
 | --- | --- |
-| **Mva-melding** | **ID-porten** (+ Altinn 3-instansflyt ved innsending) |
-| Aksjonærregisteroppgaven (RF-1086) | Maskinporten + Altinn systembruker |
-| A-melding, skattekort | Maskinporten + Altinn systembruker |
-| **Skattemelding + næringsspesifikasjon** | **ID-porten — en innlogget person** |
+| Mva-melding | ID-porten + Altinn 3-app |
+| **Skattemelding + næringsspesifikasjon** | **ID-porten + Altinn 3-app `skd/formueinntekt-skattemelding-v2`** |
+| Aksjonærregisteroppgaven, a-melding, skattekort | Maskinporten + Altinn systembruker |
 
-Mva-raden sto som «Maskinporten» her til 2026-08-11. Det var feil, og
-Skatteetaten oppga selv grunnen da vi spurte (docs/gov.md): **mval.
-krever å vite hvilket menneske som sendte inn**, og Maskinporten bærer
-bare organisasjonsnummer. Skillet i tabellen er altså ikke teknisk
-tilfeldig — det følger av hva loven krever at innsendingen skal kunne
-tilskrives.
+## Det som stopper innsendingen: scopet mangler på klienten
 
-**Derfor henger #11 sammen med #26** (ID-porten-føderering via regnid) på
-en måte ROADMAP-en ikke sa: #26 er ikke bare en innloggingsbekvemmelighet,
-den ligger på veien til å kunne sende inn skattemelding herfra — og
-etter mva-svaret gjelder det samme #8. Den rekkefølgen bør avgjøres
-bevisst, ikke oppdages når renderen er ferdig.
+Godkjenningen må be ID-porten om `skatteetaten:formueinntekt/skattemelding`
+i tillegg til `altinn:instances.read` og `.write`. Scopet ble bestilt i
+test i SSV-6691 (docs/gov.md), og Altinn-ressursen
+`app_skd_formueinntekt-skattemelding-v2` ligger i systemets `rights`.
 
-**Oppdatert 2026-11-27:** mva-meldingen sendes nå inn etter at en
-person godkjenner med ID-porten rett fra regnmed (docs/mva.md, «Godkjenn
-og send») — uten #26. Den samme godkjenningsflyten er veien for
-skattemeldingen, og `skatteetaten:formueinntekt/skattemelding` er
-bestilt i test (SSV-6691, docs/gov.md), og Altinn-ressursen
-`app_skd_formueinntekt-skattemelding-v2` ligger i systemets `rights`
-(docs/gov.md). Avsnittene over beskriver
-hvorfor en person må godkjenne; det står fortsatt.
+**Sjekket 2026-11-29:** test-klienten i ID-porten har ikke scopet. En
+autorisasjonsforespørsel uten innlogging mot `login.test.idporten.no` med
+`scope=openid skatteetaten:formueinntekt/skattemelding` svarer
+`error=invalid_scope`, «not registered on client», mens
+`skatteetaten:mvameldingvalidering` på samme klient gir vanlig
+innloggingsside. Enten er tildelingen i SSV-6691 ikke gjort, eller scopet
+er tildelt organisasjonen men ikke lagt til klienten i Samarbeidsportalen.
+Den samme forespørselen sier fra når det er i orden; ingenting sendes og
+ingen logger inn.
 
-Dokumentet kan altså bygges lenge før det kan leveres — akkurat som
-RF-1086 (docs/aksjonaer.md). Forskjellen er at RF-1086 venter på et
-scope som kan bestilles, mens dette venter på en annen
-autentiseringsmodell.
+## Versjon per inntektsår
 
-## Artefaktene finnes, og de er gode
+Skatteetaten lager én ny versjon av XSD-ene per inntektsår, uten året i
+filnavnet. `tax_return::VERSIONS` har én rad per år med kilden for raden.
+Et år uten rad gir en hindring i forhåndsvisningen og feil i renderen, ikke
+en gjetning (#50).
 
-Skatteetaten publiserer XSD-er, kodelister og eksempler åpent i
-[Skatteetaten/skattemeldingen](https://github.com/Skatteetaten/skattemeldingen)
-— aktivt vedlikeholdt (daglige commits). Ingen innlogging, ingen
-avtale. Det er samme situasjon som SAF-T og mva-melding: formatet er
-vendorbart og kan valideres med xmllint i tester og CI.
+| Inntektsår | Næringsspesifikasjon | Skattemelding upersonlig | Kilde |
+| --- | --- | --- | --- |
+| 2021 | v2 | v1 | `docs/informasjonsmodell/Inntektsår 2021/` og `eksempler/2021/` |
+| 2022 | v3 | v2 | `docs/informasjonsmodell/Inntektsår 2022/` |
+| 2023 | v4 | v3 | `docs/informasjonsmodell/Inntektsår 2023/` |
+| 2024 | v5 | v4 | `eksempler/2024/upersonligSkattemeldingOgNaeringsspesifikasjonRequest.xml` |
+| **2025** | **v6** | **v5** | **`docs/informasjonsmodell/Inntektsår 2025/uml_naeringsspesifikasjon_v6.pdf` og `uml_skattemelding_upersonlige_v5.pdf`** |
+| 2026 | v7? | v6? | **ikke bekreftet** |
 
-Filene som gjelder oss:
+Alle stier er i
+[Skatteetaten/skattemeldingen](https://github.com/Skatteetaten/skattemeldingen),
+lest 2026-11-29 (commit `c2a945e6`). Bare 2025 er i registeret: eldre år er
+ikke aktuelle for nye kunder, og hver rad krever at XSD-en vendores og
+testes.
 
-```
-src/resources/xsd/naeringsspesifikasjon_v*_ekstern.xsd
-src/resources/xsd/skattemeldingUpersonlig_*                 (AS mfl.)
-src/resources/kodeliste/<år>/                               (per inntektsår)
-src/resources/eksempler/<år>/
-```
+**2026 er ikke bekreftet.** `naeringsspesifikasjon_v7_ekstern.xsd` ble
+generert 2026-11-18 og `skattemeldingUpersonlig_v6_ekstern.xsd` 2026-11-19,
+og mønsteret over peker dit, men det finnes ingen mappe for inntektsår 2026
+ennå. Spørsmålet står i SSV-6691. Når svaret kommer: vendor XSD-en under
+`docs/skattemelding/`, legg til raden, og XSD-testen kjører renderen mot den.
 
-### Den uavklarte antakelsen: hvilken versjon gjelder hvilket år
+## Næringsspesifikasjonen fra hovedboken
 
-Verifisert fra Skatteetatens **egne eksempelfiler** i repoet:
+`BusinessSpecification::from_ledger` leser samme to saldolister som
+årsregnskapet (docs/aarsregnskap.md): året for resultatkontoene og alt fram
+til 31.12. for balansen. `render_business_specification` skriver XML-en.
 
-| Inntektsår | Næringsspesifikasjon | Kilde |
-| --- | --- | --- |
-| 2021 | v2 | `eksempler/2021/Naeringspesifikasjon-AS-v2.xml` |
-| 2022 | v3 | `eksempler/2022/Naeringspesifikasjon-AS-v3.xml` |
-| 2023 | v4 | (utledet — ingen AS-eksempel i mappen) |
-| 2024 | v5 | `eksempler/2024/upersonligSkattemeldingOgNaeringsspesifikasjonRequest.xml` (namespace `…:ekstern:v5`) |
-| **2025** | **v6?** | **ikke verifisert** |
-| **2026** | **v7?** | **ikke verifisert** |
+- **Linjene er Skatteetatens kodeliste.** Næringsspesifikasjonens kodeliste
+  `{år}_resultatregnskapOgBalanse` er den samme listen SAF-T bruker til
+  gruppering (`docs/saft/naeringsspesifikasjon_2025-2026.csv`), og
+  kategoriene i listen er seksjonene i XSD-en. Hver linje har `id` og
+  `type` lik kodens kontonummer, slik Skatteetaten krever.
+- **Kontoer som ikke står i listen** plasseres etter en eksplisitt tabell
+  over NS 4102-intervaller (`NS4102` i koden): 4300 varekjøp → 4005,
+  6800 kontorkostnad → 6995, 7770 bankgebyr → 7700, 2700/2710 mva → 2740,
+  2930/2940 skyldig lønn og feriepenger → 2949, og så videre. Hver
+  plassering vises som en advarsel, så den som kontrollerer ser den.
+  Nærmeste kode etter nummer brukes **ikke**: det er godt nok som hint i
+  SAF-T, men 4300 ligger ved siden av 4295, som er
+  beholdningsendring for egenproduserte varer. En konto som ikke dekkes av
+  tabellen er en hindring.
+- **Beløp i kroner med to desimaler**, som næringsspesifikasjonen tillater.
+  Øre føres eksakt, ingenting avrundes. Inntekter, egenkapital og gjeld
+  vises positive.
+- **Hindringer** (forhåndsvisningen viser dem, renderen nekter): året er
+  ikke over, året er ikke avsluttet (udisponert resultat), balansen går
+  ikke opp, en konto kan ikke plasseres, hovedboken er tom, versjonen er
+  ikke bekreftet, eller selskapet er ikke et AS.
+- **Virksomhet:** `fullRegnskapsplikt` (et AS er alltid regnskapspliktig,
+  rskl. § 1-2) og `oevrigSelskap`. `regeltypeForAarsregnskap` (små foretak
+  eller alminnelige regler) er valgfri i XSD-en og settes bare når den er
+  oppgitt; det er kundens valg, som i årsregnskapet.
+- `skalBekreftesAvRevisor` er `false`. Revisors bekreftelse er et eget steg
+  i Altinn-appen og er ikke bygget.
 
-Regelen `versjon = inntektsår − 2019` treffer alle tre verifiserte
-punktene, og både v6 og v7 finnes i repoet med `generertDato` som
-passer (v6: 2026-01-16, altså til leveringssesongen for 2025; v7:
-2026-06-04). Kodelistene har mapper til og med 2026.
+Testene: et lite AS med salg, varekjøp, lønn, renter og skatt rendres til et
+låst dokument (`golden_2025.xml`) som valideres mot
+`docs/skattemelding/naeringsspesifikasjon_v6_ekstern.xsd` med xmllint, i
+enhetstester og CI. Testen er sett feile på et feil elementnavn.
+Integrasjonstesten i `tests/grupper/statements.rs` bokfører et år, ser
+hindringen før årsavslutningen, ser tallene etter, og sjekker at et medlem
+uten `RAPPORT_LES` får 403 og en fremmed 404. Vakten er sett feile.
 
-**Men det er en slutning, ikke en kilde.** Skatteetatens README er
-utdatert (beskriver v2 som gjeldende), og siden «Oversikt over innhold
-og struktur i skattemeldingen» oppgir ikke versjonsnumre. Å bygge på
-slutningen ville brutt det #50 slo fast: årganger velges fra et
-register med verifiserte oppføringer, og utenfor dekningen skal koden
-si tydelig fra i stedet for å gjette.
+## Valideringen (bygget, ikke kjørt)
 
-**Neste skritt for den som tar saken:** spør brukerstøtte (samme
-henvendelse som scope-bestillingen, docs/gov.md) hvilken
-næringsspesifikasjonsversjon som gjelder inntektsår 2025 og 2026, og
-skriv svaret inn i tabellen over med kilde. Det er én setning å spørre
-om, og det er det eneste som mangler før registeret kan skrives.
+`regnmed-gov::tax_return` følger Skatteetatens dokumentasjon
+(api-dokumentasjon, «Innrapportering skattemelding», lest 2026-11-29):
 
-## Det vi allerede kan fylle ut
+1. `GET /api/skattemelding/v2/{år}/{orgnr}` henter skattemeldingen
+   Skatteetaten har laget (utkast eller fastsatt). Svaret gir
+   dokumentreferansen og partsnummeret, som næringsspesifikasjonen bruker
+   som `partsreferanse` (det er ikke organisasjonsnummeret).
+2. Konvolutten `skattemeldingognaeringsspesifikasjonrequest_v2` bærer
+   skattemeldingen uendret og næringsspesifikasjonen vår, begge base64.
+3. `POST /api/skattemelding/v2/valider/{år}/{orgnr}` svarer
+   `validertOK` eller `validertMedFeil`, med årsaker, avvik og veiledning.
 
-Strukturen passer uvanlig godt, fordi feltene vi ville trengt er de vi
-allerede beregner. Fra `naeringsspesifikasjon_v7_ekstern.xsd`:
+Vertsnavnet i test er `idporten-api-test.sits.no` (samme som for mva),
+overstyrbart med `SKATTEMELDING_API_URL`. Konvolutten valideres mot XSD-en,
+og tolkningen av svaret testes mot Skatteetatens eget eksempelsvar
+(`docs/skattemelding/eksempel-valideringsrespons-2021.xml`). Kallene er ikke
+kjørt: de krever et ID-porten-token med scopet som mangler.
 
-```
-Naeringsspesifikasjon
-  partsreferanse            påkrevd
-  inntektsaar               påkrevd
-  resultatregnskap          VALGFRITT
-  balanseregnskap           VALGFRITT
-  spesifikasjonAvAnleggsmiddel   valgfritt
-  beregnetNaeringsinntekt        valgfritt
-  forskjellMellomRegnskapsmessigOgSkattemessigVerdi  valgfritt
-  virksomhet                påkrevd
-  … (resten valgfritt)
-```
+**Valgt strategi:** Skatteetaten beskriver fire. Den regnmed kan stå inne
+for nå er «ikke-komplett innsending med valideringstjeneste kun for
+næringsspesifikasjon»: skattemeldingen sendes uendret, personen fullfører
+den på skatteetaten.no, og næringsspesifikasjonen er låst der fordi den kom
+fra et regnskapssystem. Komplett innsending krever at regnmed fører
+skattemeldingens egne poster (fremførbart underskudd, permanente og
+midlertidige forskjeller, formue), og det er ikke bygget.
 
-Et gyldig minimumsdokument er altså `partsreferanse` + `inntektsaar` +
-`virksomhet` — og **resultatregnskap og balanseregnskap er valgfrie
-elementer vi kan fylle helt ut i dag**:
+## Neste steg
 
-| Element | Finnes allerede som |
-| --- | --- |
-| `resultatregnskap` | `regnmed-core::regnskap` — resultat gruppert per NS 4102, presentasjonsfortegn |
-| `balanseregnskap` | samme modul, balanse med udisponert resultat |
-| `spesifikasjonAvAnleggsmiddel` | `regnmed-db::asset` + `balance_report` (saldogrupper a–j, sktl. §14-43) |
-| `forskjellMellomRegnskapsmessigOgSkattemessigVerdi` | delvis: anleggsmidlenes midlertidige forskjeller beregnes alt i `balance_report` |
-| kontogruppering | `regnmed-core::saft` sin næringsspesifikasjon-kodeliste, allerede vendored per årgang (#50) |
+1. Få scopet på test-klienten (SSV-6691 eller Samarbeidsportalen), og kjør
+   sjekken over på nytt.
+2. Innsending etter mva-mønsteret: godkjenningen ber om scopet, arbeideren
+   henter gjeldende, validerer, oppretter instans i
+   `skd/formueinntekt-skattemelding-v2` med `inntektsaar`, laster opp
+   konvolutten (`skattemeldingOgNaeringsspesifikasjon`), og flytter
+   prosessen til `Bekreftelse` og videre. **Ingen innsending, heller ikke i
+   TT02, uten uttrykkelig godkjenning fra prosjekteieren først.**
+3. Bekreftet versjon for 2026 (SSV-6691).
 
-Kodelisten SAF-T-eksporten bruker for gruppering **er** den samme
-næringsspesifikasjonen (`docs/saft/naeringsspesifikasjon_2025-2026.csv`).
-Broen fra hovedbok til skjema er med andre ord allerede bygget én gang.
+## Ikke i målgruppen
 
-## Anbefalt form når saken tas
-
-Samme mønster som RF-1086, som allerede har vist seg:
-
-1. Årgangsregister over (inntektsår → XSD-versjon) med **kilde per
-   rad**, som `ARGANGER` i `regnmed-core::saft`. Utenfor dekningen:
-   feil, ikke gjetning.
-2. Håndrullet deterministisk renderer i `regnmed-core`, validert mot
-   den vendorede XSD-en med xmllint i enhetstester **og** CI.
-3. Forhåndsvisning som endepunkt + portal, med `leverbar: false` og en
-   liste over hindringene — så dokumentet kan kontrolleres av et
-   menneske lenge før det kan sendes.
-4. Innsending sist, med samme ID-porten-godkjenning som mva-meldingen
-   (docs/mva.md).
-
-De spesialiserte delene (kraftverk, rederibeskatning, internprising,
-finansforetak) er ikke i målgruppen og skal nektes høylytt, ikke fylles
-ut med nuller.
+ENK leverer næringsspesifikasjonen med eierens personlige skattemelding, og
+ANS/DA leverer selskapsmelding: andre dokumenter, andre personer.
+Forhåndsvisningen sier fra for alt annet enn AS. De spesialiserte delene
+(kraftverk, petroleum, rederibeskatning, bank og forsikring, IFRS) fylles
+ikke ut; kontoer i de kategoriene kan ikke plasseres og blir hindringer.
+Skattemessige verdier (`spesifikasjonAvAnleggsmiddel`,
+`forskjellMellomRegnskapsmessigOgSkattemessigVerdi`) er valgfrie og ikke
+bygget, selv om saldogruppene finnes i `regnmed-db::asset`.
 
 ## Årsregnskap til Regnskapsregisteret (#12)
 
-Ikke undersøkt i samme runde. Merk at det er en **annen** innsending
-til en **annen** mottaker (Regnskapsregisteret i BRREG, ikke
-Skatteetaten), med egen frist og eget format — ikke en variant av
-denne saken.
+En annen innsending til en annen mottaker (Brønnøysundregistrene), se
+docs/aarsregnskap.md.

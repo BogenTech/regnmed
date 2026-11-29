@@ -58,6 +58,7 @@ pub mod sick_pay;
 pub mod subledger;
 pub mod subscription;
 pub mod tax_card;
+pub mod tax_return;
 pub mod terms;
 pub mod timesheet;
 pub mod vat_filing;
@@ -497,6 +498,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/reports/arsregnskap",
             get(annual_accounts::annual_accounts),
+        )
+        .route(
+            "/companies/{company_id}/reports/skattemelding",
+            get(tax_return::tax_return),
         )
         .route(
             "/companies/{company_id}/reports/revisjon",

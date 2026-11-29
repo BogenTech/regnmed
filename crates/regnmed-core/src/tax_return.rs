@@ -1,0 +1,849 @@
+//! Næringsspesifikasjonen til skattemeldingen for AS (#11,
+//! docs/skattemelding.md): resultatregnskap and balanseregnskap built
+//! from the ledger, rendered as Skatteetaten's XML.
+//!
+//! Every account is placed through the grouping code list SAF-T already
+//! uses (`crate::saft::grouping_for`): Skatteetaten's næringsspesifikasjon
+//! list IS that list, its categories are the XSD's sections, and a line's
+//! `id` and `type` are the standard account number. Amounts are kroner
+//! with two decimals, which the næringsspesifikasjon allows, so øre are
+//! carried exactly and nothing is rounded.
+//!
+//! The schema version follows the income year through [`VERSIONS`], each
+//! row with its source. A year without a row fails loudly (#50) instead
+//! of guessing at `version = year − 2019`.
+
+use std::collections::BTreeMap;
+
+use crate::saft;
+use crate::statements::{ALLOCATION_ACCOUNT, BalanceLine, class_of};
+use crate::xml::Xml;
+
+/// Which schemas govern one income year, and where that was read.
+#[derive(Debug)]
+pub struct Version {
+    pub income_year: i32,
+    /// `naeringsspesifikasjon_v{n}_ekstern.xsd`
+    pub business_specification: u32,
+    /// `skattemeldingUpersonlig_v{n}_ekstern.xsd`
+    pub corporate_return: u32,
+    pub source: &'static str,
+}
+
+// One reviewed row per income year (the yearly regelverksrevisjon): vendor
+// the XSD under docs/skattemelding/, add the row, and the XSD test below
+// validates the renderer against it.
+pub const VERSIONS: &[Version] = &[Version {
+    income_year: 2025,
+    business_specification: 6,
+    corporate_return: 5,
+    source: "Skatteetaten/skattemeldingen, docs/informasjonsmodell/Inntektsår 2025/: \
+             uml_naeringsspesifikasjon_v6.pdf og uml_skattemelding_upersonlige_v5.pdf",
+}];
+
+pub fn version(income_year: i32) -> Result<&'static Version, String> {
+    VERSIONS
+        .iter()
+        .find(|v| v.income_year == income_year)
+        .ok_or_else(|| {
+            format!(
+                "Skatteetaten har ikke bekreftet hvilken versjon av næringsspesifikasjonen som gjelder inntektsår {income_year}. \
+                 regnmed dekker {}.",
+                VERSIONS
+                    .iter()
+                    .map(|v| v.income_year.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+}
+
+/// A section of the næringsspesifikasjon: the code-list category, the
+/// XSD's wrapper and line element, and whether the reader sees the
+/// ledger sign negated (credit balances shown positive).
+struct Section {
+    category: &'static str,
+    heading: &'static str,
+    element: &'static str,
+    line: &'static str,
+    negate: bool,
+}
+
+// In the XSD's sequence order within each parent.
+const SECTIONS: &[Section] = &[
+    Section {
+        category: "salgsinntekt",
+        heading: "Salgsinntekt",
+        element: "salgsinntekt",
+        line: "inntekt",
+        negate: true,
+    },
+    Section {
+        category: "annenDriftsinntekt",
+        heading: "Annen driftsinntekt",
+        element: "annenDriftsinntekt",
+        line: "inntekt",
+        negate: true,
+    },
+    Section {
+        category: "varekostnad",
+        heading: "Varekostnad",
+        element: "varekostnad",
+        line: "kostnad",
+        negate: false,
+    },
+    Section {
+        category: "loennskostnad",
+        heading: "Lønnskostnad",
+        element: "loennskostnad",
+        line: "kostnad",
+        negate: false,
+    },
+    Section {
+        category: "annenDriftskostnad",
+        heading: "Annen driftskostnad",
+        element: "annenDriftskostnad",
+        line: "kostnad",
+        negate: false,
+    },
+    Section {
+        category: "finansinntekt",
+        heading: "Finansinntekt",
+        element: "finansinntekt",
+        line: "inntekt",
+        negate: true,
+    },
+    Section {
+        category: "finanskostnad",
+        heading: "Finanskostnad",
+        element: "finanskostnad",
+        line: "kostnad",
+        negate: false,
+    },
+    Section {
+        category: "skattekostnad",
+        heading: "Skattekostnad",
+        element: "skattekostnad",
+        line: "kostnad",
+        negate: false,
+    },
+    Section {
+        category: "balanseverdiForAnleggsmiddel",
+        heading: "Anleggsmidler",
+        element: "balanseverdiForAnleggsmiddel",
+        line: "balanseverdi",
+        negate: false,
+    },
+    Section {
+        category: "balanseverdiForOmloepsmiddel",
+        heading: "Omløpsmidler",
+        element: "balanseverdiForOmloepsmiddel",
+        line: "balanseverdi",
+        negate: false,
+    },
+    Section {
+        category: "langsiktigGjeld",
+        heading: "Langsiktig gjeld",
+        element: "langsiktigGjeld",
+        line: "gjeld",
+        negate: true,
+    },
+    Section {
+        category: "kortsiktigGjeld",
+        heading: "Kortsiktig gjeld",
+        element: "kortsiktigGjeld",
+        line: "gjeld",
+        negate: true,
+    },
+    Section {
+        category: "egenkapital",
+        heading: "Egenkapital",
+        element: "egenkapital",
+        line: "kapital",
+        negate: true,
+    },
+];
+
+// NS 4102 accounts that are not themselves in Skatteetaten's code list,
+// placed on the code they belong to. Explicit on purpose: the nearest
+// code by number is a fine SAF-T hint and a wrong tax filing (4300
+// varekjøp is next to 4295, a change in stock of goods the company
+// produced itself). Each range stays inside its class and each target is
+// an exact code; `the_mapping_stays_inside_the_code_list` checks both.
+// An account in no range is an obstacle, not a guess.
+const NS4102: &[(u32, u32, &str)] = &[
+    (1200, 1219, "1205"),
+    (1230, 1237, "1205"),
+    (1250, 1259, "1205"),
+    (1270, 1279, "1205"),
+    (1281, 1289, "1280"),
+    (1400, 1469, "1400"),
+    (1502, 1529, "1500"),
+    (1571, 1599, "1570"),
+    (1700, 1779, "1570"),
+    (1901, 1919, "1900"),
+    (1921, 1949, "1920"),
+    (2051, 2079, "2050"),
+    (2401, 2459, "2400"),
+    (2601, 2699, "2600"),
+    (2700, 2739, "2740"),
+    (2771, 2789, "2770"),
+    (2930, 2948, "2949"),
+    (2991, 2999, "2990"),
+    (3009, 3099, "3000"),
+    (3101, 3199, "3100"),
+    (3201, 3299, "3200"),
+    (3901, 3999, "3900"),
+    (4000, 4000, "4005"),
+    (4009, 4294, "4005"),
+    (4296, 4499, "4005"),
+    (5001, 5299, "5000"),
+    (5401, 5419, "5400"),
+    (5901, 5949, "5900"),
+    (6003, 6003, "6000"),
+    (6005, 6019, "6000"),
+    (6301, 6339, "6300"),
+    (6401, 6439, "6400"),
+    (6501, 6599, "6500"),
+    (6701, 6749, "6700"),
+    (6800, 6994, "6995"),
+    (7001, 7019, "7000"),
+    (7100, 7139, "7155"),
+    (7140, 7149, "7165"),
+    (7150, 7154, "7155"),
+    (7160, 7164, "7165"),
+    (7331, 7349, "7330"),
+    (7504, 7559, "7500"),
+    (7702, 7799, "7700"),
+    (8040, 8049, "8050"),
+    (8301, 8320, "8300"),
+];
+
+/// The grouping an account is filed under, and whether the account is
+/// itself the code. Errs when no vendored code list covers the year.
+fn placement(account: &str, income_year: i32) -> Result<Option<(saft::Grouping, bool)>, String> {
+    if let Some(g) = saft::grouping_for(account, income_year)?.filter(|g| g.exact) {
+        return Ok(Some((g, true)));
+    }
+    let Ok(number) = account.parse::<u32>() else {
+        return Ok(None);
+    };
+    let Some((_, _, code)) = NS4102
+        .iter()
+        .find(|(from, to, _)| (*from..=*to).contains(&number))
+    else {
+        return Ok(None);
+    };
+    Ok(saft::grouping_for(code, income_year)?
+        .filter(|g| g.exact)
+        .map(|g| (g, false)))
+}
+
+fn code_name(code: &str) -> &'static str {
+    let number: u32 = code.parse().unwrap_or(0);
+    saft::standard_accounts()
+        .iter()
+        .find(|(n, _)| *n == number)
+        .map_or("", |(_, name)| name)
+}
+
+/// One line of the næringsspesifikasjon: a standard account number and
+/// the ledger accounts summed into it, amount in the reader's sign.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub category: &'static str,
+    pub heading: &'static str,
+    pub code: &'static str,
+    pub accounts: Vec<String>,
+    pub amount_ore: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct BusinessSpecification {
+    pub income_year: i32,
+    pub lines: Vec<Line>,
+    /// Why this cannot be filed as it stands (Norwegian, shown).
+    pub obstacles: Vec<String>,
+    /// Worth a look, not blocking (Norwegian, shown).
+    pub warnings: Vec<String>,
+}
+
+fn kr(ore: i64) -> String {
+    let sign = if ore < 0 { "-" } else { "" };
+    let abs = ore.unsigned_abs();
+    format!("{sign}{}.{:02}", abs / 100, abs % 100)
+}
+
+impl BusinessSpecification {
+    /// `income`: the income year's saldo per account (classes 3–8 read);
+    /// `balance`: every account accumulated through 31.12 (classes 1–2
+    /// read, 3–8 checked for an undisposed result). Ledger sign, as
+    /// `regnmed-db::balance_lines` gives.
+    pub fn from_ledger(
+        income_year: i32,
+        income: &[BalanceLine],
+        balance: &[BalanceLine],
+    ) -> BusinessSpecification {
+        let mut spec = BusinessSpecification {
+            income_year,
+            ..Default::default()
+        };
+        if let Err(e) = version(income_year) {
+            spec.obstacles.push(e);
+        }
+        let mut placed: BTreeMap<(usize, &'static str), Line> = BTreeMap::new();
+        let mut take = |line: &BalanceLine, spec: &mut BusinessSpecification| {
+            if line.balance_ore == 0 {
+                return;
+            }
+            let shown = kr(line.balance_ore).replace('.', ",");
+            let placement = match placement(&line.number, income_year) {
+                Ok(p) => p,
+                Err(e) => {
+                    spec.obstacles.push(e);
+                    return;
+                }
+            };
+            let section = placement.and_then(|(g, exact)| {
+                SECTIONS
+                    .iter()
+                    .position(|s| s.category == g.category)
+                    .map(|i| (i, g, exact))
+            });
+            match section {
+                Some((i, g, exact)) => {
+                    if !exact {
+                        spec.warnings.push(format!(
+                            "Konto {} {} står ikke i Skatteetatens kodeliste og er ført på {} {}.",
+                            line.number,
+                            line.name,
+                            g.code,
+                            code_name(g.code)
+                        ));
+                    }
+                    let s = &SECTIONS[i];
+                    let amount = if s.negate {
+                        -line.balance_ore
+                    } else {
+                        line.balance_ore
+                    };
+                    let entry = placed.entry((i, g.code)).or_insert(Line {
+                        category: s.category,
+                        heading: s.heading,
+                        code: g.code,
+                        accounts: Vec::new(),
+                        amount_ore: 0,
+                    });
+                    entry.accounts.push(line.number.clone());
+                    entry.amount_ore += amount;
+                }
+                _ => spec.obstacles.push(format!(
+                    "Konto {} {} har saldo {shown} kr i {income_year} og står ikke i Skatteetatens kodeliste for \
+                     næringsspesifikasjonen. Flytt beløpet til en konto som står i listen.",
+                    line.number, line.name
+                )),
+            }
+        };
+        for line in income {
+            if matches!(class_of(&line.number), Some(3..=8)) && line.number != ALLOCATION_ACCOUNT {
+                take(line, &mut spec);
+            }
+        }
+        for line in balance {
+            if !matches!(class_of(&line.number), Some(3..=8)) {
+                take(line, &mut spec);
+            }
+        }
+        spec.lines = placed.into_values().filter(|l| l.amount_ore != 0).collect();
+        if spec.lines.is_empty() {
+            spec.obstacles
+                .push(format!("Hovedboken har ingen saldo for {income_year}."));
+        }
+
+        let undisposed: i64 = -balance
+            .iter()
+            .filter(|l| matches!(class_of(&l.number), Some(3..=8)))
+            .map(|l| l.balance_ore)
+            .sum::<i64>();
+        if undisposed != 0 {
+            spec.obstacles.push(format!(
+                "{} kr står udisponert per 31.12.{income_year}: regnskapsåret er ikke avsluttet. \
+                 Avslutt året under Administrasjon → Periode først.",
+                kr(undisposed).replace('.', ",")
+            ));
+        } else if spec.assets_ore() != spec.equity_and_liabilities_ore() {
+            spec.obstacles.push(format!(
+                "Balansen for {income_year} går ikke opp: eiendelene er {} kr og egenkapital og gjeld {} kr.",
+                kr(spec.assets_ore()).replace('.', ","),
+                kr(spec.equity_and_liabilities_ore()).replace('.', ",")
+            ));
+        }
+        spec
+    }
+
+    fn sum(&self, categories: &[&str]) -> i64 {
+        self.lines
+            .iter()
+            .filter(|l| categories.contains(&l.category))
+            .map(|l| l.amount_ore)
+            .sum()
+    }
+
+    pub fn operating_revenue_ore(&self) -> i64 {
+        self.sum(&["salgsinntekt", "annenDriftsinntekt"])
+    }
+
+    pub fn operating_cost_ore(&self) -> i64 {
+        self.sum(&["varekostnad", "loennskostnad", "annenDriftskostnad"])
+    }
+
+    /// Positive = overskudd.
+    pub fn annual_result_ore(&self) -> i64 {
+        self.operating_revenue_ore() - self.operating_cost_ore() + self.sum(&["finansinntekt"])
+            - self.sum(&["finanskostnad", "skattekostnad"])
+    }
+
+    pub fn assets_ore(&self) -> i64 {
+        self.sum(&[
+            "balanseverdiForAnleggsmiddel",
+            "balanseverdiForOmloepsmiddel",
+        ])
+    }
+
+    pub fn equity_and_liabilities_ore(&self) -> i64 {
+        self.sum(&["langsiktigGjeld", "kortsiktigGjeld", "egenkapital"])
+    }
+}
+
+/// What the XML needs beyond the ledger.
+pub struct Filing<'a> {
+    pub spec: &'a BusinessSpecification,
+    /// Skatteetaten's partsnummer for the company, from the skattemelding
+    /// Skatteetaten has drafted (it is not the organisasjonsnummer).
+    pub party_number: i64,
+    /// `regnskapslovensReglerForSmaaForetak` or the alminnelige regler;
+    /// left out when unknown, which the XSD allows.
+    pub small_company: Option<bool>,
+}
+
+fn amount(x: &mut Xml, tag: &str, ore: i64) {
+    x.open(tag);
+    x.open("beloep");
+    x.leaf("beloep", &kr(ore));
+    x.close("beloep");
+    x.close(tag);
+}
+
+fn section(x: &mut Xml, spec: &BusinessSpecification, category: &str) {
+    let s = SECTIONS.iter().find(|s| s.category == category).unwrap();
+    let lines: Vec<&Line> = spec
+        .lines
+        .iter()
+        .filter(|l| l.category == category)
+        .collect();
+    if lines.is_empty() {
+        return;
+    }
+    x.open(s.element);
+    for l in lines {
+        x.open(s.line);
+        // Resultatregnskapsforekomst carries beloep before id; the
+        // balance's forekomst puts id first. Both are the XSD's order.
+        if s.line == "balanseverdi" || s.line == "gjeld" || s.line == "kapital" {
+            x.leaf("id", l.code);
+            amount(x, "beloep", l.amount_ore);
+        } else {
+            amount(x, "beloep", l.amount_ore);
+            x.leaf("id", l.code);
+        }
+        x.open("type");
+        x.leaf("resultatOgBalanseregnskapstype", l.code);
+        x.close("type");
+        x.close(s.line);
+    }
+    x.close(s.element);
+}
+
+fn has(spec: &BusinessSpecification, categories: &[&str]) -> bool {
+    spec.lines.iter().any(|l| categories.contains(&l.category))
+}
+
+/// The næringsspesifikasjon as UTF-8 XML. Refuses while there are
+/// obstacles: a document with an unplaced account is a wrong document.
+pub fn render_business_specification(f: &Filing) -> Result<String, String> {
+    let spec = f.spec;
+    if !spec.obstacles.is_empty() {
+        return Err(spec.obstacles.join(" "));
+    }
+    let v = version(spec.income_year)?;
+    let (start, end) = crate::fiscal_year::period(spec.income_year)
+        .ok_or_else(|| format!("ugyldig inntektsår {}", spec.income_year))?;
+    let mut x = Xml::new();
+    x.raw(r#"<?xml version="1.0" encoding="UTF-8"?>"#);
+    x.raw(&format!(
+        r#"<naeringsspesifikasjon xmlns="urn:no:skatteetaten:fastsetting:formueinntekt:naeringsspesifikasjon:ekstern:v{}">"#,
+        v.business_specification
+    ));
+    x.depth = 1;
+    x.leaf("partsreferanse", &f.party_number.to_string());
+    x.leaf("inntektsaar", &spec.income_year.to_string());
+
+    let income_categories = [
+        "salgsinntekt",
+        "annenDriftsinntekt",
+        "varekostnad",
+        "loennskostnad",
+        "annenDriftskostnad",
+        "finansinntekt",
+        "finanskostnad",
+        "skattekostnad",
+    ];
+    if has(spec, &income_categories) {
+        x.open("resultatregnskap");
+        if has(spec, &["salgsinntekt", "annenDriftsinntekt"]) {
+            x.open("driftsinntekt");
+            amount(&mut x, "sumDriftsinntekt", spec.operating_revenue_ore());
+            section(&mut x, spec, "salgsinntekt");
+            section(&mut x, spec, "annenDriftsinntekt");
+            x.close("driftsinntekt");
+        }
+        if has(
+            spec,
+            &["varekostnad", "loennskostnad", "annenDriftskostnad"],
+        ) {
+            x.open("driftskostnad");
+            amount(&mut x, "sumDriftskostnad", spec.operating_cost_ore());
+            section(&mut x, spec, "varekostnad");
+            section(&mut x, spec, "loennskostnad");
+            section(&mut x, spec, "annenDriftskostnad");
+            x.close("driftskostnad");
+        }
+        for (sum, category) in [
+            ("sumFinansinntekt", "finansinntekt"),
+            ("sumFinanskostnad", "finanskostnad"),
+            ("sumSkattekostnad", "skattekostnad"),
+        ] {
+            if has(spec, &[category]) {
+                amount(&mut x, sum, spec.sum(&[category]));
+            }
+        }
+        section(&mut x, spec, "finansinntekt");
+        section(&mut x, spec, "finanskostnad");
+        section(&mut x, spec, "skattekostnad");
+        amount(&mut x, "aarsresultat", spec.annual_result_ore());
+        x.close("resultatregnskap");
+    }
+
+    if has(
+        spec,
+        &[
+            "balanseverdiForAnleggsmiddel",
+            "balanseverdiForOmloepsmiddel",
+            "langsiktigGjeld",
+            "kortsiktigGjeld",
+            "egenkapital",
+        ],
+    ) {
+        x.open("balanseregnskap");
+        for (parent, sum, category) in [
+            (
+                "anleggsmiddel",
+                "sumBalanseverdiForAnleggsmiddel",
+                "balanseverdiForAnleggsmiddel",
+            ),
+            (
+                "omloepsmiddel",
+                "sumBalanseverdiForOmloepsmiddel",
+                "balanseverdiForOmloepsmiddel",
+            ),
+        ] {
+            if has(spec, &[category]) {
+                x.open(parent);
+                amount(&mut x, sum, spec.sum(&[category]));
+                section(&mut x, spec, category);
+                x.close(parent);
+            }
+        }
+        let debt_and_equity = ["langsiktigGjeld", "kortsiktigGjeld", "egenkapital"];
+        if has(spec, &debt_and_equity) {
+            x.open("gjeldOgEgenkapital");
+            for (sum, category) in [
+                ("sumLangsiktigGjeld", "langsiktigGjeld"),
+                ("sumKortsiktigGjeld", "kortsiktigGjeld"),
+                ("sumEgenkapital", "egenkapital"),
+            ] {
+                if has(spec, &[category]) {
+                    amount(&mut x, sum, spec.sum(&[category]));
+                }
+            }
+            for category in debt_and_equity {
+                section(&mut x, spec, category);
+            }
+            x.close("gjeldOgEgenkapital");
+        }
+        amount(&mut x, "sumBalanseverdiForEiendel", spec.assets_ore());
+        amount(
+            &mut x,
+            "sumGjeldOgEgenkapital",
+            spec.equity_and_liabilities_ore(),
+        );
+        x.close("balanseregnskap");
+    }
+
+    x.open("virksomhet");
+    // An AS is always fully regnskapspliktig (rskl. § 1-2 første ledd nr. 1).
+    x.open("regnskapspliktstype");
+    x.leaf("regnskapspliktstype", "fullRegnskapsplikt");
+    x.close("regnskapspliktstype");
+    x.open("regnskapsperiode");
+    for (tag, date) in [("start", start), ("slutt", end)] {
+        x.open(tag);
+        x.leaf("dato", &date.to_string());
+        x.close(tag);
+    }
+    x.close("regnskapsperiode");
+    x.open("virksomhetstype");
+    x.leaf("virksomhetstype", "oevrigSelskap");
+    x.close("virksomhetstype");
+    if let Some(small) = f.small_company {
+        x.open("regeltypeForAarsregnskap");
+        x.leaf(
+            "regeltypeForAarsregnskap",
+            if small {
+                "regnskapslovensReglerForSmaaForetak"
+            } else {
+                "regnskapslovensAlminneligeRegler"
+            },
+        );
+        x.close("regeltypeForAarsregnskap");
+    }
+    x.close("virksomhet");
+    // Revisor's confirmation runs through the Altinn app's own step, which
+    // is not built; until it is, nothing is marked for it.
+    x.leaf("skalBekreftesAvRevisor", "false");
+    x.depth = 0;
+    x.raw("</naeringsspesifikasjon>");
+    Ok(x.out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bl(number: &str, ore: i64) -> BalanceLine {
+        BalanceLine {
+            number: number.into(),
+            name: format!("Konto {number}"),
+            balance_ore: ore,
+        }
+    }
+
+    /// A small AS for 2025, year closed: aksjekapital 30 000, sales
+    /// 200 000,50, goods 50 000, wages 60 000, other 10 000, interest
+    /// income 1 000, interest cost 500, tax 17 699,61. Result 62 800,89
+    /// disposed to 2050 through 8800.
+    fn closed_year() -> (Vec<BalanceLine>, Vec<BalanceLine>) {
+        let income = vec![
+            bl("3000", -20_000_050),
+            bl("4000", 5_000_000),
+            bl("5000", 6_000_000),
+            bl("6300", 1_000_000),
+            bl("8040", -100_000),
+            bl("8150", 50_000),
+            bl("8300", 1_769_961),
+            bl("8800", 6_280_089),
+        ];
+        let mut balance = income.clone();
+        balance.extend([
+            bl("1920", 13_050_050),
+            bl("2000", -3_000_000),
+            bl("2050", -6_280_089),
+            bl("2500", -1_769_961),
+            bl("2400", -2_000_000),
+        ]);
+        (income, balance)
+    }
+
+    fn spec() -> BusinessSpecification {
+        let (income, balance) = closed_year();
+        BusinessSpecification::from_ledger(2025, &income, &balance)
+    }
+
+    #[test]
+    fn places_every_account_on_its_standard_line() {
+        let s = spec();
+        assert_eq!(s.obstacles, Vec::<String>::new());
+        let got: Vec<(&str, i64)> = s.lines.iter().map(|l| (l.code, l.amount_ore)).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("3000", 20_000_050),
+                ("4005", 5_000_000),
+                ("5000", 6_000_000),
+                ("6300", 1_000_000),
+                ("8050", 100_000),
+                ("8150", 50_000),
+                ("8300", 1_769_961),
+                ("1920", 13_050_050),
+                ("2400", 2_000_000),
+                ("2500", 1_769_961),
+                ("2000", 3_000_000),
+                ("2050", 6_280_089),
+            ]
+        );
+        assert_eq!(s.annual_result_ore(), 6_280_089);
+        assert_eq!(s.assets_ore(), s.equity_and_liabilities_ore());
+        // 4000 and 8040 are not in the code list: placed, and said.
+        assert_eq!(s.warnings.len(), 2, "{:?}", s.warnings);
+        assert!(s.warnings[0].contains("ført på 4005"), "{:?}", s.warnings);
+    }
+
+    #[test]
+    fn an_open_year_is_an_obstacle_and_refuses_to_render() {
+        let (income, mut balance) = closed_year();
+        balance.retain(|l| l.number != "8800");
+        balance
+            .iter_mut()
+            .find(|l| l.number == "2050")
+            .unwrap()
+            .balance_ore = 0;
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        assert!(s.obstacles[0].contains("udisponert"), "{:?}", s.obstacles);
+        assert!(
+            render_business_specification(&Filing {
+                spec: &s,
+                party_number: 1,
+                small_company: None
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn an_account_outside_the_mapping_is_refused_not_guessed() {
+        let (income, mut balance) = closed_year();
+        // 2850 is in no range; the nearest code would be a guess.
+        balance.push(bl("2850", -100));
+        balance.push(bl("1920", 100));
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        assert!(
+            s.obstacles.iter().any(|o| o.contains("Konto 2850")),
+            "{:?}",
+            s.obstacles
+        );
+    }
+
+    #[test]
+    fn the_mapping_stays_inside_the_code_list() {
+        for (from, to, code) in NS4102 {
+            assert!(from <= to);
+            let g = saft::grouping_for(code, 2025).unwrap().unwrap();
+            assert!(g.exact, "{code} is not a code");
+            assert!(SECTIONS.iter().any(|s| s.category == g.category), "{code}");
+            // Exact codes are looked up first, so a range only ever
+            // places accounts that are not codes themselves.
+            for n in [from, to] {
+                assert_eq!(class_of(&n.to_string()), class_of(code), "{from}-{to}");
+            }
+        }
+        // regnmed's own accounts land where they belong.
+        for (account, code) in [
+            ("4300", "4005"),
+            ("6800", "6995"),
+            ("7770", "7700"),
+            ("2700", "2740"),
+            ("2710", "2740"),
+            ("2930", "2949"),
+            ("2940", "2949"),
+            ("2780", "2770"),
+            ("5090", "5000"),
+            ("5405", "5400"),
+            ("6010", "6000"),
+            ("1230", "1205"),
+            ("3010", "3000"),
+            ("3950", "3900"),
+        ] {
+            let (g, exact) = placement(account, 2025).unwrap().unwrap();
+            assert_eq!((g.code, exact), (code, false), "{account}");
+        }
+    }
+
+    #[test]
+    fn an_unconfirmed_year_fails_loudly() {
+        let (income, balance) = closed_year();
+        let s = BusinessSpecification::from_ledger(2026, &income, &balance);
+        assert!(
+            s.obstacles[0].contains("ikke bekreftet hvilken versjon"),
+            "{:?}",
+            s.obstacles
+        );
+        assert!(version(2024).is_err());
+    }
+
+    #[test]
+    fn an_empty_ledger_is_not_a_clean_one() {
+        let s = BusinessSpecification::from_ledger(2025, &[], &[]);
+        assert_eq!(s.obstacles, vec!["Hovedboken har ingen saldo for 2025."]);
+    }
+
+    #[test]
+    fn amounts_keep_their_ore() {
+        assert_eq!(kr(20_000_050), "200000.50");
+        assert_eq!(kr(-5), "-0.05");
+        assert_eq!(kr(0), "0.00");
+    }
+
+    /// Every registered version validates against its vendored XSD.
+    /// Skips without xmllint (CI installs it).
+    #[test]
+    fn validates_against_the_official_xsd() {
+        let s = spec();
+        for small_company in [None, Some(true)] {
+            let xml = render_business_specification(&Filing {
+                spec: &s,
+                party_number: 3_001_217_497,
+                small_company,
+            })
+            .unwrap();
+            assert!(xml.contains("<id>3000</id>"));
+            assert!(xml.contains("<aarsresultat>"));
+            for v in VERSIONS {
+                let xsd = format!(
+                    "{}/../../docs/skattemelding/naeringsspesifikasjon_v{}_ekstern.xsd",
+                    env!("CARGO_MANIFEST_DIR"),
+                    v.business_specification
+                );
+                let path = std::env::temp_dir().join(format!(
+                    "naeringsspesifikasjon-{}-{}.xml",
+                    std::process::id(),
+                    small_company.is_some()
+                ));
+                std::fs::write(&path, &xml).unwrap();
+                let output = std::process::Command::new("xmllint")
+                    .args(["--noout", "--schema", &xsd])
+                    .arg(&path)
+                    .output();
+                std::fs::remove_file(&path).ok();
+                match output {
+                    Ok(o) => {
+                        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr))
+                    }
+                    Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+                }
+            }
+        }
+    }
+
+    /// The rendering is pinned: the same ledger gives the same bytes.
+    #[test]
+    fn golden_document() {
+        let xml = render_business_specification(&Filing {
+            spec: &spec(),
+            party_number: 1,
+            small_company: Some(true),
+        })
+        .unwrap();
+        let golden = include_str!("tax_return/golden_2025.xml");
+        assert_eq!(xml, golden);
+    }
+}

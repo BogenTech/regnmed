@@ -22,6 +22,7 @@ test("falls back to saldobalanse and this year on anything unknown", () => {
 test("the annual accounts open on last year, other reports on this year", () => {
   assert.equal(parseAddress("arsregnskap", "", 2026).year, 2025);
   assert.equal(parseAddress("arsregnskap", "year=2024", 2026).year, 2024);
+  assert.equal(parseAddress("skattemelding", "", 2026).year, 2025);
   assert.equal(parseAddress("resultat", "", 2026).year, 2026);
 });
 

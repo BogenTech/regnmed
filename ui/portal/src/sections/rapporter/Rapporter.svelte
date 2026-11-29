@@ -18,6 +18,7 @@
   import Balansedokumentasjon from "./Balansedokumentasjon.svelte";
   import Saft from "./Saft.svelte";
   import Arsregnskap from "./Arsregnskap.svelte";
+  import Skattemelding from "./Skattemelding.svelte";
   import { TABS, buildAddress, defaultYear, parseAddress } from "./reportAddress.js";
 
   let { companyId, extra, query = "" } = $props();
@@ -95,6 +96,7 @@
       bokforingsspesifikasjon: "Bokføringsspesifikasjon " + year,
       balansedokumentasjon: "Balansedokumentasjon (bokføringsloven §11)",
       arsregnskap: "Årsregnskap " + year,
+      skattemelding: "Næringsspesifikasjon " + year,
       revisjon: "Verifikasjonsrapport",
       saft: "SAF-T " + year,
     }[rapport],
@@ -155,6 +157,8 @@
       <Balansedokumentasjon {companyId} {to} {params} />
     {:else if rapport === "arsregnskap"}
       <Arsregnskap {companyId} {year} />
+    {:else if rapport === "skattemelding"}
+      <Skattemelding {companyId} {year} />
     {:else if rapport === "revisjon"}
       <Revisjon {companyId} />
     {:else if rapport === "saft"}

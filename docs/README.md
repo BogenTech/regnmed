@@ -45,7 +45,7 @@ CLAUDE.md).
 | [lonn.md](lonn.md) | Lønn, første del: fastlønn, prosenttrekk, aga per sone og feriepengeavsetning som ett bilag; a-meldingen rendret og XSD-validert, men nektet for hvert felt modellen mangler (vendored skjema i [amelding/](amelding/README.md)) — og den lange listen over hva som ennå IKKE er bygget |
 | [aksjonaer.md](aksjonaer.md) | Aksjeeierbok (aksjeloven §4-5) og aksjonærregisteroppgaven RF-1086: eierandelen beregnet fra hendelser, fødselsdato i boken og fødselsnummer bare i innsendingen, og kodene vi ikke gjetter |
 | [selvstendig.md](selvstendig.md) | Betalinger til selvstendig næringsdrivende (tidligere RF-1321): kundens egen vurdering per leverandør, fakturert eks. mva fra leverandørreskontroen, JSON validert mot Skatteetatens skjema, nedlasting og innsending med systembruker (ikke bevist mot Skatteetaten ennå) |
-| [skattemelding.md](skattemelding.md) | Skattemelding og næringsspesifikasjon (#11) — kartlagt, ikke bygget: innsending krever ID-porten, ikke Maskinporten, og versjon-per-inntektsår er ikke publisert |
+| [skattemelding.md](skattemelding.md) | Skattemelding og næringsspesifikasjon (#11) — næringsspesifikasjonen for AS fra hovedboken (XSD-validert, forhåndsvisning) og valideringsklienten bygget; innsending venter på scopet i ID-porten, 2026-versjonen er ikke bekreftet |
 | [revisjon.md](revisjon.md) | Revisorrollen: read-only access and the one-click verification report |
 | [migration.md](migration.md) | SAF-T import: the universal migration path |
 | [ehf.md](ehf.md) | EHF/PEPPOL ut og inn: dokumentet vi sender og leser, transporten som egen tier |

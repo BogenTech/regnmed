@@ -58,6 +58,7 @@ pub mod shareholder_return;
 pub mod sick_pay;
 pub mod stripe;
 pub mod tax_card;
+pub mod tax_return;
 pub mod textreader;
 pub mod tsa;
 pub mod vat_return;

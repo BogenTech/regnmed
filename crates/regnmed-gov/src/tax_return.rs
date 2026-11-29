@@ -1,0 +1,359 @@
+//! Skatteetaten's skattemelding API for an AS (#11, docs/skattemelding.md):
+//! fetch the skattemelding Skatteetaten has drafted, wrap it with our
+//! næringsspesifikasjon in the request envelope, and validate.
+//!
+//! Every call wants a person's ID-porten token carrying
+//! `skatteetaten:formueinntekt/skattemelding`. The test client does not
+//! have that scope yet (docs/skattemelding.md), so nothing calls this
+//! module: the envelope and the parsers are tested against the vendored
+//! XSDs and Skatteetaten's own example response, the HTTP calls are not.
+
+use anyhow::{Context, Result, bail};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use std::time::Duration;
+
+pub const SCOPE: &str = "skatteetaten:formueinntekt/skattemelding";
+
+pub struct TaxReturnClient {
+    base_url: String,
+    http: reqwest::Client,
+}
+
+/// The skattemelding Skatteetaten holds for the company now.
+#[derive(Debug)]
+pub struct Current {
+    /// `dokumentreferanseTilGjeldendeDokument`: what the filing replaces.
+    pub document_id: String,
+    /// `skattemeldingUpersonligUtkast` or `…Fastsatt`.
+    pub document_type: String,
+    /// The decoded skattemelding XML.
+    pub return_xml: String,
+    /// Skatteetaten's partsnummer, the næringsspesifikasjon's
+    /// `partsreferanse`.
+    pub party_number: i64,
+}
+
+#[derive(Debug)]
+pub struct Validation {
+    /// `validertOK`: nothing in it would get the filing rejected.
+    pub ok: bool,
+    /// `aarsakTilValidertMedFeil`.
+    pub reasons: Vec<String>,
+    /// `avvikEtterBeregning` and `avvikVedValidering`: type and path.
+    pub deviations: Vec<String>,
+    /// `veiledningEtterKontroll`: the help text a person reads.
+    pub guidance: Vec<String>,
+    /// The whole answer, kept as the record of the control.
+    pub response_xml: String,
+}
+
+impl TaxReturnClient {
+    pub fn new(base_url: impl Into<String>) -> Self {
+        Self {
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(120))
+                .build()
+                .expect("a TLS backend"),
+        }
+    }
+
+    /// Reads SKATTEMELDING_API_URL; the test host is the one Skatteetaten's
+    /// api-dokumentasjon names (the same host as the mva validation).
+    pub fn from_env() -> Self {
+        Self::new(
+            std::env::var("SKATTEMELDING_API_URL")
+                .unwrap_or_else(|_| "https://idporten-api-test.sits.no".into()),
+        )
+    }
+
+    /// GET /api/skattemelding/v2/{år}/{orgnr}
+    pub async fn current(&self, token: &str, year: i32, orgnumber: &str) -> Result<Current> {
+        let url = format!("{}/api/skattemelding/v2/{year}/{orgnumber}", self.base_url);
+        parse_current(&self.call(self.http.get(url).bearer_auth(token)).await?)
+    }
+
+    /// POST /api/skattemelding/v2/valider/{år}/{orgnr}
+    pub async fn validate(
+        &self,
+        token: &str,
+        year: i32,
+        orgnumber: &str,
+        envelope: &str,
+    ) -> Result<Validation> {
+        let url = format!(
+            "{}/api/skattemelding/v2/valider/{year}/{orgnumber}",
+            self.base_url
+        );
+        let request = self
+            .http
+            .post(url)
+            .bearer_auth(token)
+            .header("content-type", "application/xml")
+            .body(envelope.to_string());
+        parse_validation(&self.call(request).await?)
+    }
+
+    async fn call(&self, request: reqwest::RequestBuilder) -> Result<String> {
+        let response = request
+            .send()
+            .await
+            .context("calling the skattemelding API")?;
+        let status = response.status();
+        let body = response.text().await.context("reading the answer")?;
+        if !status.is_success() {
+            bail!("the skattemelding API returned {status}: {body}");
+        }
+        Ok(body)
+    }
+}
+
+/// Every text between `<tag>` and `</tag>`, in order. Skatteetaten writes
+/// these documents with a default namespace and no prefixes.
+fn texts<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
+    let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find(&open) {
+        let after = &rest[start + open.len()..];
+        let Some(end) = after.find(&close) else { break };
+        out.push(after[..end].trim());
+        rest = &after[end + close.len()..];
+    }
+    out
+}
+
+fn text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+    texts(xml, tag).into_iter().next()
+}
+
+pub fn parse_current(xml: &str) -> Result<Current> {
+    let document =
+        text(xml, "skattemeldingdokument").context("the answer holds no skattemeldingdokument")?;
+    let document_type = text(document, "type").unwrap_or_default().to_string();
+    if !document_type.starts_with("skattemeldingUpersonlig") {
+        bail!("expected an upersonlig skattemelding, got {document_type:?}");
+    }
+    let content = text(document, "content").context("the skattemelding has no content")?;
+    let decoded = STANDARD
+        .decode(content.split_whitespace().collect::<String>())
+        .context("the skattemelding is not base64")?;
+    let return_xml = String::from_utf8(decoded).context("the skattemelding is not UTF-8")?;
+    let party_number = text(&return_xml, "partsnummer")
+        .context("the skattemelding has no partsnummer")?
+        .parse()
+        .context("the partsnummer is not a number")?;
+    Ok(Current {
+        document_id: text(document, "id")
+            .context("the skattemelding has no id")?
+            .to_string(),
+        document_type,
+        return_xml,
+        party_number,
+    })
+}
+
+/// The request envelope for validation and for the Altinn app, with the
+/// skattemelding returned unchanged and our næringsspesifikasjon beside
+/// it. `complete` = `komplett`; otherwise the person finishes the
+/// skattemelding in Skatteetaten's portal (`ikkeKomplett`).
+pub fn render_request(
+    year: i32,
+    current: &Current,
+    business_specification_xml: &str,
+    complete: bool,
+    created_by: &str,
+) -> String {
+    let doc = |kind: &str, xml: &str| {
+        format!(
+            "    <dokument>\n      <type>{kind}</type>\n      <encoding>utf-8</encoding>\n      <content>{}</content>\n    </dokument>\n",
+            STANDARD.encode(xml)
+        )
+    };
+    let escape = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <skattemeldingOgNaeringsspesifikasjonRequest xmlns=\"no:skatteetaten:fastsetting:formueinntekt:skattemeldingognaeringsspesifikasjon:request:v2\">\n\
+         \x20 <dokumenter>\n{}{}  </dokumenter>\n\
+         \x20 <dokumentreferanseTilGjeldendeDokument>\n\
+         \x20   <dokumenttype>skattemeldingUpersonlig</dokumenttype>\n\
+         \x20   <dokumentidentifikator>{}</dokumentidentifikator>\n\
+         \x20 </dokumentreferanseTilGjeldendeDokument>\n\
+         \x20 <inntektsaar>{year}</inntektsaar>\n\
+         \x20 <innsendingsinformasjon>\n\
+         \x20   <innsendingstype>{}</innsendingstype>\n\
+         \x20   <opprettetAv>{}</opprettetAv>\n\
+         \x20   <innsendingsformaal>egenfastsetting</innsendingsformaal>\n\
+         \x20 </innsendingsinformasjon>\n\
+         </skattemeldingOgNaeringsspesifikasjonRequest>\n",
+        doc("skattemeldingUpersonlig", &current.return_xml),
+        doc("naeringsspesifikasjon", business_specification_xml),
+        escape(&current.document_id),
+        if complete { "komplett" } else { "ikkeKomplett" },
+        escape(created_by),
+    )
+}
+
+pub fn parse_validation(xml: &str) -> Result<Validation> {
+    let result =
+        text(xml, "resultatAvValidering").context("the answer holds no resultatAvValidering")?;
+    let ok = match result {
+        "validertOK" => true,
+        "validertMedFeil" => false,
+        other => bail!("unknown resultatAvValidering {other:?}"),
+    };
+    let deviations = texts(xml, "avvik")
+        .into_iter()
+        .map(|a| {
+            format!(
+                "{}: {}",
+                text(a, "avvikstype").unwrap_or_default(),
+                text(a, "sti").unwrap_or_default()
+            )
+        })
+        .collect();
+    let guidance = texts(xml, "veiledning")
+        .into_iter()
+        .map(|v| {
+            text(v, "hjelpetekst")
+                .or(text(v, "veiledningstype"))
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect();
+    Ok(Validation {
+        ok,
+        reasons: texts(xml, "aarsakTilValidertMedFeil")
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        deviations,
+        guidance,
+        response_xml: xml.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn docs(file: &str) -> String {
+        format!(
+            "{}/../../docs/skattemelding/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    }
+
+    fn xmllint(xml: &str, xsd: &str, name: &str) {
+        let path = std::env::temp_dir().join(format!("{name}-{}.xml", std::process::id()));
+        std::fs::write(&path, xml).unwrap();
+        let output = std::process::Command::new("xmllint")
+            .args(["--noout", "--schema", &docs(xsd)])
+            .arg(&path)
+            .output();
+        std::fs::remove_file(&path).ok();
+        match output {
+            Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+            Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+    }
+
+    const RETURN: &str = r#"<?xml version="1.0" encoding="UTF-8"?><skattemelding xmlns="urn:no:skatteetaten:fastsetting:formueinntekt:skattemelding:upersonlig:ekstern:v5"><partsnummer>3001217497</partsnummer><inntektsaar>2025</inntektsaar></skattemelding>"#;
+
+    /// A "hent gjeldende" answer as the forespørsel-response XSD shapes it.
+    fn current_answer() -> String {
+        format!(
+            r#"<skattemeldingOgNaeringsspesifikasjonforespoerselResponse xmlns="no:skatteetaten:fastsetting:formueinntekt:skattemeldingognaeringsspesifikasjon:forespoersel:response:v2">
+  <dokumenter>
+    <skattemeldingdokument>
+      <id>SKI:755:14847</id>
+      <encoding>utf-8</encoding>
+      <content>{}</content>
+      <type>skattemeldingUpersonligUtkast</type>
+    </skattemeldingdokument>
+  </dokumenter>
+</skattemeldingOgNaeringsspesifikasjonforespoerselResponse>"#,
+            STANDARD.encode(RETURN)
+        )
+    }
+
+    #[test]
+    fn reads_the_current_return_and_its_party_number() {
+        let answer = current_answer();
+        xmllint(
+            &answer,
+            "skattemeldingognaeringsspesifikasjonforespoerselresponse_v2_kompakt.xsd",
+            "current",
+        );
+        let current = parse_current(&answer).unwrap();
+        assert_eq!(current.document_id, "SKI:755:14847");
+        assert_eq!(current.document_type, "skattemeldingUpersonligUtkast");
+        assert_eq!(current.party_number, 3_001_217_497);
+        assert_eq!(current.return_xml, RETURN);
+    }
+
+    #[test]
+    fn a_personal_return_is_refused() {
+        let answer = current_answer().replace("UpersonligUtkast", "PersonligUtkast");
+        assert!(parse_current(&answer).is_err());
+    }
+
+    #[test]
+    fn the_envelope_validates_against_the_official_xsd() {
+        let current = parse_current(&current_answer()).unwrap();
+        let envelope = render_request(
+            2025,
+            &current,
+            "<naeringsspesifikasjon/>",
+            false,
+            "regnmed <&>",
+        );
+        xmllint(
+            &envelope,
+            "skattemeldingognaeringsspesifikasjonrequest_v2.xsd",
+            "envelope",
+        );
+        assert!(envelope.contains("<innsendingstype>ikkeKomplett</innsendingstype>"));
+        assert!(envelope.contains("<opprettetAv>regnmed &lt;&amp;&gt;</opprettetAv>"));
+        assert!(
+            envelope.contains(&STANDARD.encode(RETURN)),
+            "returned unchanged"
+        );
+    }
+
+    /// Skatteetaten's own example answer (eksempler/2021 in
+    /// Skatteetaten/skattemeldingen).
+    #[test]
+    fn reads_skatteetatens_example_answer() {
+        let xml = std::fs::read_to_string(docs("eksempel-valideringsrespons-2021.xml")).unwrap();
+        xmllint(
+            &xml,
+            "skattemeldingognaeringsspesifikasjonresponse_v2.xsd",
+            "answer",
+        );
+        let v = parse_validation(&xml).unwrap();
+        assert!(!v.ok);
+        assert_eq!(v.reasons, vec!["avvikNaeringsopplysninger"]);
+        assert_eq!(v.deviations.len(), 29);
+        assert!(
+            v.deviations[0].starts_with("manglerSkattemelding: naering/"),
+            "{:?}",
+            v.deviations[0]
+        );
+        assert!(
+            v.guidance
+                .contains(&"Du må fordele hele årsresultatet ditt.".to_string())
+        );
+    }
+
+    #[test]
+    fn an_answer_without_a_result_is_not_a_clean_one() {
+        assert!(parse_validation("<html>502</html>").is_err());
+    }
+}
