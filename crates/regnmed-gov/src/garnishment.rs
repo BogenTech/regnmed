@@ -18,7 +18,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use regnmed_core::garnishment::Size;
 use serde_json::Value;
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::SystemUserTokens;
 
 pub const SCOPES: &str = "skatteetaten:trekkpaalegg";
 
@@ -53,7 +53,7 @@ impl GarnishmentClient {
     /// codes are `KB-0xx`, the specification's example `TKL-0xx`, and
     /// which one a 404 means is not settled (§4), so none is read as "no
     /// orders".
-    pub async fn list(&self, tokens: &TokenProvider, orgnumber: &str) -> Result<Value> {
+    pub async fn list(&self, tokens: &SystemUserTokens<'_>, orgnumber: &str) -> Result<Value> {
         let token = tokens.token_for_systemuser(orgnumber).await?;
         let response = self
             .http

@@ -607,13 +607,15 @@ async fn prepare(pool: &PgPool, company_id: Uuid, year: i32, by: &str) -> Result
 }
 
 /// Files the year's report with Skatteetaten: stored first, sent second.
-/// Refused unless the company has accepted the terms in force.
+/// Refused unless the company has accepted the terms in force. `acting` is
+/// the person filing, who picks the system user (`altinn_agent::route`).
 pub async fn submit(
     pool: &PgPool,
     company_id: Uuid,
     rail: &Rail,
     year: i32,
     by: &str,
+    acting: Option<Uuid>,
 ) -> Result<Submission> {
     ensure!(
         crate::terms::may_file(&crate::terms::acceptances(pool, company_id).await?),
@@ -623,10 +625,11 @@ pub async fn submit(
     );
     let s = prepare(pool, company_id, year, by).await?;
     let orgnumber = crate::company_settings(pool, company_id).await?.orgnumber;
+    let route = crate::altinn_agent::route(pool, company_id, acting).await?;
     match rail
         .client
         .submit(
-            &rail.tokens,
+            &rail.tokens.via(&route),
             &orgnumber,
             year,
             &s.document,
@@ -699,9 +702,10 @@ pub async fn fetch_outcome(
         return Ok(true);
     };
     let orgnumber = crate::company_settings(pool, company_id).await?.orgnumber;
+    let route = crate::altinn_agent::route(pool, company_id, None).await?;
     if let Some(o) = rail
         .client
-        .outcome(&rail.tokens, &orgnumber, dialog, forsendelse)
+        .outcome(&rail.tokens.via(&route), &orgnumber, dialog, forsendelse)
         .await?
     {
         record(

@@ -31,7 +31,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::SystemUserTokens;
 
 pub const SCOPES: &str = "skatteetaten:skattekorttilarbeidsgiver";
 
@@ -78,7 +78,7 @@ impl TaxCardClient {
     /// `contact` is the person Skatteetaten may contact about the order.
     pub async fn order(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         income_year: i32,
         nins: &[String],
@@ -126,7 +126,7 @@ impl TaxCardClient {
     /// producing it.
     pub async fn answer(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         reference: &str,
     ) -> Result<Option<serde_json::Value>> {

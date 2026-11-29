@@ -76,7 +76,8 @@ async fn skatteetaten_receives_our_melding_without_deviations() {
     }
     let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
     config.scopes = SCOPES.into();
-    let tokens = TokenProvider::new(config);
+    let provider = TokenProvider::new(config);
+    let tokens = provider.own();
     let client = AmeldingClient::from_env();
 
     let m = melding();
@@ -134,7 +135,8 @@ async fn an_events_subscription_can_be_made_and_removed() {
     }
     let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
     config.scopes = SCOPES.into();
-    let tokens = TokenProvider::new(config);
+    let provider = TokenProvider::new(config);
+    let tokens = provider.own();
     let events = regnmed_gov::altinn_events::EventsClient::from_env();
     let endpoint = "https://api.test.regnmed.no/webhooks/altinn";
 

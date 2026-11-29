@@ -772,7 +772,148 @@ En godkjenning
 Altinn meldte uten forespørsel (`AUTH-00004`/`AUTH-00006`) har ingenting å
 slå opp, så for den spør «Sjekk status» Altinn ved å be om tilgang på nytt.
 Bare lenker til `altinn.no` vises.
-Klient-systembrukere for regnskapsførere er ikke bygget ennå.
+
+### Klient-systembruker: byrået rapporterer for klientene
+
+Bygget 2026-11-29 (resten av #180). Et regnskapsførerforetak som bruker
+regnmed, kobler regnmed til Altinn **én gang for hele porteføljen**, i
+stedet for at hver klient godkjenner sin egen systembruker. Ingenting her
+er prøvd mot TT02 ennå; hva som gjenstår står nederst.
+
+**Hvem avgjør hva.** Altinn avgjør om byrået kan rapportere for klienten
+(delegeringen); regnmed avgjør om personen som handler, får gjøre det
+(oppdraget, docs/marketplace.md). Begge må holde. Tokenet beviser bare
+Altinns side — samme setning som for innlogging (CLAUDE.md).
+
+**1. Byrået kobler til.** En admin i byrået (`firm_member.role =
+'admin'`) velger **Altinn** i Byrå-visningen og én tilgangspakke.
+`POST /firms/{id}/altinn/client-system-user` sender en
+klient-systembrukerforespørsel
+(`POST …/systemuser/request/vendor/agent`) med byråets orgnr som
+`partyOrgNo`, `externalRef: regnmed-klient` og **én** pakke — pakkene på
+en klient-systembruker er OG (regel 1 over), så forespørselen ber aldri om
+flere. Valget står mellom de tre REGN-pakkene systemet er registrert med:
+
+| Pakke | Dekker |
+| --- | --- |
+| `regnskapsforer-med-signeringsrettighet` (standard) | a-melding, skattekort, aksjonærregisteroppgaven, selvstendig næringsdrivende, skattemeldingens signeringssteg |
+| `regnskapsforer-uten-signeringsrettighet` | det samme, uten å kunne signere skattemeldingen |
+| `regnskapsforer-lonn` | a-melding og skattekort, ikke aksjonærregisteret |
+
+Tabellen samler det som står over (avsnittene om hver ressurs). For
+trekkpålegg (`ske-informasjon-om-trekkpaalegg`) og kontrollopplysninger
+(`ske-kontroll`) er ikke kartlagt hvilken pakke Skatteetaten godtar.
+
+Daglig leder (eller en med tilgangsstyring) i byrået godkjenner i Altinn
+via `confirmUrl`, akkurat som for egen virksomhet. Bare lenker til
+`altinn.no` vises. En godkjent klient-systembruker kan **ikke endres**
+(Altinn krever sletting og ny forespørsel), så regnmed nekter en ny
+forespørsel mens den gamle er godkjent og sier det.
+
+**`externalRef` må være satt.** Altinn setter den ellers til orgnr — som
+byråets EGEN standard systembruker alt har, hvis byrået også fører sitt
+eget regnskap i regnmed. Maskinporten finner systembrukeren på
+(system, orgnr, externalRef), så de to ville vært like. Konstanten
+`AGENT_EXTERNAL_REF` i `regnmed-gov::maskinporten` og
+`scripts/altinn-system.py` må være like.
+
+**Revisor er utelatt med vilje** (avsnittet over): alle API-ene på denne
+skinnen er rapportering, og et revisjonsoppdrag i regnmed er lesetilgang.
+Et revisjonsforetak får 400 med forklaring.
+
+**2. Byrået delegerer klientene — i Altinn, ikke i regnmed.** Byrået
+legger klientene til systembrukeren under «Systemtilganger» i Altinn
+(klientadministrator-rollen). Altinn tilbyr bare klienter byrået faktisk
+er regnskapsfører for i Enhetsregisteret, med den pakken. regnmed kan ikke
+delegere: Altinns klientdelegerings-API
+(`…/enduser/systemuser/clients`) krever en innlogget person i byrået
+(ID-porten), ikke vår maskinklient.
+
+**3. regnmed leser hvilke klienter som er delegert.** «Sjekk i Altinn»
+(`POST …/client-system-user/check`, kjøres hver gang kortet åpnes) spør
+først om forespørselens status, og — bare når den er `Accepted` — hvilke
+parter byråets klient-systembruker er autorisert for:
+systembrukertoken for BYRÅET (`systemuser_org` = byråets orgnr +
+`externalRef`), vekslet til Altinn-token, mot
+`GET /accessmanagement/api/v1/enduser/authorizedparties`. Svaret
+erstatter `altinn_agent_client` i sin helhet (migrasjon 0114) — en klient
+byrået fjernet i Altinn forsvinner også her. Byrået selv og slettede
+enheter regnes aldri som klienter. Kortet viser hver klient med to
+avhukinger: **oppdrag i regnmed** og **delegert i Altinn**, så byrået ser
+hvem som mangler hva. Navn vises bare for selskaper byrået har oppdrag
+for.
+
+**4. Hvilket token en innsending bruker.** Alle innsendinger og
+hentinger på systembrukerskinnen — a-melding, skattekort,
+aksjonærregisteroppgaven, selvstendig næringsdrivende (RF-1321),
+trekkpålegg og Altinn Events-abonnementene — går gjennom
+`regnmed-db::altinn_agent::route`, og filingklientene i `regnmed-gov`
+tar en `SystemUserTokens` (en `TokenProvider` bundet til en `Route`),
+så ingen kall kan hoppe over valget. Regelen:
+
+1. Har selskapet **sin egen** godkjente systembruker, brukes den. Selskapet
+   ga den selv, og det er slik det virket før.
+2. Ellers byråets klient-systembruker, men bare når ALT holder i dag:
+   aktivt `regnskap`-oppdrag mellom byrået og selskapet (samme eksklusive
+   `valid_to` som tilgangen — et avsluttet oppdrag stopper byrået samme
+   dag), byrået er et regnskapsførerforetak, godkjenningen er `Accepted`,
+   og selskapets orgnr var blant klientene Altinn listet ved siste
+   sjekk. Når en person handler, må vedkommende i tillegg være aktivt
+   medlem av DET byrået: en som kommer inn som selskapets egen ansatt,
+   leverer ikke i byråets navn.
+3. Ellers selskapets egen (`Route::Own`), som feiler hos Maskinporten
+   (MP-303) nøyaktig som før klient-systembrukere fantes.
+
+Tokenet nevner aldri klienten: `authorization_details` har byråets orgnr
+og `externalRef`, og API-et lærer klienten av orgnr i kallet. Altinns PDP
+sjekker delegeringen på nytt ved hvert kall — regnmeds liste er et
+filter, ikke autoriteten. Kall uten person (Altinn-webhooken, den daglige
+trekkpåleggshentingen, svarhentingen) følger opp en innsending noen alt
+har gjort, og bruker regel 1–3 uten medlemskravet.
+
+**5. Tilbakekalling.** Tre veier, og alle fjerner klienten fra regel 2:
+
+- **Oppdraget avsluttes i regnmed** — virker straks, ingen sjekk mot
+  Altinn trengs.
+- **Byrået fjerner klienten i Altinn**, eller regnskapsførerrelasjonen
+  opphører i Enhetsregisteret (da fjerner Altinn delegeringen selv) —
+  klienten forsvinner ved neste sjekk.
+- **Byrået sletter systembrukeren** — forespørselen finnes ikke lenger
+  hos Altinn, status blir `Revoked`, og alle klientene slettes i samme
+  transaksjon. `Revoked` sjekkes på nytt, så en tilfeldig 404 ikke blir
+  stående.
+
+Mellom to sjekker kan regnmeds liste ligge etter Altinn. Det er trygt i
+den retningen som betyr noe: Altinn nekter kallet selv om regnmed trodde
+klienten var delegert, og regnmed bruker aldri byråets token for en
+klient uten oppdrag.
+
+**Gjenstår — det brukeren må gjøre (ingenting av dette er kjørt):**
+
+1. **Scope** `altinn:accessmanagement/authorizedparties` på
+   Maskinporten-klienten (test først). Uten det feiler klientlisten, og
+   regel 2 brukes aldri — feil lukket. Det er ikke bestilt; sjekk i
+   Samarbeidsportalen om det er åpent eller må bestilles.
+2. Systemregisteret trenger **ingen endring**: `accessPackages` med de
+   tre REGN-pakkene og `isVisible: false` ble registrert 2026-11-11.
+   Bekreft med `scripts/altinn-system.py show`.
+3. Prøv kjeden i TT02 med et syntetisk regnskapsførerforetak fra Tenor
+   som er regnskapsfører for 311032240:
+   `scripts/altinn-system.py request-agent <byrå-orgnr>` → godkjenn
+   `confirmUrl` med TestID → `agent-status <id>` → deleger 311032240 til
+   systembrukeren i Altinn → `agent-clients <byrå-orgnr>` skal liste
+   311032240 → `scripts/maskinporten-scope-test.py` med byråets
+   systembruker og en a-melding mot 311032240.
+4. Uverifisert mot Altinn: at en klient delegert til en
+   klient-systembruker vises i `authorizedparties` (Altinns side sier
+   endepunktet brukes til å finne klientenes `partyUuid`, men ikke
+   uttrykkelig), at `DELETE …/request/vendor/{id}` også sletter en avvist
+   klient-forespørsel, og at Altinn Events godtar et abonnement på
+   klientens dialoger med byråets token.
+5. Kundevilkårene (docs/kundevilkar.md) gjelder i dag per selskap.
+   Klientens egne vilkår kreves fortsatt før hver innsending; om byrået
+   også skal godta vilkår før det kobler til, er en avgjørelse som ikke
+   er tatt.
 
 ### Første a-melding, 2026-11-11: mottatt uten avvik
 

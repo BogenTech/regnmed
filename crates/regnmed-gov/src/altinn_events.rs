@@ -17,7 +17,7 @@
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::SystemUserTokens;
 
 /// Dialogporten's event for a new transmission — the feedback is one.
 pub const TRANSMISSION_CREATED: &str = "dialogporten.dialog.transmission.created.v1";
@@ -64,32 +64,16 @@ impl EventsClient {
     }
 
     /// The customer's systembruker token, exchanged for an Altinn token.
-    async fn altinn_token(&self, tokens: &TokenProvider, orgnumber: &str) -> Result<String> {
+    async fn altinn_token(&self, tokens: &SystemUserTokens<'_>, orgnumber: &str) -> Result<String> {
         let maskinporten = tokens.token_for_systemuser(orgnumber).await?;
-        let response = self
-            .http
-            .get(format!(
-                "{}/authentication/api/v1/exchange/maskinporten",
-                self.platform_url
-            ))
-            .bearer_auth(maskinporten)
-            .send()
-            .await
-            .context("exchanging the Maskinporten token for an Altinn token")?;
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            bail!("Altinn token exchange returned {status}: {body}");
-        }
-        // The token comes back as a bare JWT, sometimes JSON-quoted.
-        Ok(body.trim().trim_matches('"').to_string())
+        exchange(&self.http, &self.platform_url, &maskinporten).await
     }
 
     /// Subscribes `endpoint` to new transmissions in the customer's dialogs
     /// for `resource` (a-melding, aksjonærregisteroppgave, ...).
     pub async fn subscribe(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         endpoint: &str,
         resource: &str,
@@ -120,7 +104,7 @@ impl EventsClient {
     /// are flowing.
     pub async fn subscription(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         id: i64,
     ) -> Result<Subscription> {
@@ -144,7 +128,7 @@ impl EventsClient {
 
     pub async fn unsubscribe(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         id: i64,
     ) -> Result<()> {
@@ -178,6 +162,29 @@ pub struct CloudEvent {
     /// For Dialogporten events: the dialog id.
     #[serde(default)]
     pub resourceinstance: Option<String>,
+}
+
+/// Exchanges a Maskinporten token for an Altinn token.
+pub(crate) async fn exchange(
+    http: &reqwest::Client,
+    platform_url: &str,
+    maskinporten: &str,
+) -> Result<String> {
+    let response = http
+        .get(format!(
+            "{platform_url}/authentication/api/v1/exchange/maskinporten"
+        ))
+        .bearer_auth(maskinporten)
+        .send()
+        .await
+        .context("exchanging the Maskinporten token for an Altinn token")?;
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!("Altinn token exchange returned {status}: {body}");
+    }
+    // The token comes back as a bare JWT, sometimes JSON-quoted.
+    Ok(body.trim().trim_matches('"').to_string())
 }
 
 #[cfg(test)]
@@ -231,7 +238,7 @@ mod tests {
         let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
         let subscription = EventsClient::new(base)
             .subscribe(
-                &TokenProvider::new(config),
+                &crate::maskinporten::TokenProvider::new(config).own(),
                 "311032240",
                 "https://api.test.regnmed.no/webhooks/altinn",
                 AMELDING_RESOURCE,

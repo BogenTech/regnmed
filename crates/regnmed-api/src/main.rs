@@ -162,10 +162,14 @@ async fn main() -> Result<()> {
     let system_user = match std::env::var("MASKINPORTEN_CLIENT_ID") {
         Ok(_) => {
             let mut config = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
+            let mut clients_config = config.clone();
             config.scopes = regnmed_gov::altinn_system_user::SCOPES.into();
+            clients_config.scopes = regnmed_gov::altinn_system_user::CLIENTS_SCOPE.into();
             Some(std::sync::Arc::new(regnmed_api::SystemUserRail {
                 tokens: regnmed_gov::maskinporten::TokenProvider::new(config),
                 client: regnmed_gov::altinn_system_user::SystemUserClient::from_env(),
+                client_tokens: regnmed_gov::maskinporten::TokenProvider::new(clients_config),
+                clients: regnmed_gov::altinn_system_user::ClientsLister::from_env(),
             }))
         }
         Err(_) => None,

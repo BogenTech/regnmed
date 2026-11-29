@@ -599,10 +599,13 @@ pub async fn submit_tax_return(
             idempotency_key: *key,
         })
         .collect();
+    let route =
+        regnmed_db::altinn_agent::route(&state.pool, company_id, Some(person.person_id)).await?;
+    let tokens = rail.tokens.via(&route);
     match rail
         .client
         .submit(
-            &rail.tokens,
+            &tokens,
             &orgnumber,
             s.income_year,
             Form {
@@ -626,7 +629,7 @@ pub async fn submit_tax_return(
             .await?;
             crate::payroll::ensure_event_subscription(
                 &state,
-                &rail.tokens,
+                &tokens,
                 &rail.events,
                 rail.events_endpoint.as_deref(),
                 company_id,
@@ -684,9 +687,10 @@ pub async fn tax_return_outcome(
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
+    let route = regnmed_db::altinn_agent::route(&state.pool, company_id, None).await?;
     crate::payroll::ensure_event_subscription(
         &state,
-        &rail.tokens,
+        &rail.tokens.via(&route),
         &rail.events,
         rail.events_endpoint.as_deref(),
         company_id,
@@ -726,9 +730,15 @@ async fn fetch_outcome(
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
+    let route = regnmed_db::altinn_agent::route(&state.pool, company_id, None).await?;
     if let Some(o) = rail
         .client
-        .outcome(&rail.tokens, &orgnumber, dialog_id, forsendelse_id)
+        .outcome(
+            &rail.tokens.via(&route),
+            &orgnumber,
+            dialog_id,
+            forsendelse_id,
+        )
         .await?
     {
         db::record_outcome(&state.pool, s.id, serde_json::to_value(o)?, by).await?;

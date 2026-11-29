@@ -20,7 +20,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::SystemUserTokens;
 
 /// The scopes a provider for this module must request.
 /// `altinn:events.subscribe` rides along so the same provider can create
@@ -77,7 +77,7 @@ impl AmeldingClient {
     /// answers with the first receipt instead of taking a second melding.
     pub async fn submit(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         opplysningspliktig: &str,
         period: &str,
         json: String,
@@ -114,7 +114,7 @@ impl AmeldingClient {
     /// the KID numbers for paying them.
     pub async fn feedback(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         opplysningspliktig: &str,
         receipt: &Receipt,
     ) -> Result<Option<serde_json::Value>> {
@@ -285,7 +285,8 @@ mod tests {
     async fn submits_with_a_systemuser_token_and_finds_the_feedback() {
         let (base, seen) = mock().await;
         let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
-        let tokens = TokenProvider::new(config);
+        let provider = crate::maskinporten::TokenProvider::new(config);
+        let tokens = provider.own();
         let client = AmeldingClient::new(base.clone(), format!("{base}/dp"));
         let key = Uuid::new_v4();
 
@@ -358,7 +359,7 @@ mod tests {
         let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
         let err = AmeldingClient::new(base.clone(), base)
             .submit(
-                &TokenProvider::new(config),
+                &crate::maskinporten::TokenProvider::new(config).own(),
                 "311032240",
                 "2026-10",
                 "{}".into(),

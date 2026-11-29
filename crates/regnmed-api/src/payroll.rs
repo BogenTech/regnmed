@@ -714,10 +714,13 @@ async fn submit(
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
+    let route =
+        regnmed_db::altinn_agent::route(&state.pool, company_id, Some(person.person_id)).await?;
+    let tokens = rail.tokens.via(&route);
     match rail
         .client
         .submit(
-            &rail.tokens,
+            &tokens,
             &orgnumber,
             &s.period,
             s.body.clone(),
@@ -736,7 +739,7 @@ async fn submit(
             .await?;
             ensure_event_subscription(
                 state,
-                &rail.tokens,
+                &tokens,
                 &rail.events,
                 rail.events_endpoint.as_deref(),
                 company_id,
@@ -788,9 +791,10 @@ async fn fetch_feedback(
         forsendelse_id: forsendelse_id.clone(),
         meldings_id: s.melding_id.clone(),
     };
+    let route = regnmed_db::altinn_agent::route(&state.pool, company_id, None).await?;
     if let Some(feedback) = rail
         .client
-        .feedback(&rail.tokens, &orgnumber, &receipt)
+        .feedback(&rail.tokens.via(&route), &orgnumber, &receipt)
         .await?
     {
         regnmed_db::amelding_submission::record_feedback(&state.pool, s.id, feedback, by).await?;
@@ -806,7 +810,7 @@ async fn fetch_feedback(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn ensure_event_subscription(
     state: &AppState,
-    tokens: &regnmed_gov::maskinporten::TokenProvider,
+    tokens: &regnmed_gov::maskinporten::SystemUserTokens<'_>,
     events: &regnmed_gov::altinn_events::EventsClient,
     endpoint: Option<&str>,
     company_id: Uuid,

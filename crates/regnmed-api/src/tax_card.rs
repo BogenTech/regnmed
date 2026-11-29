@@ -135,10 +135,12 @@ pub async fn order(
     // request, also one Skatteetaten refuses or that is lost on the way.
     regnmed_db::tax_card::record_request(&state.pool, order_id, company_id, q.year, nins.len(), by)
         .await?;
+    let route =
+        regnmed_db::altinn_agent::route(&state.pool, company_id, Some(person.person_id)).await?;
     let order = match rail
         .client
         .order(
-            &rail.tokens,
+            &rail.tokens.via(&route),
             &settings.orgnumber,
             q.year,
             &nins,
@@ -254,9 +256,10 @@ async fn fetch_answer(
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
+    let route = regnmed_db::altinn_agent::route(&state.pool, company_id, None).await?;
     let Some(answer) = rail
         .client
-        .answer(&rail.tokens, &orgnumber, reference)
+        .answer(&rail.tokens.via(&route), &orgnumber, reference)
         .await
         .map_err(|e| ApiError::BadRequest(format!("henting av skattekortsvaret feilet: {e:#}")))?
     else {

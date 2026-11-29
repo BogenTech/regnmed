@@ -696,7 +696,13 @@ pub struct FetchSummary {
 /// Fetches the employer's whole list and stores it (§2 steps 1–2). The
 /// request is recorded BEFORE the call, and a failure is recorded with
 /// Skatteetaten's answer, so the terms' §7.1 register shows every call.
-pub async fn fetch(pool: &PgPool, company_id: Uuid, rail: &Rail, by: &str) -> Result<FetchSummary> {
+pub async fn fetch(
+    pool: &PgPool,
+    company_id: Uuid,
+    rail: &Rail,
+    by: &str,
+    acting: Option<Uuid>,
+) -> Result<FetchSummary> {
     // Here and not only in the portal handler: the daily job calls this too,
     // and a newer terms version the company has not accepted stops it.
     ensure!(
@@ -710,7 +716,8 @@ pub async fn fetch(pool: &PgPool, company_id: Uuid, rail: &Rail, by: &str) -> Re
         .fetch_one(pool)
         .await?;
     let fetch_id = record_fetch(pool, company_id, by).await?;
-    match rail.client.list(&rail.tokens, &orgnumber).await {
+    let route = crate::altinn_agent::route(pool, company_id, acting).await?;
+    match rail.client.list(&rail.tokens.via(&route), &orgnumber).await {
         Ok(answer) => store_list(pool, company_id, fetch_id, &answer).await,
         Err(e) => {
             let e = format!("{e:#}");

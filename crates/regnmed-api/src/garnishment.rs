@@ -127,7 +127,7 @@ pub async fn fetch(
     };
     crate::terms::require_accepted(&state, company_id).await?;
     let by = person.display();
-    let summary = db::fetch(&state.pool, company_id, &rail, by)
+    let summary = db::fetch(&state.pool, company_id, &rail, by, Some(person.person_id))
         .await
         .map_err(bad)?;
     regnmed_db::schedule::ensure(
