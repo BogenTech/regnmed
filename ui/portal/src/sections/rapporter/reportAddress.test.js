@@ -19,6 +19,12 @@ test("falls back to saldobalanse and this year on anything unknown", () => {
   assert.equal(parseAddress(null, "", 2026).tab, "saldobalanse");
 });
 
+test("the annual accounts open on last year, other reports on this year", () => {
+  assert.equal(parseAddress("arsregnskap", "", 2026).year, 2025);
+  assert.equal(parseAddress("arsregnskap", "year=2024", 2026).year, 2024);
+  assert.equal(parseAddress("resultat", "", 2026).year, 2026);
+});
+
 test("drops empty params and round-trips", () => {
   const hash = buildAddress("c1", "resultat", 2026, { avdeling: "", prosjekt: "P1", side: undefined });
   assert.equal(hash, "#/c/c1/rapporter/resultat?year=2026&prosjekt=P1");

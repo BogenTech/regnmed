@@ -6,6 +6,7 @@ pub mod accrual;
 pub mod agent_task;
 pub mod altinn;
 pub mod anchor;
+pub mod annual_accounts;
 pub mod approval;
 pub mod asset;
 pub mod auth;
@@ -487,6 +488,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/reports/balanse",
             get(reports::balance_sheet),
+        )
+        .route(
+            "/companies/{company_id}/reports/arsregnskap",
+            get(annual_accounts::annual_accounts),
         )
         .route(
             "/companies/{company_id}/reports/revisjon",
