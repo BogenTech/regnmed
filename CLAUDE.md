@@ -77,6 +77,27 @@ verifiable ("don't trust us — verify"), which is also the pitch to revisorer.
 - Registries: onboard companies from Brønnøysund (Enhetsregisteret, orgnr
   lookup); verify professional autorisasjon against Finanstilsynet's register
   before anyone can offer services in the marketplace.
+- **One API process, not one per domain (decided 2026-11-29, measured in
+  docs/frugality.md).** Splitting `regnmed-api` into ledger, payroll, filings,
+  invoicing and portal services was evaluated and declined. The binary
+  growth (15 MB in July, 25 MB on 2026-11-29) is our own handlers, and a
+  split divides that growth without removing it. The shared base
+  (tokio/axum/sqlx/rustls/reqwest/NATS) is 6.7 MB and 8.1 MB RSS on its own,
+  against 21.7 MB and 8.4 MB for the whole API (macOS), so five services cost
+  about 2.5× the bytes, 5× the memory and 5× the connection pools (200 against
+  Postgres's 100 in prod). The domains also share one posting transaction:
+  20 db modules call `post_voucher_in` in their own tx, and
+  `create_invoice_in` is called from six modules. They also share one access
+  guard with 275 call sites. A split is therefore either sagas instead of
+  transactions, or a distributed monolith with one schema, one migrator and
+  lockstep deploys. Isolation is done the cheaper way: heavy or outbound
+  work runs in workers and sidecars (job worker, OCR, agent, CronJobs).
+  **Revisit on evidence:** one domain under real load needs memory or CPU
+  the rest does not, and it cannot move into a worker; a second team owns a
+  domain and lockstep releases have actually blocked a release; a security
+  or regulatory requirement needs a separate process (try a worker first);
+  or connections or RSS approach their limits because of one domain.
+  Binary size alone is not a trigger.
 
 ## Workspace layout
 

@@ -18,6 +18,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | PUT | `/companies/{company_id}/employees/{employee_id}/employment` | `LONN_SKRIV` |
 | PUT | `/companies/{company_id}/employees/{employee_id}/end` | `LONN_SKRIV` |
 | PUT | `/companies/{company_id}/employees/{employee_id}/holiday-rate` | `LONN_SKRIV` |
+| GET | `/companies/{company_id}/employees/{employee_id}/income-report` | `LONN_KJOR` |
 | DELETE | `/companies/{company_id}/employees/{employee_id}/link` | `LONN_SKRIV` |
 | POST | `/companies/{company_id}/employees/{employee_id}/link` | `LONN_SKRIV` |
 | GET | `/companies/{company_id}/employees/{employee_id}/link/history` | `LONN_LES` |
@@ -64,6 +65,9 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions/{submission_id}/feedback` | — |
+| GET | `/companies/{company_id}/payroll/statements` | — |
+| GET | `/companies/{company_id}/payroll/statements/{year}/{employee_id}` | — |
+| POST | `/companies/{company_id}/payroll/statements/{year}/{employee_id}/send` | `LONN_KJOR` |
 | GET | `/companies/{company_id}/payroll/{run_id}/amelding` | `LONN_KJOR` |
 | GET | `/companies/{company_id}/payroll/{run_id}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/{run_id}/amelding/submissions` | — |

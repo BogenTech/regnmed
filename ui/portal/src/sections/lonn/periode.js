@@ -25,17 +25,26 @@ export function startingZone(runs) {
   return latestRun(runs)?.sone ?? "";
 }
 
-// «lonnsslipp-2026-06-kari-utvikler.pdf»: one file per person and month,
-// so a folder of them can be told apart.
-export function slipFilename(year, month, name) {
-  const slug = name
+function slugOf(name) {
+  return name
     .toLowerCase()
     .replace(/æ/g, "ae")
     .replace(/ø/g, "o")
     .replace(/å/g, "a")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  return `lonnsslipp-${year}-${String(month).padStart(2, "0")}-${slug}.pdf`;
+}
+
+// «lonnsslipp-2026-06-kari-utvikler.pdf»: one file per person and month,
+// so a folder of them can be told apart.
+export function slipFilename(year, month, name) {
+  return `lonnsslipp-${year}-${String(month).padStart(2, "0")}-${slugOf(name)}.pdf`;
+}
+
+// «sammenstilling-2026-kari-utvikler.pdf»: one person's pay for a year,
+// so two of them must never share a name.
+export function statementFilename(year, name) {
+  return `sammenstilling-${year}-${slugOf(name)}.pdf`;
 }

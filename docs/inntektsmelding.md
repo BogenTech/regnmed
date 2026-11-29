@@ -1,8 +1,12 @@
-# Inntektsmelding til Nav — forslag
+# Inntektsmelding til Nav
 
-**Status: FORSLAG, ikke bygget** (2026-11-26, #184). Til det er bygget,
-må selskapet sende inntektsmeldingen selv, på nav.no eller i et annet
-system. docs/lonn.md sier det samme.
+**Status: DELVIS BYGGET** (2026-11-29, #184). Det som ikke trenger
+tilgang hos Nav er bygget (§6): beregningen av månedsinntekten fra
+lønnslinjene, Navs modeller validert mot Navs publiserte skjema, en
+klient som ikke er koblet til noe, og en forhåndsvisning i portalen.
+Innsending er IKKE bygget, og til den er det må selskapet sende
+inntektsmeldingen selv, på nav.no eller i et annet system. docs/lonn.md
+sier det samme. Forslaget til resten står i §3–§5.
 
 Når en ansatt er syk lenger enn arbeidsgiverperioden (16 dager), ber Nav
 arbeidsgiveren om en **inntektsmelding**: hvilken arbeidsgiverperiode
@@ -224,6 +228,28 @@ stå `AKTIV`, så den nye meldingen er `Ny`, ikke `Endring`.
 - Refusjon: arbeidsgiveren oppgir alltid **full** lønn det kreves
   refusjon for, også ved gradert fravær.
 
+### Loven
+
+- **Arbeidsgiverperioden.** Arbeidsgiveren betaler sykepenger de første
+  16 kalenderdagene (folketrygdloven § 8-19). Inntektsmeldingen sier
+  hvilke dager det var, og om arbeidsgiveren betalte full lønn i dem
+  (`agp`, `redusertLoennIAgp`).
+- **Månedsinntekten.** For en arbeidstaker er grunnlaget gjennomsnittet
+  av inntekten rapportert etter a-opplysningsloven de tre siste
+  kalendermånedene før arbeidsuførheten (folketrygdloven § 8-28 annet
+  ledd). Tredje ledd lister unntakene (ny arbeidstaker, varig
+  lønnsendring, ny stilling og så videre), og det er dem
+  `endringAarsaker` koder.
+- **Refusjon.** Betaler arbeidsgiveren lønn under sykefraværet, kan
+  sykepengene utbetales til arbeidsgiveren (folketrygdloven § 22-3).
+  Kravet står i `refusjon`.
+- **Helseopplysninger.** At noen er sykmeldt, og når, er
+  helseopplysninger, en særlig kategori etter personvernforordningen
+  art. 9. Arbeidsgiveren behandler dem for å oppfylle sine plikter
+  etter arbeids- og trygderetten (art. 9 nr. 2 bokstav b). regnmed
+  behandler dem som databehandler, og kundevilkårene (docs/kundevilkar.md,
+  bilag 1) lister kategorien. Se §6 for hvordan regnmed holder dem små.
+
 ## 2. Hva regnmed har, og hva som mangler
 
 | Inntektsmeldingen trenger | I regnmed i dag |
@@ -344,7 +370,167 @@ testmiljø. En `GODKJENT` i test viser derfor at veien gjennom API-et
 virker, ikke at regnmeds eget tall etter § 8-28 er riktig. Det siste
 testes mot regnmeds egne lønnslinjer.
 
-## 6. Ferdig når
+## 6. Hva som er bygget (2026-11-29)
+
+### Månedsinntekten fra lønnslinjene
+
+`regnmed-core::sick_pay::monthly_income` regner § 8-28 fra regnmeds egne
+lønnslinjer, ren og uten I/O. Lovteksten (lovdata.no, lest 2026-11-29)
+sier at «de tre siste kalendermånedene før arbeidstakeren ble arbeidsufør
+legges til grunn», og forkorter perioden i to tilfeller som begge er
+regnet med:
+
+- **Kort arbeidsforhold.** «I et arbeidsforhold som har vart så kort tid
+  at det ikke er rapportert inntekt til a-ordningen for tre hele
+  kalendermåneder, skal dette kortere tidsrommet legges til grunn.»
+- **Varig lønnsendring** i eller etter beregningsperioden, men før
+  arbeidsuførheten: «tidsrommet etter lønnsendringen legges til grunn».
+
+Slik regnes det:
+
+- **Månedene** er de tre kalendermånedene før måneden inntektsdatoen
+  ligger i. Inntektsdato 1. oktober gir juli, august og september.
+  Inntektsdatoen kommer fra Navs forespørsel og er vanligvis første
+  fraværsdag, men kan være en tidligere dag når sykefraværet kommer
+  tilbake innen 16 dager.
+- **Hvilken måned en lønn hører til** er UTBETALINGSmåneden, samme som
+  `kalendermaaned` i a-meldingen regnmed lager (docs/lonn.md,
+  «A-meldingen»). Nav sammenligner med a-ordningen, og der ligger lønnen
+  på utbetalingsmåneden.
+- **Hva som teller** er `payroll_line.brutto_ore`: fastlønnen eller
+  timelønnen a-meldingen rapporterer som `fastloenn`/`timeloenn`.
+  Feriepenger (§ 8-29: «Feriepenger tas ikke med»), kjøregodtgjørelse og
+  diett ligger i egne kolonner og teller ikke.
+- **Hovedregelen deler på tre**, også når en måned mangler. En måned uten
+  lønnskjøring vises som «ingen lønnskjøring i regnmed», ikke som null,
+  fordi den vanligste grunnen er at lønnen ble kjørt i et annet system den
+  måneden. Da er regnmeds tall for lavt, og portalen sier det.
+- **Kortere tidsrom.** Begynte den ansatte, eller fikk varig
+  lønnsendring, etter første dag i perioden, teller bare **hele**
+  kalendermåneder etter den datoen, og summen deles på antallet. En måned
+  den ansatte begynte midt i, teller ikke: loven snakker om «hele
+  kalendermåneder», og en halv måneds lønn delt som en hel ville gitt for
+  lavt tall. Hvordan en delvis måned skal regnes om, sier verken loven
+  eller nav.no («Du må regne om inntekten i perioden til 1
+  månedsinntekt»), så regnmed lar den ligge og viser den som «teller
+  ikke». Navs rundskriv til § 8-28 kunne ikke leses (lovdata.no kutter
+  siden før paragrafen) og er ikke sjekket.
+- **Ingen hel måned ennå**: da brukes den avtalte månedslønnen
+  (`manedslonn_ore`), slik nav.no beskriver for en ny arbeidsgiver
+  («ut fra lønn og startdato»). En timelønnet uten hel måned får ikke noe
+  tall; beløpet må settes av en person.
+- **`siste_lonnsendring` lik startdatoen** er ingen lønnsendring. Det er
+  a-meldingens konvensjon for «ingen endring siden start» (docs/lonn.md),
+  og ble ellers foreslått som `VarigLoennsendring` for hver nyansatt.
+- **Ferietrekk.** «Hvis det i beregningsperioden er utbetalt feriepenger
+  i stedet for lønn […] skal beregningsgrunnlaget settes lik den ordinære
+  lønnen» (nav.no, «Inntektsmelding», oppdatert 2. november 2026). En
+  måned der feriepenger ble utbetalt, merkes, og `Ferietrekk` foreslås.
+  Beløpet endres ikke: regnmed vet ikke om lønnen faktisk ble trukket den
+  måneden, så den ordinære lønnen settes av en person.
+- **Avrunding** til hele øre, halvt bort fra null, som ellers i lønnen.
+  På vei ut blir øre til Navs `number` kroner med to desimaler, bare i
+  `regnmed-gov::sick_pay::kroner`. Testen viser at tallet Nav får er
+  nøyaktig ørebeløpet.
+
+Forslagene (`Nyansatt`, `VarigLoennsendring`, `Ferietrekk`) er de
+regnmed kan se i registeret og lønnslinjene. Ferie uten lønn, permisjon
+(§ 8-28 fjerde ledd: «Lovlig fravær uten lønn skal holdes utenfor
+beregningsperioden») og endret stillingsprosent er ikke registrert med
+dato og foreslås aldri.
+
+### Navs modeller og klienten
+
+`regnmed-gov::sick_pay` har Navs modeller med Navs JSON-nøkler:
+`InntektsmeldingRequest` med alle 12 `endringAarsaker`, forespørselen,
+kvitteringen, statusen og `GET /v1/inntekt`. Testene validerer dem mot
+Navs egen OpenAPI-spesifikasjon, vendored i docs/inntektsmelding/ med
+kilde og hash, med en ekte JSON Schema-validator, og er sett feile på en
+feilstavet årsak, en ukjent nøkkel, en ukjent begrunnelse og en dato i
+feil format. `agp`, `inntekt` og `refusjon` sendes som `null`, ikke
+utelatt, når de ikke er forespurt.
+
+Skjemaet har ingen grenser, men Navs felles domenebibliotek
+(navikt/hag-domene-inntektsmelding, `ValidateUtils.kt`, som API-et er
+avhengig av) avviser blant annet: telefonnummer som ikke er 8–15 sifre
+(eller `00`/`+` og 10–17 sifre), beløp på 1 000 000 kr eller mer, en
+arbeidsgiverperiode over 16 dager, refusjon over inntekten, og en
+refusjonsendring før inntektsdatoen. Om API-et kjører akkurat disse
+reglene ved innsending, er lest av avhengigheten, ikke sporet i koden.
+regnmed sjekker dem ikke ennå; de hører hjemme i skjemaet for innsending
+og skal håndheves der, før Nav ser meldingen.
+
+Klienten (`SickPayClient`) har de fire kallene regnmed trenger: hent
+forespørsler for en underenhet, hent Navs inntektstall, send og hent
+status. Et svar som ikke lar seg lese, siteres aldri i feilmeldingen:
+en forespørsel bærer fødselsnummer og sykmeldingsperioder. Den leser `SYKEPENGER_API_URL` og faller tilbake til TESTmiljøet.
+**Den er ikke koblet til noe**, ingen rute og ingen jobb kaller den, og
+den er bare prøvd mot en lokal etterligning av Navs API. Den bruker en
+systembruker-token med nøyaktig `nav:helseytelser/sykepenger`, så skinnen
+trenger sin egen `TokenProvider` når den kobles inn.
+
+### Forhåndsvisningen
+
+`GET /companies/{id}/employees/{eid}/income-report?inntektsdato=` gir
+de tre månedene, gjennomsnittet, foreslåtte årsaker og `inntekt`-blokken
+akkurat slik Nav ville fått den. Portalen viser den under Lønn →
+«Inntektsmelding til Nav».
+
+Den krever **`LONN_KJOR`** (`bokforing`, `admin`), ikke `LONN_LES`.
+`LONN_KJOR` er en endrende rett, men dette er lesing, så den sjekkes uten
+abonnementssperren: et utløpt abonnement stopper endringer, aldri lesing
+(docs/abonnement.md). Testen fester det.
+Revisor har `LONN_LES` og kan lese lønnslinjene, men en forespørsel om
+månedsinntekt fra en bestemt dato sier i praksis at noen er syk.
+Inntektsdatoen lagres ikke, og svaret bærer ikke fødselsnummeret
+(integrasjonstesten fester begge deler).
+
+### Hvorfor ingen ny rettighet ennå
+
+#184 ber om en egen rett i `LONN_*`-familien, og §4 foreslår to. De
+trengs når regnmed **lagrer** helseopplysninger, altså forespørslene
+med sykmeldings- og egenmeldingsperioder. Forhåndsvisningen lagrer
+ingenting, og `LONN_KJOR` holder allerede revisor ute. En ny rett nå
+ville vært en tom rett, så den kommer sammen med lagringen. Da gjelder
+også dette:
+
+- **Minst mulig lagret.** Forespørselen lagres slik Nav sendte den, uten
+  noe ekstra. regnmed henter ikke sykmelding eller søknad (§4).
+- **Bare de med retten leser**, og hver lesing logges, slik
+  plattformtilgang logges (docs/auth.md §8).
+- **Fødselsnummeret** brukes bare til å finne den ansatte og til
+  innsendingen, som i a-meldingen, og vises aldri i lister.
+- **Oppbevaringstid** avgjøres sammen med bokføringen av refusjonen
+  (§4), før lagringen bygges.
+
+### Det du må gjøre før noe kan prøves mot Nav
+
+Ingenting av dette er gjort, og ingenting er sendt til Nav. I rekkefølge:
+
+1. **Maskinporten (test):** huk av `nav:helseytelser/sykepenger` på
+   testklienten i Samarbeidsportalen («Tilgjengelig for alle» må være
+   avhuket for å finne det). Ingen søknad.
+2. **Altinn systemregister (TT02):** legg ressursen
+   `nav_sykepenger_inntektsmelding` i systemets `rights`
+   (`scripts/altinn-system.py update`), og godkjenn endringen for
+   testselskapets systembruker med TestID (`altinn-system.py change`).
+3. **Navs bruksvilkår:** les «Bruksvilkår – Nav sitt API for
+   sykepenger – V1» (lenket fra wikien til navikt/sykepenger-im-lps-api,
+   «Vilkår for bruk av API-et»), og send leverandørens kontaktinformasjon
+   til nav.prosjekt.2.inntektsmelding@nav.no. Nav regner ikke vilkårene
+   som oppfylt før det er gjort.
+4. **Testdata i Dolly:** send BogenTechs organisasjonsnummer til
+   dolly@nav.no, deleger tjenesten «Dolly» i Altinn til dem som skal
+   bruke den, og lag en sykmeldt testperson på en underenhet av
+   testselskapet slik §5 punkt 4 beskriver.
+5. **Spør Nav** (ekstern.datautveksling@nav.no) om foreldrepenger- og
+   k9-API-ene er åpne for leverandører, og om API-et godtar en
+   klient-systembruker for regnskapsførere.
+
+Før produksjon: de samme stegene i produksjon, etter at testen er
+`GODKJENT` (§7), som for de andre skinnene (docs/gov.md).
+
+## 7. Ferdig når
 
 En forespørsel fra Navs testmiljø blir hentet, besvart med en
 inntektsmelding fra regnmed, og får status `GODKJENT`, og en korrigering

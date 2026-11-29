@@ -6,6 +6,8 @@ pub mod accrual;
 pub mod agent_task;
 pub mod altinn;
 pub mod anchor;
+pub mod annual_accounts;
+pub mod annual_statement;
 pub mod approval;
 pub mod asset;
 pub mod auth;
@@ -52,6 +54,7 @@ pub mod sales_document;
 pub mod schedule;
 pub mod settings;
 pub mod share_register;
+pub mod sick_pay;
 pub mod subledger;
 pub mod subscription;
 pub mod tax_card;
@@ -492,6 +495,10 @@ pub fn router(state: AppState) -> Router {
             get(reports::balance_sheet),
         )
         .route(
+            "/companies/{company_id}/reports/arsregnskap",
+            get(annual_accounts::annual_accounts),
+        )
+        .route(
             "/companies/{company_id}/reports/revisjon",
             get(reports::audit),
         )
@@ -910,12 +917,28 @@ pub fn router(state: AppState) -> Router {
         // therefore trusts nothing it is told.
         .route("/webhooks/altinn", axum::routing::post(payroll::altinn_event))
         .route(
+            "/companies/{company_id}/payroll/statements",
+            get(annual_statement::list),
+        )
+        .route(
+            "/companies/{company_id}/payroll/statements/{year}/{employee_id}",
+            get(annual_statement::pdf),
+        )
+        .route(
+            "/companies/{company_id}/payroll/statements/{year}/{employee_id}/send",
+            axum::routing::post(annual_statement::send),
+        )
+        .route(
             "/companies/{company_id}/payroll/{run_id}/slip/{employee_id}",
             get(payroll::payslip_pdf),
         )
         .route(
             "/companies/{company_id}/payroll/hours/{employee_id}",
             get(payroll::payroll_hours),
+        )
+        .route(
+            "/companies/{company_id}/employees/{employee_id}/income-report",
+            get(sick_pay::income_preview),
         )
         .route(
             "/companies/{company_id}/shareholders",

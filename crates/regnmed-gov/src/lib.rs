@@ -8,10 +8,14 @@
 //!   credentials exist; see docs/gov.md.
 //! - [`amelding`]: Skatteetatens a-melding API — submission with a
 //!   systembruker token and the feedback via Dialogporten.
+//! - [`annual_accounts`]: Brønnøysundregistrenes årsregnskap app — the
+//!   target only; the submission is not built (docs/aarsregnskap.md).
 //! - [`altinn_events`]: Altinn Events subscriptions, so Skatteetatens
 //!   feedback arrives as an event instead of being asked for.
 //! - [`tax_card`]: skattekort til arbeidsgiver -- ordering the cards and
 //!   reading what each one means for the employee's withholding.
+//! - [`sick_pay`]: Nav's sykepenger API -- the employer's
+//!   inntektsmelding (not wired; docs/inntektsmelding.md).
 //! - [`garnishment`]: trekkpålegg -- the employer's whole list of
 //!   utleggstrekk orders, read without a float.
 //! - [`recommand`] and [`peppol_directory`]: the Peppol access point and
@@ -36,6 +40,7 @@ pub mod addresses;
 pub mod altinn_events;
 pub mod altinn_system_user;
 pub mod amelding;
+pub mod annual_accounts;
 pub mod bankfeed;
 pub mod brreg;
 pub mod contractor_payments;
@@ -50,6 +55,7 @@ pub mod recommand;
 pub mod regnid;
 pub mod routing;
 pub mod shareholder_return;
+pub mod sick_pay;
 pub mod stripe;
 pub mod tax_card;
 pub mod textreader;

@@ -12,6 +12,8 @@ mod altinn_client_system_user;
 mod altinn_system_user;
 #[path = "grupper/amelding.rs"]
 mod amelding;
+#[path = "grupper/annual_statement.rs"]
+mod annual_statement;
 #[path = "grupper/ansattkobling.rs"]
 mod ansattkobling;
 #[path = "grupper/assets.rs"]
@@ -20,6 +22,8 @@ mod assets;
 mod expenses;
 #[path = "grupper/garnishment_fetch.rs"]
 mod garnishment_fetch;
+#[path = "grupper/inntektsmelding.rs"]
+mod inntektsmelding;
 #[path = "grupper/payroll_prefill.rs"]
 mod payroll_prefill;
 #[path = "grupper/share_register.rs"]

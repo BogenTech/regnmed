@@ -9,6 +9,8 @@
 pub mod accrual;
 pub mod amelding;
 pub mod anchor;
+pub mod annual_accounts;
+pub mod annual_statement;
 pub mod assets;
 pub mod audit;
 pub mod bank;
@@ -53,6 +55,7 @@ pub mod saft_import;
 pub mod secret;
 pub mod share_register;
 pub mod shareholder_return;
+pub mod sick_pay;
 pub mod statements;
 pub mod subscription;
 pub mod travel;

@@ -687,6 +687,10 @@ listingen.
 | GET | `/companies/{id}/payroll/months/{ÅÅÅÅ-MM}/amelding` (måned uten kjøring) |
 | GET/POST | `/companies/{id}/payroll/months/{ÅÅÅÅ-MM}/amelding/submissions` |
 | GET | `/companies/{id}/payroll/hours/{employee}?ar=&maned=` |
+| GET | `/companies/{id}/payroll/statements?ar=` (sammenstillingene for året) |
+| GET | `/companies/{id}/payroll/statements/{år}/{employee}` (PDF) |
+| POST | `/companies/{id}/payroll/statements/{år}/{employee}/send` (e-post til den ansatte) |
+| GET | `/companies/{id}/employees/{employee}/income-report?inntektsdato=` (månedsinntekt til inntektsmeldingen, docs/inntektsmelding.md; `LONN_KJOR`) |
 | GET/POST | `/companies/{id}/payroll/garnishments` (trekkpålegg, docs/trekkpalegg.md §2 og §6) |
 | POST | `/companies/{id}/payroll/garnishments/fetch` (hent fra Skatteetaten) |
 | POST | `/companies/{id}/payroll/garnishments/letters?filename=` (brevet, rå kropp) |
@@ -1113,7 +1117,9 @@ Rekkefølgen er omtrent den de bør tas i.
 3. **Inntektsmelding til Nav** (#184). Når Nav ber om inntektsmelding
    for en sykmeldt, må selskapet sende den selv, på nav.no eller i et
    annet system. regnmed registrerer ikke fravær. Navs API tar bare
-   imot svar på en forespørsel fra Nav. Forslaget står i docs/inntektsmelding.md.
+   imot svar på en forespørsel fra Nav. Månedsinntekten etter § 8-28
+   kan forhåndsvises fra lønnslinjene (Lønn → «Inntektsmelding til
+   Nav»); resten venter på tilgang, se docs/inntektsmelding.md.
 4. **Sykepengerefusjon, naturalytelser, pensjonstrekk, tariff-logikk,
    OTP** — uttrykkelig utenfor v1 i #46 selv.
 
@@ -1258,11 +1264,121 @@ får se noe skal heller ikke få vite at det finnes.
 Det samme gjelder ansattregisteret (`LONN_LES`): fødselsdato,
 månedslønn og trekkprosent er ikke allmenn lesning.
 
+## Sammenstillingen til de ansatte (migration 0114, #367)
+
+Innen fristen skal hver inntektsmottaker ha en sammenstilling av det
+arbeidsgiveren har rapportert om dem i a-meldingene for året. regnmed
+lager den per ansatt som PDF.
+
+**Hjemmelen.** Plikten står ikke i a-opplysningsloven, men i
+skatteforvaltningsloven § 7-14 tredje ledd (den skattepliktige skal ha
+kopi av det som rapporteres; for lønnsopplysninger etter § 7-2 en
+sammenstilt oversikt) og skatteforvaltningsforskriften § 7-13-2:
+
+- første ledd: **innen 1. februar** året etter inntektsåret. Skatteetaten
+  skriver «senest 31. januar». Første gang for oss: 31. januar 2027,
+  for 2026.
+- andre ledd: summerte tall for ytelsene som er rapportert, og
+  a) **feriepengegrunnlaget** (ferieloven § 10 første ledd),
+  b) **summen av forskuddstrekket**, c) **ansattnummeret** eller et annet
+  nummer arbeidsgiveren bruker for å identifisere mottakeren.
+- tredje ledd: ytelser av samme type kan summeres, men en ytelse med en
+  trekkpliktig og en trekkfri del skal vise delene hver for seg.
+
+Skatteetatens veiledning «Sammenstilling til arbeidstaker»
+(<https://www.skatteetaten.no/bedrift-og-organisasjon/arbeidsgiver/a-meldingen/hjelp/sammenstilling-til-arbeidstaker/>,
+lest 2026-11-29) sier det samme, og i tillegg: det er **ingen formkrav**,
+bare innholdskrav; sammenstillingen sendes **ikke** til Skatteetaten; og
+endres opplysningene i a-meldingen etter at den er gitt, skal mottakeren
+ha **en ny, oppdatert** sammenstilling. Veiledningen viser fortsatt til
+skatteforvaltningsloven § 7-12 og forskriften § 7-12-2; i dagens lovtekst
+gjelder de paragrafene kryptoeiendeler, og sammenstillingen står i § 7-14
+og § 7-13-2 som over.
+
+**Tallene er det Skatteetaten tok imot, aldri regnet på nytt.** Samme
+prinsipp som kopien av betalinger til selvstendig næringsdrivende
+(docs/selvstendig.md, «Kopien til mottakeren»): inntekter, forskuddstrekk
+og utleggstrekk leses ut av de lagrede a-meldingene
+(`amelding_submission.body`, nøyaktig det som ble sendt). For hver
+lønnskjøring teller **den nyeste meldingen som har kvittering og ikke er
+avvist**. Hver senere melding for en kjøring erstatter en tidligere, så
+bare én kan stå, og en avvist erstatning lar den før seg stå. «Avvist»
+leses fra ALLE tilbakemeldingene for måneden: én tilbakemelding gjelder
+hele måneden, så dommen over en melding kan ligge lagret på en annen. En
+melding for en måned uten kjøring (F108) teller bare så lenge ingen
+kjøringsmelding for måneden teller, siden kjøringens første melding
+erstatter den. En lagret melding uten kvittering teller ikke.
+Meldingene leses i periode- og tidsrekkefølge, så linjene alltid kommer i
+samme rekkefølge. Det er
+`regnmed-db::annual_statement`; summeringen og PDF-en er i
+`regnmed-core::annual_statement`.
+
+- **Inntektene** summeres per beskrivelse, fordel og trekkplikt
+  (`inngaarIGrunnlagForTrekk`), så kilometergodtgjørelse innenfor og over
+  statens sats står på hver sin linje (§ 7-13-2 tredje ledd).
+- **Forskuddstrekket** er summen av det rapporterte (hele kroner).
+- **Utleggstrekk** står med når det er rapportert. Forskriften krever det
+  ikke, men det er trukket av lønnen og rapportert om personen.
+- **Feriepengegrunnlaget** finnes ikke i a-meldingen. Det er summen av
+  bruttolønnen i lønnslinjene utbetalt i året (de er innsettings-bare),
+  samme grunnlag kjøringene avsetter feriepenger av. PDF-en sier det.
+- **Ansattnummeret** er `arbeidsforholdId` fra meldingen, som er den
+  ansattes id i regnmed.
+- **Fødselsnummeret står ingen steder**, verken i listen eller i PDF-en.
+  Fødselsdatoen (utledet av det rapporterte nummeret) og ansattnummeret
+  identifiserer, som på lønnsslippen: PDF-en sendes på e-post, og alle med
+  `LONNSSLIPP_LES_ALLE` (også revisor og en integrasjon med en slik rolle)
+  kan laste ned alles. Forskriften krever ansattnummeret (§ 7-13-2 andre
+  ledd bokstav c), ikke fødselsnummeret.
+- **Arbeidsgiveravgift** står ikke på den: den er arbeidsgiverens, ikke
+  rapportert om personen.
+
+**Hvem får en.** Alle som en melding som teller har rapportert inntekt
+eller trekk for i året, **også de som har sluttet**. De velges fra
+meldingene, ikke fra dagens ansattliste. En person som bare står med
+arbeidsforholdet (en måned uten lønn, F108) har ingenting å sammenstille.
+
+**Det som mangler sies fra om.** En lønnskjøring utbetalt i året uten en
+melding som teller, står som advarsel over listen («Lønn utbetalt … er
+ikke levert i noen a-melding»). Den lønnen er ikke med, og
+sammenstillingen er ufullstendig til meldingen er levert.
+
+**Ny sammenstilling etter endringer.** Utsendelsesloggen lagrer SHA-256
+av TALLENE som ble sendt (inntektslinjene, trekkene, feriepengegrunnlaget
+og månedene: `Statement::figures_digest`). Er tallene andre i dag,
+merkes raden «endret — send på nytt», uansett hvorfor: en melding tatt
+imot, avvist eller erstattet etter sendingen, eller en ny lønnskjøring.
+Ny adresse eller nytt navn på selskapet endrer brevhodet, ikke tallene,
+og merker ingenting. Det dekker veiledningens krav om oppdatert
+sammenstilling.
+
+**Hvem ser og sender.** Lesing følger lønnsslippen: `LONNSSLIPP_LES_ALLE`
+ser alle, en ansatt med `LONNSSLIPP_LES_EGEN` sin egen, og alle andre får
+**404**. Å sende krever `LONN_KJOR`. Sendingen er en uttrykkelig handling,
+én ansatt om gangen, på samme e-postskinne som fakturaene. Den logges i
+`utsendelse` mot den ansatte og året (migration 0114). Den sendes **bare
+til adressen til portalbrukeren den ansatte er koblet til**, aldri til en
+adresse noen skriver inn, fordi dokumentet bærer fødselsnummeret. En
+ansatt uten kobling får PDF-en lastet ned og gitt videre av
+arbeidsgiveren. **For en som har sluttet** kan den koblede adressen være
+en jobbpostkasse vedkommende ikke lenger leser, så portalen ber om
+bekreftelse med den advarselen, og PDF-en bør da gis på annen måte.
+
+**Ikke bekreftet ennå.** Bare `mottakstatus: "mottatt"` er sett fra
+testmiljøet. At en avvist melding heter `avvist`, er hentet fra
+tilbakemeldingens dokumentasjon og ikke sett i praksis.
+
 ## Portal
 
 Lønn-seksjonen starter med den månedlige jobben og har fire kort i
 denne rekkefølgen: **Kjør lønn**, **Lønnskjøringer og a-melding**,
 **Ansatte** og **Skattekort**.
+
+Nederst står **Sammenstilling til de ansatte**: år, én rad per ansatt
+med trekkpliktig inntekt, forskuddstrekk og feriepengegrunnlag, PDF, «Send på e-post»
+for den som har `LONN_KJOR`, og advarselen om kjøringer som ikke er
+rapportert. En ansatt uten `LONN_LES` ser Lønn i menyen med bare sin
+egen sammenstilling («Din sammenstilling»).
 
 **Kjør lønn** har år, måned, utbetalingsdato og sone, og én rad per
 aktiv ansatt der brutto kan overstyres og utbetalte feriepenger legges
@@ -1326,6 +1442,22 @@ fødselsnummer, juni (allerede kjørt) er deaktivert, og en kjøring
 utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
 
 ## Testet
+
+- Sammenstillingen (`tests/grupper/annual_statement.rs`, ekte Postgres og
+  ekte nats-server): tallene er det meldingene som teller rapporterte
+  (februar uten kjøring (F108) avløst av kjøringens melding; mars der
+  erstatningen ble avvist i en tilbakemelding lagret på en annen melding
+  og så erstattet på nytt, teller én gang; april uten kvittering og mai
+  avvist teller ikke, og står som ikke rapportert), en som sluttet i mars
+  får sin, feriepengegrunnlaget er lønnen utbetalt i året, verken listen
+  eller PDF-ene har noe fødselsnummer, den ansatte ser bare sin egen, ingen tilgang gir 404, lesing er ikke
+  sending, en ansatt uten kobling får ingen e-post, den sendte PDF-en er
+  den nedlastbare, ny selskapsadresse merker ingenting, og en melding tatt
+  imot etter sendingen merker raden.
+  Sett feile på tre måter: med meldinger uten kvittering talt med, med
+  erstatningene talt med, og med inntekten regnet på nytt fra
+  lønnslinjene. Lesingen av meldingen og summeringen har enhetstester i
+  `regnmed-db::annual_statement` og `regnmed-core::annual_statement`.
 
 - Trekkpålegg (`crates/regnmed-db/tests/payroll.rs`, modulen
   `garnishment`, ekte Postgres): et samordnet pålegg trekkes, bokføres

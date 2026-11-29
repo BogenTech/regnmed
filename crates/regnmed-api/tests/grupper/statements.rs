@@ -512,3 +512,165 @@ async fn subledger_specification_carries_balance_per_party() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// Årsregnskapet (#12, docs/aarsregnskap.md): the RR-0002 figures come
+/// straight from the ledger, last year rides along, an undisposed year
+/// is refused with the reason, and a stranger learns nothing.
+#[tokio::test]
+async fn the_annual_accounts_follow_the_ledger_and_wait_for_the_disposition() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Rita Rapport"), None)
+        .await
+        .unwrap();
+    let stranger_sub = format!("test|{}", Uuid::new_v4());
+    regnmed_db::ensure_person(&state.pool, &stranger_sub, Some("Fremmed"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Årsregnskap AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "les")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1920", "Bank"),
+        ("2000", "Aksjekapital"),
+        ("2050", "Annen egenkapital"),
+        ("2500", "Betalbar skatt"),
+        ("3000", "Salgsinntekt"),
+        ("4300", "Varekjøp"),
+        ("8300", "Skattekostnad"),
+        ("8800", "Disponering"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    let token = idp.token(&sub, "Rita Rapport");
+    let url = format!("/companies/{company}/reports/arsregnskap?year=2025");
+
+    // 2024: stiftelse, one sale, the year closed to annen egenkapital.
+    for (day, text, e) in [
+        (
+            date(2024, 3, 1),
+            "Stiftelse",
+            vec![entry("1920", 30_000_00), entry("2000", -30_000_00)],
+        ),
+        (
+            date(2024, 6, 1),
+            "Salg",
+            vec![entry("1920", 10_000_00), entry("3000", -10_000_00)],
+        ),
+        (
+            date(2024, 12, 31),
+            "Årsavslutning 2024",
+            vec![entry("8800", 10_000_00), entry("2050", -10_000_00)],
+        ),
+        (
+            date(2025, 2, 1),
+            "Salg",
+            vec![entry("1920", 200_000_00), entry("3000", -200_000_00)],
+        ),
+        (
+            date(2025, 3, 1),
+            "Varekjøp",
+            vec![entry("4300", 50_000_00), entry("1920", -50_000_00)],
+        ),
+    ] {
+        post(&state.pool, company, day, text, e).await;
+    }
+
+    // 2025 is not disposed yet: the preview says why, the file is refused.
+    let (status, preview) = get(&state, &url, &token).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert!(
+        preview["hindringer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h.as_str().unwrap().contains("150000 kr står udisponert")),
+        "{preview}"
+    );
+    let (status, _, body) = get_text(&state, &format!("{url}&format=xml"), &token).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    post(
+        &state.pool,
+        company,
+        date(2025, 12, 31),
+        "Årsavslutning 2025",
+        vec![
+            entry("8300", 33_000_00),
+            entry("2500", -33_000_00),
+            entry("8800", 117_000_00),
+            entry("2050", -117_000_00),
+        ],
+    )
+    .await;
+
+    let (status, preview) = get(&state, &url, &token).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["hindringer"], serde_json::json!([]), "{preview}");
+    assert_eq!(preview["frist"], "2026-07-31");
+    assert_eq!(preview["har_fjorar"], true);
+    let row = |key: &str| {
+        preview["linjer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["linje"] == key)
+            .unwrap_or_else(|| panic!("{key} in {preview}"))
+            .clone()
+    };
+    assert_eq!(row("salgsinntekt")["ar_kr"], 200_000);
+    assert_eq!(row("salgsinntekt")["fjor_kr"], 10_000);
+    assert_eq!(row("aarsresultat")["ar_kr"], 117_000);
+    assert_eq!(row("aarsresultat")["fjor_kr"], 10_000);
+    assert_eq!(row("annenEgenkapital")["ar_kr"], 127_000);
+    assert_eq!(row("betalbarSkatt")["ar_kr"], 33_000);
+    assert_eq!(row("sumEiendeler")["ar_kr"], 190_000);
+    assert_eq!(row("sumEgenkapitalGjeld")["ar_kr"], 190_000);
+
+    let (status, content_type, xml) =
+        get_text(&state, &format!("{url}&format=xml&aarsverk=1"), &token).await;
+    assert_eq!(status, StatusCode::OK, "{xml}");
+    assert!(
+        content_type.starts_with("application/xml"),
+        "{content_type}"
+    );
+    assert!(
+        xml.contains(r#"<aarets orid="172">117000</aarets>"#),
+        "{xml}"
+    );
+    assert!(
+        xml.contains(r#"<fjoraarets orid="7054">10000</fjoraarets>"#),
+        "{xml}"
+    );
+    assert!(xml.contains(r#"<antallAarsverk orid="37467">1</antallAarsverk>"#));
+
+    // A year that has not ended cannot be filed.
+    let (_, future) = get(
+        &state,
+        &format!("/companies/{company}/reports/arsregnskap?year=2099"),
+        &token,
+    )
+    .await;
+    assert!(
+        future["hindringer"][0]
+            .as_str()
+            .unwrap()
+            .contains("er ikke over"),
+        "{future}"
+    );
+
+    let (status, _) = get(&state, &url, &idp.token(&stranger_sub, "Fremmed")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

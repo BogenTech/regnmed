@@ -1,0 +1,2595 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Sykepenger API",
+    "version": "1.0.0",
+    "description": "API for sykmelding, sykepengesøknad og inntektsmelding for sykepenger"
+  },
+  "paths": {
+    "/v1/sykepengesoeknader": {
+      "post": {
+        "tags": [
+          "Sykepengesøknad"
+        ],
+        "summary": "Hent sykepengesøknader",
+        "description": "Filtrer søknader på orgnr (underenhet), fnr og/eller dato søknaden ble mottatt av NAV.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SykepengesoeknadFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Liste med sykepengesøknader.",
+            "headers": {
+              "X-Warning-limit-reached": {
+                "description": "Settes dersom resultatet av en spørring overskrider max antall entiteter (1000)",
+                "required": false,
+                "deprecated": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 1000
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Sykepengesoeknad"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig forespørsel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Søknader er ikke eksponert for virksomheten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/sykepengesoeknad/{soeknadId}/pdf": {
+      "get": {
+        "tags": [
+          "Sykepengesøknad"
+        ],
+        "summary": "Hent sykepengesøknad som PDF",
+        "description": "Hent sykepengesøknad som PDF med soeknadId.",
+        "parameters": [
+          {
+            "name": "soeknadId",
+            "in": "path",
+            "description": "Søknad-ID (UUID).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF-fil med sykepengesøknad.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig soeknadId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Søknader er ikke eksponert for virksomheten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Søknad ikke funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/sykepengesoeknad/{soeknadId}": {
+      "get": {
+        "tags": [
+          "Sykepengesøknad"
+        ],
+        "summary": "Hent sykepengesøknad",
+        "description": "Hent sykepengesøknad med soeknadId.",
+        "parameters": [
+          {
+            "name": "soeknadId",
+            "in": "path",
+            "description": "Søknad-ID (UUID).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sykepengesøknad funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sykepengesoeknad"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig soeknadId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Søknader er ikke eksponert for virksomheten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Søknad ikke funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/sykmeldinger": {
+      "post": {
+        "tags": [
+          "Sykmelding"
+        ],
+        "summary": "Hent sykmeldinger",
+        "description": "Filtrer sykmeldinger på orgnr (underenhet), fnr og/eller dato sykmeldingen ble mottatt av NAV.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SykmeldingFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Liste med sykmeldinger.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Sykmelding"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig forespørsel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sykmeldinger er ikke eksponert for virksomheten."
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/sykmelding/{sykmeldingId}/pdf": {
+      "get": {
+        "tags": [
+          "Sykmelding"
+        ],
+        "summary": "Hent sykmelding som PDF",
+        "description": "Henter sykmelding som PDF med sykmeldingId.",
+        "parameters": [
+          {
+            "name": "sykmeldingId",
+            "in": "path",
+            "description": "Sykmelding-ID (UUID).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF-fil med sykmelding.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig sykmeldingId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sykmeldinger er ikke eksponert for virksomheten."
+          },
+          "404": {
+            "description": "Sykmelding ikke funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/sykmelding/{sykmeldingId}": {
+      "get": {
+        "tags": [
+          "Sykmelding"
+        ],
+        "summary": "Hent sykmelding",
+        "description": "Henter sykmelding med sykmeldingId.",
+        "parameters": [
+          {
+            "name": "sykmeldingId",
+            "in": "path",
+            "description": "Sykmelding-ID (UUID).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sykmelding funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sykmelding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig sykmeldingId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sykmeldinger er ikke eksponert for virksomheten."
+          },
+          "404": {
+            "description": "Sykmelding ikke funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/forespoersler": {
+      "post": {
+        "tags": [
+          "Forespørsel om inntektsmelding"
+        ],
+        "summary": "Hent forespørsler",
+        "description": "Filtrer forespørsler om inntektsmelding på orgnr (underenhet), fnr, navReferanseId, status og/eller dato forespørselen ble opprettet av NAV.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForespoerselFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Liste med forespørsler.",
+            "headers": {
+              "X-Warning-limit-reached": {
+                "description": "Settes dersom resultatet av en spørring overskrider max antall entiteter (1000)",
+                "required": false,
+                "deprecated": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 1000
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ForespoerselResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig forespørsel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forespørsler er ikke eksponert for virksomheten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/forespoersel/{navReferanseId}": {
+      "get": {
+        "tags": [
+          "Forespørsel om inntektsmelding"
+        ],
+        "summary": "Hent forespørsel",
+        "description": "Hent forespørsel med navReferanseId.",
+        "parameters": [
+          {
+            "name": "navReferanseId",
+            "in": "path",
+            "description": "NAV referanse-ID (UUID).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Forespørsel funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForespoerselResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig navReferanseId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forespørsler er ikke eksponert for virksomheten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Forespørsel ikke funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/inntekt": {
+      "get": {
+        "tags": [
+          "Inntekt"
+        ],
+        "summary": "Hent inntekt",
+        "description": "Henter inntekter for de siste tre månedene og beregnet gjennomsnittsinntekt.",
+        "parameters": [
+          {
+            "name": "navReferanseId",
+            "in": "query",
+            "description": "NAV referanse-ID (UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "inntektsdato",
+            "in": "query",
+            "description": "Inntektsdato på format yyyy-MM-dd.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2024-04-15"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inntekt med gjennomsnitt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InntektMedGjennomsnittResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig navReferanseId eller inntektsdato.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Forespørsel ikke funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/inntektsmeldinger": {
+      "post": {
+        "tags": [
+          "Inntektsmelding"
+        ],
+        "summary": "Hent inntektsmeldinger",
+        "description": "Filtrer inntektsmeldinger på orgnr (underenhet), fnr, innsendingId, navReferanseId, status og/eller dato inntektsmeldingen ble mottatt av NAV.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InntektsmeldingFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Liste med inntektsmeldinger.",
+            "headers": {
+              "X-Warning-limit-reached": {
+                "description": "Settes dersom resultatet av en spørring overskrider max antall entiteter (1000)",
+                "required": false,
+                "deprecated": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 1000
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InntektsmeldingResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig forespørsel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Inntektsmeldinger er ikke eksponert for virksomheten."
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/inntektsmelding/{innsendingId}": {
+      "get": {
+        "tags": [
+          "Inntektsmelding"
+        ],
+        "summary": "Hent inntektsmelding",
+        "description": "Hent inntektsmelding med id.",
+        "parameters": [
+          {
+            "name": "innsendingId",
+            "in": "path",
+            "description": "Innsending-ID (UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inntektsmelding funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InntektsmeldingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig innsendingId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Inntektsmeldinger er ikke eksponert for virksomheten."
+          },
+          "404": {
+            "description": "Inntektsmelding ikke funnet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    },
+    "/v1/inntektsmelding": {
+      "post": {
+        "tags": [
+          "Inntektsmelding"
+        ],
+        "summary": "Send inn inntektsmelding",
+        "description": "Send inn inntektsmelding.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InntektsmeldingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Inntektsmelding mottatt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InnsendingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ugyldig inntektsmelding.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mangler tilgang til ressurs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Inntektsmeldinger er ikke eksponert for virksomheten."
+          },
+          "409": {
+            "description": "Duplikat innsending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Uventet feil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "systembruker-config": [
+
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "webhooks": {
+  },
+  "components": {
+    "schemas": {
+      "SykepengesoeknadFilter": {
+        "type": "object",
+        "title": "SykepengesoeknadFilter",
+        "required": [
+          "orgnr"
+        ],
+        "properties": {
+          "orgnr": {
+            "type": "string"
+          },
+          "fnr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "tom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "fraLoepenr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "Sykepengesoeknad.SykepengesoeknadArbeidsgiver": {
+        "type": "object",
+        "title": "Sykepengesoeknad.SykepengesoeknadArbeidsgiver",
+        "required": [
+          "navn",
+          "orgnr"
+        ],
+        "properties": {
+          "navn": {
+            "type": "string"
+          },
+          "orgnr": {
+            "type": "string"
+          }
+        }
+      },
+      "Sykepengesoeknad.Soeknadsperiode": {
+        "type": "object",
+        "title": "Sykepengesoeknad.Soeknadsperiode",
+        "required": [
+          "fom",
+          "tom",
+          "sykmeldingsgrad"
+        ],
+        "properties": {
+          "fom": {
+            "type": "string",
+            "format": "date"
+          },
+          "tom": {
+            "type": "string",
+            "format": "date"
+          },
+          "sykmeldingsgrad": {
+            "type": "integer"
+          },
+          "faktiskGrad": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "avtaltTimer": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "faktiskTimer": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "sykmeldingstype": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "AKTIVITET_IKKE_MULIG",
+              "GRADERT",
+              "BEHANDLINGSDAGER",
+              "AVVENTENDE",
+              "REISETILSKUDD"
+            ]
+          }
+        }
+      },
+      "Sykepengesoeknad.Fravaer": {
+        "type": "object",
+        "title": "Sykepengesoeknad.Fravaer",
+        "required": [
+          "fom",
+          "type"
+        ],
+        "properties": {
+          "fom": {
+            "type": "string",
+            "format": "date"
+          },
+          "tom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "FERIE",
+              "PERMISJON",
+              "UTLANDSOPPHOLD"
+            ]
+          }
+        }
+      },
+      "Sykepengesoeknad": {
+        "type": "object",
+        "title": "Sykepengesoeknad",
+        "required": [
+          "loepenr",
+          "soeknadId",
+          "fnr",
+          "type",
+          "mottatTid",
+          "arbeidsgiver",
+          "soeknadsperioder",
+          "behandlingsdager",
+          "fravaer"
+        ],
+        "properties": {
+          "loepenr": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "soeknadId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fnr": {
+            "type": "string"
+          },
+          "sykmeldingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ARBEIDSTAKERE",
+              "BEHANDLINGSDAGER",
+              "GRADERT_REISETILSKUDD"
+            ]
+          },
+          "fom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "tom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "arbeidGjenopptattDato": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "mottatTid": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "arbeidsgiver": {
+            "$ref": "#/components/schemas/Sykepengesoeknad.SykepengesoeknadArbeidsgiver"
+          },
+          "soektUtenlandsopphold": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "korrigerer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "soeknadsperioder": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sykepengesoeknad.Soeknadsperiode"
+            }
+          },
+          "behandlingsdager": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "fravaer": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sykepengesoeknad.Fravaer"
+            }
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "title": "ErrorResponse",
+        "required": [
+          "feilkode",
+          "feilmelding"
+        ],
+        "properties": {
+          "feilkode": {
+            "type": "string"
+          },
+          "feilmelding": {
+            "type": "string"
+          },
+          "referanseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "SykmeldingFilter": {
+        "type": "object",
+        "title": "SykmeldingFilter",
+        "required": [
+          "orgnr"
+        ],
+        "properties": {
+          "orgnr": {
+            "type": "string"
+          },
+          "fnr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "tom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "fraLoepenr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "Sykmeldt": {
+        "type": "object",
+        "title": "Sykmeldt",
+        "required": [
+          "fnr",
+          "navn"
+        ],
+        "properties": {
+          "fnr": {
+            "type": "string"
+          },
+          "navn": {
+            "type": "string"
+          }
+        }
+      },
+      "Periode": {
+        "type": "object",
+        "title": "Periode",
+        "required": [
+          "fom",
+          "tom"
+        ],
+        "properties": {
+          "fom": {
+            "type": "string",
+            "format": "date"
+          },
+          "tom": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "GradertSykmelding": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "GradertSykmelding",
+        "description": "Gradert sykmelding",
+        "required": [
+          "sykmeldingsgrad",
+          "harReisetilskudd"
+        ],
+        "properties": {
+          "sykmeldingsgrad": {
+            "type": "integer",
+            "description": "Angitt sykemeldingsgrad"
+          },
+          "harReisetilskudd": {
+            "type": "boolean",
+            "description": "Reisetilskudd ved gradert sykmelding"
+          }
+        }
+      },
+      "AktivitetIkkeMulig": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "AktivitetIkkeMulig",
+        "description": "Aktivitet ikke mulig",
+        "required": [
+          "manglendeTilretteleggingPaaArbeidsplassen"
+        ],
+        "properties": {
+          "manglendeTilretteleggingPaaArbeidsplassen": {
+            "type": "boolean",
+            "description": "Settes til true dersom arbeidsplassen mangler tilrettelegging"
+          },
+          "beskrivelse": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Eventuell beskrivelse på hvorfor aktivitet ikke er mulig"
+          }
+        }
+      },
+      "Aktivitet": {
+        "type": "object",
+        "title": "Aktivitet",
+        "description": "Om arbeidsrelatert aktivitet er mulig i perioden",
+        "required": [
+          "harReisetilskudd"
+        ],
+        "properties": {
+          "avventendeSykmelding": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gradertSykmelding": {
+            "$ref": "#/components/schemas/GradertSykmelding"
+          },
+          "aktivitetIkkeMulig": {
+            "$ref": "#/components/schemas/AktivitetIkkeMulig"
+          },
+          "antallBehandlingsdagerUke": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "harReisetilskudd": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SykmeldingPeriode": {
+        "type": "object",
+        "title": "SykmeldingPeriode",
+        "description": "Sykmeldingsperiode",
+        "required": [
+          "fom",
+          "tom",
+          "aktivitet"
+        ],
+        "properties": {
+          "fom": {
+            "type": "string",
+            "description": "Sykmeldingsperiodens fra og med dato",
+            "format": "date"
+          },
+          "tom": {
+            "type": "string",
+            "description": "Sykmeldingsperiodens til og med dato",
+            "format": "date"
+          },
+          "aktivitet": {
+            "$ref": "#/components/schemas/Aktivitet"
+          }
+        }
+      },
+      "Prognose": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "Prognose",
+        "required": [
+          "erArbeidsfoerEtterEndtPeriode"
+        ],
+        "properties": {
+          "erArbeidsfoerEtterEndtPeriode": {
+            "type": "boolean",
+            "description": "Arbeidsfør etter denne perioden?"
+          },
+          "beskrivHensynArbeidsplassen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hvis arbeidsfør etter denne perioden: Beskriv eventuelle hensyn som må tas på arbeidsplassen."
+          }
+        }
+      },
+      "Oppfoelging": {
+        "type": "object",
+        "title": "Oppfoelging",
+        "properties": {
+          "prognose": {
+            "$ref": "#/components/schemas/Prognose"
+          },
+          "meldingTilArbeidsgiver": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Øvrige kommentarer: kontakt mellom lege/arbeidsgiver - melding fra behandler"
+          },
+          "tiltakArbeidsplassen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Innspill til tiltak som kan bedre arbeidsevnen"
+          }
+        }
+      },
+      "Behandler": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "Behandler",
+        "required": [
+          "navn",
+          "tlf"
+        ],
+        "properties": {
+          "navn": {
+            "type": "string"
+          },
+          "tlf": {
+            "type": "string"
+          }
+        }
+      },
+      "SykmeldingArbeidsgiver": {
+        "type": "object",
+        "title": "SykmeldingArbeidsgiver",
+        "required": [
+          "orgnr"
+        ],
+        "properties": {
+          "navn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Navn på arbeidsgiver slik det fremkommer av sykmeldingen. Dette navnet fylles ut av lege."
+          },
+          "orgnr": {
+            "type": "string",
+            "description": "Orgnr for underenheten i bedriften den sykmeldte er knyttet til"
+          }
+        }
+      },
+      "Sykmelding": {
+        "type": "object",
+        "title": "Sykmelding",
+        "description": "SykmeldingArbeidsgiver",
+        "required": [
+          "loepenr",
+          "sykmeldingId",
+          "mottattAvNav",
+          "sendtTilArbeidsgiver",
+          "sykmeldt",
+          "egenmeldingsdager",
+          "sykmeldingPerioder",
+          "oppfoelging",
+          "kontaktMedPasient",
+          "arbeidsgiver"
+        ],
+        "properties": {
+          "loepenr": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sykmeldingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mottattAvNav": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sendtTilArbeidsgiver": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sykmeldt": {
+            "$ref": "#/components/schemas/Sykmeldt"
+          },
+          "egenmeldingsdager": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          },
+          "sykefravaerFom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Når startet syketilfellet",
+            "format": "date"
+          },
+          "sykmeldingPerioder": {
+            "type": "array",
+            "description": "Sammenhengende, ikke overlappende perioder for denne sykmeldingen",
+            "items": {
+              "$ref": "#/components/schemas/SykmeldingPeriode"
+            }
+          },
+          "oppfoelging": {
+            "$ref": "#/components/schemas/Oppfoelging"
+          },
+          "kontaktMedPasient": {
+            "type": "string",
+            "description": "Ved å oppgi informasjonen nedenfor bekreftes at personen er kjent eller har vist legitimasjon",
+            "format": "date-time"
+          },
+          "behandler": {
+            "$ref": "#/components/schemas/Behandler"
+          },
+          "arbeidsgiver": {
+            "$ref": "#/components/schemas/SykmeldingArbeidsgiver"
+          }
+        }
+      },
+      "ForespoerselFilter": {
+        "type": "object",
+        "title": "ForespoerselFilter",
+        "required": [
+          "orgnr"
+        ],
+        "properties": {
+          "orgnr": {
+            "type": "string"
+          },
+          "fnr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "navReferanseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "AKTIV",
+              "BESVART",
+              "FORKASTET"
+            ]
+          },
+          "fom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "tom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "fraLoepenr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ForespoerselResponse": {
+        "type": "object",
+        "title": "ForespoerselResponse",
+        "required": [
+          "loepenr",
+          "navReferanseId",
+          "orgnr",
+          "fnr",
+          "status",
+          "sykmeldingsperioder",
+          "egenmeldingsperioder",
+          "inntektsdato",
+          "arbeidsgiverperiodePaakrevd",
+          "inntektPaakrevd",
+          "opprettetTid"
+        ],
+        "properties": {
+          "loepenr": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "navReferanseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orgnr": {
+            "type": "string"
+          },
+          "fnr": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AKTIV",
+              "BESVART",
+              "FORKASTET"
+            ]
+          },
+          "sykmeldingsperioder": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          },
+          "egenmeldingsperioder": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          },
+          "inntektsdato": {
+            "type": "string",
+            "format": "date"
+          },
+          "arbeidsgiverperiodePaakrevd": {
+            "type": "boolean"
+          },
+          "inntektPaakrevd": {
+            "type": "boolean"
+          },
+          "opprettetTid": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InntektMedGjennomsnittResponse": {
+        "type": "object",
+        "title": "InntektMedGjennomsnittResponse",
+        "required": [
+          "inntektPerMaaned"
+        ],
+        "properties": {
+          "inntektPerMaaned": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "gjennomsnittAvMaaneder": {
+            "type": "number"
+          }
+        }
+      },
+      "InntektsmeldingFilter": {
+        "type": "object",
+        "title": "InntektsmeldingFilter",
+        "required": [
+          "orgnr"
+        ],
+        "properties": {
+          "orgnr": {
+            "type": "string"
+          },
+          "innsendingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "fnr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "navReferanseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "fom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "tom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "MOTTATT",
+              "FEILET",
+              "GODKJENT"
+            ]
+          },
+          "fraLoepenr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "RedusertLoennIAgp": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "RedusertLoennIAgp",
+        "required": [
+          "beloep",
+          "begrunnelse"
+        ],
+        "properties": {
+          "beloep": {
+            "type": "number"
+          },
+          "begrunnelse": {
+            "type": "string",
+            "enum": [
+              "ArbeidOpphoert",
+              "BeskjedGittForSent",
+              "BetvilerArbeidsufoerhet",
+              "FerieEllerAvspasering",
+              "FiskerMedHyre",
+              "FravaerUtenGyldigGrunn",
+              "IkkeFravaer",
+              "IkkeFullStillingsandel",
+              "IkkeLoenn",
+              "LovligFravaer",
+              "ManglerOpptjening",
+              "Permittering",
+              "Saerregler",
+              "StreikEllerLockout",
+              "TidligereVirksomhet"
+            ]
+          }
+        }
+      },
+      "Arbeidsgiverperiode": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "Arbeidsgiverperiode",
+        "description": "Feltet kan være null hvis det ikke er forespurt.",
+        "required": [
+          "perioder",
+          "redusertLoennIAgp"
+        ],
+        "properties": {
+          "perioder": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          },
+          "redusertLoennIAgp": {
+            "$ref": "#/components/schemas/RedusertLoennIAgp"
+          }
+        }
+      },
+      "Bonus": {
+        "type": "object",
+        "title": "Bonus",
+        "required": [
+          "aarsak"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Bonus"
+            ]
+          }
+        }
+      },
+      "Feilregistrert": {
+        "type": "object",
+        "title": "Feilregistrert",
+        "required": [
+          "aarsak"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Feilregistrert"
+            ]
+          }
+        }
+      },
+      "Ferie": {
+        "type": "object",
+        "title": "Ferie",
+        "required": [
+          "aarsak",
+          "ferier"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Ferie"
+            ]
+          },
+          "ferier": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          }
+        }
+      },
+      "Ferietrekk": {
+        "type": "object",
+        "title": "Ferietrekk",
+        "required": [
+          "aarsak"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Ferietrekk"
+            ]
+          }
+        }
+      },
+      "NyStilling": {
+        "type": "object",
+        "title": "NyStilling",
+        "required": [
+          "aarsak",
+          "gjelderFra"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "NyStilling"
+            ]
+          },
+          "gjelderFra": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "NyStillingsprosent": {
+        "type": "object",
+        "title": "NyStillingsprosent",
+        "required": [
+          "aarsak",
+          "gjelderFra"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "NyStillingsprosent"
+            ]
+          },
+          "gjelderFra": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Nyansatt": {
+        "type": "object",
+        "title": "Nyansatt",
+        "required": [
+          "aarsak"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Nyansatt"
+            ]
+          }
+        }
+      },
+      "Permisjon": {
+        "type": "object",
+        "title": "Permisjon",
+        "required": [
+          "aarsak",
+          "permisjoner"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Permisjon"
+            ]
+          },
+          "permisjoner": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          }
+        }
+      },
+      "Permittering": {
+        "type": "object",
+        "title": "Permittering",
+        "required": [
+          "aarsak",
+          "permitteringer"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Permittering"
+            ]
+          },
+          "permitteringer": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          }
+        }
+      },
+      "Sykefravaer": {
+        "type": "object",
+        "title": "Sykefravaer",
+        "required": [
+          "aarsak",
+          "sykefravaer"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Sykefravaer"
+            ]
+          },
+          "sykefravaer": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Periode"
+            }
+          }
+        }
+      },
+      "Tariffendring": {
+        "type": "object",
+        "title": "Tariffendring",
+        "required": [
+          "aarsak",
+          "gjelderFra",
+          "bleKjent"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "Tariffendring"
+            ]
+          },
+          "gjelderFra": {
+            "type": "string",
+            "format": "date"
+          },
+          "bleKjent": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "VarigLoennsendring": {
+        "type": "object",
+        "title": "VarigLoennsendring",
+        "required": [
+          "aarsak",
+          "gjelderFra"
+        ],
+        "properties": {
+          "aarsak": {
+            "type": "string",
+            "enum": [
+              "VarigLoennsendring"
+            ]
+          },
+          "gjelderFra": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "InntektEndringAarsak": {
+        "type": "object",
+        "title": "InntektEndringAarsak",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Bonus"
+          },
+          {
+            "$ref": "#/components/schemas/Feilregistrert"
+          },
+          {
+            "$ref": "#/components/schemas/Ferie"
+          },
+          {
+            "$ref": "#/components/schemas/Ferietrekk"
+          },
+          {
+            "$ref": "#/components/schemas/NyStilling"
+          },
+          {
+            "$ref": "#/components/schemas/NyStillingsprosent"
+          },
+          {
+            "$ref": "#/components/schemas/Nyansatt"
+          },
+          {
+            "$ref": "#/components/schemas/Permisjon"
+          },
+          {
+            "$ref": "#/components/schemas/Permittering"
+          },
+          {
+            "$ref": "#/components/schemas/Sykefravaer"
+          },
+          {
+            "$ref": "#/components/schemas/Tariffendring"
+          },
+          {
+            "$ref": "#/components/schemas/VarigLoennsendring"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "aarsak",
+          "mapping": {
+            "Bonus": "#/components/schemas/Bonus",
+            "Feilregistrert": "#/components/schemas/Feilregistrert",
+            "Ferie": "#/components/schemas/Ferie",
+            "Ferietrekk": "#/components/schemas/Ferietrekk",
+            "NyStilling": "#/components/schemas/NyStilling",
+            "NyStillingsprosent": "#/components/schemas/NyStillingsprosent",
+            "Nyansatt": "#/components/schemas/Nyansatt",
+            "Permisjon": "#/components/schemas/Permisjon",
+            "Permittering": "#/components/schemas/Permittering",
+            "Sykefravaer": "#/components/schemas/Sykefravaer",
+            "Tariffendring": "#/components/schemas/Tariffendring",
+            "VarigLoennsendring": "#/components/schemas/VarigLoennsendring"
+          }
+        }
+      },
+      "Inntekt": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "Inntekt",
+        "description": "Feltet kan være null hvis det ikke er forespurt.",
+        "required": [
+          "beloep",
+          "inntektsdato",
+          "endringAarsaker"
+        ],
+        "properties": {
+          "beloep": {
+            "type": "number"
+          },
+          "inntektsdato": {
+            "type": "string",
+            "format": "date"
+          },
+          "endringAarsaker": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InntektEndringAarsak"
+            }
+          }
+        }
+      },
+      "RefusjonEndring": {
+        "type": "object",
+        "title": "RefusjonEndring",
+        "required": [
+          "beloep",
+          "startdato"
+        ],
+        "properties": {
+          "beloep": {
+            "type": "number"
+          },
+          "startdato": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Refusjon": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "Refusjon",
+        "description": "Feltet må være med, men verdien kan være null.",
+        "required": [
+          "beloepPerMaaned",
+          "endringer"
+        ],
+        "properties": {
+          "beloepPerMaaned": {
+            "type": "number"
+          },
+          "endringer": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefusjonEndring"
+            }
+          }
+        }
+      },
+      "Arbeidsforhold": {
+        "type": "object",
+        "title": "Arbeidsforhold",
+        "required": [
+          "inkludertISykefravaer",
+          "yrkesbeskrivelse",
+          "stillingsprosent",
+          "inntekt"
+        ],
+        "properties": {
+          "inkludertISykefravaer": {
+            "type": "boolean"
+          },
+          "yrkesbeskrivelse": {
+            "type": "string"
+          },
+          "stillingsprosent": {
+            "type": "number"
+          },
+          "inntekt": {
+            "type": "number"
+          }
+        }
+      },
+      "FlereArbeidsforhold": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "FlereArbeidsforhold",
+        "required": [
+          "harLikLoenn",
+          "erSykmeldtFraAlle",
+          "arbeidsforhold"
+        ],
+        "properties": {
+          "harLikLoenn": {
+            "type": "boolean"
+          },
+          "erSykmeldtFraAlle": {
+            "type": "boolean"
+          },
+          "arbeidsforhold": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Arbeidsforhold"
+            }
+          }
+        }
+      },
+      "Naturalytelse": {
+        "type": "object",
+        "title": "Naturalytelse",
+        "required": [
+          "naturalytelse",
+          "verdiBeloep",
+          "sluttdato"
+        ],
+        "properties": {
+          "naturalytelse": {
+            "type": "string",
+            "enum": [
+              "AKSJERGRUNNFONDSBEVISTILUNDERKURS",
+              "ANNET",
+              "BEDRIFTSBARNEHAGEPLASS",
+              "BESOEKSREISERHJEMMETANNET",
+              "BIL",
+              "BOLIG",
+              "ELEKTRONISKKOMMUNIKASJON",
+              "FRITRANSPORT",
+              "INNBETALINGTILUTENLANDSKPENSJONSORDNING",
+              "KOSTBESPARELSEIHJEMMET",
+              "KOSTDAGER",
+              "KOSTDOEGN",
+              "LOSJI",
+              "OPSJONER",
+              "RENTEFORDELLAAN",
+              "SKATTEPLIKTIGDELFORSIKRINGER",
+              "TILSKUDDBARNEHAGEPLASS",
+              "YRKEBILTJENESTLIGBEHOVKILOMETER",
+              "YRKEBILTJENESTLIGBEHOVLISTEPRIS"
+            ]
+          },
+          "verdiBeloep": {
+            "type": "number"
+          },
+          "sluttdato": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "InntektsmeldingArbeidsgiver": {
+        "type": "object",
+        "title": "InntektsmeldingArbeidsgiver",
+        "required": [
+          "orgnr",
+          "tlf"
+        ],
+        "properties": {
+          "orgnr": {
+            "type": "string"
+          },
+          "tlf": {
+            "type": "string"
+          },
+          "kontaktinformasjon": {
+            "type": "string"
+          }
+        }
+      },
+      "Avsender": {
+        "type": "object",
+        "title": "Avsender",
+        "required": [
+          "systemNavn",
+          "systemVersjon"
+        ],
+        "properties": {
+          "systemNavn": {
+            "type": "string"
+          },
+          "systemVersjon": {
+            "type": "string"
+          }
+        }
+      },
+      "Valideringsfeil": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "title": "Valideringsfeil",
+        "required": [
+          "feilkode"
+        ],
+        "properties": {
+          "feilkode": {
+            "type": "string",
+            "enum": [
+              "INNTEKT_AVVIKER_FRA_A_ORDNINGEN",
+              "DUPLIKAT",
+              "TEKNISK_FEIL"
+            ]
+          },
+          "feilmelding": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "InntektsmeldingResponse": {
+        "type": "object",
+        "title": "InntektsmeldingResponse",
+        "required": [
+          "loepenr",
+          "id",
+          "navReferanseId",
+          "naturalytelser",
+          "sykmeldtFnr",
+          "aarsakInnsending",
+          "typeInnsending",
+          "innsendtTid",
+          "versjon",
+          "arbeidsgiver",
+          "avsender",
+          "status",
+          "agp",
+          "inntekt",
+          "refusjon"
+        ],
+        "properties": {
+          "loepenr": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "navReferanseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agp": {
+            "$ref": "#/components/schemas/Arbeidsgiverperiode"
+          },
+          "inntekt": {
+            "$ref": "#/components/schemas/Inntekt"
+          },
+          "refusjon": {
+            "$ref": "#/components/schemas/Refusjon"
+          },
+          "flereArbeidsforhold": {
+            "$ref": "#/components/schemas/FlereArbeidsforhold"
+          },
+          "naturalytelser": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Naturalytelse"
+            }
+          },
+          "sykmeldtFnr": {
+            "type": "string"
+          },
+          "aarsakInnsending": {
+            "type": "string",
+            "enum": [
+              "Ny",
+              "Endring"
+            ]
+          },
+          "typeInnsending": {
+            "type": "string",
+            "enum": [
+              "FORESPURT",
+              "ARBEIDSGIVER_INITIERT",
+              "FORESPURT_EKSTERN"
+            ]
+          },
+          "innsendtTid": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "versjon": {
+            "type": "integer"
+          },
+          "arbeidsgiver": {
+            "$ref": "#/components/schemas/InntektsmeldingArbeidsgiver"
+          },
+          "avsender": {
+            "$ref": "#/components/schemas/Avsender"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "MOTTATT",
+              "FEILET",
+              "GODKJENT"
+            ]
+          },
+          "valideringsfeil": {
+            "$ref": "#/components/schemas/Valideringsfeil"
+          }
+        }
+      },
+      "InntektsmeldingRequest": {
+        "type": "object",
+        "title": "InntektsmeldingRequest",
+        "required": [
+          "navReferanseId",
+          "naturalytelser",
+          "sykmeldtFnr",
+          "aarsakInnsending",
+          "arbeidsgiverTlf",
+          "avsender",
+          "agp",
+          "inntekt",
+          "refusjon"
+        ],
+        "properties": {
+          "navReferanseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agp": {
+            "$ref": "#/components/schemas/Arbeidsgiverperiode"
+          },
+          "inntekt": {
+            "$ref": "#/components/schemas/Inntekt"
+          },
+          "refusjon": {
+            "$ref": "#/components/schemas/Refusjon"
+          },
+          "naturalytelser": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Naturalytelse"
+            }
+          },
+          "sykmeldtFnr": {
+            "type": "string"
+          },
+          "aarsakInnsending": {
+            "type": "string",
+            "enum": [
+              "Ny",
+              "Endring"
+            ]
+          },
+          "kontaktinformasjon": {
+            "type": "string"
+          },
+          "arbeidsgiverTlf": {
+            "type": "string"
+          },
+          "avsender": {
+            "$ref": "#/components/schemas/Avsender"
+          }
+        }
+      },
+      "InnsendingResponse": {
+        "type": "object",
+        "title": "InnsendingResponse",
+        "required": [
+          "innsendingId"
+        ],
+        "properties": {
+          "innsendingId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "systembruker-config": {
+        "scheme": "bearer",
+        "description": "HTTP Bearer Authentication",
+        "type": "http"
+      }
+    }
+  }
+}

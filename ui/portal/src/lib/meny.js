@@ -29,8 +29,9 @@ export const FLYTTET_TIL_ADMIN = { brukere: "brukere", oppdrag: "oppdrag", perio
 // klikke seg inn i en feilmelding, ikke som en sperre. Prosjekter er
 // med: registeret er lesbart for ansatte (DIMENSJON_LES i
 // ansattbunten — det må finnes noe å føre timene på), skriveknappene
-// styres av DIMENSJON_SKRIV inne i seksjonen.
-export const ANSATT_MENY = ["meldinger", "prosjekter", "timer", "utlegg", "bilag"];
+// styres av DIMENSJON_SKRIV inne i seksjonen. Lønn er med for
+// sammenstillingen (LONNSSLIPP_LES_EGEN): seksjonen viser da bare den.
+export const ANSATT_MENY = ["meldinger", "prosjekter", "timer", "utlegg", "bilag", "lonn"];
 
 export function seksjonNavn(slug) {
   const hit = SEKSJONER.find(([s]) => s === slug);

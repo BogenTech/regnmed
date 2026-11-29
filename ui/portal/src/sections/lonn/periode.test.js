@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextPeriod, slipFilename, startingZone } from "./periode.js";
+import { nextPeriod, slipFilename, startingZone, statementFilename } from "./periode.js";
 
 test("the form offers the month after the latest run", () => {
   const runs = [
@@ -34,4 +34,5 @@ test("a later run inherits the zone of the latest run", () => {
 test("payslip files are named by month and person", () => {
   assert.equal(slipFilename(2026, 6, "Kari Utvikler"), "lonnsslipp-2026-06-kari-utvikler.pdf");
   assert.equal(slipFilename(2026, 12, "Bjørn Ås-Lie"), "lonnsslipp-2026-12-bjorn-as-lie.pdf");
+  assert.equal(statementFilename(2026, "Bjørn Ås-Lie"), "sammenstilling-2026-bjorn-as-lie.pdf");
 });
