@@ -8,6 +8,8 @@
 //!   credentials exist; see docs/gov.md.
 //! - [`amelding`]: Skatteetatens a-melding API — submission with a
 //!   systembruker token and the feedback via Dialogporten.
+//! - [`annual_accounts`]: Brønnøysundregistrenes årsregnskap app — the
+//!   target only; the submission is not built (docs/aarsregnskap.md).
 //! - [`altinn_events`]: Altinn Events subscriptions, so Skatteetatens
 //!   feedback arrives as an event instead of being asked for.
 //! - [`tax_card`]: skattekort til arbeidsgiver -- ordering the cards and
@@ -38,6 +40,7 @@ pub mod addresses;
 pub mod altinn_events;
 pub mod altinn_system_user;
 pub mod amelding;
+pub mod annual_accounts;
 pub mod bankfeed;
 pub mod brreg;
 pub mod contractor_payments;

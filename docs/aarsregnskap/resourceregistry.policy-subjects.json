@@ -1,0 +1,80 @@
+{
+  "links": {},
+  "data": [
+    {
+      "type": "urn:altinn:rolecode",
+      "value": "repr",
+      "urn": "urn:altinn:rolecode:repr"
+    },
+    {
+      "type": "urn:altinn:rolecode",
+      "value": "kont",
+      "urn": "urn:altinn:rolecode:kont"
+    },
+    {
+      "type": "urn:altinn:rolecode",
+      "value": "medl",
+      "urn": "urn:altinn:rolecode:medl"
+    },
+    {
+      "type": "urn:altinn:rolecode",
+      "value": "ffør",
+      "urn": "urn:altinn:rolecode:ffør"
+    },
+    {
+      "type": "urn:altinn:rolecode",
+      "value": "nest",
+      "urn": "urn:altinn:rolecode:nest"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "regnskap-okonomi-rapport",
+      "urn": "urn:altinn:accesspackage:regnskap-okonomi-rapport"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "regnskapsforer-med-signeringsrettighet",
+      "urn": "urn:altinn:accesspackage:regnskapsforer-med-signeringsrettighet"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "regnskapsforer-uten-signeringsrettighet",
+      "urn": "urn:altinn:accesspackage:regnskapsforer-uten-signeringsrettighet"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "regnskapsforer-lonn",
+      "urn": "urn:altinn:accesspackage:regnskapsforer-lonn"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "ansvarlig-revisor",
+      "urn": "urn:altinn:accesspackage:ansvarlig-revisor"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "revisormedarbeider",
+      "urn": "urn:altinn:accesspackage:revisormedarbeider"
+    },
+    {
+      "type": "urn:altinn:org",
+      "value": "brg",
+      "urn": "urn:altinn:org:brg"
+    },
+    {
+      "type": "urn:altinn:rolecode",
+      "value": "knuf",
+      "urn": "urn:altinn:rolecode:knuf"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "forretningsforer-eiendom",
+      "urn": "urn:altinn:accesspackage:forretningsforer-eiendom"
+    },
+    {
+      "type": "urn:altinn:accesspackage",
+      "value": "tjenester-nuf",
+      "urn": "urn:altinn:accesspackage:tjenester-nuf"
+    }
+  ]
+}

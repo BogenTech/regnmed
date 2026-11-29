@@ -17,7 +17,8 @@
   import Forankring from "./Forankring.svelte";
   import Balansedokumentasjon from "./Balansedokumentasjon.svelte";
   import Saft from "./Saft.svelte";
-  import { TABS, buildAddress, parseAddress } from "./reportAddress.js";
+  import Arsregnskap from "./Arsregnskap.svelte";
+  import { TABS, buildAddress, defaultYear, parseAddress } from "./reportAddress.js";
 
   let { companyId, extra, query = "" } = $props();
 
@@ -52,6 +53,7 @@
 
   function velg(key) {
     if (key === rapport) return;
+    if (year === thisYear) year = defaultYear(key, thisYear);
     rapport = key;
     params = {};
   }
@@ -92,6 +94,7 @@
       reskontrospesifikasjon: "Kunde- og leverandørspesifikasjon " + year,
       bokforingsspesifikasjon: "Bokføringsspesifikasjon " + year,
       balansedokumentasjon: "Balansedokumentasjon (bokføringsloven §11)",
+      arsregnskap: "Årsregnskap " + year,
       revisjon: "Verifikasjonsrapport",
       saft: "SAF-T " + year,
     }[rapport],
@@ -150,6 +153,8 @@
       <Bokforingsspesifikasjon {companyId} {from} {to} {params} />
     {:else if rapport === "balansedokumentasjon"}
       <Balansedokumentasjon {companyId} {to} {params} />
+    {:else if rapport === "arsregnskap"}
+      <Arsregnskap {companyId} {year} />
     {:else if rapport === "revisjon"}
       <Revisjon {companyId} />
     {:else if rapport === "saft"}
