@@ -365,7 +365,8 @@ impl Year {
         // Each rounded line moves the total by at most half a krone, so
         // anything larger is a ledger that does not balance, not rounding.
         // An undisposed result is itself the gap, and already said.
-        if undisposed == 0 && difference.unsigned_abs() as usize > y.amounts.len() {
+        let rounded_lines = LINES.iter().filter(|l| !l.sum && y.get(l.key) != 0).count() as u64;
+        if undisposed == 0 && difference.unsigned_abs() * 2 > rounded_lines {
             y.obstacles.push(format!(
                 "Balansen for {year} går ikke opp: eiendelene er {} kr og egenkapital og gjeld {} kr.",
                 y.get("sumEiendeler"),
@@ -1497,6 +1498,18 @@ mod tests {
             "{:?}",
             y.obstacles
         );
+    }
+
+    #[test]
+    fn a_small_gap_is_not_called_rounding_either() {
+        // 30 kr off with two lines: rounding can explain at most 1 kr.
+        let y = Year::from_ledger(2026, &[], &[line("1920", 130_00), line("2000", -100_00)]);
+        assert!(
+            y.obstacles.iter().any(|o| o.contains("går ikke opp")),
+            "{:?}",
+            y.obstacles
+        );
+        assert_eq!(y.rounding_kr, 0);
     }
 
     #[test]

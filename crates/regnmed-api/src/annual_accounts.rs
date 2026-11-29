@@ -73,7 +73,10 @@ pub async fn annual_accounts(
             .insert(0, format!("Regnskapsåret {y} er ikke over."));
     }
     // Comparative figures (rskl. § 6-6) when the ledger has last year.
-    let last_year = Some(year(&state, company_id, y - 1).await?).filter(|l| !l.is_empty());
+    // Kept when it has obstacles even if nothing could be placed, so an
+    // unplaced balance last year is shown rather than dropped.
+    let last_year = Some(year(&state, company_id, y - 1).await?)
+        .filter(|l| !l.is_empty() || !l.obstacles.is_empty());
     let employees_fte = query
         .employees_fte
         .map(|s| s.trim().to_string())

@@ -469,6 +469,13 @@ Altinn.
   Disponeringslinjen viser det likevel som overført til annen egenkapital,
   ikke som utbytte. Det må avgjøres om årsavslutningen skal ta utbyttet
   som egen linje.
+- **Disposisjonskontoene 8900–8999.** regnmed disponerer på 8800
+  ([arsavslutning.md](arsavslutning.md)). En historikk som bruker NS 4102s
+  egne disposisjonskontoer, for eksempel 8960 overføringer annen
+  egenkapital eller 8920 avsatt utbytte, får i dag hindringen «hører ikke
+  til noen linje», også når den bare står i fjorårstallene. Om de skal
+  leses som disponering og fordeles på overføringslinjene, er ikke
+  avgjort.
 - **Konsern og andre varianter.** Morselskap, konsernregnskap, IFRS,
   oppstilling etter funksjon, begrenset regnskapsplikt, ideelle
   organisasjoner og utenlandske foretak (NUF) er ikke støttet.
