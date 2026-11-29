@@ -375,33 +375,69 @@ testes mot regnmeds egne lønnslinjer.
 ### Månedsinntekten fra lønnslinjene
 
 `regnmed-core::sick_pay::monthly_income` regner § 8-28 fra regnmeds egne
-lønnslinjer, ren og uten I/O:
+lønnslinjer, ren og uten I/O. Lovteksten (lovdata.no, lest 2026-11-29)
+sier at «de tre siste kalendermånedene før arbeidstakeren ble arbeidsufør
+legges til grunn», og forkorter perioden i to tilfeller som begge er
+regnet med:
+
+- **Kort arbeidsforhold.** «I et arbeidsforhold som har vart så kort tid
+  at det ikke er rapportert inntekt til a-ordningen for tre hele
+  kalendermåneder, skal dette kortere tidsrommet legges til grunn.»
+- **Varig lønnsendring** i eller etter beregningsperioden, men før
+  arbeidsuførheten: «tidsrommet etter lønnsendringen legges til grunn».
+
+Slik regnes det:
 
 - **Månedene** er de tre kalendermånedene før måneden inntektsdatoen
   ligger i. Inntektsdato 1. oktober gir juli, august og september.
+  Inntektsdatoen kommer fra Navs forespørsel og er vanligvis første
+  fraværsdag, men kan være en tidligere dag når sykefraværet kommer
+  tilbake innen 16 dager.
 - **Hvilken måned en lønn hører til** er UTBETALINGSmåneden, samme som
   `kalendermaaned` i a-meldingen regnmed lager (docs/lonn.md,
   «A-meldingen»). Nav sammenligner med a-ordningen, og der ligger lønnen
   på utbetalingsmåneden.
 - **Hva som teller** er `payroll_line.brutto_ore`: fastlønnen eller
   timelønnen a-meldingen rapporterer som `fastloenn`/`timeloenn`.
-  Feriepenger, kjøregodtgjørelse og diett ligger i egne kolonner og
-  teller ikke, slik Navs tabell over inntektstyper sier.
-- **Delt på tre**, også når en måned mangler. En måned uten lønnskjøring
-  vises som «ingen lønnskjøring i regnmed», ikke som null, fordi den
-  vanligste grunnen er at lønnen ble kjørt i et annet system den
+  Feriepenger (§ 8-29: «Feriepenger tas ikke med»), kjøregodtgjørelse og
+  diett ligger i egne kolonner og teller ikke.
+- **Hovedregelen deler på tre**, også når en måned mangler. En måned uten
+  lønnskjøring vises som «ingen lønnskjøring i regnmed», ikke som null,
+  fordi den vanligste grunnen er at lønnen ble kjørt i et annet system den
   måneden. Da er regnmeds tall for lavt, og portalen sier det.
+- **Kortere tidsrom.** Begynte den ansatte, eller fikk varig
+  lønnsendring, etter første dag i perioden, teller bare **hele**
+  kalendermåneder etter den datoen, og summen deles på antallet. En måned
+  den ansatte begynte midt i, teller ikke: loven snakker om «hele
+  kalendermåneder», og en halv måneds lønn delt som en hel ville gitt for
+  lavt tall. Hvordan en delvis måned skal regnes om, sier verken loven
+  eller nav.no («Du må regne om inntekten i perioden til 1
+  månedsinntekt»), så regnmed lar den ligge og viser den som «teller
+  ikke». Navs rundskriv til § 8-28 kunne ikke leses (lovdata.no kutter
+  siden før paragrafen) og er ikke sjekket.
+- **Ingen hel måned ennå**: da brukes den avtalte månedslønnen
+  (`manedslonn_ore`), slik nav.no beskriver for en ny arbeidsgiver
+  («ut fra lønn og startdato»). En timelønnet uten hel måned får ikke noe
+  tall; beløpet må settes av en person.
+- **`siste_lonnsendring` lik startdatoen** er ingen lønnsendring. Det er
+  a-meldingens konvensjon for «ingen endring siden start» (docs/lonn.md),
+  og ble ellers foreslått som `VarigLoennsendring` for hver nyansatt.
+- **Ferietrekk.** «Hvis det i beregningsperioden er utbetalt feriepenger
+  i stedet for lønn […] skal beregningsgrunnlaget settes lik den ordinære
+  lønnen» (nav.no, «Inntektsmelding», oppdatert 2. november 2026). En
+  måned der feriepenger ble utbetalt, merkes, og `Ferietrekk` foreslås.
+  Beløpet endres ikke: regnmed vet ikke om lønnen faktisk ble trukket den
+  måneden, så den ordinære lønnen settes av en person.
 - **Avrunding** til hele øre, halvt bort fra null, som ellers i lønnen.
   På vei ut blir øre til Navs `number` kroner med to desimaler, bare i
   `regnmed-gov::sick_pay::kroner`. Testen viser at tallet Nav får er
   nøyaktig ørebeløpet.
 
-`suggested_departures` foreslår de to unntakene registeret kan se:
-`Nyansatt` når `ansatt_fra` er etter første dag i perioden, og
-`VarigLoennsendring` når `last_salary_change` ligger mellom periodens
-start og inntektsdatoen. Ferie, permisjon og endret stillingsprosent er
-ikke registrert med dato og foreslås aldri. Et forslag endrer ikke
-beløpet: det er en persons avgjørelse.
+Forslagene (`Nyansatt`, `VarigLoennsendring`, `Ferietrekk`) er de
+regnmed kan se i registeret og lønnslinjene. Ferie uten lønn, permisjon
+(§ 8-28 fjerde ledd: «Lovlig fravær uten lønn skal holdes utenfor
+beregningsperioden») og endret stillingsprosent er ikke registrert med
+dato og foreslås aldri.
 
 ### Navs modeller og klienten
 
@@ -426,7 +462,8 @@ og skal håndheves der, før Nav ser meldingen.
 
 Klienten (`SickPayClient`) har de fire kallene regnmed trenger: hent
 forespørsler for en underenhet, hent Navs inntektstall, send og hent
-status. Den leser `SYKEPENGER_API_URL` og faller tilbake til TESTmiljøet.
+status. Et svar som ikke lar seg lese, siteres aldri i feilmeldingen:
+en forespørsel bærer fødselsnummer og sykmeldingsperioder. Den leser `SYKEPENGER_API_URL` og faller tilbake til TESTmiljøet.
 **Den er ikke koblet til noe**, ingen rute og ingen jobb kaller den, og
 den er bare prøvd mot en lokal etterligning av Navs API. Den bruker en
 systembruker-token med nøyaktig `nav:helseytelser/sykepenger`, så skinnen
@@ -440,6 +477,9 @@ akkurat slik Nav ville fått den. Portalen viser den under Lønn →
 «Inntektsmelding til Nav».
 
 Den krever **`LONN_KJOR`** (`bokforing`, `admin`), ikke `LONN_LES`.
+`LONN_KJOR` er en endrende rett, men dette er lesing, så den sjekkes uten
+abonnementssperren: et utløpt abonnement stopper endringer, aldri lesing
+(docs/abonnement.md). Testen fester det.
 Revisor har `LONN_LES` og kan lese lønnslinjene, men en forespørsel om
 månedsinntekt fra en bestemt dato sier i praksis at noen er syk.
 Inntektsdatoen lagres ikke, og svaret bærer ikke fødselsnummeret

@@ -170,13 +170,24 @@ impl SickPayClient {
 }
 
 /// Nav's `ErrorResponse` (`feilkode`, `feilmelding`) verbatim on failure.
+/// A body that does not parse is NOT quoted: a forespørsel carries the
+/// fødselsnummer and the sick-leave periods, which must not reach a log.
 async fn read<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Result<T> {
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
     if !status.is_success() {
         bail!("{status}: {body}");
     }
-    serde_json::from_str(&body).with_context(|| format!("reading Nav's answer {body}"))
+    // Not serde's message either: «invalid type: string "…"» quotes the value.
+    serde_json::from_str(&body).map_err(|e| {
+        anyhow::anyhow!(
+            "Nav's answer ({status}, {} bytes) did not parse: {:?} error at line {} column {}",
+            body.len(),
+            e.classify(),
+            e.line(),
+            e.column()
+        )
+    })
 }
 
 impl From<Departure> for ChangeReason {
@@ -184,6 +195,7 @@ impl From<Departure> for ChangeReason {
         match d {
             Departure::NewlyEmployed => Self::NewlyEmployed,
             Departure::PermanentPayChange { from } => Self::PermanentPayChange { from },
+            Departure::HolidayDeduction => Self::HolidayDeduction,
         }
     }
 }
@@ -796,5 +808,26 @@ mod tests {
                 .unwrap_err()
         );
         assert!(err.contains("400") && err.contains("ikke besvart"), "{err}");
+
+        // An answer that does not parse is never quoted: it may carry a
+        // fødselsnummer and sick-leave periods.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let odd = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().route(
+            "/v1/forespoersler",
+            post(|| async { Json(json!([{"fnr": 12898099868_u64, "status": "AKTIV"}])) }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let err = format!(
+            "{:#}",
+            SickPayClient::new(odd)
+                .forespoersler(&tokens, "311032240", "315587336")
+                .await
+                .unwrap_err()
+        );
+        assert!(
+            err.contains("did not parse") && !err.contains("12898099868"),
+            "{err}"
+        );
     }
 }

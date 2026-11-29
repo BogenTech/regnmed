@@ -4,14 +4,13 @@
 
 use anyhow::Result;
 use chrono::{Datelike, NaiveDate};
-use regnmed_core::sick_pay::{PaidMonth, reference_months};
+use regnmed_core::sick_pay::{Employment, PaidMonth, reference_months};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 pub struct IncomeBasis {
     pub employee_name: String,
-    pub employed_from: NaiveDate,
-    pub last_salary_change: Option<NaiveDate>,
+    pub employment: Employment,
     /// Fastlønn and timelønn per PAYMENT month (the a-melding's
     /// kalendermaaned) in the three months before `income_date`.
     pub paid: Vec<PaidMonth>,
@@ -25,7 +24,7 @@ pub async fn income_basis(
     income_date: NaiveDate,
 ) -> Result<Option<IncomeBasis>> {
     let Some(employee) = sqlx::query(
-        "select navn, ansatt_fra, last_salary_change from employee
+        "select navn, ansatt_fra, last_salary_change, manedslonn_ore from employee
           where id = $1 and company_id = $2",
     )
     .bind(employee_id)
@@ -39,11 +38,14 @@ pub async fn income_basis(
     let from = NaiveDate::from_ymd_opt(year, month, 1).expect("a valid month");
     let until = income_date.with_day(1).expect("day 1 exists");
     // brutto_ore is the fastlønn or timelønn the a-melding reports;
-    // feriepenger and godtgjørelser are their own columns and do not count.
+    // feriepenger and godtgjørelser are their own columns and do not count,
+    // but feriepenger mark the month: the salary there usually carries a
+    // ferietrekk.
     let paid = sqlx::query(
         "select extract(year from r.utbetalt_dato)::int as year,
                 extract(month from r.utbetalt_dato)::int as month,
-                sum(l.brutto_ore)::bigint as pay_ore
+                sum(l.brutto_ore)::bigint as pay_ore,
+                bool_or(l.feriepenger_ore <> 0) as holiday_pay
            from payroll_line l join payroll_run r on r.id = l.run_id
           where r.company_id = $1 and l.employee_id = $2
             and r.utbetalt_dato >= $3 and r.utbetalt_dato < $4
@@ -60,12 +62,16 @@ pub async fn income_basis(
         year: r.get("year"),
         month: r.get::<i32, _>("month") as u32,
         pay_ore: r.get("pay_ore"),
+        holiday_pay: r.get("holiday_pay"),
     })
     .collect();
     Ok(Some(IncomeBasis {
         employee_name: employee.get("navn"),
-        employed_from: employee.get("ansatt_fra"),
-        last_salary_change: employee.get("last_salary_change"),
+        employment: Employment {
+            employed_from: employee.get("ansatt_fra"),
+            last_salary_change: employee.get("last_salary_change"),
+            agreed_monthly_ore: employee.get("manedslonn_ore"),
+        },
         paid,
     }))
 }
