@@ -7,8 +7,8 @@
 //!
 //! Like the payslip: LONNSSLIPP_LES_ALLE reads everyone's, an employee
 //! with LONNSSLIPP_LES_EGEN their own and nobody else's (404, never 403).
-//! The fødselsnummer is in the PDF only -- the person's own document --
-//! never in a listing.
+//! The fødselsnummer is in neither the listing nor the PDF: the birth date
+//! and the ansattnummer identify, as on the payslip.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -75,14 +75,16 @@ pub async fn list(
             json!({
                 "employee_id": e.employee_id,
                 "navn": s.employee_name,
-                // Never the number: that is in the person's own PDF only.
-                "fodselsdato": regnmed_core::nin::birth_date(&s.nin),
-                "inntekt_ore": s.income.iter().map(|i| i.amount_ore).sum::<i64>(),
+                "fodselsdato": s.birth_date,
+                // The trekkpliktig part: the tax-free allowances are not income.
+                "trekkpliktig_ore": s.income.iter().filter(|i| i.withholdable)
+                    .map(|i| i.amount_ore).sum::<i64>(),
                 "forskuddstrekk_kr": s.withholding_kr,
                 "feriepengegrunnlag_ore": s.holiday_pay_basis_ore,
                 "maaneder": s.months,
                 "epost": e.email,
                 "endret_etter_utsendelse": e.changed_since_sent,
+                "sluttet": e.has_left,
                 "utsendelser": e.sent.iter().map(|(to, by, at)| json!({
                     "to": to, "sent_by": by, "sent_at": at,
                 })).collect::<Vec<_>>(),
@@ -145,11 +147,7 @@ pub async fn send(
         company_id,
         employee_id,
         year,
-        &payload
-            .attachment
-            .as_ref()
-            .expect("a statement mail carries its PDF")
-            .pdf,
+        s.statement.figures_digest(),
         &payload.to,
         &payload.subject,
         person.display(),

@@ -49,8 +49,11 @@ pub struct Statement {
     pub year: i32,
     pub employee_name: String,
     pub employment_id: String,
-    /// Printed in full: this document goes to that person alone.
-    pub nin: String,
+    /// From the reported fødselsnummer. The number itself is never printed:
+    /// the payslip's rule -- a document that travels (this one is e-mailed,
+    /// and LONNSSLIPP_LES_ALLE downloads everyone's) carries the birth date,
+    /// and § 7-13-2 (2) c asks for the ansattnummer, not the fødselsnummer.
+    pub birth_date: Option<chrono::NaiveDate>,
     /// Summed per (description, benefit, withholdable), in first-seen order.
     pub income: Vec<IncomeLine>,
     pub withholding_kr: i64,
@@ -63,9 +66,33 @@ pub struct Statement {
 }
 
 impl Statement {
+    /// SHA-256 of the FIGURES alone -- not the payer's address or the
+    /// employee's name today, not the renderer -- so «changed since sent»
+    /// means the reported figures changed, which is what obliges a new
+    /// statement.
+    pub fn figures_digest(&self) -> [u8; 32] {
+        let mut c = format!("v1|{}|", self.year);
+        for i in &self.income {
+            c += &format!(
+                "i:{}:{}:{}:{}|",
+                i.description, i.benefit, i.withholdable, i.amount_ore
+            );
+        }
+        c += &format!("w:{}|", self.withholding_kr);
+        for (d, kr) in &self.garnishments {
+            c += &format!("g:{d}:{kr}|");
+        }
+        c += &format!(
+            "h:{}|m:{}",
+            self.holiday_pay_basis_ore,
+            self.months.join(",")
+        );
+        crate::hash::sha256(c.as_bytes())
+    }
+
     /// Adds what one melding for `period` reported about this employee.
     pub fn add(&mut self, period: &str, r: &Reported) {
-        self.nin.clone_from(&r.nin);
+        self.birth_date = crate::nin::birth_date(&r.nin);
         self.employment_id.clone_from(&r.employment_id);
         for i in &r.income {
             match self.income.iter_mut().find(|s| {
@@ -171,19 +198,15 @@ pub fn render_pdf(s: &Statement) -> Vec<u8> {
 
     pdf.text(MARGIN, 130.0, 8.0, Font::Bold, "INNTEKTSMOTTAKER");
     pdf.text(MARGIN, 144.0, 11.0, Font::Regular, &s.employee_name);
-    // A D-nummer adds 4 to the first digit.
-    let kind = if s.nin.starts_with(['4', '5', '6', '7']) {
-        "D-nummer"
-    } else {
-        "Fødselsnummer"
-    };
-    pdf.text(
-        MARGIN,
-        158.0,
-        9.0,
-        Font::Regular,
-        &format!("{kind} {}", s.nin),
-    );
+    if let Some(born) = s.birth_date {
+        pdf.text(
+            MARGIN,
+            158.0,
+            9.0,
+            Font::Regular,
+            &format!("Født {}", born.format("%d.%m.%Y")),
+        );
+    }
     pdf.text(
         MARGIN,
         170.0,
@@ -332,7 +355,7 @@ mod tests {
                 line("kilometergodtgjoerelseBil", true, 1_000),
             ]),
         );
-        assert_eq!(s.nin, "26829398612");
+        assert_eq!(s.birth_date, chrono::NaiveDate::from_ymd_opt(1993, 2, 26));
         assert_eq!(s.months, ["2026-03", "2026-04"]);
         assert_eq!(s.withholding_kr, 28_000);
         assert_eq!(s.garnishments, [("utleggstrekkSkatt".to_string(), 2_000)]);
@@ -352,8 +375,21 @@ mod tests {
 
         let pdf = render_pdf(&s);
         let text = String::from_utf8_lossy(&pdf);
-        assert!(text.contains("26829398612"), "the person's own number");
+        assert!(!text.contains("26829398612"), "never the fødselsnummer");
+        assert!(
+            text.contains(" 26.02.1993"),
+            "the birth date (ø is WinAnsi, not UTF-8)"
+        );
         assert!(text.contains("80 000,50 kr"));
         assert_eq!(pdf, render_pdf(&s), "deterministic");
+
+        // The digest follows the figures, not the letterhead.
+        let digest = s.figures_digest();
+        let mut moved = s.clone();
+        moved.payer_address = Some("Ny gate 1".into());
+        moved.employee_name = "Kari Nytt-Navn".into();
+        assert_eq!(moved.figures_digest(), digest);
+        moved.withholding_kr += 1;
+        assert_ne!(moved.figures_digest(), digest);
     }
 }

@@ -64,6 +64,9 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions/{submission_id}/feedback` | — |
+| GET | `/companies/{company_id}/payroll/statements` | — |
+| GET | `/companies/{company_id}/payroll/statements/{year}/{employee_id}` | — |
+| POST | `/companies/{company_id}/payroll/statements/{year}/{employee_id}/send` | `LONN_KJOR` |
 | GET | `/companies/{company_id}/payroll/{run_id}/amelding` | `LONN_KJOR` |
 | GET | `/companies/{company_id}/payroll/{run_id}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/{run_id}/amelding/submissions` | — |

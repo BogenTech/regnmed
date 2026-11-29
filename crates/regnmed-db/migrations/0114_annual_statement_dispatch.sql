@@ -9,10 +9,10 @@
 alter table utsendelse
     add column statement_employee_id uuid references employee (id),
     add column statement_year integer check (statement_year between 2014 and 2099),
-    add column statement_sha256 bytea check (octet_length(statement_sha256) = 32),
+    add column statement_figures_sha256 bytea check (octet_length(statement_figures_sha256) = 32),
     add constraint utsendelse_annual_statement
         check ((statement_employee_id is null) = (statement_year is null)
-               and (statement_employee_id is null) = (statement_sha256 is null));
+               and (statement_employee_id is null) = (statement_figures_sha256 is null));
 
 alter table utsendelse drop constraint utsendelse_check;
 alter table utsendelse add constraint utsendelse_check

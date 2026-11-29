@@ -190,36 +190,67 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
     .unwrap();
     let kari_email = format!("{}@test.invalid", persons[2].1.replace('|', "."));
 
-    // March: taken, and then replaced by a melding that was also taken --
-    // counting both would double March.
-    let (march, _) = run_and_report(&state, company, &employees, 3, true).await;
-    let replacement =
-        submission::prepare_submission(&state.pool, company, Source::Run(march), true, "t")
+    let receipt = |id: Uuid| {
+        let pool = state.pool.clone();
+        async move {
+            submission::record_receipt(&pool, id, &Uuid::new_v4().to_string(), "f", "t")
+                .await
+                .unwrap()
+        }
+    };
+    let rejection = |melding: &str| {
+        serde_json::json!({"mottak": [{"mottattLeveranse": [
+            {"meldingsId": melding, "mottakstatus": "avvist"}
+        ]}]})
+    };
+
+    // February: a melding WITHOUT a run (F108, the arbeidsforhold alone),
+    // taken, then superseded by the run's own melding for the month.
+    let feb = chrono::NaiveDate::from_ymd_opt(2026, 2, 1).unwrap();
+    let month =
+        submission::prepare_submission(&state.pool, company, Source::Month(feb), false, "t")
             .await
             .unwrap();
-    submission::record_receipt(
-        &state.pool,
-        replacement.id,
-        &Uuid::new_v4().to_string(),
-        "f",
-        "t",
+    receipt(month.id).await;
+    let (_, feb_run) = run_and_report(&state, company, &employees, 2, true).await;
+    assert_eq!(feb_run.replaces_melding_id, Some(month.melding_id));
+
+    // March: A taken; B replaces A and is taken, then REJECTED; C replaces
+    // B and is taken. Only C stands -- counting A and C would double March.
+    let (march, a) = run_and_report(&state, company, &employees, 3, true).await;
+    let b = submission::prepare_submission(&state.pool, company, Source::Run(march), true, "t")
+        .await
+        .unwrap();
+    receipt(b.id).await;
+    // The month's answer, stored on A's submission: one tilbakemelding
+    // covers the whole month, so B's verdict need not sit on B.
+    submission::record_feedback(&state.pool, a.id, rejection(&b.melding_id), "t")
+        .await
+        .unwrap();
+    let c = submission::prepare_submission(&state.pool, company, Source::Run(march), true, "t")
+        .await
+        .unwrap();
+    assert_eq!(c.replaces_melding_id, Some(b.melding_id.clone()));
+    receipt(c.id).await;
+
+    // Ola leaves at the end of March: no more pay, still a statement.
+    let (code, ended) = call(
+        &state,
+        "PUT",
+        &format!("/companies/{company}/employees/{ola}/end"),
+        admin,
+        r#"{"ansatt_til":"2026-03-31"}"#,
     )
-    .await
-    .unwrap();
+    .await;
+    assert_eq!(code, StatusCode::OK, "{}", String::from_utf8_lossy(&ended));
+    let kari_only = [kari];
     // April: stored, never taken.
-    run_and_report(&state, company, &employees, 4, false).await;
-    // May: taken, then rejected in the feedback.
-    let (_, may) = run_and_report(&state, company, &employees, 5, true).await;
-    submission::record_feedback(
-        &state.pool,
-        may.id,
-        serde_json::json!({"mottak": [{"mottattLeveranse": [
-            {"meldingsId": may.melding_id, "mottakstatus": "avvist"}
-        ]}]}),
-        "t",
-    )
-    .await
-    .unwrap();
+    run_and_report(&state, company, &kari_only, 4, false).await;
+    // May: taken, then rejected in its own feedback.
+    let (_, may) = run_and_report(&state, company, &kari_only, 5, true).await;
+    submission::record_feedback(&state.pool, may.id, rejection(&may.melding_id), "t")
+        .await
+        .unwrap();
 
     let list_uri = format!("/companies/{company}/payroll/statements?ar=2026");
     let listed = json(&state, "GET", &list_uri, admin).await;
@@ -230,14 +261,21 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
             .find(|r| r["employee_id"] == id.to_string())
             .unwrap()
     };
-    // March alone: 40 000 kr reported, 14 000 kr withheld -- although the
-    // payroll lines for the year sum to three months.
-    assert_eq!(row(kari)["inntekt_ore"], 4_000_000, "{listed}");
-    assert_eq!(row(kari)["forskuddstrekk_kr"], 14_000);
-    assert_eq!(row(kari)["maaneder"], serde_json::json!(["2026-03"]));
-    assert_eq!(row(ola)["inntekt_ore"], 3_000_000);
+    // February and March once each: 80 000 kr reported, 28 000 kr withheld
+    // -- although the payroll lines for the year sum to four months.
+    assert_eq!(row(kari)["trekkpliktig_ore"], 8_000_000, "{listed}");
+    assert_eq!(row(kari)["forskuddstrekk_kr"], 28_000);
+    assert_eq!(
+        row(kari)["maaneder"],
+        serde_json::json!(["2026-02", "2026-03"])
+    );
+    // The one who left still gets theirs.
+    assert_eq!(row(ola)["trekkpliktig_ore"], 6_000_000);
+    assert_eq!(row(ola)["sluttet"], true);
+    assert_eq!(row(kari)["sluttet"], false);
     // The holiday pay basis is not in the a-melding: it is the pay paid.
-    assert_eq!(row(kari)["feriepengegrunnlag_ore"], 12_000_000);
+    assert_eq!(row(kari)["feriepengegrunnlag_ore"], 16_000_000);
+    assert_eq!(row(ola)["feriepengegrunnlag_ore"], 6_000_000);
     assert_eq!(row(kari)["fodselsdato"], "1993-02-26");
     // The runs whose pay is in no statement.
     assert_eq!(
@@ -247,15 +285,17 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
     let text = listed.to_string();
     assert!(!text.contains(KARI) && !text.contains(OLA), "{text}");
 
-    // Each PDF carries its own person's number and nobody else's.
+    // No PDF carries a fødselsnummer: the birth date and the ansattnummer.
     let pdf_uri = |id: Uuid| format!("/companies/{company}/payroll/statements/2026/{id}");
     let (code, kari_pdf) = call(&state, "GET", &pdf_uri(kari), admin, "").await;
     assert_eq!(code, StatusCode::OK);
-    assert!(contains(&kari_pdf, KARI) && !contains(&kari_pdf, OLA));
-    assert!(contains(&kari_pdf, "40 000,00 kr"), "the reported pay");
+    assert!(!contains(&kari_pdf, KARI) && !contains(&kari_pdf, OLA));
+    assert!(contains(&kari_pdf, " 26.02.1993"), "the birth date");
+    assert!(contains(&kari_pdf, &kari.to_string()), "the ansattnummer");
+    assert!(contains(&kari_pdf, "80 000,00 kr"), "the reported pay");
     let (code, ola_pdf) = call(&state, "GET", &pdf_uri(ola), admin, "").await;
     assert_eq!(code, StatusCode::OK);
-    assert!(contains(&ola_pdf, OLA) && !contains(&ola_pdf, KARI));
+    assert!(!contains(&ola_pdf, OLA) && !contains(&ola_pdf, KARI));
 
     // The employee reads their own, and only that.
     let own = json(&state, "GET", &list_uri, employee).await;
@@ -383,8 +423,24 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
     assert_eq!(kari_row["utsendelser"][0]["to"], kari_email);
     assert_eq!(kari_row["endret_etter_utsendelse"], false);
 
+    // A new company address changes the letterhead, not the figures.
+    sqlx::query("update company set address = 'Ny gate 1, 0150 Oslo' where id = $1")
+        .bind(company)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let listed = json(&state, "GET", &list_uri, admin).await;
+    assert!(
+        listed["sammenstillinger"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["endret_etter_utsendelse"] == false),
+        "{listed}"
+    );
+
     // A melding taken after the send: Skatteetaten wants a new statement.
-    run_and_report(&state, company, &employees, 6, true).await;
+    run_and_report(&state, company, &kari_only, 6, true).await;
     let listed = json(&state, "GET", &list_uri, admin).await;
     let rows = listed["sammenstillinger"].as_array().unwrap();
     let kari_row = rows
@@ -392,5 +448,5 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
         .find(|r| r["employee_id"] == kari.to_string())
         .unwrap();
     assert_eq!(kari_row["endret_etter_utsendelse"], true, "{listed}");
-    assert_eq!(kari_row["inntekt_ore"], 8_000_000);
+    assert_eq!(kari_row["trekkpliktig_ore"], 12_000_000);
 }

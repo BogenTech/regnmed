@@ -1296,10 +1296,17 @@ og § 7-13-2 som over.
 prinsipp som kopien av betalinger til selvstendig næringsdrivende
 (docs/selvstendig.md, «Kopien til mottakeren»): inntekter, forskuddstrekk
 og utleggstrekk leses ut av de lagrede a-meldingene
-(`amelding_submission.body`, nøyaktig det som ble sendt). En melding
-teller når den har en kvittering, ikke er avvist i tilbakemeldingen
-(`mottakstatus` `avvist`), og ikke er erstattet av en senere melding som
-selv teller. En lagret melding uten kvittering teller ikke. Det er
+(`amelding_submission.body`, nøyaktig det som ble sendt). For hver
+lønnskjøring teller **den nyeste meldingen som har kvittering og ikke er
+avvist**. Hver senere melding for en kjøring erstatter en tidligere, så
+bare én kan stå, og en avvist erstatning lar den før seg stå. «Avvist»
+leses fra ALLE tilbakemeldingene for måneden: én tilbakemelding gjelder
+hele måneden, så dommen over en melding kan ligge lagret på en annen. En
+melding for en måned uten kjøring (F108) teller bare så lenge ingen
+kjøringsmelding for måneden teller, siden kjøringens første melding
+erstatter den. En lagret melding uten kvittering teller ikke.
+Meldingene leses i periode- og tidsrekkefølge, så linjene alltid kommer i
+samme rekkefølge. Det er
 `regnmed-db::annual_statement`; summeringen og PDF-en er i
 `regnmed-core::annual_statement`.
 
@@ -1314,8 +1321,12 @@ selv teller. En lagret melding uten kvittering teller ikke. Det er
   samme grunnlag kjøringene avsetter feriepenger av. PDF-en sier det.
 - **Ansattnummeret** er `arbeidsforholdId` fra meldingen, som er den
   ansattes id i regnmed.
-- **Fødselsnummeret** står bare i personens egen PDF. Listen bærer
-  fødselsdatoen, som overalt ellers.
+- **Fødselsnummeret står ingen steder**, verken i listen eller i PDF-en.
+  Fødselsdatoen (utledet av det rapporterte nummeret) og ansattnummeret
+  identifiserer, som på lønnsslippen: PDF-en sendes på e-post, og alle med
+  `LONNSSLIPP_LES_ALLE` (også revisor og en integrasjon med en slik rolle)
+  kan laste ned alles. Forskriften krever ansattnummeret (§ 7-13-2 andre
+  ledd bokstav c), ikke fødselsnummeret.
 - **Arbeidsgiveravgift** står ikke på den: den er arbeidsgiverens, ikke
   rapportert om personen.
 
@@ -1329,11 +1340,14 @@ melding som teller, står som advarsel over listen («Lønn utbetalt … er
 ikke levert i noen a-melding»). Den lønnen er ikke med, og
 sammenstillingen er ufullstendig til meldingen er levert.
 
-**Ny sammenstilling etter endringer.** Utsendelsesloggen lagrer
-SHA-256 av PDF-en som ble sendt. Ser sammenstillingen annerledes ut i dag,
+**Ny sammenstilling etter endringer.** Utsendelsesloggen lagrer SHA-256
+av TALLENE som ble sendt (inntektslinjene, trekkene, feriepengegrunnlaget
+og månedene: `Statement::figures_digest`). Er tallene andre i dag,
 merkes raden «endret — send på nytt», uansett hvorfor: en melding tatt
 imot, avvist eller erstattet etter sendingen, eller en ny lønnskjøring.
-Det dekker veiledningens krav om oppdatert sammenstilling.
+Ny adresse eller nytt navn på selskapet endrer brevhodet, ikke tallene,
+og merker ingenting. Det dekker veiledningens krav om oppdatert
+sammenstilling.
 
 **Hvem ser og sender.** Lesing følger lønnsslippen: `LONNSSLIPP_LES_ALLE`
 ser alle, en ansatt med `LONNSSLIPP_LES_EGEN` sin egen, og alle andre får
@@ -1343,7 +1357,9 @@ ser alle, en ansatt med `LONNSSLIPP_LES_EGEN` sin egen, og alle andre får
 til adressen til portalbrukeren den ansatte er koblet til**, aldri til en
 adresse noen skriver inn, fordi dokumentet bærer fødselsnummeret. En
 ansatt uten kobling får PDF-en lastet ned og gitt videre av
-arbeidsgiveren.
+arbeidsgiveren. **For en som har sluttet** kan den koblede adressen være
+en jobbpostkasse vedkommende ikke lenger leser, så portalen ber om
+bekreftelse med den advarselen, og PDF-en bør da gis på annen måte.
 
 **Ikke bekreftet ennå.** Bare `mottakstatus: "mottatt"` er sett fra
 testmiljøet. At en avvist melding heter `avvist`, er hentet fra
@@ -1356,7 +1372,7 @@ denne rekkefølgen: **Kjør lønn**, **Lønnskjøringer og a-melding**,
 **Ansatte** og **Skattekort**.
 
 Nederst står **Sammenstilling til de ansatte**: år, én rad per ansatt
-med inntekt, forskuddstrekk og feriepengegrunnlag, PDF, «Send på e-post»
+med trekkpliktig inntekt, forskuddstrekk og feriepengegrunnlag, PDF, «Send på e-post»
 for den som har `LONN_KJOR`, og advarselen om kjøringer som ikke er
 rapportert. En ansatt uten `LONN_LES` ser Lønn i menyen med bare sin
 egen sammenstilling («Din sammenstilling»).
@@ -1426,13 +1442,15 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
 
 - Sammenstillingen (`tests/grupper/annual_statement.rs`, ekte Postgres og
   ekte nats-server): tallene er det meldingene som teller rapporterte
-  (mars, erstattet av en ny melding som også ble tatt imot, teller én
-  gang; april uten kvittering og mai avvist teller ikke, og står som
-  ikke rapportert), feriepengegrunnlaget er lønnen utbetalt i året, hver
-  PDF har sitt eget fødselsnummer og ingen andres, listen har ingen, den
-  ansatte ser bare sin egen, ingen tilgang gir 404, lesing er ikke
+  (februar uten kjøring (F108) avløst av kjøringens melding; mars der
+  erstatningen ble avvist i en tilbakemelding lagret på en annen melding
+  og så erstattet på nytt, teller én gang; april uten kvittering og mai
+  avvist teller ikke, og står som ikke rapportert), en som sluttet i mars
+  får sin, feriepengegrunnlaget er lønnen utbetalt i året, verken listen
+  eller PDF-ene har noe fødselsnummer, den ansatte ser bare sin egen, ingen tilgang gir 404, lesing er ikke
   sending, en ansatt uten kobling får ingen e-post, den sendte PDF-en er
-  den nedlastbare, og en melding tatt imot etter sendingen gir en annen PDF og merker raden.
+  den nedlastbare, ny selskapsadresse merker ingenting, og en melding tatt
+  imot etter sendingen merker raden.
   Sett feile på tre måter: med meldinger uten kvittering talt med, med
   erstatningene talt med, og med inntekten regnet på nytt fra
   lønnslinjene. Lesingen av meldingen og summeringen har enhetstester i

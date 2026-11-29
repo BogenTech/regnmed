@@ -3,7 +3,8 @@
   // docs/lonn.md): innen 31. januar skal hver inntektsmottaker ha en
   // oversikt over det a-meldingene rapporterte om dem året før. Tallene er
   // de Skatteetaten tok imot, ikke regnet på nytt. Fødselsnummeret står
-  // bare i personens egen PDF, aldri i listen.
+  // verken i listen eller i PDF-en: fødselsdato og ansattnummer, som på
+  // lønnsslippen.
   import { api, post } from "../../lib/api.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
   import { kr, formatDate, formatTime } from "../../lib/format.js";
@@ -45,7 +46,11 @@
 
   async function send(s) {
     const ok = await bekreft(
-      "Sende sammenstillingen for " + year + " til " + s.navn + " på " + s.epost + "?",
+      "Sende sammenstillingen for " + year + " til " + s.navn + " på " + s.epost + "?" +
+        // A leaver's linked address may be a work mailbox they no longer read.
+        (s.sluttet
+          ? " " + s.navn + " har sluttet: sjekk at adressen fortsatt er i bruk, ellers last ned PDF-en og send den selv."
+          : ""),
       { tittel: "Send sammenstilling", ok: "Send" },
     );
     if (!ok || sending) return;
@@ -67,8 +72,7 @@
     <YearPicker bind:year />
     <p class="text-sm opacity-70">
       {#if alle}
-        Hver ansatt skal ha sin innen 31. januar {year + 1}. Tallene er det a-meldingene rapporterte, og
-        fødselsnummeret står bare i den ansattes egen PDF.
+        Hver ansatt skal ha sin innen 31. januar {year + 1}. Tallene er det a-meldingene rapporterte.
       {:else}
         Det arbeidsgiveren har rapportert om deg i a-meldingene for {year}.
       {/if}
@@ -97,7 +101,7 @@
         <thead>
           <tr>
             <th scope="col">Ansatt</th>
-            <th scope="col" class="text-right">Inntekt</th>
+            <th scope="col" class="text-right">Trekkpliktig inntekt</th>
             <th scope="col" class="text-right">Forskuddstrekk</th>
             <th scope="col" class="text-right">Feriepengegrunnlag</th>
             <th scope="col"><span class="sr-only">Handlinger</span></th>
@@ -110,7 +114,7 @@
                 {s.navn}
                 {#if s.fodselsdato}<div class="text-xs opacity-70">født {formatDate(s.fodselsdato)}</div>{/if}
               </td>
-              <td class="text-right whitespace-nowrap tabular-nums">{kr(s.inntekt_ore)}</td>
+              <td class="text-right whitespace-nowrap tabular-nums">{kr(s.trekkpliktig_ore)}</td>
               <td class="text-right whitespace-nowrap tabular-nums">{kr(s.forskuddstrekk_kr * 100)}</td>
               <td class="text-right whitespace-nowrap tabular-nums">{kr(s.feriepengegrunnlag_ore)}</td>
               <td class="text-right whitespace-nowrap">

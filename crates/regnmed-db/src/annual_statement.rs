@@ -8,12 +8,11 @@
 //! The holiday pay basis is the one exception -- the a-melding does not
 //! carry it -- and comes from the insert-only payroll lines.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use regnmed_core::annual_statement::{self as core, Statement};
-use regnmed_core::hash::sha256;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -27,10 +26,13 @@ pub struct EmployeeStatement {
     pub email: Option<String>,
     /// (to, sent_by, sent_at) of every e-mailed statement.
     pub sent: Vec<(String, String, DateTime<Utc>)>,
-    /// The statement renders differently from the last one sent (a melding
-    /// taken, rejected or replaced since, a new run): Skatteetaten asks for
-    /// an updated statement then.
+    /// The figures differ from the last statement sent (a melding taken,
+    /// rejected or replaced since, a new run): Skatteetaten asks for an
+    /// updated statement then. The letterhead changing does not count.
     pub changed_since_sent: bool,
+    /// The employment has ended. The linked address may be a work mailbox
+    /// the person no longer reads, so the portal asks before sending.
+    pub has_left: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -98,14 +100,21 @@ fn reported(body: &str) -> Result<Vec<core::Reported>, String> {
     Ok(out)
 }
 
-/// Skatteetaten's `mottakstatus` for this melding in a tilbakemelding.
-fn rejected(feedback: &serde_json::Value, melding_id: &str) -> bool {
-    feedback["mottak"]
+/// Every melding Skatteetaten answered `avvist` in a tilbakemelding. One
+/// answer covers the whole month, so a verdict on a melding can arrive in
+/// the feedback stored on another one.
+fn collect_rejected(feedback: &serde_json::Value, out: &mut HashSet<String>) {
+    for l in feedback["mottak"]
         .as_array()
         .into_iter()
         .flatten()
         .flat_map(|m| m["mottattLeveranse"].as_array().into_iter().flatten())
-        .any(|l| l["meldingsId"] == melding_id && l["mottakstatus"] == "avvist")
+        .filter(|l| l["mottakstatus"] == "avvist")
+    {
+        if let Some(id) = l["meldingsId"].as_str() {
+            out.insert(id.to_string());
+        }
+    }
 }
 
 struct Counted {
@@ -114,41 +123,70 @@ struct Counted {
     body: String,
 }
 
-/// The meldinger for the year's months that Skatteetaten holds.
+/// The meldinger for the year's months that Skatteetaten holds: per run,
+/// the NEWEST melding taken (receipt) and not rejected -- every later
+/// melding for a run is a replacement of an earlier one, so only one can
+/// stand, and a rejected replacement leaves the one before it standing.
+/// Likewise per month without a run, unless a run's melding for the month
+/// counts: the run's first melding replaced it (F108). In period order, so
+/// the statement's lines come out the same every time.
 async fn counted(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Vec<Counted>> {
-    let rows = sqlx::query(
-        "select s.run_id, s.melding_id, s.replaces_melding_id, s.period, s.body,
-                f.detail as feedback
-         from amelding_submission s
-         join amelding_submission_event r on r.submission_id = s.id and r.kind = 'receipt'
-         left join amelding_submission_event f on f.submission_id = s.id and f.kind = 'feedback'
-         where s.company_id = $1 and s.period between $2 and $3",
+    let (from, to) = (format!("{year:04}-01"), format!("{year:04}-12"));
+    let feedback: Vec<serde_json::Value> = sqlx::query_scalar(
+        "select e.detail from amelding_submission_event e
+         join amelding_submission s on s.id = e.submission_id
+         where s.company_id = $1 and s.period between $2 and $3 and e.kind = 'feedback'",
     )
     .bind(company_id)
-    .bind(format!("{year:04}-01"))
-    .bind(format!("{year:04}-12"))
+    .bind(&from)
+    .bind(&to)
     .fetch_all(pool)
     .await?;
-    let taken: Vec<_> = rows
+    let mut rejected = HashSet::new();
+    feedback
         .iter()
-        .filter(|r| {
-            let id: String = r.get("melding_id");
-            !r.get::<Option<serde_json::Value>, _>("feedback")
-                .is_some_and(|f| rejected(&f, &id))
-        })
-        .collect();
-    let replaced: Vec<String> = taken
+        .for_each(|f| collect_rejected(f, &mut rejected));
+
+    let rows = sqlx::query(
+        "select s.run_id, s.melding_id, s.period, s.body
+         from amelding_submission s
+         where s.company_id = $1 and s.period between $2 and $3
+           and exists (select 1 from amelding_submission_event r
+                        where r.submission_id = s.id and r.kind = 'receipt')
+         order by s.period, s.created_at, s.id",
+    )
+    .bind(company_id)
+    .bind(&from)
+    .bind(&to)
+    .fetch_all(pool)
+    .await?;
+    // (run, period) -> the newest standing melding; ascending order, so the
+    // last write wins.
+    let mut standing: Vec<((Option<Uuid>, String), Counted)> = Vec::new();
+    for r in rows
         .iter()
-        .filter_map(|r| r.get::<Option<String>, _>("replaces_melding_id"))
-        .collect();
-    Ok(taken
-        .into_iter()
-        .filter(|r| !replaced.contains(&r.get::<String, _>("melding_id")))
-        .map(|r| Counted {
+        .filter(|r| !rejected.contains(&r.get::<String, _>("melding_id")))
+    {
+        let c = Counted {
             run_id: r.get("run_id"),
             period: r.get("period"),
             body: r.get("body"),
-        })
+        };
+        let key = (c.run_id, c.period.clone());
+        match standing.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = c,
+            None => standing.push((key, c)),
+        }
+    }
+    let run_periods: HashSet<String> = standing
+        .iter()
+        .filter(|(k, _)| k.0.is_some())
+        .map(|(k, _)| k.1.clone())
+        .collect();
+    Ok(standing
+        .into_iter()
+        .map(|(_, c)| c)
+        .filter(|c| c.run_id.is_some() || !run_periods.contains(&c.period))
         .collect())
 }
 
@@ -189,7 +227,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
 
     let ids: Vec<Uuid> = by_employee.keys().copied().collect();
     let employees = sqlx::query(
-        "select e.id, e.navn, p.email,
+        "select e.id, e.navn, p.email, e.ansatt_til < current_date as has_left,
                 (select coalesce(sum(l.brutto_ore), 0)::bigint
                    from payroll_line l join payroll_run r on r.id = l.run_id
                   where l.employee_id = e.id
@@ -204,7 +242,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
     .fetch_all(pool)
     .await?;
     let sent = sqlx::query(
-        "select statement_employee_id, statement_sha256, to_email, sent_by, created_at
+        "select statement_employee_id, statement_figures_sha256, to_email, sent_by, created_at
          from utsendelse
          where company_id = $1 and statement_year = $2 order by created_at",
     )
@@ -224,7 +262,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
             .filter(|r| r.get::<Uuid, _>("statement_employee_id") == employee_id)
             .collect();
         let changed_since_sent = mine.last().is_some_and(|r| {
-            r.get::<Vec<u8>, _>("statement_sha256") != sha256(&core::render_pdf(&statement))
+            r.get::<Vec<u8>, _>("statement_figures_sha256") != statement.figures_digest()
         });
         let sent: Vec<(String, String, DateTime<Utc>)> = mine
             .iter()
@@ -233,6 +271,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
         statements.push(EmployeeStatement {
             employee_id,
             changed_since_sent,
+            has_left: e.get::<Option<bool>, _>("has_left").unwrap_or(false),
             statement,
             email: e
                 .get::<Option<String>, _>("email")
@@ -317,8 +356,8 @@ pub fn email_payload(
     })
 }
 
-/// Logs a sent statement with the hash of the PDF that went out; the id is
-/// the queue's Nats-Msg-Id, as for every send.
+/// Logs a sent statement with the digest of its figures; the id is the
+/// queue's Nats-Msg-Id, as for every send.
 #[allow(clippy::too_many_arguments)]
 pub async fn log_dispatch(
     pool: &PgPool,
@@ -326,14 +365,14 @@ pub async fn log_dispatch(
     company_id: Uuid,
     employee_id: Uuid,
     year: i32,
-    pdf: &[u8],
+    figures_sha256: [u8; 32],
     to: &str,
     subject: &str,
     sent_by: &str,
 ) -> Result<()> {
     sqlx::query(
         "insert into utsendelse
-             (id, company_id, statement_employee_id, statement_year, statement_sha256,
+             (id, company_id, statement_employee_id, statement_year, statement_figures_sha256,
               to_email, subject, sent_by)
          values ($1,$2,$3,$4,$5,$6,$7,$8)",
     )
@@ -341,7 +380,7 @@ pub async fn log_dispatch(
     .bind(company_id)
     .bind(employee_id)
     .bind(year)
-    .bind(sha256(pdf).to_vec())
+    .bind(figures_sha256.to_vec())
     .bind(to)
     .bind(subject)
     .bind(sent_by)
@@ -442,13 +481,13 @@ mod tests {
     }
 
     #[test]
-    fn only_this_meldings_avvist_counts_as_rejected() {
+    fn only_the_avvist_meldinger_are_rejected() {
         let f = serde_json::json!({"mottak": [{"mottattLeveranse": [
             {"meldingsId": "a", "mottakstatus": "avvist"},
             {"meldingsId": "b", "mottakstatus": "mottatt"}
         ]}]});
-        assert!(rejected(&f, "a"));
-        assert!(!rejected(&f, "b"));
-        assert!(!rejected(&f, "c"));
+        let mut out = HashSet::new();
+        collect_rejected(&f, &mut out);
+        assert_eq!(out, HashSet::from(["a".to_string()]));
     }
 }

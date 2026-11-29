@@ -43,8 +43,8 @@ export function slipFilename(year, month, name) {
   return `lonnsslipp-${year}-${String(month).padStart(2, "0")}-${slugOf(name)}.pdf`;
 }
 
-// «sammenstilling-2026-kari-utvikler.pdf»: the statements carry the
-// fødselsnummer, so two of them must never share a name.
+// «sammenstilling-2026-kari-utvikler.pdf»: one person's pay for a year,
+// so two of them must never share a name.
 export function statementFilename(year, name) {
   return `sammenstilling-${year}-${slugOf(name)}.pdf`;
 }
