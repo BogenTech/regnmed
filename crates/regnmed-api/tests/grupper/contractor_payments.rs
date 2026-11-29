@@ -689,6 +689,29 @@ async fn each_recipient_gets_a_copy_of_what_was_reported_about_them() {
         .await
         .unwrap();
     let maler_org = valid_orgnumber();
+    // A supplier registered earlier with the painter's orgnr, never judged
+    // self-employed: the copy goes to the judged one (seen to fail when
+    // picked by party number).
+    let (decoy, _) = regnmed_db::create_party(
+        &pool,
+        company,
+        "leverandor",
+        "Hansen Maling AS",
+        Some(&maler_org),
+        None,
+    )
+    .await
+    .unwrap();
+    regnmed_db::update_party_contact(
+        &pool,
+        company,
+        decoy,
+        None,
+        Some("decoy@example.test"),
+        None,
+    )
+    .await
+    .unwrap();
     let (maler, maler_no) = regnmed_db::create_party(
         &pool,
         company,
@@ -776,6 +799,13 @@ async fn each_recipient_gets_a_copy_of_what_was_reported_about_them() {
     .await;
     let (_, now) = call(&state, &token, "GET", &report, None).await;
     assert_eq!(now["mottakere"][1]["rapporteres_kr"], 11_000, "{now}");
+    // The company's later rename does not reach the payer on a copy of
+    // what was reported.
+    sqlx::query("update company set name = 'Nytt Navn AS' where id = $1")
+        .bind(company)
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let copies_uri = format!("{base}/reports/selvstendig/submissions/{sid}/copies");
     let (status, copies) = call(&state, &token, "GET", &copies_uri, None).await;
@@ -801,6 +831,7 @@ async fn each_recipient_gets_a_copy_of_what_was_reported_about_them() {
     assert_eq!(copies["kopier"][1]["party_id"], snekker.to_string());
     assert_eq!(copies["kopier"][1]["epost"], "snekker@example.test");
     assert_eq!(copies["kopier"][1]["fodselsdato"], "1993-02-26");
+    assert_eq!(copies["kopier"][0]["party_id"], maler.to_string());
     assert!(copies["kopier"][0]["epost"].is_null());
     assert!(!copies.to_string().contains(NIN), "{copies}");
 
@@ -812,6 +843,7 @@ async fn each_recipient_gets_a_copy_of_what_was_reported_about_them() {
     let (status, other) = raw(&state, &token, &format!("{copies_uri}/0")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(contains(&other, &maler_org) && contains(&other, "4 001 kr"));
+    assert!(contains(&other, "Oppdrag AS") && !contains(&other, "Nytt Navn AS"));
     assert!(
         !contains(&other, NIN),
         "the number leaked into another's copy"

@@ -196,12 +196,13 @@ Skatteetaten, innen 15. februar (§ 7-13-1). Issue #364.
 
 **Hva kopien er.** En PDF per mottaker (årsoppgave), laget med samme
 håndrullede, deterministiske PDF-skriver som lønnsslippen
-(`regnmed-core::contractor_payments::render_copy`): oppdragsgiver (navn,
-adresse, organisasjonsnummeret som står i oppgaven), mottaker (navn og
-identifikatoren som ble rapportert), inntektsåret, det rapporterte
-beløpet i hele kroner og setningen om at det samme er sendt Skatteetaten.
-Som lønnsslippen lagres den ikke: innsendingen den lages av er
-uforanderlig, så samme innsending gir samme kopi for alltid.
+(`regnmed-core::contractor_payments::render_copy`): oppdragsgiver,
+mottaker (navn og identifikatoren som ble rapportert), inntektsåret, det
+rapporterte beløpet i hele kroner og setningen om at det samme er sendt
+Skatteetaten. Oppdragsgiverens organisasjonsnummer og navn er de som står
+i oppgaven; adressen står ikke der, så den er selskapets adresse i dag.
+Som lønnsslippen lagres kopien ikke: innsendingen den lages av er
+uforanderlig, så samme innsending gir samme tall for alltid.
 
 **Beløpet leses fra den lagrede innsendingen, aldri fra reskontroen.**
 Kopien lages av én bestemt innsending (`…/submissions/{sid}/copies`), og
@@ -225,7 +226,10 @@ gjelder. Den er ikke påtvunget: kunden velger selv om den sendes.
 
 **Hvem kopien gjelder.** En post i oppgaven knyttes til leverandøren med
 samme organisasjonsnummer, eller (fødselsnummer) til leverandøren
-vurderingen med det nummeret står på. Det gir e-postadressen. Kopien
+vurderingen med det nummeret står på. Det gir e-postadressen. Deler flere
+leverandører organisasjonsnummeret, velges den som er vurdert som
+selvstendig; er det ikke nøyaktig én, gjettes det ikke, og kopien må
+lastes ned og sendes for hånd. Kopien
 adresseres med postens nummer i dokumentet (`{nr}`, fra 0), som aldri
 flytter seg fordi dokumentet er uforanderlig.
 
@@ -248,8 +252,10 @@ over kopier viser hver sendt kopi (til, av hvem, når).
 
 I portalen: Leverandører → Betalinger til selvstendig næringsdrivende →
 Innsendinger → «Kopi til mottakerne». En innsending som en nyere levert
-eller nedlastet oppgave har erstattet, merkes «erstattet av en nyere», så
-ingen sender en kopi med beløp som ikke lenger gjelder uten å se det.
+oppgave har erstattet, merkes «erstattet av en nyere», så ingen sender en
+kopi med beløp som ikke lenger gjelder uten å se det. En nedlasting er
+ikke kjent levert, så den erstatter bare en eldre nedlasting, aldri en
+levering.
 
 ## Rettigheter
 

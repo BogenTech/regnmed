@@ -28,6 +28,7 @@
   // Kopien til mottakerne (skatteforvaltningsloven § 7-14 (3)) for én
   // innsending om gangen: { id, kopier, mulig } eller { id, error }.
   let copies = $state(null);
+  let sendingCopy = $state(false);
 
   const base = () => "/companies/" + companyId + "/reports/selvstendig";
   const sti = () => base() + "/submissions?year=" + year;
@@ -42,7 +43,11 @@
     behandlet: "Behandlet av Skatteetaten",
     lastet_ned: "Lastet ned for innsending for hånd",
   };
-  const COPYABLE = ["levert", "godkjent", "behandlet", "lastet_ned"];
+  const DELIVERED = ["levert", "godkjent", "behandlet"];
+  const COPYABLE = [...DELIVERED, "lastet_ned"];
+  // A download is not known to be filed, so it replaces only an older download.
+  const supersedes = (newer, older) =>
+    DELIVERED.includes(newer.status) || (newer.status === "lastet_ned" && older.status === "lastet_ned");
 
   async function toggleCopies(i) {
     if (copies?.id === i.id) return (copies = null);
@@ -268,7 +273,7 @@
             <button class="btn btn-ghost btn-xs" onclick={() => hentSvar(i)}>Hent svar fra Skatteetaten</button>
           {/if}
           {#if COPYABLE.includes(i.status)}
-            {#if innsending.innsendinger.slice(0, idx).some((n) => COPYABLE.includes(n.status))}
+            {#if innsending.innsendinger.slice(0, idx).some((newer) => supersedes(newer, i))}
               <span class="text-xs opacity-60">erstattet av en nyere</span>
             {/if}
             <button class="btn btn-ghost btn-xs" aria-expanded={copies?.id === i.id} onclick={() => toggleCopies(i)}>

@@ -836,50 +836,68 @@ pub async fn copies(
     let Some(s) = copy_source(pool, company_id, submission_id).await? else {
         return Ok(None);
     };
+    Ok(Some(copies_of(pool, company_id, &s).await?))
+}
+
+async fn copies_of(pool: &PgPool, company_id: Uuid, s: &Submission) -> Result<Vec<Copy>> {
     let sent = sqlx::query(
         "select contractor_record, to_email, sent_by, created_at from utsendelse
          where contractor_submission_id = $1 order by created_at",
     )
-    .bind(submission_id)
+    .bind(s.id)
     .fetch_all(pool)
     .await?;
     let mut out = Vec::new();
     for (record, (id, name, amount_kr)) in records_in(&s.document)?.into_iter().enumerate() {
         let party = match &id {
             RecipientId::Orgnumber(o) => {
-                sqlx::query(
-                    "select id, email from party
-                     where company_id = $1 and kind = 'leverandor' and orgnr = $2
-                     order by party_no limit 1",
+                // Each supplier with this orgnr, and whether its current
+                // judgement is self-employed.
+                let rows = sqlx::query(
+                    "select p.id, p.email,
+                            coalesce((select a.self_employed from contractor_assessment a
+                                      where a.company_id = p.company_id and a.party_id = p.id
+                                      order by a.created_at desc, a.id desc limit 1), false)
+                              as self_employed
+                     from party p
+                     where p.company_id = $1 and p.kind = 'leverandor' and p.orgnr = $2",
                 )
                 .bind(company_id)
                 .bind(o)
-                .fetch_optional(pool)
-                .await?
+                .fetch_all(pool)
+                .await?;
+                let assessed: Vec<_> = rows
+                    .iter()
+                    .filter(|r| r.get::<bool, _>("self_employed"))
+                    .collect();
+                // Never guess between two suppliers: no party, so no address.
+                let pick = match (assessed.as_slice(), rows.as_slice()) {
+                    ([one], _) => Some(*one),
+                    ([], [one]) => Some(one),
+                    _ => None,
+                };
+                pick.map(|r| (r.get("id"), r.get("email")))
             }
-            RecipientId::Nin(n) => {
-                sqlx::query(
-                    "select p.id, p.email from contractor_assessment a
+            RecipientId::Nin(n) => sqlx::query(
+                "select p.id, p.email from contractor_assessment a
                      join party p on p.company_id = a.company_id and p.id = a.party_id
                      where a.company_id = $1 and a.nin = $2
                      order by a.created_at desc, a.id desc limit 1",
-                )
-                .bind(company_id)
-                .bind(n)
-                .fetch_optional(pool)
-                .await?
-            }
+            )
+            .bind(company_id)
+            .bind(n)
+            .fetch_optional(pool)
+            .await?
+            .map(|r| (r.get("id"), r.get("email"))),
         };
+        let party: Option<(Uuid, Option<String>)> = party;
         out.push(Copy {
             record,
             name,
             id,
             amount_kr,
-            party_id: party.as_ref().map(|p| p.get("id")),
-            email: party
-                .as_ref()
-                .and_then(|p| p.get::<Option<String>, _>("email"))
-                .filter(|e| !e.trim().is_empty()),
+            party_id: party.as_ref().map(|p| p.0),
+            email: party.and_then(|p| p.1).filter(|e| !e.trim().is_empty()),
             sent: sent
                 .iter()
                 .filter(|r| r.get::<i32, _>("contractor_record") as usize == record)
@@ -887,7 +905,52 @@ pub async fn copies(
                 .collect(),
         });
     }
-    Ok(Some(out))
+    Ok(out)
+}
+
+/// The payer as reported: (name, orgnr) from the stored document. The
+/// name falls back to today's settings for a document without contact
+/// details.
+fn reported_payer(s: &Submission, settings: &crate::CompanySettings) -> Result<(String, String)> {
+    let doc: serde_json::Value = serde_json::from_str(&s.document)?;
+    let payer = &doc["leveranse"]["oppgavegiver"];
+    let orgnumber = payer["organisasjonsnummer"]
+        .as_str()
+        .context("levert oppgave mangler oppgavegiver")?
+        .to_string();
+    let name = payer["kontaktinformasjon"]["navn"]
+        .as_str()
+        .map_or_else(|| settings.name.clone(), str::to_string);
+    Ok((name, orgnumber))
+}
+
+fn render_copy_file(
+    s: &Submission,
+    settings: &crate::CompanySettings,
+    record: usize,
+    recipient_id: RecipientId,
+    recipient_name: String,
+    amount_kr: i64,
+) -> Result<(String, Vec<u8>)> {
+    let (payer_name, payer_orgnumber) = reported_payer(s, settings)?;
+    let pdf = core::render_copy(&core::CopyInput {
+        payer_name,
+        payer_orgnumber,
+        // Not in the stored document: the company's address today.
+        payer_address: settings.address.clone(),
+        income_year: s.income_year,
+        recipient_name,
+        recipient_id,
+        amount_kr,
+    });
+    Ok((
+        format!(
+            "arsoppgave-selvstendig-{}-{}.pdf",
+            s.income_year,
+            record + 1
+        ),
+        pdf,
+    ))
 }
 
 /// One recipient's copy as (filename, PDF). None: no such submission or
@@ -904,29 +967,8 @@ pub async fn copy_pdf(
     let Some((id, name, amount_kr)) = records_in(&s.document)?.into_iter().nth(record) else {
         return Ok(None);
     };
-    let doc: serde_json::Value = serde_json::from_str(&s.document)?;
     let settings = crate::company_settings(pool, company_id).await?;
-    let pdf = core::render_copy(&core::CopyInput {
-        payer_name: settings.name,
-        // The payer as reported, not as the company reads today.
-        payer_orgnumber: doc["leveranse"]["oppgavegiver"]["organisasjonsnummer"]
-            .as_str()
-            .context("levert oppgave mangler oppgavegiver")?
-            .to_string(),
-        payer_address: settings.address,
-        income_year: s.income_year,
-        recipient_name: name,
-        recipient_id: id,
-        amount_kr,
-    });
-    Ok(Some((
-        format!(
-            "arsoppgave-selvstendig-{}-{}.pdf",
-            s.income_year,
-            record + 1
-        ),
-        pdf,
-    )))
+    render_copy_file(&s, &settings, record, id, name, amount_kr).map(Some)
 }
 
 /// The mail carrying one recipient's copy to the supplier's stored
@@ -937,10 +979,14 @@ pub async fn copy_email_payload(
     submission_id: Uuid,
     record: usize,
 ) -> Result<Option<crate::EmailPayload>> {
-    let Some(copies) = copies(pool, company_id, submission_id).await? else {
+    let Some(s) = copy_source(pool, company_id, submission_id).await? else {
         return Ok(None);
     };
-    let Some(copy) = copies.into_iter().nth(record) else {
+    let Some(copy) = copies_of(pool, company_id, &s)
+        .await?
+        .into_iter()
+        .nth(record)
+    else {
         return Ok(None);
     };
     let to = copy.email.with_context(|| {
@@ -950,16 +996,11 @@ pub async fn copy_email_payload(
             copy.name
         )
     })?;
-    let Some((filename, pdf)) = copy_pdf(pool, company_id, submission_id, record).await? else {
-        return Ok(None);
-    };
     let settings = crate::company_settings(pool, company_id).await?;
-    let year: i32 =
-        sqlx::query_scalar("select income_year from contractor_report_submission where id = $1")
-            .bind(submission_id)
-            .fetch_one(pool)
-            .await?;
-    let payer = settings.name;
+    let (payer, _) = reported_payer(&s, &settings)?;
+    let (filename, pdf) =
+        render_copy_file(&s, &settings, record, copy.id, copy.name, copy.amount_kr)?;
+    let year = s.income_year;
     Ok(Some(crate::EmailPayload {
         to,
         subject: format!(
