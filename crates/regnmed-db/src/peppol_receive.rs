@@ -249,6 +249,11 @@ fn describe(xml: &str, orgnumber: &str, provider_document_id: &str) -> (String, 
                 )),
                 _ => None,
             };
+            let number = if number.is_empty() {
+                provider_document_id
+            } else {
+                &number
+            };
             (format!("EHF-{kind} {number}.xml"), warning)
         }
         Err(e) => (

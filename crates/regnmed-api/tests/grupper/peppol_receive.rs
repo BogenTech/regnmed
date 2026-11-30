@@ -261,6 +261,12 @@ async fn what_cannot_be_read_or_placed_is_never_dropped() {
         EventAction::Retry
     );
     assert!(!mock.read.lock().unwrap().contains(&stray));
+    // The queue gives up after a few deliveries; the inbox poll does not.
+    assert_eq!(
+        handle_provider_event(pool, Some(&provider), None, &received(&stray), 5).await,
+        EventAction::Ack
+    );
+    assert!(!mock.read.lock().unwrap().contains(&stray));
     regnmed_db::peppol_receive::receive_inbox(pool, &provider)
         .await
         .unwrap();

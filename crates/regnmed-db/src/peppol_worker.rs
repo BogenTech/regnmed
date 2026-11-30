@@ -736,9 +736,18 @@ pub async fn handle_provider_event(
         "document.received" => match (event["documentId"].as_str(), provider) {
             (None, _) => Ok(EventAction::Drop),
             (Some(document), Some(provider)) => {
-                crate::peppol_receive::receive(pool, provider, document)
-                    .await
-                    .map(|_| EventAction::Ack)
+                match crate::peppol_receive::receive(pool, provider, document).await {
+                    Ok(_) => Ok(EventAction::Ack),
+                    // It stays unread at the provider, so the inbox poll keeps
+                    // trying; the queue must not loop on it forever.
+                    Err(e) if delivered >= MISSING_LINK_DELIVERIES => {
+                        eprintln!(
+                            "peppol event: {document} not received, left to the inbox poll: {e:#}"
+                        );
+                        Ok(EventAction::Ack)
+                    }
+                    Err(e) => Err(e),
+                }
             }
             // Still unread at the provider, so the inbox poll of a worker
             // that has the provider picks it up.

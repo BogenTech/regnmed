@@ -87,6 +87,11 @@
       <p class="mb-3">Selskapet er verifisert og kan sende EHF.</p>
       {#if receiver}
         <h3 class="font-semibold mt-2">Motta EHF</h3>
+        {#if receiver.onsket !== null && receiver.onsket !== receiver.registrert}
+          <p class="mb-3 text-warning" role="status">
+            Endringen er ikke bekreftet av tilgangspunktet ennå. Prøv igjen om litt.
+          </p>
+        {/if}
         {#if receiver.registrert}
           <p class="mb-3">
             Selskapet tar imot EHF. Fakturaer fra leverandørene havner i bilagsinnboksen,
@@ -100,9 +105,6 @@
             Plikten til å motta EHF gjelder fra 2030, men selskapet kan velge det nå. Da kommer
             leverandørfakturaene rett inn i bilagsinnboksen.
           </p>
-          {#if receiver.onsket}
-            <p class="mb-3 text-warning">Endringen er ikke bekreftet av tilgangspunktet ennå.</p>
-          {/if}
           <button class="btn btn-primary" onclick={() => setReceiving(true)} disabled={working}>
             Ta imot EHF
           </button>
