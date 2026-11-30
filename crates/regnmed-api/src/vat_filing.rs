@@ -141,17 +141,20 @@ impl PendingLogin {
     }
 
     /// Where to send the person; `login_state` comes back with them.
+    /// `filing` only names the attempt in the log.
     pub(crate) async fn authorize_url(
         &self,
         rail: &IdportenRail,
         login_state: &str,
+        scopes: &str,
+        filing: Uuid,
     ) -> Result<String, ApiError> {
         let challenge = URL_SAFE_NO_PAD.encode(sha256(self.verifier.as_bytes()));
         rail.client
-            .authorize_url(login_state, &self.nonce, &challenge)
+            .authorize_url(login_state, &self.nonce, &challenge, scopes)
             .await
             .map_err(|e| {
-                eprintln!("ID-porten sign-in: {e:#}");
+                eprintln!("ID-porten sign-in for filing {filing}: {e:#}");
                 ApiError::BadRequest("Får ikke kontakt med ID-porten. Prøv igjen om litt.".into())
             })
     }
@@ -161,12 +164,13 @@ impl PendingLogin {
         &self,
         rail: &IdportenRail,
         code: &str,
+        filing: Uuid,
     ) -> Result<regnmed_gov::idporten::Approval, ApiError> {
         rail.client
             .redeem(code, &self.verifier, &self.nonce, self.started_at)
             .await
             .map_err(|e| {
-                eprintln!("ID-porten approval: {e:#}");
+                eprintln!("ID-porten approval for filing {filing}: {e:#}");
                 ApiError::BadRequest("ID-porten bekreftet ikke innloggingen. Prøv igjen.".into())
             })
     }
@@ -191,7 +195,9 @@ async fn begin_login(
         Utc::now() + Duration::minutes(LOGIN_MINUTES),
     )
     .await?;
-    pending.authorize_url(rail, &login_state).await
+    pending
+        .authorize_url(rail, &login_state, regnmed_gov::idporten::SCOPES, filing.id)
+        .await
 }
 
 #[derive(Deserialize)]
@@ -349,7 +355,7 @@ pub async fn approve(
         }
     }
 
-    let approval = pending.redeem(rail, &request.code).await?;
+    let approval = pending.redeem(rail, &request.code, filing_id).await?;
     let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
         .bind(company_id)
         .fetch_one(&state.pool)

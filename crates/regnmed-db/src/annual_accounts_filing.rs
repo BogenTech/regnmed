@@ -150,12 +150,17 @@ pub struct FileMeta {
 }
 
 /// Status is the latest event. Signing is noted before it is sent, so the
-/// note and a refusal of it only help the work along.
+/// note and Altinn's answer to it only help the work along.
 pub fn status(events: &[Event]) -> &str {
     events
         .iter()
         .rev()
-        .find(|e| !matches!(e.kind.as_str(), "signerer" | "signering_avvist"))
+        .find(|e| {
+            !matches!(
+                e.kind.as_str(),
+                "signerer" | "signering_avvist" | "signering_godtatt"
+            )
+        })
         .map_or("opprettet", |e| e.kind.as_str())
 }
 
@@ -185,14 +190,25 @@ pub fn may_have_reached_altinn(events: &[Event]) -> bool {
     instance_url(events).is_some() || create_unaccounted(events)
 }
 
-/// A sign was sent and Altinn has not definitely refused that very call,
-/// so it may still land. No later read or failure changes that.
-fn sign_unsettled(events: &[Event]) -> bool {
+/// Altinn's answer to the latest sign: `signerer` alone means none came.
+fn last_sign(events: &[Event]) -> Option<&str> {
     events
         .iter()
         .rev()
-        .find(|e| matches!(e.kind.as_str(), "signerer" | "signering_avvist"))
-        .is_some_and(|e| e.kind == "signerer")
+        .find(|e| {
+            matches!(
+                e.kind.as_str(),
+                "signerer" | "signering_avvist" | "signering_godtatt"
+            )
+        })
+        .map(|e| e.kind.as_str())
+}
+
+/// A sign was sent and Altinn has not definitely refused that very call,
+/// so it may still land, or (accepted) has landed. No later read or
+/// failure changes that.
+fn sign_unsettled(events: &[Event]) -> bool {
+    matches!(last_sign(events), Some("signerer" | "signering_godtatt"))
 }
 
 fn step_unsettled(events: &[Event]) -> bool {
@@ -891,6 +907,8 @@ const STANDING_UNKNOWN: &str = "Vi vet ikke hvor innsendingen står i Altinn. Sj
     gjør noe annet.";
 const SIGN_UNKNOWN: &str = "Signeringen fikk ikke sikkert svar, så utkastet er slettet i Altinn \
     og ingenting ble sendt inn. Godkjenn årsregnskapet på nytt.";
+const SIGNED_NOT_ENDED: &str = "Altinn godtok signeringen, men innsendingen står ikke som \
+    avsluttet. Sjekk årsregnskapet i Altinn før du gjør noe annet.";
 const LEDGER_CHANGED: &str = "Regnskapet er endret, så årsregnskapet ble ikke sendt inn. \
     Godkjenn det på nytt.";
 
@@ -1044,10 +1062,12 @@ async fn fill(
 
 /// The form is signed: keep what Altinn holds of it, then close. A file
 /// that cannot be read now is named as missing; the filing is signed
-/// either way.
+/// either way. The signature document names the signer by national ID, so
+/// only its hash is kept, on the event.
 async fn finish(run: &mut Run<'_>, altinn: &str, url: &str) -> Result<String> {
     let client = &run.rail.client;
     let mut missing = Vec::new();
+    let mut signature = None;
     match client.instance_raw(altinn, url).await {
         Ok((instance, raw)) => {
             store_file(
@@ -1058,20 +1078,27 @@ async fn finish(run: &mut Run<'_>, altinn: &str, url: &str) -> Result<String> {
                 raw.as_bytes(),
             )
             .await?;
-            for (data_type, name) in [
-                (app::DATA_TYPE_SIGNATURE, "signatur"),
-                (app::DATA_TYPE_PDF, "skjema_pdf"),
-            ] {
-                let read = match instance.element(data_type) {
-                    Some(element) => client.document(altinn, url, element).await.ok(),
-                    None => None,
-                };
-                match read {
-                    Some((bytes, content_type)) if !bytes.is_empty() => {
-                        store_file(run.pool, run.filing.id, name, &content_type, &bytes).await?;
+            let read = |data_type| {
+                let element = instance.element(data_type).cloned();
+                async move {
+                    match element {
+                        Some(element) => client.document(altinn, url, &element).await.ok(),
+                        None => None,
                     }
-                    _ => missing.push(name),
+                    .filter(|(bytes, _)| !bytes.is_empty())
                 }
+            };
+            match read(app::DATA_TYPE_PDF).await {
+                Some((bytes, content_type)) => {
+                    store_file(run.pool, run.filing.id, "skjema_pdf", &content_type, &bytes).await?
+                }
+                None => missing.push("skjema_pdf"),
+            }
+            match read(app::DATA_TYPE_SIGNATURE).await {
+                Some((bytes, _)) => {
+                    signature = Some(hex::encode(regnmed_core::hash::sha256(&bytes)))
+                }
+                None => missing.push("signatur"),
             }
         }
         Err(e) => {
@@ -1079,12 +1106,15 @@ async fn finish(run: &mut Run<'_>, altinn: &str, url: &str) -> Result<String> {
                 "annual accounts filing {}: receipt not read: {e}",
                 run.filing.id
             );
-            missing.extend(["kvittering", "signatur", "skjema_pdf"]);
+            missing.extend(["kvittering", "skjema_pdf", "signatur"]);
         }
     }
     let signer = approved_by(&run.past).map(|e| e.detail["name"].clone());
-    run.close("signert", json!({ "name": signer, "mangler": missing }))
-        .await
+    run.close(
+        "signert",
+        json!({ "name": signer, "signatur_sha256": signature, "mangler": missing }),
+    )
+    .await
 }
 
 /// Does what is left of an approved filing.
@@ -1203,6 +1233,13 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
         )
         .await;
     }
+    // Altinn said yes to a sign: the form is not a draft to delete, even
+    // though it does not read as ended. Only a person can settle it.
+    if last_sign(&run.past) == Some("signering_godtatt") {
+        return run
+            .close("uavklart", json!({ "melding": SIGNED_NOT_ENDED }))
+            .await;
+    }
     // Reading `Signering` does not prove an earlier sign is dead, so it is
     // never sent again: the draft must go first.
     if sign_unsettled(&run.past) {
@@ -1243,7 +1280,7 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
         .process_action(&altinn, &url, app::ACTION_SIGN)
         .await
     {
-        Ok(()) => {}
+        Ok(()) => run.note("signering_godtatt", json!({})).await?,
         Err(FilingError::Refused { status, body }) => {
             // Altinn refused this very sign, so it can no longer land.
             run.note("signering_avvist", json!({ "status": status }))
@@ -1257,12 +1294,13 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
         Err(_) => false,
     };
     if !ended {
-        return stop(
-            run,
-            FilingError::Unresolved("signed, but the process has not been read as ended".into()),
-            true,
-        )
-        .await;
+        eprintln!(
+            "annual accounts filing {}: signed, but the process has not been read as ended",
+            filing.id
+        );
+        return run
+            .close("uavklart", json!({ "melding": SIGNED_NOT_ENDED }))
+            .await;
     }
     finish(run, &altinn, &url).await
 }
@@ -1337,6 +1375,20 @@ mod tests {
             "feilet",
         ]);
         assert!(!sign_unsettled(&refused), "a refused sign cannot land");
+        let accepted = events(&[
+            "opprettet",
+            "godkjent",
+            "instans_opprettet",
+            "signerer",
+            "signering_godtatt",
+            "uavklart",
+        ]);
+        assert!(
+            sign_unsettled(&accepted),
+            "an accepted sign is never undone"
+        );
+        assert_eq!(last_sign(&accepted), Some("signering_godtatt"));
+        assert_eq!(status(&accepted), "uavklart");
         assert!(step_unsettled(&sent) && !step_unsettled(&refused));
     }
 

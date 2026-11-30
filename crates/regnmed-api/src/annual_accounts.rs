@@ -151,11 +151,9 @@ pub async fn annual_accounts(
 }
 
 fn rail(state: &AppState) -> Result<(&IdportenRail, &filings::Rail), ApiError> {
-    let idporten = crate::vat_filing::rail(state)?;
-    let rail = idporten
-        .annual_accounts
-        .as_deref()
-        .ok_or_else(|| ApiError::BadRequest(filing_obstacle(state).unwrap_or_default().into()))?;
+    let off = || ApiError::BadRequest(filing_obstacle(state).unwrap_or_default().into());
+    let idporten = state.idporten.as_deref().ok_or_else(off)?;
+    let rail = idporten.annual_accounts.as_deref().ok_or_else(off)?;
     Ok((idporten, rail))
 }
 
@@ -180,6 +178,7 @@ async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Val
         "godkjent_at": approved.map(|e| e.created_at.to_rfc3339()),
         "signert_at": signed.map(|e| e.created_at.to_rfc3339()),
         "mangler": signed.map(|e| e.detail["mangler"].clone()),
+        "signatur_sha256": signed.and_then(|e| e.detail["signatur_sha256"].as_str()),
         "melding": problem.and_then(|e| e.detail["melding"].as_str()),
         "avvik": problem.and_then(|e| e.detail.get("avvik")).cloned().unwrap_or(json!([])),
         "mangler_altinn_rett": problem.is_some_and(|e| e.detail["mangler_altinn_rett"] == true),
@@ -235,7 +234,14 @@ async fn begin_login(
         Utc::now() + Duration::minutes(LOGIN_MINUTES),
     )
     .await?;
-    pending.authorize_url(rail, &login_state).await
+    pending
+        .authorize_url(
+            rail,
+            &login_state,
+            regnmed_gov::idporten::ALTINN_APP_SCOPES,
+            filing.id,
+        )
+        .await
 }
 
 #[derive(Deserialize)]
@@ -330,7 +336,9 @@ async fn build_files(
                 .into(),
         ));
     }
-    if r.adopted_on > today {
+    // shortcut: a day of slack instead of Europe/Oslo's date, since Norway
+    // is ahead of UTC; add chrono-tz if a same-day rule ever needs it exact.
+    if r.adopted_on > today + Duration::days(1) {
         return Err(ApiError::BadRequest(
             "Fastsettelsesdatoen kan ikke være fram i tid.".into(),
         ));
@@ -535,7 +543,7 @@ pub async fn approve(
                 .into(),
         ));
     }
-    let approval = pending.redeem(idporten, &request.code).await?;
+    let approval = pending.redeem(idporten, &request.code, filing_id).await?;
     let approver = Approver {
         person_id: person.person_id,
         name: name(&person).to_string(),

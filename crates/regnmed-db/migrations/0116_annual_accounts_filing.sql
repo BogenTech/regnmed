@@ -20,12 +20,13 @@ create index annual_accounts_filing_year
 -- Every file of a filing with its SHA-256: what was sent, stored with the
 -- filing before anything is sent, and what Altinn handed back once it was
 -- signed. The database computes the hash check, so a row cannot carry a
--- hash of other bytes.
+-- hash of other bytes. Altinn's signature document is NOT kept: it names
+-- the signer by national ID. Its hash goes on the `signert` event.
 create table annual_accounts_filing_file (
     filing_id    uuid not null references annual_accounts_filing (id),
     name         text not null check (name in (
         'hovedskjema', 'underskjema', 'noter', 'revisjonsberetning',
-        'signatur', 'skjema_pdf', 'kvittering')),
+        'skjema_pdf', 'kvittering')),
     sent         boolean not null,
     content_type text not null check (content_type <> ''),
     content      bytea not null check (octet_length(content) > 0),
@@ -40,7 +41,7 @@ create table annual_accounts_filing_event (
     filing_id  uuid not null references annual_accounts_filing (id),
     kind       text not null check (kind in (
         'opprettet', 'godkjent', 'oppretter_instans', 'instans_opprettet',
-        'signerer', 'signering_avvist', 'signert', 'avvik',
+        'signerer', 'signering_avvist', 'signering_godtatt', 'signert', 'avvik',
         'uavklart', 'feilet', 'ma_godkjennes', 'avbrutt', 'lukket_etter_kontroll')),
     detail     jsonb not null default '{}',
     created_at timestamptz not null default now(),

@@ -486,7 +486,8 @@ Samme regel som for mva-meldingen ([mva.md](mva.md)): **det som sendes,
 lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
 
 1. **Personen fyller ut det bare selskapet vet:** fastsettelsesdato (etter
-   regnskapsårets slutt og ikke fram i tid), hvem som bekrefter
+   regnskapsårets slutt og ikke fram i tid, med én dags slingringsmonn
+   siden serveren regner i UTC), hvem som bekrefter
    fastsettelsen, om reglene for små foretak er fulgt, om revisjonen er
    valgt bort, om en autorisert regnskapsfører har utarbeidet regnskapet,
    og antall årsverk. Notene legges ved som PDF, og revisjonsberetningen
@@ -498,7 +499,8 @@ lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
 3. **Personen logger inn med ID-porten** for akkurat denne innsendingen.
    Innloggingen går gjennom samme klient, samme registrerte
    tilbakeadresse og samme identitetsbinding (`idporten_identity`) som
-   mva-meldingen. `state` bærer en fjerde del, `arsregnskap`, så portalen
+   mva-meldingen, men ber bare om `altinn:instances.read` og
+   `altinn:instances.write`, ikke mva-meldingens valideringsscope. `state` bærer en fjerde del, `arsregnskap`, så portalen
    finner tilbake til riktig side. Bare den som startet innloggingen kan
    fullføre den. Er regnskapet endret siden personen så tallene, nektes
    godkjenningen.
@@ -510,9 +512,12 @@ lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
    (`sign`). Hovedboken sjekkes mot det lagrede underskjemaet før
    instansen lages, før bekreftelsen og før signeringen.
 5. **Signert:** regnmed lagrer Altinns oppføring av den avsluttede
-   instansen (`kvittering`), signaturen (`signatur`) og appens PDF av
-   skjemaet (`skjema_pdf`), med hash. Mangler noe av det, står det i
-   statusen. Innsendingen er signert uansett.
+   instansen (`kvittering`) og appens PDF av skjemaet (`skjema_pdf`), med
+   hash. Altinns signaturdokument navngir den som signerte med
+   fødselsnummer, så det lagres **ikke**. Bare SHA-256-en av det står på
+   hendelsen `signert` (`signatur_sha256`), slik at det kan sammenlignes
+   med Altinns kopi. Mangler noe av dette, står det i statusen.
+   Innsendingen er signert uansett.
 
 **Det som kan gå galt:**
 
@@ -523,6 +528,10 @@ lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
   signert. Står den fortsatt på signering, sendes signeringen **ikke** på
   nytt: utkastet slettes først, og personen godkjenner på nytt. Lykkes
   ikke slettingen, forblir den uavklart.
+- Altinn **godtar** signeringen, men instansen leses ikke som avsluttet:
+  innsendingen blir uavklart, og den slettes aldri og signeres aldri på
+  nytt. Et skjema Altinn har godtatt, er ikke et utkast. En person sjekker
+  Altinn og lukker den.
 - En uavklart innsending kan lukkes av en person som har sjekket Altinn,
   med funnet og et notat. Funnet lagres som personens, ikke som en
   kvittering regnmed har sett.
@@ -574,7 +583,13 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
     byter, og hverken token eller fødselsnummer blir liggende igjen
   - en signering uten svar sendes aldri igjen: neste innlogging sletter
     utkastet. Sett feile med sjekken fjernet: da ble den signert to ganger
+  - en signering Altinn har godtatt, slettes aldri og signeres aldri på
+    nytt, selv om instansen ikke leses som avsluttet. Sett feile uten
+    regelen: da ble skjemaet slettet
+  - signaturdokumentet, som navngir den som signerte, lagres ikke. Bare
+    hashen beholdes, og ingen lagret fil inneholder fødselsnummeret
   - appens egen validering stopper før signeringen, og utkastet slettes
+  - innloggingen ber bare om Altinn-scopene
   - vakten: `les` får `403`, en fremmed `404`, og bare den som startet
     innloggingen kan fullføre den. Sett feile med feil rettighet i vakten
   - det selskapet ikke har oppgitt, nektes: ikke små foretak, ingen

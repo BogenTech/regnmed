@@ -50,6 +50,8 @@ struct Mock {
     deletes: usize,
     validation: Vec<Value>,
     sign_fails: Option<u16>,
+    /// Sign answers 200, but the process is not read as ended.
+    sign_lags: bool,
 }
 
 type Shared = Arc<Mutex<Mock>>;
@@ -204,7 +206,7 @@ async fn mock_server(idp: &TestIdp) -> Shared {
             .get(
                 |Path((_, _, id)): Path<(String, String, String)>| async move {
                     match id.as_str() {
-                        "sig" => r#"{"signeeInfo":{"personNumber":"redacted"}}"#.to_string(),
+                        "sig" => format!(r#"{{"signeeInfo":{{"personNumber":"{PID}"}}}}"#),
                         _ => "%PDF-skjemaet".to_string(),
                     }
                 },
@@ -236,6 +238,9 @@ async fn mock_server(idp: &TestIdp) -> Shared {
                         ("Signering", "sign") => {
                             if let Some(status) = m.sign_fails.take() {
                                 return StatusCode::from_u16(status).unwrap();
+                            }
+                            if m.sign_lags {
+                                return StatusCode::OK;
                             }
                             m.task = "";
                             m.data.push(json!({
@@ -470,6 +475,11 @@ fn sign_in(s: &Setup, authorize_url: &str) -> String {
         "login",
         "an old session is not an approval"
     );
+    assert_eq!(
+        param("scope"),
+        "openid altinn:instances.read altinn:instances.write",
+        "only what the Altinn app needs"
+    );
     let mut m = s.mock.lock().unwrap();
     m.nonce = param("nonce");
     m.challenge = param("code_challenge");
@@ -592,11 +602,21 @@ async fn the_annual_accounts_are_signed_with_the_persons_own_token() {
     // Every file carries the hash of its own bytes.
     let files = filing["filer"].as_array().unwrap();
     let names: Vec<_> = files.iter().map(|f| f["navn"].as_str().unwrap()).collect();
+    assert!(
+        !names.contains(&"signatur"),
+        "the signature names the signer"
+    );
+    assert_eq!(
+        filing["signatur_sha256"],
+        hex::encode(Sha256::digest(
+            format!(r#"{{"signeeInfo":{{"personNumber":"{PID}"}}}}"#).as_bytes()
+        )),
+        "its hash is kept instead"
+    );
     for name in [
         "hovedskjema",
         "underskjema",
         "noter",
-        "signatur",
         "skjema_pdf",
         "kvittering",
     ] {
@@ -629,6 +649,18 @@ async fn the_annual_accounts_are_signed_with_the_persons_own_token() {
     assert!(
         !left.contains(ID_TOKEN) && !left.contains(ALTINN_TOKEN) && !left.contains(PID),
         "{left}"
+    );
+    let stored: Vec<Vec<u8>> =
+        sqlx::query_scalar("select content from annual_accounts_filing_file where filing_id = $1")
+            .bind(id.parse::<Uuid>().unwrap())
+            .fetch_all(&s.state.pool)
+            .await
+            .unwrap();
+    assert!(
+        stored
+            .iter()
+            .all(|b| !String::from_utf8_lossy(b).contains(PID)),
+        "no stored file carries the national ID"
     );
     let grants: i64 = sqlx::query_scalar(
         "select count(*) from annual_accounts_filing_grant where filing_id = $1",
@@ -697,6 +729,43 @@ async fn a_sign_without_an_answer_is_never_sent_again() {
     let m = s.mock.lock().unwrap();
     assert_eq!(m.actions, ["confirm", "sign"], "the sign went once");
     assert_eq!(m.deletes, 1, "the draft is gone before the filing closes");
+}
+
+/// Altinn said yes to the sign but the form does not read as ended. That
+/// is not a draft: it is never signed again and never deleted.
+#[tokio::test]
+async fn an_accepted_sign_is_never_undone() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().sign_lags = true;
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "uavklart", "{filing}");
+    assert!(
+        filing["melding"]
+            .as_str()
+            .unwrap()
+            .contains("Altinn godtok signeringen")
+    );
+
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &format!("{}/{id}/authorize", base(&s)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let login = sign_in(&s, body["authorize_url"].as_str().unwrap());
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "uavklart", "{filing}");
+    let m = s.mock.lock().unwrap();
+    assert_eq!(m.actions, ["confirm", "sign"], "signed once");
+    assert_eq!(m.deletes, 0, "a form Altinn accepted is not a draft");
 }
 
 /// The app's own rules are asked before anything moves to signing.
