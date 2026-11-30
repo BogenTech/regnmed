@@ -643,11 +643,23 @@ til før den slutter, så på-så-av i rask rekkefølge ender aldri på «på».
    `uploaded_by` = «Peppol <avsenderens Peppol-id>»). Det er
    originalformatet bokføringsforskriften § 13 annet ledd krever, og
    innboksen gjør det uforanderlig fra ankomst (docs/bilagsinnboks.md).
+   Presist: det vi lagrer, er UBL-dokumentet slik aksesspunktet har
+   pakket det ut av AS4/SBD-konvolutten og leverer det i API-et
+   (`document.xml`, en JSON-streng), kodet som UTF-8. Det er ikke
+   nødvendigvis bit for bit de bytene avsenderen sendte: en annen
+   tegnkoding eller en XML-deklarasjon som sier noe annet, ville ikke
+   overlevd. PEPPOL BIS krever UTF-8, så avviket skal ikke kunne oppstå
+   for et gyldig dokument. Konvolutten og eventuell original nyttelast
+   beholder Recommand (`GET /documents/{id}/download-package`, en zip);
+   å hente den i stedet krever en zip-avhengighet og er ikke gjort.
 3. `peppol_received` (innsettings-bar) får én rad per leverandørdokument,
    med **dokument-id-en som primærnøkkel**. Samme dokument igjen — en
    ny levering av webhooken, eller innboksavspørringen som finner det —
    er en no-op. Samme **bytes** under en ny id peker på innboksdokumentet
-   som alt har dem (samme SHA-256-regel og samme lås som en opplasting).
+   som alt har dem (samme SHA-256-regel og samme lås som en opplasting),
+   med `joined = true`. En slik levering er ikke dokumentets **kilde**: en
+   opplasting som får de samme bytene over Peppol etterpå, er fortsatt en
+   opplasting, uten Peppol-merke og uten Peppol-advarsel.
 4. **Først når transaksjonen er committet**, markeres dokumentet som lest
    hos Recommand (`mark-as-read`). Feiler det, prøves hele steget igjen,
    og steg 3 gjør det ufarlig.
@@ -657,8 +669,21 @@ EHF-faktura eller -kreditnota, eller som er adressert til et annet orgnr
 enn selskapets, havner i innboksen likevel, med en advarsel
 (`peppol_received.warning`) som vises i listen og på dokumentet. Et
 dokument for en leverandørkonto vi ikke kjenner, eller uten XML, lagres
-ikke og blir liggende **ulest** hos Recommand: hendelsen prøves på nytt,
-og arbeideren logger det hver gang innboksen avspørres.
+ikke og blir liggende **ulest** hos Recommand: hendelsen prøves på nytt
+og innboksavspørringen tar det igjen, men det skrives også **én** rad i
+`peppol_unroutable` (innsettings-bar, første gang, aldri én per forsøk),
+så et menneske kan se det:
+
+```sql
+select provider_document_id, provider_company_id, reason, first_seen_at
+from peppol_unroutable u
+where not exists (select 1 from peppol_received r
+                  where r.provider_document_id = u.provider_document_id)
+order by first_seen_at;
+```
+
+Rader som senere ble plassert (for eksempel etter at selskapet fikk
+avsenderraden sin), faller ut av spørringen av seg selv.
 
 **Webhooken er en snarvei også her.** Avstemmingen (§3.3) avspør i
 tillegg Recommands innboks (`GET /inbox`, alt som ikke er markert lest)
@@ -673,9 +698,11 @@ ingenting bokføres automatisk (docs/bilagstolkning.md). Listen bærer
 
 **Testet** (`tests/grupper/peppol_receive.rs`, mot en simulert
 leverandør): en forfalsket hendelse avvises med 401 og når ikke køen,
-originalbytene (CRLF, etterfølgende mellomrom) er byte-identiske, en
-gjentatt levering er en no-op, lest-markeringen skjer etter lagringen,
-og tapte webhooker hentes av innboksavspørringen. Hver vakt er sett feile.
+XML-en leverandøren leverer (CRLF, etterfølgende mellomrom) lagres
+byte-identisk, en gjentatt levering er en no-op, lest-markeringen skjer
+etter lagringen, tapte webhooker hentes av innboksavspørringen, et
+dokument som ikke kan plasseres står én gang i `peppol_unroutable`, og en
+opplasting beholder kilden sin når de samme bytene kommer over Peppol. Hver vakt er sett feile.
 
 **Ikke bygget:** fakturasvar (IMR) og MLR (fase 2), flytting av en
 ELMA-registrering fra et annet system (må fortsatt gjøres for hånd:

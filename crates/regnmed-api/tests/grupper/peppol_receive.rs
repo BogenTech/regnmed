@@ -1,5 +1,5 @@
 //! Receiving EHF over Peppol (docs/efaktura.md §3.8): a signed event
-//! becomes an inbox document holding the ORIGINAL bytes, exactly once, and
+//! becomes an inbox document holding the provider's XML unchanged, exactly once, and
 //! the provider hears "read" only after it is stored. Needs DATABASE_URL;
 //! skips otherwise.
 
@@ -173,7 +173,7 @@ async fn a_received_ehf_lands_byte_identical_once_and_is_read_after() {
         .await
         .unwrap();
     assert_eq!(content_type, "application/xml");
-    assert_eq!(bytes, xml.as_bytes(), "the original bytes, unchanged");
+    assert_eq!(bytes, xml.as_bytes(), "the provider's XML, unchanged");
 
     // The redelivery stores nothing new and now acknowledges.
     mock.fail_read.store(false, Ordering::SeqCst);
@@ -271,6 +271,56 @@ async fn what_cannot_be_read_or_placed_is_never_dropped() {
         .await
         .unwrap();
     assert!(!mock.read.lock().unwrap().contains(&stray));
+    // A person can see it: one row, however many times it was retried.
+    let seen: Vec<(String, String)> = sqlx::query_as(
+        "select provider_company_id, reason from peppol_unroutable where provider_document_id = $1",
+    )
+    .bind(&stray)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, "c_unknown");
+}
+
+#[tokio::test]
+async fn an_upload_the_same_bytes_join_keeps_its_own_source() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let mock = Mock::default();
+    let provider = provider(&mock).await;
+    let (company, provider_company, _) = receiving_company(pool).await;
+    // Bytes that would earn a Peppol warning, uploaded by hand first.
+    let xml = format!("<Order>{}</Order>", Uuid::new_v4());
+    let (uploaded, _) = regnmed_db::upload_inbox_document(
+        pool,
+        company,
+        "bestilling.xml",
+        "application/xml",
+        xml.as_bytes(),
+        "Kari",
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let id = format!("doc_{}", Uuid::new_v4().simple());
+    mock.documents
+        .lock()
+        .unwrap()
+        .insert(id.clone(), (provider_company, xml));
+    let stored = regnmed_db::peppol_receive::receive(pool, &provider, &id)
+        .await
+        .unwrap();
+    assert_eq!(stored.inbox_document_id, uploaded, "joined, not doubled");
+    let rows = inbox_rows(pool, company).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].source, "opplasting");
+    assert_eq!(rows[0].uploaded_by, "Kari");
+    assert_eq!(rows[0].peppol_warning, None);
 }
 
 #[tokio::test]
@@ -383,8 +433,25 @@ async fn receiving_is_an_admins_logged_and_reversible_decision() {
         )
         .await;
         assert_eq!(status, StatusCode::ACCEPTED, "{body}");
-        let id: Uuid = body["job_id"].as_str().unwrap().parse().unwrap();
-        let claimed = job::claim(pool, id, "test-worker").await.unwrap().unwrap();
+        let mut id: Uuid = body["job_id"].as_str().unwrap().parse().unwrap();
+        // regnmed-db's job test sweeps EVERY queued job in the database, so
+        // ours can be taken. Any job applies the newest decision; run our own.
+        let claimed = match job::claim(pool, id, "test-worker").await.unwrap() {
+            Some(claimed) => claimed,
+            None => {
+                id = job::create(
+                    pool,
+                    company,
+                    job::Kind::PeppolReceiverSetup,
+                    None,
+                    "test",
+                    None,
+                )
+                .await
+                .unwrap();
+                job::claim(pool, id, "test-worker").await.unwrap().unwrap()
+            }
+        };
         job::process(pool, &claimed, "test-worker", &runtime)
             .await
             .unwrap();

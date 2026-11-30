@@ -1,7 +1,8 @@
 //! Receiving EHF over Peppol into the bilagsinnboks (docs/efaktura.md §3.8).
 //!
 //! The API only queues the signed webhook. A worker fetches the document,
-//! stores the original XML byte for byte as an inbox document, and only
+//! stores the XML exactly as the access point hands it over (its decoded
+//! copy, UTF-8; docs/efaktura.md §3.8) as an inbox document, and only
 //! then marks it read at the provider. Nothing here posts anything: the
 //! inbox suggests, a human decides (docs/bilagstolkning.md).
 
@@ -182,6 +183,7 @@ pub async fn store_received(
     .bind(digest.as_slice())
     .fetch_optional(&mut *tx)
     .await?;
+    let joined = existing.is_some();
     let inbox_document_id = match existing {
         Some(id) => id,
         None => {
@@ -209,14 +211,15 @@ pub async fn store_received(
     };
     sqlx::query(
         "insert into peppol_received (provider_document_id, company_id, inbox_document_id,
-                                      sender_id, warning)
-         values ($1, $2, $3, $4, $5)",
+                                      sender_id, warning, joined)
+         values ($1, $2, $3, $4, $5, $6)",
     )
     .bind(provider_document_id)
     .bind(company_id)
     .bind(inbox_document_id)
     .bind(sender_id)
     .bind(warning)
+    .bind(joined)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -283,21 +286,20 @@ pub async fn receive(pool: &PgPool, provider: &Recommand, document_id: &str) -> 
     if document.direction.as_deref() != Some("incoming") {
         bail!("peppol document {document_id} is not incoming");
     }
-    let provider_company = document
-        .provider_company_id
-        .as_deref()
-        .context("received document without companyId")?;
-    let company_id = company_for(pool, provider_company)
-        .await?
-        .with_context(|| {
-            format!(
-                "received document {document_id} for unknown provider company {provider_company}"
-            )
-        })?;
-    let xml = document
-        .xml
-        .as_deref()
-        .with_context(|| format!("received document {document_id} has no XML"))?;
+    let provider_company = document.provider_company_id.as_deref();
+    let company_id = match provider_company {
+        Some(id) => company_for(pool, id).await?,
+        None => None,
+    };
+    let (Some(company_id), Some(xml)) = (company_id, document.xml.as_deref()) else {
+        let reason = if company_id.is_none() {
+            "ingen selskap hos oss for leverandørens selskaps-id"
+        } else {
+            "leverandøren ga ingen XML"
+        };
+        record_unroutable(pool, document_id, provider_company, reason).await?;
+        bail!("received document {document_id} could not be placed: {reason}");
+    };
     let stored = store_received(
         pool,
         company_id,
@@ -309,6 +311,25 @@ pub async fn receive(pool: &PgPool, provider: &Recommand, document_id: &str) -> 
     // Only now: a document marked read before it is stored could be lost.
     provider.mark_as_read(document_id).await?;
     Ok(stored)
+}
+
+/// Once per provider document: the retries that follow add nothing.
+async fn record_unroutable(
+    pool: &PgPool,
+    document_id: &str,
+    provider_company_id: Option<&str>,
+    reason: &str,
+) -> Result<()> {
+    sqlx::query(
+        "insert into peppol_unroutable (provider_document_id, provider_company_id, reason)
+         values ($1, $2, $3) on conflict (provider_document_id) do nothing",
+    )
+    .bind(document_id)
+    .bind(provider_company_id)
+    .bind(reason)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// The safety net for lost webhooks: everything still unread at the

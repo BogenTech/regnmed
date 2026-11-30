@@ -35,7 +35,9 @@ EHF gets each invoice stored by a worker as its original XML,
 (`peppol`, `epost`, `opplasting`) and, for a Peppol document that is not
 a readable EHF for this company, `peppol_advarsel`. A Peppol document is
 deduplicated on the provider's id AND on content, under the same lock as
-an upload, and nothing about it is ever posted automatically.
+an upload, and nothing about it is ever posted automatically. A delivery
+whose bytes are already in the inbox joins that document without
+becoming its source: an upload stays an upload.
 
 ## Bokføring is atomic
 

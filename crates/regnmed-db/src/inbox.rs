@@ -152,9 +152,9 @@ pub async fn list_inbox(
              order by a.created_at desc, a.id desc limit 1
          ) att on true
          left join lateral (
+             -- Only the delivery that CREATED the document is its source.
              select p.inbox_document_id, p.warning from peppol_received p
-             where p.inbox_document_id = d.id
-             order by p.received_at limit 1
+             where p.inbox_document_id = d.id and not p.joined
          ) pr on true
          where d.company_id = $1
            and ($2::text is null
