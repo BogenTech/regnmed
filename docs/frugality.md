@@ -12,7 +12,7 @@ is a CI gate — **a service that grows fat fails the build** (issue
 | Measure | Budget | Measured in CI (2026-11-12) |
 | --- | --- | --- |
 | `regnmed-api` release binary | 28 MB (raised from 24 on 2026-11-29, from 20 on 2026-11-16) | 25 MB (2026-11-29) |
-| `regnmed` CLI release binary | 12 MB | 10 MB |
+| `regnmed` CLI release binary | 14 MB (raised from 12 on 2026-11-30: it is also the job worker) | 13 MB (2026-11-30) |
 | `regnmed-agent` release binary | 10 MB (raised from 8 on 2026-11-16) | 8 MB (2026-11-16) |
 | `regnmed-api` peak RSS under load | **64 MB** | 13 MB |
 | Portal first load, gzip -9 | 80 KB | 62 KB |
