@@ -645,13 +645,10 @@ til før den slutter, så på-så-av i rask rekkefølge ender aldri på «på».
    innboksen gjør det uforanderlig fra ankomst (docs/bilagsinnboks.md).
    Presist: det vi lagrer, er UBL-dokumentet slik aksesspunktet har
    pakket det ut av AS4/SBD-konvolutten og leverer det i API-et
-   (`document.xml`, en JSON-streng), kodet som UTF-8. Det er ikke
-   nødvendigvis bit for bit de bytene avsenderen sendte: en annen
-   tegnkoding eller en XML-deklarasjon som sier noe annet, ville ikke
-   overlevd. PEPPOL BIS krever UTF-8, så avviket skal ikke kunne oppstå
-   for et gyldig dokument. Konvolutten og eventuell original nyttelast
-   beholder Recommand (`GET /documents/{id}/download-package`, en zip);
-   å hente den i stedet krever en zip-avhengighet og er ikke gjort.
+   (`document.xml`, en JSON-streng), kodet som UTF-8. **Det er IKKE de
+   bytene avsenderen sendte** — se «Live-runden» under: Recommand
+   serialiserer dokumentet på nytt. Innholdet (elementer, attributter,
+   tekst) er det samme; skrivemåten er det ikke.
 3. `peppol_received` (innsettings-bar) får én rad per leverandørdokument,
    med **dokument-id-en som primærnøkkel**. Samme dokument igjen — en
    ny levering av webhooken, eller innboksavspørringen som finner det —
@@ -704,12 +701,38 @@ etter lagringen, tapte webhooker hentes av innboksavspørringen, et
 dokument som ikke kan plasseres står én gang i `peppol_unroutable`, og en
 opplasting beholder kilden sin når de samme bytene kommer over Peppol. Hver vakt er sett feile.
 
-**Ikke bygget:** fakturasvar (IMR) og MLR (fase 2), flytting av en
+**Live-runden 2026-11-30** (Peppol-testnettet, Recommands playground,
+denne grenens mottakskode kjørt lokalt mot en egen database — testklyngen
+ruller bare fra `main`). En 1-krones testfaktura `RX-LIVE-1` ble sendt fra
+et verifisert avsenderselskap til BogenTech (`0192:935115086`, alt
+registrert som mottaker), levert, og lå ulest i BogenTechs innboks hos
+Recommand. `receive` hentet den, lagret den som `EHF-faktura
+RX-LIVE-1.xml` med kilde `peppol` og uten advarsel, markerte den lest, og
+en gjentakelse ga samme innboksdokument (`new=false`). Lagret SHA-256 var
+lik leverandørens `document.xml`, og bokføringsforslaget leste
+fakturanummer, selger, begge orgnr og 1,00 kr riktig. `PUT
+/companies/{id}` med `isSmpRecipient: true` på et selskap som alt var
+mottaker, svarte `true`. Dokumentet ble etterpå satt tilbake til ulest,
+slik at testklyngen henter det når koden er rullet ut der.
+
+**Funnet:** XML-en Recommand leverer, er **ikke** bytene som ble sendt.
+Sendt: 4 252 byte med XML-deklarasjon og prefiksene `cbc:`/`cac:`.
+Mottatt: 8 498 byte uten deklarasjon, med `ns0:`-prefiks og
+navneromsdeklarasjon på hvert element. Infosettet (elementer, attributter
+og tekst) er identisk, kontrollert maskinelt. Recommand beholdt **ingen**
+original nyttelast for dokumentet: `download-package` inneholder bare
+`document.json` og den samme omskrevne `document.xml`. Bytene avsenderen
+sendte, finnes altså ikke noe sted vi kan hente dem. Om en slik
+omskrevet, innholdslik XML oppfyller bokføringsforskriften § 13 annet
+ledd («i sitt opprinnelige format»), er et tolkningsspørsmål for
+operatøren. Formatet (strukturert UBL-XML) er bevart, men bytene er det
+ikke. Det bør tas opp med Recommand: hvorfor dokumentet skrives om, og om
+den mottatte nyttelasten kan beholdes og utleveres.
+
+**Ikke bygget:** fakturasvar (IMR) og MLR (fase 2), og flytting av en
 ELMA-registrering fra et annet system (må fortsatt gjøres for hånd:
-avregistrering der først), og en runde på Peppol-testnettet med et
-registrert mottakerselskap. Den runden krever at et ekte selskap
-registreres som mottaker i test-SMP-en, og venter på operatørens
-klarsignal.
+avregistrering der først). **Ikke bevist ennå:** mottak i den utrullede
+testklyngen, som venter på at koden er i `main`.
 
 ## 4. Fasene
 

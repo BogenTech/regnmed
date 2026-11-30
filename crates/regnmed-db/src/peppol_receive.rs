@@ -1,8 +1,9 @@
 //! Receiving EHF over Peppol into the bilagsinnboks (docs/efaktura.md §3.8).
 //!
 //! The API only queues the signed webhook. A worker fetches the document,
-//! stores the XML exactly as the access point hands it over (its decoded
-//! copy, UTF-8; docs/efaktura.md §3.8) as an inbox document, and only
+//! stores the XML exactly as the access point hands it over (its own
+//! re-serialized copy, not the sender's bytes; docs/efaktura.md §3.8) as
+//! an inbox document, and only
 //! then marks it read at the provider. Nothing here posts anything: the
 //! inbox suggests, a human decides (docs/bilagstolkning.md).
 
