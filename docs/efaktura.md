@@ -718,11 +718,20 @@ slik at testklyngen henter det når koden er rullet ut der.
 **Funnet:** XML-en Recommand leverer, er **ikke** bytene som ble sendt.
 Sendt: 4 252 byte med XML-deklarasjon og prefiksene `cbc:`/`cac:`.
 Mottatt: 8 498 byte uten deklarasjon, med `ns0:`-prefiks og
-navneromsdeklarasjon på hvert element. Infosettet (elementer, attributter
-og tekst) er identisk, kontrollert maskinelt. Recommand beholdt **ingen**
-original nyttelast for dokumentet: `download-package` inneholder bare
-`document.json` og den samme omskrevne `document.xml`. Bytene avsenderen
-sendte, finnes altså ikke noe sted vi kan hente dem. Om en slik
+navneromsdeklarasjon på hvert element, og med annen innrykking. Etter
+kanonisering (C14N 2.0 med normaliserte prefikser) er de to like når
+mellomrommet mellom elementene ses bort fra, og ulike ellers: elementer,
+attributter og tekst er de samme, innrykkingen er det ikke. Utsendelsens
+kopi hos Recommand er byte-identisk med det vi sendte, og dokumentet gikk
+over AS4 (samme meldings- og konvolutt-id på begge sider, AS4-kvittering,
+`phase4`). Omskrivingen skjer altså i Recommands AS4-gateway, som ikke er
+i det åpne repoet; om det er på sende- eller mottakssiden, kan vi ikke se,
+fordi begge ender var Recommand. Recommands app lagrer det gatewayen
+leverer, uendret, og beholder bare en egen original når dokumentet kom i
+en container (for eksempel Factur-X). For ren UBL er det etter deres
+design ingen annen kopi, så `download-package` har bare den samme XML-en.
+Bytene avsenderen sendte, kan vi altså ikke hente. Om dette er en feil
+eller tillatt oppførsel for et aksesspunkt, har vi ikke slått fast. Om en slik
 omskrevet, innholdslik XML oppfyller bokføringsforskriften § 13 annet
 ledd («i sitt opprinnelige format»), er et tolkningsspørsmål for
 operatøren. Formatet (strukturert UBL-XML) er bevart, men bytene er det
