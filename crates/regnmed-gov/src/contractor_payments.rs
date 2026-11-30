@@ -11,7 +11,8 @@
 //! proof of delivery, not of approval.
 //!
 //! **Not proven against Skatteetaten.** The test scope was ordered
-//! 2026-11-27 (SSV-6691) and is not granted. The request and answer below
+//! 2026-11-27 (SSV-6691) and reported granted on 2026-11-30, but
+//! Maskinporten still answers "not granted". The request and answer below
 //! follow the documentation's own example; the answer is expected in the
 //! receipt's Dialogporten dialog as for RF-1086 (the documentation says
 //! Skatteetaten usually opens one transmission for the delivery and

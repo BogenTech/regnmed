@@ -88,13 +88,13 @@ SYSTEM = {
             "ske-innrapportering-aksjonaerregisteroppgave",
             # Garnishment orders (#334, docs/trekkpalegg.md); scope ordered in SSV-6690.
             "ske-informasjon-om-trekkpaalegg",
-            # SAF-T delivered in a control (#183, docs/saft/README.md); scope ordered in SSV-6691.
+            # SAF-T delivered in a control (#183, docs/saft/README.md); scope granted in test (SSV-6691).
             "ske-kontroll",
             # Skattemelding with næringsspesifikasjon (#11): Skatteetaten's Altinn 3 app,
-            # needed for both their API and Altinn's (onboarding guide, docs/gov.md); scope in SSV-6691.
+            # needed for both their API and Altinn's (onboarding guide, docs/gov.md); scope granted in test (SSV-6691).
             "app_skd_formueinntekt-skattemelding-v2",
             # Payments to self-employed people, former RF-1321 (third-party reporting,
-            # docs/gov.md); scope ordered in SSV-6691.
+            # docs/gov.md); scope ordered in SSV-6691, not yet granted.
             "ske-innrapportering-betalinger-selvstendig-naeringsdrivende",
         )
     ],

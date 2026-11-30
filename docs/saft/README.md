@@ -138,7 +138,8 @@ fil, 10 filer, ikke zip) gjelder **e-posttestinnsendingen** til
 **Test** krever en kontrollsak på en syntetisk Tenor-organisasjon, som
 Skatteetaten oppretter etter henvendelse til brukerstøtte (fanen Test).
 
-**Bestilt 2026-11-27, sak SSV-6691** på desken (eksternjira.sits.no,
+**Scopet tildelt i test 2026-11-30** (DM-51, token utstedt), etter
+**bestilling 2026-11-27, sak SSV-6691** på desken (eksternjira.sits.no,
 kategori Innrapportering, test), sammen med de andre manglende scopene
 (docs/gov.md, punkt 3 under «Gjenstår»): `skatteetaten:innleveringkontroll`, en
 kontrollsak på en syntetisk Tenor-organisasjon, og spørsmålene om
