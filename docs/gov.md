@@ -100,6 +100,21 @@ Gjenstår:
    (RF-1321), pluss en kontrollsak på en syntetisk Tenor-organisasjon.
    `skattdialogdokument` har ingen egen tjeneste i skjemaet og ble bedt
    om i beskrivelsen — sjekk at tildelingen faktisk tar den med.
+   **Svar 2026-11-30:** tildelt i test er nøyaktig de tre avkryssede
+   tjenestene — DM-51 (kontrollopplysninger), DM-30 (skattemelding) og
+   DM-14 (betalinger til næringsdrivende). Det som bare sto i
+   fritekstfeltet (`skattdialogdokument`, kontrollsaken, spørsmålene)
+   ble ikke behandlet. DM-30 ga også
+   `skatteetaten:formueinntekt/skattemelding/eiendom`. Status samme dag,
+   sjekket i Samarbeidsportalen og med `scripts/maskinporten-scope-test.py`:
+   `innleveringkontroll` lagt på Maskinporten-klienten og **tildelt**;
+   `formueinntekt/skattemelding` og `…/eiendom` lagt på ID-porten-klienten
+   (kan bare bevises med en ekte innlogging); betalinger-scopet lagt på
+   Maskinporten-klienten, men **avvist som ikke tildelt** («Tilgang
+   mangler» i portalen) — meldt som kommentar på SSV-6691 2026-11-30.
+   **Regelen: sjekk Samarbeidsportalen før ny bestilling** — klient →
+   Scopes → Legg til, filtrert på «Tildelt meg». En tilgangspakke kan dekke
+   mer enn navnet sier (DM-30 → `eiendom`), og «Delegerte» beviser ingenting.
    Tjenesteområdene i skjemaet er Kontrollopplysninger, Skattemeldingen
    og Tredjepartsopplysninger. Kontrollopplysninger og RF-1321 burde
    vært med i SSV-5760: juli-kartleggingen leste bare `docs/api/` i Skatteetatens
@@ -198,10 +213,10 @@ dyreste måten å gjøre dette på: hver tildeling har ukers ledetid.
 | `skatteetaten:frister` | offisielle frister | vi *beregner* mva-frister selv (`Terminordning`); en autoritativ kilde er en kryssjekk, ikke en erstatning. Bestilt i test, SSV-6690 |
 | `skatteetaten:trekkpaalegg` | trekkpålegg i lønnskjøringen (#334, docs/trekkpalegg.md) | koden finnes (`regnmed-gov::garnishment`), prøvd mot opptak i dokumentasjonens form, ikke mot testmiljøet; bestilt i test, SSV-6690 |
 | `skatteetaten:kravogbetalinger` | kundens egne krav og innbetalinger i likviditetsoversikten (#36) | bedt om som kommentar på SSV-6690 2026-11-27; tjenesten er i pilot |
-| `skatteetaten:innleveringkontroll` | SAF-T levert ved kontroll (#183) | eksporten finnes; krav og flyt i docs/saft/README.md. Bestilt i test, SSV-6691 |
-| `skatteetaten:formueinntekt/skattemelding` | skattemelding m/ næringsspesifikasjon (#11) | næringsspesifikasjon og valideringsklient bygget, innsending ikke (docs/skattemelding.md); krever ID-porten, samme godkjenningsflyt som mva-meldingen. Bestilt i test, SSV-6691 — **ikke registrert på test-klienten i ID-porten per 2026-11-29** (`invalid_scope`) |
-| `skatteetaten:skattdialogdokument` | dokumentene i Skatteetatens dialoger (skattekort, skatteoppgjør, forskuddsskatt) | skattemelding-scopet dekker det bare i en overgangsperiode. Bedt om i beskrivelsen av SSV-6691 (ingen egen tjeneste i skjemaet) |
-| `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende (tidligere RF-1321), frist 15. februar | rendring, skjemavalidering, nedlasting og innsending bygget (docs/selvstendig.md, #363); ikke bevist mot Skatteetaten. Bestilt i test, SSV-6691; Altinn-ressursen ligger i systemets `rights`, men ikke ennå i kundenes systembrukerforespørsel |
+| `skatteetaten:innleveringkontroll` | SAF-T levert ved kontroll (#183) | eksporten finnes; krav og flyt i docs/saft/README.md. **Tildelt i test 2026-11-30** (DM-51, SSV-6691), på Maskinporten-klienten, token utstedt; levering ikke bygget |
+| `skatteetaten:formueinntekt/skattemelding` | skattemelding m/ næringsspesifikasjon (#11) | næringsspesifikasjon og valideringsklient bygget, innsending ikke (docs/skattemelding.md); krever ID-porten, samme godkjenningsflyt som mva-meldingen. Tildelt i test 2026-11-30 (DM-30, SSV-6691, sammen med `…/skattemelding/eiendom`); begge lagt på ID-porten-test-klienten samme dag, ikke prøvd med innlogging ennå |
+| `skatteetaten:skattdialogdokument` | dokumentene i Skatteetatens dialoger (skattekort, skatteoppgjør, forskuddsskatt) | skattemelding-scopet dekker det bare i en overgangsperiode. Bedt om i beskrivelsen av SSV-6691 (ingen egen tjeneste i skjemaet), **ikke tildelt**; ikke etterspurt på nytt siden skattemelding-scopet dekker det i overgangen |
+| `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende (tidligere RF-1321), frist 15. februar | rendring, skjemavalidering, nedlasting og innsending bygget (docs/selvstendig.md, #363); ikke bevist mot Skatteetaten. Oppgitt som tildelt i test (DM-14, SSV-6691), men Maskinporten svarer «ikke tildelt» 2026-11-30 — meldt på saken; Altinn-ressursen ligger i systemets `rights`, men ikke ennå i kundenes systembrukerforespørsel |
 
 De fire nederste radene er bestilt før koden finnes, og det er et
 bevisst unntak fra overskriften: én sak per kategori og ukers ledetid
@@ -716,7 +731,7 @@ ressursene (id `6a10e8d6-a8cd-4e02-aaf7-df2c927a7651`), **godkjent**
 samme dag av selskapets daglige leder med TestID (`change-status` →
 `Accepted`, alle fem ressursene). TestID ber om den syntetiske
 personens fødselsnummer, ikke selskapets organisasjonsnummer. Scopet
-`skatteetaten:innleveringkontroll` er bestilt i SSV-6691.
+`skatteetaten:innleveringkontroll` er tildelt i test (DM-51, SSV-6691, 2026-11-30).
 
 **`app_skd_formueinntekt-skattemelding-v2` lagt til 2026-11-27**
 (skattemelding, #11): Skatteetatens Altinn 3-app for skattemeldingen,
