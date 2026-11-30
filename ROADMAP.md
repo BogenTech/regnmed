@@ -81,6 +81,12 @@ which maps 1:1 onto our engagement model).
   are published openly, and resultat/balanse already exist — but the
   XSD-version-per-inntektsår is not published for 2025/2026, so the
   årgang registry cannot be written from a verified source yet.
+  **Updated 2026-11-29:** no longer downstream of #26 — the per-filing
+  ID-porten approval built for the mva-melding is the path. The
+  næringsspesifikasjon for AS is built from the ledger (2025 = v6, sourced
+  from Skatteetaten's own informasjonsmodell folder; 2026 unconfirmed and
+  refused), with preview and validation client; submission waits for the
+  scope on the ID-porten test client.
 - **Lovdata:** no public free API; we link to regulations (kontohjelp-style
   references from mva-koder and reports) rather than integrate. Revisit only
   if a licensed need appears.

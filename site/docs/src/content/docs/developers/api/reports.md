@@ -43,6 +43,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}` | `RESKONTRO_LES` |
 | POST | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}/send` | `RESKONTRO_SKRIV` |
 | POST | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/outcome` | `RESKONTRO_LES` |
+| GET | `/companies/{company_id}/reports/skattemelding` | `RAPPORT_LES` |
 
 ## Les mer
 

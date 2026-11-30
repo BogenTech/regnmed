@@ -14,14 +14,16 @@ export const TABS = [
   ["bokforingsspesifikasjon", "Bokføringsspesifikasjon"],
   ["balansedokumentasjon", "Balansedokumentasjon"],
   ["arsregnskap", "Årsregnskap"],
+  ["skattemelding", "Skattemelding"],
   ["revisjon", "Revisjon"],
   ["saft", "SAF-T"],
 ];
 
-// The annual accounts can only be filed for a year that is over, so that
-// tab opens on last year; every other report opens on this year.
+// The annual accounts and the skattemelding can only be filed for a year
+// that is over, so those tabs open on last year; every other report opens
+// on this year.
 export function defaultYear(tab, thisYear) {
-  return tab === "arsregnskap" ? thisYear - 1 : thisYear;
+  return tab === "arsregnskap" || tab === "skattemelding" ? thisYear - 1 : thisYear;
 }
 
 export function parseAddress(extra, query, thisYear) {

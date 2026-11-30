@@ -674,3 +674,149 @@ async fn the_annual_accounts_follow_the_ledger_and_wait_for_the_disposition() {
     let (status, _) = get(&state, &url, &idp.token(&stranger_sub, "Fremmed")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// Næringsspesifikasjonen (#11, docs/skattemelding.md): every account on
+/// its standard line from the ledger, an undisposed year refused with the
+/// reason, an unconfirmed schema year refused, and the guard holds.
+#[tokio::test]
+async fn the_business_specification_follows_the_ledger() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Rita Rapport"), None)
+        .await
+        .unwrap();
+    let employee_sub = format!("test|{}", Uuid::new_v4());
+    let employee = regnmed_db::ensure_person(&state.pool, &employee_sub, Some("Ansatt"), None)
+        .await
+        .unwrap();
+    let stranger_sub = format!("test|{}", Uuid::new_v4());
+    regnmed_db::ensure_person(&state.pool, &stranger_sub, Some("Fremmed"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Skatt AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "les")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, company, employee, "ansatt")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1920", "Bank"),
+        ("2000", "Aksjekapital"),
+        ("2050", "Annen egenkapital"),
+        ("2500", "Betalbar skatt"),
+        ("3000", "Salgsinntekt"),
+        ("4300", "Varekjøp"),
+        ("8300", "Skattekostnad"),
+        ("8800", "Disponering"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    let token = idp.token(&sub, "Rita Rapport");
+    let url = format!("/companies/{company}/reports/skattemelding?year=2025");
+
+    for (day, text, e) in [
+        (
+            date(2025, 1, 2),
+            "Stiftelse",
+            vec![entry("1920", 30_000_00), entry("2000", -30_000_00)],
+        ),
+        (
+            date(2025, 2, 1),
+            "Salg",
+            vec![entry("1920", 200_000_50), entry("3000", -200_000_50)],
+        ),
+        (
+            date(2025, 3, 1),
+            "Varekjøp",
+            vec![entry("4300", 50_000_00), entry("1920", -50_000_00)],
+        ),
+    ] {
+        post(&state.pool, company, day, text, e).await;
+    }
+
+    let (status, preview) = get(&state, &url, &token).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert!(
+        preview["hindringer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h.as_str().unwrap().contains("150000,50 kr står udisponert")),
+        "{preview}"
+    );
+
+    post(
+        &state.pool,
+        company,
+        date(2025, 12, 31),
+        "Årsavslutning 2025",
+        vec![
+            entry("8300", 33_000_00),
+            entry("2500", -33_000_00),
+            entry("8800", 117_000_50),
+            entry("2050", -117_000_50),
+        ],
+    )
+    .await;
+
+    let (status, preview) = get(&state, &url, &token).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["hindringer"], serde_json::json!([]), "{preview}");
+    assert_eq!(preview["versjon"]["naeringsspesifikasjon"], "v6");
+    assert_eq!(preview["frist"], "2026-05-31");
+    assert_eq!(preview["arsresultat_ore"], 117_000_50);
+    assert_eq!(preview["eiendeler_ore"], 180_000_50);
+    assert_eq!(preview["egenkapital_og_gjeld_ore"], 180_000_50);
+    let line = |code: &str| {
+        preview["linjer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["kode"] == code)
+            .unwrap_or_else(|| panic!("{code} in {preview}"))
+            .clone()
+    };
+    assert_eq!(line("3000")["belop_ore"], 200_000_50);
+    assert_eq!(line("3000")["del"], "Salgsinntekt");
+    // 4300 is not in the code list: placed on 4005 varekostnad, and said.
+    assert_eq!(line("4005")["kontoer"], serde_json::json!(["4300"]));
+    assert_eq!(preview["advarsler"].as_array().unwrap().len(), 1);
+    assert_eq!(line("2050")["belop_ore"], 117_000_50);
+
+    // 2026's schema version is not confirmed by Skatteetaten.
+    let (_, unconfirmed) = get(
+        &state,
+        &format!("/companies/{company}/reports/skattemelding?year=2026"),
+        &token,
+    )
+    .await;
+    assert!(
+        unconfirmed["hindringer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h.as_str().unwrap().contains("ikke bekreftet")),
+        "{unconfirmed}"
+    );
+
+    // A member without RAPPORT_LES is refused; a stranger learns nothing.
+    for (who, name, expected) in [
+        (&employee_sub, "Ansatt", StatusCode::FORBIDDEN),
+        (&stranger_sub, "Fremmed", StatusCode::NOT_FOUND),
+    ] {
+        let (status, _) = get(&state, &url, &idp.token(who, name)).await;
+        assert_eq!(status, expected, "{name}");
+    }
+}

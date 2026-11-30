@@ -58,6 +58,7 @@ pub mod shareholder_return;
 pub mod sick_pay;
 pub mod statements;
 pub mod subscription;
+pub mod tax_return;
 pub mod travel;
 pub mod vat;
 pub mod vat_return;
