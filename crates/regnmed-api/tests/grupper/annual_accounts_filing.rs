@@ -898,6 +898,47 @@ async fn new_files_replace_an_open_filing_and_its_draft() {
     assert_eq!(m.puts[id], notes, "the new notes, not the old ones");
 }
 
+/// A sign Altinn refused cannot land, so it does not keep corrected files
+/// out: the new filing deletes the old draft and signs the new notes.
+#[tokio::test]
+async fn a_refused_sign_does_not_block_new_files() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().sign_fails = Some(403);
+    let (id, login) = start(&s).await;
+    approve(&s, &s.token, &id, &login).await;
+    let stuck = settled(&s, &id).await;
+    assert_eq!(stuck["status"], "feilet", "{stuck}");
+    assert_eq!(stuck["mangler_altinn_rett"], true);
+
+    let notes = b"%PDF-1.4 rettede noter";
+    let (again, login) = create(&s, request_with(notes)).await;
+    let (status, body) = approve(&s, &s.token, &again, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(settled(&s, &again).await["status"], "signert");
+    let m = s.mock.lock().unwrap();
+    assert_eq!(m.deletes, 1, "the old draft went first");
+    let attachment = m.data.iter().find(|d| d["dataType"] == "Vedlegg").unwrap();
+    assert_eq!(m.puts[attachment["id"].as_str().unwrap()], notes);
+}
+
+/// A replacement replaced before its worker ran still passes on the draft
+/// it was to delete, so the oldest draft is never left behind.
+#[tokio::test]
+async fn a_draft_is_not_forgotten_down_a_chain_of_replacements() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().confirm_fails = Some(403);
+    let (first, login) = start(&s).await;
+    approve(&s, &s.token, &first, &login).await;
+    assert_eq!(settled(&s, &first).await["status"], "feilet");
+    let (second, _) = create(&s, request_with(b"%PDF-1.4 andre")).await;
+    let (third, login) = create(&s, request_with(b"%PDF-1.4 tredje")).await;
+    assert_eq!(read(&s, &second).await["status"], "avbrutt");
+    let (status, body) = approve(&s, &s.token, &third, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(settled(&s, &third).await["status"], "signert");
+    assert_eq!(s.mock.lock().unwrap().deletes, 1, "the first draft went");
+}
+
 /// The app's own rules are asked before anything moves to signing.
 #[tokio::test]
 async fn the_apps_own_validation_stops_it_before_signing() {

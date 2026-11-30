@@ -531,8 +531,11 @@ lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
 - Personen endrer noe (noter, revisjonsberetning, fastsettelse, årsverk)
   mens en innsending står åpen: den gamle avbrytes, og den nye sletter den
   gamles utkast i Altinn før den gjør noe annet. Gamle noter blir aldri
-  signert i stedet for nye. Er den gamle sendt til signering, nektes det
-  til en person har sjekket Altinn.
+  signert i stedet for nye. Det gjelder også når den gamle selv var en
+  erstatning som aldri kom i gang: utkastet den skulle slette, går videre.
+  Er en signering sendt uten et sikkert avslag, nektes det til en person
+  har sjekket Altinn. En signering Altinn avviste, kan ikke lande og
+  stopper ingenting.
 - Altinn svarer ikke sikkert på signeringen: innsendingen blir
   **uavklart**. Neste innlogging leser instansen. Er den avsluttet, er den
   signert. Står den fortsatt på signering, sendes signeringen **ikke** på
@@ -604,7 +607,9 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
   - nye filer erstatter en åpen innsending, og den nye sletter den gamles
     utkast før noe annet, så de nye notene er de som signeres
   - en uavklart innsending som en person fant levert i Altinn, stenger året
-  - hver av de tre vaktene over er sett feile
+  - en avvist signering hindrer ikke nye filer, og utkastet går videre
+    gjennom en kjede av erstatninger
+  - hver av de fem vaktene over er sett feile
   - innloggingen ber bare om Altinn-scopene
   - vakten: `les` får `403`, en fremmed `404`, og bare den som startet
     innloggingen kan fullføre den. Sett feile med feil rettighet i vakten

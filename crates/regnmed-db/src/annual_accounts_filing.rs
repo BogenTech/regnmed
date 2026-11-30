@@ -524,8 +524,14 @@ pub async fn prepare(
                 // uavklart. The new filing's worker deletes the old draft
                 // with its own token before it creates anything, so old
                 // notes are never signed in place of new ones.
-                let draft = instance_url(&past).map(str::to_string);
-                if draft.is_some() && past.iter().any(|e| e.kind == "signerer") {
+                // A filing replaced before its worker ran still owes its own
+                // predecessor's draft: pass that on, or it is forgotten.
+                let draft = instance_url(&past)
+                    .map(str::to_string)
+                    .or_else(|| predecessor_draft(&past));
+                // A refused sign cannot land; only one without an answer, or
+                // one Altinn accepted, keeps the draft out of reach.
+                if draft.is_some() && sign_unsettled(&past) {
                     return Ok(Prepared::Refused(
                         "Den forrige innsendingen ble sendt til signering i Altinn. Sjekk \
                          Altinn før du starter en ny."
