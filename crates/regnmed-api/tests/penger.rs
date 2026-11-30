@@ -6,6 +6,8 @@
 
 mod common;
 
+#[path = "grupper/annual_accounts_filing.rs"]
+mod annual_accounts_filing;
 #[path = "grupper/bank.rs"]
 mod bank;
 #[path = "grupper/bank_feed.rs"]

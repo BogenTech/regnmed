@@ -172,7 +172,7 @@ impl Finding {
         }
     }
 
-    fn slug(self) -> &'static str {
+    pub(crate) fn slug(self) -> &'static str {
         match self {
             Self::Delivered => "levert",
             Self::NotDelivered => "ikke_levert",
@@ -189,7 +189,7 @@ pub fn closing(events: &[Event]) -> Option<&Event> {
 }
 
 /// Whether a person's check in Altinn found the return delivered.
-fn closed_as_delivered(events: &[Event]) -> bool {
+pub(crate) fn closed_as_delivered(events: &[Event]) -> bool {
     closing(events).is_some_and(|e| e.detail["funn"] == "levert")
 }
 
@@ -686,6 +686,40 @@ pub async fn rebind_identity(
     Ok(())
 }
 
+/// Holds a sign-in to the identity this regnmed person files as, binding it
+/// on first use. False: they signed in as someone else. Shared by every
+/// filing that a person approves through ID-porten.
+pub(crate) async fn bind_identity(
+    conn: &mut PgConnection,
+    person_id: Uuid,
+    issuer: &str,
+    client_id: &str,
+    sub: &str,
+    name: &str,
+) -> Result<bool> {
+    lock_identity(conn, person_id, issuer, client_id).await?;
+    match bound_identity(conn, person_id, issuer, client_id).await? {
+        Some(Some(bound)) => Ok(bound == sub),
+        // Never bound, or released by an operator: this sign-in binds it.
+        _ => {
+            sqlx::query(
+                "insert into idporten_identity
+                     (id, person_id, issuer, client_id, sub, source, recorded_by)
+                 values ($1, $2, $3, $4, $5, 'godkjenning', $6)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(person_id)
+            .bind(issuer)
+            .bind(client_id)
+            .bind(sub)
+            .bind(name)
+            .execute(conn)
+            .await?;
+            Ok(true)
+        }
+    }
+}
+
 pub enum ApprovalOutcome {
     Approved {
         job_id: Uuid,
@@ -719,26 +753,17 @@ pub async fn approve(
     ) {
         return Ok(ApprovalOutcome::NotApprovable);
     }
-    lock_identity(&mut tx, approver.person_id, issuer, client_id).await?;
-    match bound_identity(&mut tx, approver.person_id, issuer, client_id).await? {
-        Some(Some(sub)) if sub != approver.sub => return Ok(ApprovalOutcome::WrongIdentity),
-        Some(Some(_)) => {}
-        // Never bound, or released by an operator: this sign-in binds it.
-        _ => {
-            sqlx::query(
-                "insert into idporten_identity
-                     (id, person_id, issuer, client_id, sub, source, recorded_by)
-                 values ($1, $2, $3, $4, $5, 'godkjenning', $6)",
-            )
-            .bind(Uuid::now_v7())
-            .bind(approver.person_id)
-            .bind(issuer)
-            .bind(client_id)
-            .bind(&approver.sub)
-            .bind(&approver.name)
-            .execute(&mut *tx)
-            .await?;
-        }
+    if !bind_identity(
+        &mut tx,
+        approver.person_id,
+        issuer,
+        client_id,
+        &approver.sub,
+        &approver.name,
+    )
+    .await?
+    {
+        return Ok(ApprovalOutcome::WrongIdentity);
     }
     sqlx::query(
         "insert into vat_filing_grant (filing_id, person_id, kind, sealed, expires_at)

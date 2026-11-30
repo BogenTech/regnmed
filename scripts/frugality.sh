@@ -40,7 +40,11 @@ cd "$(dirname "$0")/.."
 # own tokio/axum/sqlx/rustls base, so total size and RAM would go up.
 # 28 is ~1.1x today's size, so a dependency jump still fails.
 API_BIN_BUDGET_MB=28
-CLI_BIN_BUDGET_MB=12
+# The CLI is also the job worker, so every job kind adds to it. Raised
+# 12 -> 14 on 2026-11-30, deliberately: main sat at exactly 12 MB and the
+# årsregnskap filing worker (#12) measured 13 MB. Growth is the worker's
+# own code again, not a dependency. 14 is ~1.1x, so a jump still fails.
+CLI_BIN_BUDGET_MB=14
 # The hosted agent worker (docs/agent.md §8.3). It runs in the cluster as
 # its own CronJob, so it gets a budget like the other two — measured
 # 5,4 MB on 2026-10-29, and the gap is for the provider client, not for

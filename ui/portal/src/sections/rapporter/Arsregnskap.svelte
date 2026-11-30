@@ -1,13 +1,13 @@
 <script>
   // The annual accounts for Regnskapsregisteret (#12, docs/aarsregnskap.md):
-  // the RR-0002 figures from the ledger, in the form's own order. Filing
-  // from regnmed is not built; the customer types the figures into the
-  // Altinn form, where the board signs with ID-porten. The XML file is the
-  // underskjema as an end-user system would send it.
+  // the RR-0002 figures from the ledger, in the form's own order. The XML
+  // file is the underskjema as an end-user system would send it, for filing
+  // by hand; «Godkjenn og send» below files it from regnmed.
   import { api } from "../../lib/api.js";
   import { download } from "../../lib/download.js";
   import { formatDate, krWhole } from "../../lib/format.js";
   import LoadError from "../../components/LoadError.svelte";
+  import ArsregnskapInnsending from "./ArsregnskapInnsending.svelte";
 
   let { companyId, year } = $props();
 
@@ -93,5 +93,5 @@
       Last ned underskjema (XML)
     </button>
   </div>
-  <p class="text-sm mt-3">{data.innsending}</p>
+  <ArsregnskapInnsending {companyId} {year} employeesFte={employeesFte.trim()} figuresReady={data.hindringer.length === 0} />
 {/if}

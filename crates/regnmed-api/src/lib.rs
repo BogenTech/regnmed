@@ -143,6 +143,9 @@ pub struct IdportenRail {
     pub key: regnmed_core::secret::SealingKey,
     /// Set only without a job queue, when the API runs jobs itself.
     pub local_worker: Option<Arc<regnmed_db::vat_filing::Rail>>,
+    /// Filing the årsregnskap (docs/aarsregnskap.md); None while
+    /// `AARSREGNSKAP_APP_URL` is unset. Also the local worker's rail.
+    pub annual_accounts: Option<Arc<regnmed_db::annual_accounts_filing::Rail>>,
 }
 
 pub struct SystemUserRail {
@@ -498,6 +501,34 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/reports/arsregnskap",
             get(annual_accounts::annual_accounts),
+        )
+        .route(
+            "/companies/{company_id}/annual-accounts-filings",
+            get(annual_accounts::list).post(annual_accounts::create),
+        )
+        .route(
+            "/companies/{company_id}/annual-accounts-filings/{filing_id}",
+            get(annual_accounts::detail),
+        )
+        .route(
+            "/companies/{company_id}/annual-accounts-filings/{filing_id}/authorize",
+            axum::routing::post(annual_accounts::authorize),
+        )
+        .route(
+            "/companies/{company_id}/annual-accounts-filings/{filing_id}/approve",
+            axum::routing::post(annual_accounts::approve),
+        )
+        .route(
+            "/companies/{company_id}/annual-accounts-filings/{filing_id}/abandon",
+            axum::routing::post(annual_accounts::abandon),
+        )
+        .route(
+            "/companies/{company_id}/annual-accounts-filings/{filing_id}/close-unresolved",
+            axum::routing::post(annual_accounts::close_unresolved),
+        )
+        .route(
+            "/companies/{company_id}/annual-accounts-filings/{filing_id}/files/{name}",
+            get(annual_accounts::file),
         )
         .route(
             "/companies/{company_id}/reports/skattemelding",

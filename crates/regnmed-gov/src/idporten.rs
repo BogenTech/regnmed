@@ -10,8 +10,11 @@ use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
 
+/// The mva-melding: Skatteetaten's validation and the Altinn app.
 pub const SCOPES: &str =
     "openid skatteetaten:mvameldingvalidering altinn:instances.read altinn:instances.write";
+/// A form filed only through an Altinn app, such as the årsregnskap.
+pub const ALTINN_APP_SCOPES: &str = "openid altinn:instances.read altinn:instances.write";
 pub const REQUIRED_ACR: &str = "idporten-loa-high";
 /// How far ID-porten's clock may be behind ours when judging `auth_time`.
 const AUTH_TIME_SKEW_SECS: i64 = 60;
@@ -121,6 +124,7 @@ impl IdportenClient {
         state: &str,
         nonce: &str,
         code_challenge: &str,
+        scopes: &str,
     ) -> Result<String> {
         let discovery = self.discover().await?;
         let url = reqwest::Url::parse_with_params(
@@ -129,7 +133,7 @@ impl IdportenClient {
                 ("response_type", "code"),
                 ("client_id", &self.client_id),
                 ("redirect_uri", &self.redirect_uri),
-                ("scope", SCOPES),
+                ("scope", scopes),
                 ("state", state),
                 ("nonce", nonce),
                 ("acr_values", REQUIRED_ACR),

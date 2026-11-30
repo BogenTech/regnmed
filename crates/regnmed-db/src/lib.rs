@@ -11,6 +11,7 @@ pub mod altinn_agent;
 pub mod altinn_system_user;
 pub mod amelding_submission;
 pub mod anchor;
+pub mod annual_accounts_filing;
 pub mod annual_statement;
 pub mod approval;
 pub mod asset;

@@ -34,6 +34,7 @@ fn right_for(kind: Kind) -> Right {
         // The result can hold the company's one-time verification link.
         Kind::PeppolSenderSetup => Right::CompanyAdmin,
         Kind::VatFilingSubmit => Right::VatReturnSubmit,
+        Kind::AnnualAccountsSubmit => Right::AnnualAccountsSubmit,
         // Counts and Skatteetaten's error text: payroll territory (§3 point 4).
         Kind::GarnishmentFetch => Right::PayrollRead,
     }
@@ -149,6 +150,10 @@ pub(crate) async fn enqueue(state: &AppState, job_id: Uuid) {
     let runtime = job::Runtime {
         bank: state.bank_feed.clone(),
         vat_filing: state.idporten.as_ref().and_then(|r| r.local_worker.clone()),
+        annual_accounts: state
+            .idporten
+            .as_ref()
+            .and_then(|r| r.annual_accounts.clone()),
         ..Default::default()
     };
     tokio::spawn(async move {
