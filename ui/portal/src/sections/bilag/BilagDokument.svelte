@@ -143,6 +143,9 @@
     <div class="mr-auto min-w-0">
       <h1 class="text-2xl font-bold break-words">{doc.filename}</h1>
       <p class="opacity-70">Mottatt {formatDate(doc.uploaded_at)} fra {doc.uploaded_by}</p>
+      {#if doc.peppol_advarsel}
+        <p class="text-warning" role="status">{doc.peppol_advarsel}</p>
+      {/if}
     </div>
     <button class="btn btn-ghost btn-sm" onclick={() => download(base + "/inbox/" + documentId + "/content", doc.filename)}>
       Last ned

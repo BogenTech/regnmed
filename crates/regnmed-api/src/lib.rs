@@ -714,6 +714,10 @@ pub fn router(state: AppState) -> Router {
             get(peppol::sender_status).post(peppol::setup_sender),
         )
         .route(
+            "/companies/{company_id}/peppol/receiver",
+            get(peppol::receiver_status).post(peppol::set_receiver),
+        )
+        .route(
             "/companies/{company_id}/invoices/{invoice_id}/reminders/{reminder_id}/send",
             axum::routing::post(dispatch::send_reminder),
         )

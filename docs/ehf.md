@@ -10,7 +10,7 @@ dokumentet vi **sender**, og dokumentet vi **leser**.
 | Tier | Status |
 | --- | --- |
 | **Dokumentet** — rendre gyldig EHF ut, lese mottatt EHF inn | ✅ her |
-| **Transporten** — sending/mottak gjennom et aksesspunkt (Peppol SMP-oppslag, AS4) | krever avtale med en aksesspunktleverandør |
+| **Transporten** — sending/mottak gjennom et aksesspunkt (Peppol SMP-oppslag, AS4) | gjennom Recommand (docs/efaktura.md): sending, og mottak for selskaper som velger det (§3.8) |
 
 Egen AP-sertifisering er bevisst utenfor (ROADMAP: frugal). Når
 transporttieren kommer, er det **sendingen** som logges — samme mønster
@@ -115,7 +115,9 @@ vært å påstå noe om avgiftsplikt vi ikke vet.
 
 En mottatt EHF lastes opp i **bilagsinnboksen** som ethvert annet
 bilag: innholdet er uforanderlig fra ankomst og hash-sjekket
-(docs/bilagsinnboks.md).
+(docs/bilagsinnboks.md). Et selskap som tar imot EHF over Peppol, får
+dokumentet lagt dit av arbeideren, med originalbytene uendret
+(docs/efaktura.md §3.8).
 
 `GET /companies/{id}/inbox/{doc}/ehf` leser den lagrede originalen og
 returnerer et **bokføringsforslag**: selger (matchet mot

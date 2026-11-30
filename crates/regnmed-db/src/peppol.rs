@@ -363,7 +363,9 @@ pub async fn set_verified_by_provider_id(
     verified: bool,
 ) -> Result<()> {
     sqlx::query(
-        "update peppol_sender set is_verified = $2, updated_at = now()
+        // The provider stops publishing an unverified company as a receiver.
+        "update peppol_sender set is_verified = $2,
+                is_receiver = is_receiver and $2, updated_at = now()
          where provider_company_id = $1",
     )
     .bind(provider_company_id)

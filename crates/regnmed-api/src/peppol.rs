@@ -95,3 +95,77 @@ pub async fn setup_sender(
         Json(json!({ "job_id": job_id, "status": "queued" })),
     ))
 }
+
+/// Whether the company receives EHF (docs/efaktura.md §3.8): the newest
+/// decision, what the access point confirmed, and who decided what.
+pub async fn receiver_status(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    let receiver = regnmed_db::peppol_receive::receiver_state(&state.pool, company_id).await?;
+    Ok(Json(json!({
+        "tilgjengelig": state.peppol_webhook_secret.is_some(),
+        "onsket": receiver.wanted,
+        "registrert": receiver.registered,
+        "endringer": regnmed_db::peppol_receive::decisions(&state.pool, company_id).await?,
+    })))
+}
+
+#[derive(serde::Deserialize)]
+pub struct ReceiverRequest {
+    mottar: bool,
+}
+
+/// Turns receiving on or off. The decision is logged here; a worker
+/// applies the newest one at the access point.
+pub async fn set_receiver(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    Json(request): Json<ReceiverRequest>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    if state.peppol_webhook_secret.is_none() {
+        return Err(ApiError::BadRequest(
+            "EHF-mottak er ikke slått på ennå.".into(),
+        ));
+    }
+    let Some(sender) = regnmed_db::peppol::load_sender(&state.pool, company_id).await? else {
+        return Err(ApiError::BadRequest(
+            "Selskapet må aktiveres for EHF først.".into(),
+        ));
+    };
+    if request.mottar && !sender.is_verified {
+        return Err(ApiError::BadRequest(
+            "Selskapet må være verifisert for EHF før det kan ta imot EHF.".into(),
+        ));
+    }
+    let by = person.name.as_deref().unwrap_or(&person.sub);
+    regnmed_db::peppol_receive::record_decision(
+        &state.pool,
+        company_id,
+        request.mottar,
+        by,
+        Some(person.person_id),
+    )
+    .await?;
+    // One job per decision, not deduped: a decision made while a job runs
+    // would otherwise join that job after it last looked. Every job applies
+    // the NEWEST decision and looks again before it ends, so they converge.
+    let job_id = job::create(
+        &state.pool,
+        company_id,
+        Kind::PeppolReceiverSetup,
+        None,
+        by,
+        Some(person.person_id),
+    )
+    .await?;
+    crate::jobs::enqueue(&state, job_id).await;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "job_id": job_id, "status": "queued" })),
+    ))
+}

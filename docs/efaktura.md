@@ -1,6 +1,7 @@
 # E-faktura ut fra 1. januar 2027 — forslag
 
-**Status: FORSLAG, ikke bygget** (2026-11-13). Oppfølger til #14
+**Status: FORSLAG, ikke bygget** (2026-11-13). Utsendelsen (fase 1) og
+frivillig mottak (fase 3, §3.8, 2026-11-30) er siden bygget. Oppfølger til #14
 (dokumenttieren, docs/ehf.md) og #69 (transporten). Dokumentet sier hva
 loven krever, hvilke veier som finnes, hvordan det passer inn i
 regnmed, og hva som må gjøres utenfor koden. Avgjørelsene som står åpne
@@ -564,7 +565,7 @@ faktura i ELMA betyr at leverandørene deres **må** sende EHF dit — fra
 den dagen. Det kan ikke skje i stillhet. Fase 3 gjør det som et
 uttrykkelig valg per selskap, med innkommende EHF inn i bilagsinnboksen
 samme vei som e-post-inn (docs/epost-inn.md): logget, dedup på
-dokument-id, aldri stille forkastet. En kunde som kommer fra et annet
+dokument-id, aldri stille forkastet. Bygget 2026-11-30, se §3.8. En kunde som kommer fra et annet
 system, er ofte alt registrert der; registreringen må flyttes (avregistrering
 hos det gamle aksesspunktet først).
 
@@ -603,11 +604,144 @@ Alle replikaer av `regnmed work` deler den varige konsumenten
 - En utgående dokumenthendelse kan komme før sendesvaret har skrevet
   koblingen. Arbeideren gjør da `nak` med 5 sekunders forsinkelse, inntil fem leveringer, og
   ack-er deretter med en logglinje. Avstemmingen (§3.3) henter statusen.
-- `company.verification` oppdaterer avsenderens status, og fra fase 3
-  henter `document.received` XML-en og legger den i bilagsinnboksen.
+- `company.verification` oppdaterer avsenderens status, og
+  `document.received` henter XML-en og legger den i bilagsinnboksen
+  (§3.8). Det er den eneste hendelsen som kaller leverandøren.
 
 Er NATS nede lenger enn Recommand prøver, går webhooken tapt, men
 utgående status hentes likevel av avstemmingen.
+
+### 3.8 Mottak til bilagsinnboksen
+
+Frivillig per selskap fra 2026-11-30 (#69 fase 3, #186). Plikten til å
+motta gjelder fra 1.1.2030 (§1.2), men et selskap som tar imot, får
+leverandørfakturaene rett i innboksen fra 1.1.2027, når leverandørene må
+sende EHF til den som kan motta.
+
+**Valget.** En admin (`SELSKAP_ADMIN`) slår mottak på eller av i
+Administrasjon → Firma, kortet «EHF-faktura». Det krever at selskapet
+alt er avsender og verifisert (§3.6): Recommand publiserer bare et
+verifisert norsk selskap. `POST /companies/{id}/peppol/receiver`
+`{ "mottar": true|false }` skriver beslutningen i
+`peppol_receiver_change` (innsettings-bar: hvem, hva, når) og lager en
+jobb. Arbeideren setter `isSmpRecipient` hos Recommand og lagrer svaret
+i `peppol_sender.is_receiver`. Beslutningen er vår; om leverandøren har
+**publisert** den, er leverandørens svar, og portalen viser begge.
+Jobben anvender alltid den **nyeste** beslutningen og ser etter en gang
+til før den slutter, så på-så-av i rask rekkefølge ender aldri på «på».
+`GET` samme adresse gir status og de 20 siste endringene.
+
+**Flyten for et dokument:**
+
+1. Recommand sender `document.received` (`documentId`, `companyId`,
+   `teamId`). API-et verifiserer signaturen og legger hendelsen på
+   `REGNMED_PEPPOL_EVENTS` som alle andre (§3.7). API-et kaller aldri
+   leverandøren og skriver ingenting i databasen.
+2. Arbeideren henter dokumentet (`GET /documents/{id}`), finner
+   selskapet gjennom `peppol_sender.provider_company_id`, og lagrer
+   **XML-en uendret** som innboksdokument (`application/xml`,
+   `uploaded_by` = «Peppol <avsenderens Peppol-id>»). Det er
+   originalformatet bokføringsforskriften § 13 annet ledd krever, og
+   innboksen gjør det uforanderlig fra ankomst (docs/bilagsinnboks.md).
+   Presist: det vi lagrer, er UBL-dokumentet slik aksesspunktet har
+   pakket det ut av AS4/SBD-konvolutten og leverer det i API-et
+   (`document.xml`, en JSON-streng), kodet som UTF-8. **Det er IKKE de
+   bytene avsenderen sendte** — se «Live-runden» under: Recommand
+   serialiserer dokumentet på nytt. Innholdet (elementer, attributter,
+   tekst) er det samme; skrivemåten er det ikke.
+3. `peppol_received` (innsettings-bar) får én rad per leverandørdokument,
+   med **dokument-id-en som primærnøkkel**. Samme dokument igjen — en
+   ny levering av webhooken, eller innboksavspørringen som finner det —
+   er en no-op. Samme **bytes** under en ny id peker på innboksdokumentet
+   som alt har dem (samme SHA-256-regel og samme lås som en opplasting),
+   med `joined = true`. En slik levering er ikke dokumentets **kilde**: en
+   opplasting som får de samme bytene over Peppol etterpå, er fortsatt en
+   opplasting, uten Peppol-merke og uten Peppol-advarsel.
+4. **Først når transaksjonen er committet**, markeres dokumentet som lest
+   hos Recommand (`mark-as-read`). Feiler det, prøves hele steget igjen,
+   og steg 3 gjør det ufarlig.
+
+**Ingenting forsvinner i stillhet.** Et dokument som ikke kan leses som
+EHF-faktura eller -kreditnota, eller som er adressert til et annet orgnr
+enn selskapets, havner i innboksen likevel, med en advarsel
+(`peppol_received.warning`) som vises i listen og på dokumentet. Et
+dokument for en leverandørkonto vi ikke kjenner, eller uten XML, lagres
+ikke og blir liggende **ulest** hos Recommand: hendelsen prøves på nytt
+og innboksavspørringen tar det igjen, men det skrives også **én** rad i
+`peppol_unroutable` (innsettings-bar, første gang, aldri én per forsøk),
+så et menneske kan se det:
+
+```sql
+select provider_document_id, provider_company_id, reason, first_seen_at
+from peppol_unroutable u
+where not exists (select 1 from peppol_received r
+                  where r.provider_document_id = u.provider_document_id)
+order by first_seen_at;
+```
+
+Rader som senere ble plassert (for eksempel etter at selskapet fikk
+avsenderraden sin), faller ut av spørringen av seg selv.
+
+**Webhooken er en snarvei også her.** Avstemmingen (§3.3) avspør i
+tillegg Recommands innboks (`GET /inbox`, alt som ikke er markert lest)
+hvert femte minutt og tar imot det som ligger der. En tapt webhook
+forsinker altså et bilag, men mister det ikke.
+
+**Forslaget er det samme som før.** En mottatt EHF får
+bokføringsforslaget fra `GET …/inbox/{doc}/ehf` (docs/ehf.md «Inn»), og
+ingenting bokføres automatisk (docs/bilagstolkning.md). Listen bærer
+`kilde: "peppol"` og `peppol_advarsel`, og portalen merker dokumentet
+«Peppol».
+
+**Testet** (`tests/grupper/peppol_receive.rs`, mot en simulert
+leverandør): en forfalsket hendelse avvises med 401 og når ikke køen,
+XML-en leverandøren leverer (CRLF, etterfølgende mellomrom) lagres
+byte-identisk, en gjentatt levering er en no-op, lest-markeringen skjer
+etter lagringen, tapte webhooker hentes av innboksavspørringen, et
+dokument som ikke kan plasseres står én gang i `peppol_unroutable`, og en
+opplasting beholder kilden sin når de samme bytene kommer over Peppol. Hver vakt er sett feile.
+
+**Live-runden 2026-11-30** (Peppol-testnettet, Recommands playground,
+denne grenens mottakskode kjørt lokalt mot en egen database — testklyngen
+ruller bare fra `main`). En 1-krones testfaktura `RX-LIVE-1` ble sendt fra
+et verifisert avsenderselskap til BogenTech (`0192:935115086`, alt
+registrert som mottaker), levert, og lå ulest i BogenTechs innboks hos
+Recommand. `receive` hentet den, lagret den som `EHF-faktura
+RX-LIVE-1.xml` med kilde `peppol` og uten advarsel, markerte den lest, og
+en gjentakelse ga samme innboksdokument (`new=false`). Lagret SHA-256 var
+lik leverandørens `document.xml`, og bokføringsforslaget leste
+fakturanummer, selger, begge orgnr og 1,00 kr riktig. `PUT
+/companies/{id}` med `isSmpRecipient: true` på et selskap som alt var
+mottaker, svarte `true`. Dokumentet ble etterpå satt tilbake til ulest,
+slik at testklyngen henter det når koden er rullet ut der.
+
+**Funnet:** XML-en Recommand leverer, er **ikke** bytene som ble sendt.
+Sendt: 4 252 byte med XML-deklarasjon og prefiksene `cbc:`/`cac:`.
+Mottatt: 8 498 byte uten deklarasjon, med `ns0:`-prefiks og
+navneromsdeklarasjon på hvert element, og med annen innrykking. Etter
+kanonisering (C14N 2.0 med normaliserte prefikser) er de to like når
+mellomrommet mellom elementene ses bort fra, og ulike ellers: elementer,
+attributter og tekst er de samme, innrykkingen er det ikke. Utsendelsens
+kopi hos Recommand er byte-identisk med det vi sendte, og dokumentet gikk
+over AS4 (samme meldings- og konvolutt-id på begge sider, AS4-kvittering,
+`phase4`). Omskrivingen skjer altså i Recommands AS4-gateway, som ikke er
+i det åpne repoet; om det er på sende- eller mottakssiden, kan vi ikke se,
+fordi begge ender var Recommand. Recommands app lagrer det gatewayen
+leverer, uendret, og beholder bare en egen original når dokumentet kom i
+en container (for eksempel Factur-X). For ren UBL er det etter deres
+design ingen annen kopi, så `download-package` har bare den samme XML-en.
+Bytene avsenderen sendte, kan vi altså ikke hente. Om dette er en feil
+eller tillatt oppførsel for et aksesspunkt, har vi ikke slått fast. Om en slik
+omskrevet, innholdslik XML oppfyller bokføringsforskriften § 13 annet
+ledd («i sitt opprinnelige format»), er et tolkningsspørsmål for
+operatøren. Formatet (strukturert UBL-XML) er bevart, men bytene er det
+ikke. Det bør tas opp med Recommand: hvorfor dokumentet skrives om, og om
+den mottatte nyttelasten kan beholdes og utleveres.
+
+**Ikke bygget:** fakturasvar (IMR) og MLR (fase 2), og flytting av en
+ELMA-registrering fra et annet system (må fortsatt gjøres for hånd:
+avregistrering der først). **Ikke bevist ennå:** mottak i den utrullede
+testklyngen, som venter på at koden er i `main`.
 
 ## 4. Fasene
 
@@ -692,7 +826,7 @@ hos Recommand, og mottak er av.
   (bankavstemmingen bokfører).
 - Kreditnota-kanalen når mottakeren bare tar imot faktura (§1.5).
 
-### Fase 3 — 2027 (frivillig mottak)
+### Fase 3 — 2027 (frivillig mottak) — bygget 2026-11-30, §3.8
 
 - Per selskap: «Motta EHF fra leverandørene dine» → SMP-registrering via
   leverandøren, innkommende dokumenter til bilagsinnboksen (originalen
@@ -741,8 +875,8 @@ hos Recommand, og mottak er av.
    har ubegrenset EHF. Avgjør også når eget aksesspunkt eventuelt blir
    verdt å se på igjen.
 3. ~~**Lagre sendt XML**~~ Avgjort og bygget i #222 (§3.5).
-4. **Mottak:** frivillig per selskap i 2027 (anbefalt) eller ikke før
-   2030.
+4. ~~**Mottak:**~~ Avgjort 2026-11-30: frivillig per selskap, bygget
+   (§3.8).
 5. **Hva hvis fase 1 ikke er i drift 1.1.2027.** Plikten er kundenes, og
    det finnes ingen innebygd utsettelse. Kundene må i så fall varsles om
    at fakturaer til ELMA-registrerte kjøpere ikke kan sendes lovlig fra
