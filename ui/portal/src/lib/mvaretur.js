@@ -1,6 +1,8 @@
-// Coming back from ID-porten after approving an mva-melding. The answer is
-// kept until the Mva page can post it with the person's own token, so it
-// survives a login in between. The company and filing ride in `state`.
+// Coming back from ID-porten after approving a filing. The answer is kept
+// until the filing's page can post it with the person's own token, so it
+// survives a login in between. The company and filing ride in `state`, and
+// a fourth part names the form when it is not the mva-melding: both come
+// back through the one redirect registered at ID-porten.
 
 const KEY = "regnmed-mva-retur";
 const TERM = "regnmed-mva-termin";
@@ -8,17 +10,18 @@ const TERM = "regnmed-mva-termin";
 export function lesRetur(search) {
   const q = new URLSearchParams(search);
   const state = q.get("state") ?? "";
-  const [companyId, filingId, nonce] = state.split(".");
+  const [companyId, filingId, nonce, kind = "mva"] = state.split(".");
   if (!companyId || !filingId || !nonce) return null;
   const code = q.get("code");
   const error = q.get("error");
   if (!code && !error) return null;
-  return { companyId, filingId, state, code, error };
+  return { companyId, filingId, state, code, error, kind };
 }
 
 // The address to land on, with the term the person was looking at.
 export function returAdresse(retur, termin) {
-  return "#/c/" + encodeURIComponent(retur.companyId) + "/mva" + (termin ? "?" + termin : "");
+  const page = retur.kind === "arsregnskap" ? "/rapporter/arsregnskap" : "/mva";
+  return "#/c/" + encodeURIComponent(retur.companyId) + page + (termin ? "?" + termin : "");
 }
 
 export function husk(retur) {
@@ -26,7 +29,8 @@ export function husk(retur) {
 }
 
 export function huskTermin(year, termin) {
-  sessionStorage.setItem(TERM, new URLSearchParams({ year, termin }).toString());
+  const where = termin === undefined ? { year } : { year, termin };
+  sessionStorage.setItem(TERM, new URLSearchParams(where).toString());
 }
 
 export function tattTermin() {
@@ -37,15 +41,16 @@ export function tattTermin() {
 
 export const harRetur = () => sessionStorage.getItem(KEY) !== null;
 
-// Handed out once: a code that is posted twice would only be refused.
-export function taRetur(companyId) {
+// Handed out once, to the page of its own form: a code that is posted
+// twice would only be refused.
+export function taRetur(companyId, kind = "mva") {
   let retur = null;
   try {
     retur = JSON.parse(sessionStorage.getItem(KEY));
   } catch {
     sessionStorage.removeItem(KEY);
   }
-  if (retur?.companyId !== companyId) return null;
+  if (retur?.companyId !== companyId || (retur.kind ?? "mva") !== kind) return null;
   sessionStorage.removeItem(KEY);
   return retur;
 }

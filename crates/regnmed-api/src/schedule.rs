@@ -27,7 +27,8 @@ fn right_to_change(kind: Kind) -> Option<Right> {
         | Kind::PeppolLookup
         | Kind::InvoiceDispatch
         | Kind::PeppolSenderSetup
-        | Kind::VatFilingSubmit => None,
+        | Kind::VatFilingSubmit
+        | Kind::AnnualAccountsSubmit => None,
     }
 }
 

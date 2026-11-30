@@ -228,6 +228,8 @@ async fn main() -> Result<()> {
                 } else {
                     None
                 },
+                annual_accounts: regnmed_db::annual_accounts_filing::Rail::from_env()?
+                    .map(Arc::new),
             }))
         }
         (None, None, None, None, None) => None,

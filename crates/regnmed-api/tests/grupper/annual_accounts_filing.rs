@@ -1,0 +1,805 @@
+//! «Godkjenn og send» for the årsregnskap (docs/aarsregnskap.md), against a
+//! mock of ID-porten and Brønnøysundregistrenes Altinn app. Requires
+//! DATABASE_URL; skips otherwise.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, Request, StatusCode};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use chrono::NaiveDate;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use regnmed_core::Ore;
+use regnmed_core::secret::SealingKey;
+use regnmed_core::voucher::{EntryDraft, VoucherDraft};
+use regnmed_gov::altinn_app::AppClient;
+use regnmed_gov::idporten::IdportenClient;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use crate::common::{KID, TestIdp, make_invoiceable, test_state, unique_orgnumber};
+use regnmed_api::{AppState, IdportenRail, router};
+
+const PID: &str = "01010112345";
+const ID_TOKEN: &str = "idporten-access-token-secret";
+const ALTINN_TOKEN: &str = "altinn-token-secret";
+
+#[derive(Default)]
+struct Mock {
+    base: String,
+    nonce: String,
+    challenge: String,
+    signing_key: Option<EncodingKey>,
+    /// `Utfylling`, `Signering`, or empty once the process has ended.
+    task: &'static str,
+    data: Vec<Value>,
+    puts: HashMap<String, Vec<u8>>,
+    /// Every `process/next` body's action, in order.
+    actions: Vec<String>,
+    /// Every bearer token an app call carried.
+    bearers: Vec<String>,
+    creates: usize,
+    deletes: usize,
+    validation: Vec<Value>,
+    sign_fails: Option<u16>,
+}
+
+type Shared = Arc<Mutex<Mock>>;
+
+fn instance(m: &Mock) -> Value {
+    let process = if m.task.is_empty() {
+        json!({ "currentTask": null, "ended": "2026-05-12T10:00:00Z" })
+    } else {
+        json!({ "currentTask": { "elementId": m.task, "name": m.task } })
+    };
+    json!({ "id": "50001/guid", "data": m.data, "process": process })
+}
+
+fn bearer(m: &Shared, headers: &HeaderMap) {
+    let value = headers["authorization"].to_str().unwrap().to_string();
+    m.lock().unwrap().bearers.push(value);
+}
+
+async fn mock_server(idp: &TestIdp) -> Shared {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let mock: Shared = Arc::new(Mutex::new(Mock {
+        base: base.clone(),
+        signing_key: Some(idp.encoding_key.clone()),
+        ..Default::default()
+    }));
+    let jwks = idp.jwks.clone();
+    let app = Router::new()
+        .route(
+            "/.well-known/openid-configuration",
+            get(|State(m): State<Shared>| async move {
+                let base = m.lock().unwrap().base.clone();
+                Json(json!({
+                    "issuer": base,
+                    "authorization_endpoint": format!("{base}/authorize"),
+                    "token_endpoint": format!("{base}/token"),
+                    "jwks_uri": format!("{base}/jwks"),
+                }))
+            }),
+        )
+        .route(
+            "/jwks",
+            get(move || {
+                let jwks = jwks.clone();
+                async move { Json(jwks) }
+            }),
+        )
+        .route(
+            "/token",
+            post(|State(m): State<Shared>, body: String| async move {
+                let m = m.lock().unwrap();
+                let form: HashMap<String, String> =
+                    reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
+                        .unwrap()
+                        .query_pairs()
+                        .into_owned()
+                        .collect();
+                let digest = Sha256::digest(form["code_verifier"].as_bytes());
+                if URL_SAFE_NO_PAD.encode(digest) != m.challenge {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({ "error": "invalid_grant" })),
+                    );
+                }
+                let now = chrono::Utc::now().timestamp();
+                let claims = json!({
+                    "iss": m.base, "aud": "client", "sub": "pairwise-sub",
+                    "acr": "idporten-loa-high", "auth_time": now, "exp": now + 120,
+                    "nonce": m.nonce, "pid": PID,
+                });
+                let mut header = Header::new(Algorithm::RS256);
+                header.kid = Some(KID.into());
+                let id_token = encode(&header, &claims, m.signing_key.as_ref().unwrap()).unwrap();
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "access_token": ID_TOKEN, "id_token": id_token, "expires_in": 120,
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/authentication/api/v1/exchange/id-porten",
+            get(|headers: HeaderMap| async move {
+                assert_eq!(headers["authorization"], format!("Bearer {ID_TOKEN}"));
+                format!("\"{ALTINN_TOKEN}\"")
+            }),
+        )
+        .route(
+            "/instances",
+            post(|State(m): State<Shared>, headers: HeaderMap, Json(body): Json<Value>| async move {
+                bearer(&m, &headers);
+                let mut m = m.lock().unwrap();
+                assert!(body["instanceOwner"]["organisationNumber"].is_string());
+                m.creates += 1;
+                m.task = "Utfylling";
+                // The app creates both forms with the instance (autoCreate).
+                m.data = vec![
+                    json!({ "id": "h", "dataType": "Hovedskjema", "contentType": "application/xml" }),
+                    json!({ "id": "u", "dataType": "Underskjema", "contentType": "application/xml" }),
+                ];
+                (StatusCode::CREATED, Json(instance(&m)))
+            }),
+        )
+        .route(
+            "/instances/{party}/{guid}",
+            get(|State(m): State<Shared>| async move { Json(instance(&m.lock().unwrap())) })
+                .delete(|State(m): State<Shared>| async move {
+                    m.lock().unwrap().deletes += 1;
+                    StatusCode::OK
+                }),
+        )
+        .route(
+            "/instances/{party}/{guid}/data",
+            post(
+                |State(m): State<Shared>,
+                 headers: HeaderMap,
+                 Query(q): Query<HashMap<String, String>>,
+                 body: Bytes| async move {
+                    bearer(&m, &headers);
+                    let mut m = m.lock().unwrap();
+                    let filename = headers["content-disposition"]
+                        .to_str()
+                        .unwrap()
+                        .split("filename=")
+                        .nth(1)
+                        .unwrap()
+                        .to_string();
+                    let id = format!("v{}", m.data.len());
+                    m.puts.insert(id.clone(), body.to_vec());
+                    m.data.push(json!({
+                        "id": id, "dataType": q["dataType"], "filename": filename,
+                        "contentType": headers["content-type"].to_str().unwrap(),
+                    }));
+                    StatusCode::CREATED
+                },
+            ),
+        )
+        .route(
+            "/instances/{party}/{guid}/data/{id}",
+            put(
+                |State(m): State<Shared>,
+                 headers: HeaderMap,
+                 Path((_, _, id)): Path<(String, String, String)>,
+                 body: Bytes| async move {
+                    bearer(&m, &headers);
+                    assert_eq!(headers["content-type"], "application/xml");
+                    m.lock().unwrap().puts.insert(id, body.to_vec());
+                    StatusCode::OK
+                },
+            )
+            .get(
+                |Path((_, _, id)): Path<(String, String, String)>| async move {
+                    match id.as_str() {
+                        "sig" => r#"{"signeeInfo":{"personNumber":"redacted"}}"#.to_string(),
+                        _ => "%PDF-skjemaet".to_string(),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/instances/{party}/{guid}/validate",
+            get(|State(m): State<Shared>| async move {
+                Json(Value::Array(m.lock().unwrap().validation.clone()))
+            }),
+        )
+        .route(
+            "/instances/{party}/{guid}/process/next",
+            put(
+                |State(m): State<Shared>, headers: HeaderMap, Json(body): Json<Value>| async move {
+                    bearer(&m, &headers);
+                    let mut m = m.lock().unwrap();
+                    let action = body["action"].as_str().unwrap_or_default().to_string();
+                    m.actions.push(action.clone());
+                    match (m.task, action.as_str()) {
+                        ("Utfylling", "confirm") => {
+                            m.task = "Signering";
+                            m.data.push(json!({
+                                "id": "pdf", "dataType": "ref-data-as-pdf",
+                                "contentType": "application/pdf",
+                            }));
+                            StatusCode::OK
+                        }
+                        ("Signering", "sign") => {
+                            if let Some(status) = m.sign_fails.take() {
+                                return StatusCode::from_u16(status).unwrap();
+                            }
+                            m.task = "";
+                            m.data.push(json!({
+                                "id": "sig", "dataType": "signature",
+                                "contentType": "application/json",
+                            }));
+                            StatusCode::OK
+                        }
+                        _ => StatusCode::CONFLICT,
+                    }
+                },
+            ),
+        )
+        .with_state(mock.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    mock
+}
+
+struct Setup {
+    state: AppState,
+    idp: TestIdp,
+    mock: Shared,
+    company: Uuid,
+    token: String,
+}
+
+fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+async fn post_voucher(s: &AppState, company: Uuid, day: NaiveDate, lines: &[(&str, i64)]) {
+    let draft = VoucherDraft {
+        journal_code: "GL".into(),
+        voucher_date: day,
+        description: "Bilag".into(),
+        reverses: None,
+        entries: lines
+            .iter()
+            .map(|(account, ore)| EntryDraft {
+                account_number: account.to_string(),
+                amount: Ore(*ore),
+                vat_code: None,
+                description: None,
+                party_no: None,
+                department: None,
+                project: None,
+                currency: None,
+            })
+            .collect(),
+    };
+    regnmed_db::post_voucher(&s.pool, company, &draft, "test")
+        .await
+        .unwrap();
+}
+
+/// A company with 2025 closed and disposed, and the filing rail on.
+async fn setup_with(note_code: Option<&str>) -> Option<Setup> {
+    let idp = TestIdp::new();
+    let mut state = test_state(&idp).await?;
+    let mock = mock_server(&idp).await;
+    let base = mock.lock().unwrap().base.clone();
+    let key = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+    state.idporten = Some(Arc::new(IdportenRail {
+        client: IdportenClient::new(
+            base.clone(),
+            "client",
+            "client-secret",
+            "https://test.regnmed.invalid/mva-godkjenning",
+        )
+        .unwrap(),
+        key: SealingKey::from_hex(key).unwrap(),
+        local_worker: None,
+        annual_accounts: Some(Arc::new(regnmed_db::annual_accounts_filing::Rail {
+            client: AppClient::new(base.clone(), format!("{base}/instances")),
+            key: SealingKey::from_hex(key).unwrap(),
+            lock_wait: Duration::from_millis(150),
+            machine_note_code: note_code.map(str::to_string),
+        })),
+    }));
+    let orgnumber = std::iter::repeat_with(unique_orgnumber)
+        .find(|n| regnmed_core::orgnumber::is_valid(n))
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &orgnumber, "Årsregnskap AS")
+        .await
+        .unwrap();
+    sqlx::query("update company set orgform = 'AS' where id = $1")
+        .bind(company)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1920", "Bank"),
+        ("2000", "Aksjekapital"),
+        ("2050", "Annen egenkapital"),
+        ("3000", "Salgsinntekt"),
+        ("8800", "Disponering"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    post_voucher(
+        &state,
+        company,
+        date(2025, 3, 1),
+        &[("1920", 30_000_00), ("2000", -30_000_00)],
+    )
+    .await;
+    post_voucher(
+        &state,
+        company,
+        date(2025, 6, 1),
+        &[("1920", 10_000_00), ("3000", -10_000_00)],
+    )
+    .await;
+    post_voucher(
+        &state,
+        company,
+        date(2025, 12, 31),
+        &[("8800", 10_000_00), ("2050", -10_000_00)],
+    )
+    .await;
+    let token = member(&state, &idp, company, "admin").await;
+    let (status, body) = call(
+        &state,
+        &token,
+        "POST",
+        &format!("/companies/{company}/terms/accept"),
+        json!({ "versjon": *regnmed_api::terms::VERSION }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    Some(Setup {
+        state,
+        idp,
+        mock,
+        company,
+        token,
+    })
+}
+
+async fn setup() -> Option<Setup> {
+    setup_with(Some("10")).await
+}
+
+async fn member(state: &AppState, idp: &TestIdp, company: Uuid, role: &str) -> String {
+    let sub = format!("user|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Kari Nordmann"), None)
+        .await
+        .unwrap();
+    if !role.is_empty() {
+        regnmed_db::ensure_company_member(&state.pool, company, person, role)
+            .await
+            .unwrap();
+    }
+    idp.token(&sub, "Kari Nordmann")
+}
+
+async fn call(
+    state: &AppState,
+    token: &str,
+    method: &str,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let (status, bytes) = call_raw(state, token, method, uri, body).await;
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn call_raw(
+    state: &AppState,
+    token: &str,
+    method: &str,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Vec<u8>) {
+    let response = router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 24)
+        .await
+        .unwrap();
+    (status, bytes.to_vec())
+}
+
+fn request() -> Value {
+    json!({
+        "year": 2025,
+        "fastsatt_dato": "2026-05-10",
+        "bekreftet_av": "Kari Nordmann",
+        "smaa_foretak": true,
+        "revisjon_valgt_bort": true,
+        "autorisert_regnskapsforer": false,
+        "aarsverk": "1,5",
+        "noter_pdf": STANDARD.encode(b"%PDF-1.4 notene"),
+    })
+}
+
+fn base(s: &Setup) -> String {
+    format!("/companies/{}/annual-accounts-filings", s.company)
+}
+
+/// Where the portal would send the person, as the mock remembers it.
+fn sign_in(s: &Setup, authorize_url: &str) -> String {
+    let url = reqwest::Url::parse(authorize_url).unwrap();
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.into_owned())
+            .unwrap()
+    };
+    assert_eq!(param("acr_values"), "idporten-loa-high");
+    assert_eq!(
+        param("prompt"),
+        "login",
+        "an old session is not an approval"
+    );
+    let mut m = s.mock.lock().unwrap();
+    m.nonce = param("nonce");
+    m.challenge = param("code_challenge");
+    param("state")
+}
+
+async fn start(s: &Setup) -> (String, String) {
+    let (status, body) = call(&s.state, &s.token, "POST", &base(s), request()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let login = sign_in(s, body["authorize_url"].as_str().unwrap());
+    (body["filing"]["id"].as_str().unwrap().to_string(), login)
+}
+
+async fn approve(s: &Setup, token: &str, id: &str, login: &str) -> (StatusCode, Value) {
+    call(
+        &s.state,
+        token,
+        "POST",
+        &format!("{}/{id}/approve", base(s)),
+        json!({ "code": "the-code", "state": login }),
+    )
+    .await
+}
+
+/// The job runs in the background: wait, in wall time, until it settles.
+async fn settled(s: &Setup, id: &str) -> Value {
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_secs(30) {
+        let busy = regnmed_db::annual_accounts_filing::job_open(
+            &s.state.pool,
+            s.company,
+            id.parse().unwrap(),
+        )
+        .await
+        .unwrap();
+        let (_, filing) = call(
+            &s.state,
+            &s.token,
+            "GET",
+            &format!("{}/{id}", base(s)),
+            Value::Null,
+        )
+        .await;
+        let moving = ["godkjent", "oppretter_instans", "instans_opprettet"]
+            .contains(&filing["status"].as_str().unwrap());
+        if !moving && !busy {
+            return filing;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the filing {id} never settled");
+}
+
+async fn file(s: &Setup, id: &str, name: &str) -> Vec<u8> {
+    let (status, bytes) = call_raw(
+        &s.state,
+        &s.token,
+        "GET",
+        &format!("{}/{id}/files/{name}", base(s)),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{name}");
+    bytes
+}
+
+/// The whole road: filled, validated, confirmed, signed by the person's own
+/// token, and everything Altinn handed back kept with its hash.
+#[tokio::test]
+async fn the_annual_accounts_are_signed_with_the_persons_own_token() {
+    let Some(s) = setup().await else { return };
+    let (id, login) = start(&s).await;
+    assert!(
+        login.ends_with(".arsregnskap"),
+        "the portal must know which form to return to: {login}"
+    );
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "signert", "{filing}");
+    assert_eq!(filing["godkjent_av"], "Kari Nordmann");
+    assert_eq!(filing["mangler"], json!([]), "{filing}");
+
+    let main = file(&s, &id, "hovedskjema").await;
+    let sub = file(&s, &id, "underskjema").await;
+    {
+        let m = s.mock.lock().unwrap();
+        // The wire: one instance, the stored bytes in the app's own
+        // elements, the notes as an attachment, then confirm and sign.
+        assert_eq!(m.creates, 1);
+        assert_eq!(m.puts["h"], main, "what was approved is what was sent");
+        assert_eq!(m.puts["u"], sub);
+        let attachment = m
+            .data
+            .iter()
+            .find(|d| d["dataType"] == "Vedlegg")
+            .expect("the notes went as Vedlegg");
+        assert_eq!(attachment["filename"], "noter.pdf");
+        assert_eq!(attachment["contentType"], "application/pdf");
+        assert_eq!(m.actions, ["confirm", "sign"]);
+        assert!(
+            m.bearers
+                .iter()
+                .all(|b| b == &format!("Bearer {ALTINN_TOKEN}")),
+            "only the exchanged Altinn token reaches the app: {:?}",
+            m.bearers
+        );
+        assert_eq!(m.deletes, 0);
+    }
+    let main = String::from_utf8(main).unwrap();
+    assert!(main.contains(r#"<noteMaskinellBehandling orid="37499">10</noteMaskinellBehandling>"#));
+    assert!(main.contains(r#"<systemNavn orid="39007">regnmed</systemNavn>"#));
+    assert!(main.contains(r#"<fastsettelsedato orid="17105">2026-05-10</fastsettelsedato>"#));
+    assert!(
+        String::from_utf8(sub)
+            .unwrap()
+            .contains(r#"<antallAarsverk orid="37467">1,5</antallAarsverk>"#)
+    );
+
+    // Every file carries the hash of its own bytes.
+    let files = filing["filer"].as_array().unwrap();
+    let names: Vec<_> = files.iter().map(|f| f["navn"].as_str().unwrap()).collect();
+    for name in [
+        "hovedskjema",
+        "underskjema",
+        "noter",
+        "signatur",
+        "skjema_pdf",
+        "kvittering",
+    ] {
+        assert!(names.contains(&name), "{name} in {names:?}");
+        let meta = files.iter().find(|f| f["navn"] == name).unwrap();
+        let bytes = file(&s, &id, name).await;
+        assert_eq!(
+            meta["sha256"],
+            hex::encode(Sha256::digest(&bytes)),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        String::from_utf8(file(&s, &id, "kvittering").await).unwrap(),
+        instance(&s.mock.lock().unwrap()).to_string(),
+        "Altinn's own record of the ended instance"
+    );
+
+    // Nothing of the person's token or national ID stays behind.
+    let left: String = sqlx::query_scalar(
+        "select coalesce((select string_agg(detail::text, ' ') from annual_accounts_filing_event
+                          where filing_id = $1), '')
+             || coalesce((select string_agg(sealed::text, ' ') from annual_accounts_filing_grant
+                          where filing_id = $1), '')",
+    )
+    .bind(id.parse::<Uuid>().unwrap())
+    .fetch_one(&s.state.pool)
+    .await
+    .unwrap();
+    assert!(
+        !left.contains(ID_TOKEN) && !left.contains(ALTINN_TOKEN) && !left.contains(PID),
+        "{left}"
+    );
+    let grants: i64 = sqlx::query_scalar(
+        "select count(*) from annual_accounts_filing_grant where filing_id = $1",
+    )
+    .bind(id.parse::<Uuid>().unwrap())
+    .fetch_one(&s.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(grants, 0);
+
+    // A filed year stays filed, and the file for filing by hand still works.
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), request()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("er sendt inn"), "{body}");
+    let (status, _) = call_raw(
+        &s.state,
+        &s.token,
+        "GET",
+        &format!(
+            "/companies/{}/reports/arsregnskap?year=2025&format=xml&aarsverk=1",
+            s.company
+        ),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// A sign that got no answer may have landed. It is never sent again: the
+/// next sign-in finds the form still waiting, deletes the draft and says so.
+#[tokio::test]
+async fn a_sign_without_an_answer_is_never_sent_again() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().sign_fails = Some(502);
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "uavklart", "{filing}");
+    assert_eq!(filing["kan_avbrytes"], false, "it may be filed");
+    assert_eq!(
+        filing["kan_godkjennes"], true,
+        "a new sign-in reads it back"
+    );
+
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &format!("{}/{id}/authorize", base(&s)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let login = sign_in(&s, body["authorize_url"].as_str().unwrap());
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "avbrutt", "{filing}");
+    assert!(
+        filing["melding"]
+            .as_str()
+            .unwrap()
+            .contains("Signeringen fikk ikke sikkert svar")
+    );
+    let m = s.mock.lock().unwrap();
+    assert_eq!(m.actions, ["confirm", "sign"], "the sign went once");
+    assert_eq!(m.deletes, 1, "the draft is gone before the filing closes");
+}
+
+/// The app's own rules are asked before anything moves to signing.
+#[tokio::test]
+async fn the_apps_own_validation_stops_it_before_signing() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().validation = vec![
+        json!({ "severity": 2, "description": "Bare et råd" }),
+        json!({ "severity": 1, "description": "Summen av eiendeler stemmer ikke" }),
+    ];
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "avvik", "{filing}");
+    assert_eq!(filing["avvik"], json!(["Summen av eiendeler stemmer ikke"]));
+    let m = s.mock.lock().unwrap();
+    assert!(m.actions.is_empty(), "nothing moved: {:?}", m.actions);
+    assert_eq!(m.deletes, 1, "the unsent draft is removed");
+}
+
+/// Who may do what, and what is refused rather than guessed. Every body
+/// here is valid, so a refusal is the guard's and not the JSON extractor's.
+#[tokio::test]
+async fn only_a_person_with_the_right_files_and_nothing_is_guessed() {
+    let Some(s) = setup().await else { return };
+    let reader = member(&s.state, &s.idp, s.company, "les").await;
+    let stranger = member(&s.state, &s.idp, s.company, "").await;
+    let (status, body) = call(&s.state, &reader, "POST", &base(&s), request()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _) = call(&s.state, &stranger, "POST", &base(&s), request()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a stranger learns nothing");
+    let (status, _) = call(
+        &s.state,
+        &stranger,
+        "GET",
+        &format!("{}?year=2025", base(&s)),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Only the person who started a sign-in can finish it.
+    let (id, login) = start(&s).await;
+    let colleague = member(&s.state, &s.idp, s.company, "admin").await;
+    let (status, body) = approve(&s, &colleague, &id, &login).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = approve(&s, &reader, &id, &login).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    // What the company has not stated is refused, never assumed.
+    for (change, says) in [
+        (json!({ "smaa_foretak": false }), "små foretak"),
+        (json!({ "aarsverk": " " }), "årsverk"),
+        (json!({ "noter_pdf": STANDARD.encode(b"not a pdf") }), "PDF"),
+        (
+            json!({ "revisjon_valgt_bort": false }),
+            "revisjonsberetningen",
+        ),
+        (json!({ "fastsatt_dato": "2099-01-01" }), "fram i tid"),
+    ] {
+        let mut body = request();
+        for (k, v) in change.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        let (status, answer) = call(&s.state, &s.token, "POST", &base(&s), body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{change}: {answer}");
+        assert!(answer.to_string().contains(says), "{change}: {answer}");
+    }
+}
+
+/// Without Brønnøysund's answer on `noteMaskinellBehandling` nothing is
+/// filed from regnmed, and the preview says why. Filing by hand still works.
+#[tokio::test]
+async fn without_the_note_code_nothing_is_filed() {
+    let Some(s) = setup_with(None).await else {
+        return;
+    };
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), request()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.to_string().contains("noteMaskinellBehandling"),
+        "{body}"
+    );
+    let (_, preview) = call(
+        &s.state,
+        &s.token,
+        "GET",
+        &format!("/companies/{}/reports/arsregnskap?year=2025", s.company),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(preview["innsending_mulig"], false, "{preview}");
+    assert!(
+        preview["innsending"]
+            .as_str()
+            .unwrap()
+            .contains("noteMaskinellBehandling")
+    );
+    assert_eq!(
+        preview["hindringer"],
+        json!([]),
+        "the figures themselves are fine"
+    );
+    assert_eq!(s.mock.lock().unwrap().creates, 0);
+}

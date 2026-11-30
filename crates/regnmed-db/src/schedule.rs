@@ -65,7 +65,8 @@ pub fn rules(kind: Kind) -> Option<Rules> {
         | Kind::PeppolLookup
         | Kind::InvoiceDispatch
         | Kind::PeppolSenderSetup
-        | Kind::VatFilingSubmit => None,
+        | Kind::VatFilingSubmit
+        | Kind::AnnualAccountsSubmit => None,
     }
 }
 

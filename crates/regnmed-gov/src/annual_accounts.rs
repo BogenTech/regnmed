@@ -1,13 +1,15 @@
 //! Brønnøysundregistrenes årsregnskap (RR-0002) as an Altinn 3 app
-//! (#12, docs/aarsregnskap.md). **The submission is not built**: the
-//! vendor access is not ordered, Brreg's XSD package is handed out on
-//! request only, and signing must be done by a person authenticated with
-//! ID-porten — a systembruker can fill and lock the instance, not sign it.
+//! (#12, docs/aarsregnskap.md). The calls are the shared
+//! [`crate::altinn_app::AppClient`]; this file names what is this app's
+//! own, as read from its metadata and process in TT02 on 2026-11-30:
 //!
-//! What is here is the target, so the client has one place to start:
-//! `regnmed_core::annual_accounts` renders the two data elements below,
-//! and the flow is the Altinn app API the mva-melding already uses
-//! (instance → data → `process/next` → signing task).
+//! - `Hovedskjema` and `Underskjema` are created with the instance
+//!   (`autoCreate`), so they are filled with PUT, never added.
+//! - `Utfylling` is left with the action `confirm`, `Signering` with
+//!   `sign`. Signing needs a person: the app's own text says «Du må være
+//!   logget inn som person for å signere dokumenter».
+//! - A system-filled form cannot be sent back from signing: the app shows
+//!   `reject` only when `systemNavn` is «Altinn».
 
 /// The app for an ordinary company account (oppstilling etter art).
 pub const APP: &str = "brg/aarsregnskap-vanlig-202406";
@@ -17,26 +19,23 @@ pub const APP: &str = "brg/aarsregnskap-vanlig-202406";
 pub const DATA_TYPE_MAIN_FORM: &str = "Hovedskjema";
 pub const DATA_TYPE_SUB_FORM: &str = "Underskjema";
 pub const DATA_TYPE_ATTACHMENT: &str = "Vedlegg";
+/// Written by the app when the form is signed.
+pub const DATA_TYPE_SIGNATURE: &str = "signature";
+/// The app's PDF of the form, made when filling ends.
+pub const DATA_TYPE_PDF: &str = "ref-data-as-pdf";
 
-/// Where the app lives, from `AARSREGNSKAP_APP_URL`. Defaults to TT02 —
-/// production is opted into, never fallen into, as for the other
-/// authority clients.
-pub fn app_url() -> String {
+/// The process (docs/aarsregnskap/process.bpmn).
+pub const TASK_FILLING: &str = "Utfylling";
+pub const TASK_SIGNING: &str = "Signering";
+pub const ACTION_CONFIRM: &str = "confirm";
+pub const ACTION_SIGN: &str = "sign";
+
+/// Where the app's instances live, from `AARSREGNSKAP_APP_URL`, e.g.
+/// `https://brg.apps.tt02.altinn.no/brg/aarsregnskap-vanlig-202406`.
+/// Unset, filing from regnmed is off: production is opted into, never
+/// fallen into.
+pub fn instances_url_from_env() -> Option<String> {
     std::env::var("AARSREGNSKAP_APP_URL")
-        .unwrap_or_else(|_| format!("https://brg.apps.tt02.altinn.no/{APP}"))
-        .trim_end_matches('/')
-        .to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_default_is_the_test_environment() {
-        if std::env::var("AARSREGNSKAP_APP_URL").is_err() {
-            assert_eq!(
-                super::app_url(),
-                "https://brg.apps.tt02.altinn.no/brg/aarsregnskap-vanlig-202406"
-            );
-        }
-    }
+        .ok()
+        .map(|url| format!("{}/instances", url.trim().trim_end_matches('/')))
 }

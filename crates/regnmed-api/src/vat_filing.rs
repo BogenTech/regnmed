@@ -35,9 +35,9 @@ use crate::reports::build_vat_return;
 use crate::{AppState, IdportenRail};
 
 /// How long a person has to complete the sign-in.
-const LOGIN_MINUTES: i64 = 15;
+pub(crate) const LOGIN_MINUTES: i64 = 15;
 
-fn rail(state: &AppState) -> Result<&IdportenRail, ApiError> {
+pub(crate) fn rail(state: &AppState) -> Result<&IdportenRail, ApiError> {
     state
         .idporten
         .as_deref()
@@ -45,11 +45,11 @@ fn rail(state: &AppState) -> Result<&IdportenRail, ApiError> {
 }
 
 /// 244 random bits, in the alphabet PKCE allows.
-fn random() -> String {
+pub(crate) fn random() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
-fn name(person: &AuthPerson) -> &str {
+pub(crate) fn name(person: &AuthPerson) -> &str {
     person.name.as_deref().unwrap_or(&person.sub)
 }
 
@@ -111,10 +111,65 @@ async fn load(
 }
 
 #[derive(Serialize, Deserialize)]
-struct PendingLogin {
+pub(crate) struct PendingLogin {
     verifier: String,
-    nonce: String,
-    started_at: chrono::DateTime<Utc>,
+    pub(crate) nonce: String,
+    pub(crate) started_at: chrono::DateTime<Utc>,
+}
+
+impl PendingLogin {
+    /// A fresh PKCE verifier and nonce, and the sealed form to store.
+    pub(crate) fn new(rail: &IdportenRail) -> Result<(Self, Vec<u8>), ApiError> {
+        let pending = PendingLogin {
+            verifier: random(),
+            nonce: random(),
+            started_at: Utc::now(),
+        };
+        let sealed = seal(
+            &rail.key,
+            &serde_json::to_vec(&pending).map_err(anyhow::Error::from)?,
+        )
+        .map_err(anyhow::Error::from)?;
+        Ok((pending, sealed))
+    }
+
+    pub(crate) fn open(rail: &IdportenRail, sealed: &[u8]) -> Result<Self, ApiError> {
+        Ok(
+            serde_json::from_slice(&open(&rail.key, sealed).map_err(anyhow::Error::from)?)
+                .map_err(anyhow::Error::from)?,
+        )
+    }
+
+    /// Where to send the person; `login_state` comes back with them.
+    pub(crate) async fn authorize_url(
+        &self,
+        rail: &IdportenRail,
+        login_state: &str,
+    ) -> Result<String, ApiError> {
+        let challenge = URL_SAFE_NO_PAD.encode(sha256(self.verifier.as_bytes()));
+        rail.client
+            .authorize_url(login_state, &self.nonce, &challenge)
+            .await
+            .map_err(|e| {
+                eprintln!("ID-porten sign-in: {e:#}");
+                ApiError::BadRequest("Får ikke kontakt med ID-porten. Prøv igjen om litt.".into())
+            })
+    }
+
+    /// Redeems the code ID-porten gave for this sign-in.
+    pub(crate) async fn redeem(
+        &self,
+        rail: &IdportenRail,
+        code: &str,
+    ) -> Result<regnmed_gov::idporten::Approval, ApiError> {
+        rail.client
+            .redeem(code, &self.verifier, &self.nonce, self.started_at)
+            .await
+            .map_err(|e| {
+                eprintln!("ID-porten approval: {e:#}");
+                ApiError::BadRequest("ID-porten bekreftet ikke innloggingen. Prøv igjen.".into())
+            })
+    }
 }
 
 /// Starts a sign-in and answers where to send the person. The company and
@@ -126,17 +181,7 @@ async fn begin_login(
     person_id: Uuid,
 ) -> Result<String, ApiError> {
     let login_state = format!("{}.{}.{}", filing.company_id, filing.id, random());
-    let pending = PendingLogin {
-        verifier: random(),
-        nonce: random(),
-        started_at: Utc::now(),
-    };
-    let challenge = URL_SAFE_NO_PAD.encode(sha256(pending.verifier.as_bytes()));
-    let sealed = seal(
-        &rail.key,
-        &serde_json::to_vec(&pending).map_err(anyhow::Error::from)?,
-    )
-    .map_err(anyhow::Error::from)?;
+    let (pending, sealed) = PendingLogin::new(rail)?;
     vat_filing::save_login(
         &state.pool,
         filing.id,
@@ -146,13 +191,7 @@ async fn begin_login(
         Utc::now() + Duration::minutes(LOGIN_MINUTES),
     )
     .await?;
-    rail.client
-        .authorize_url(&login_state, &pending.nonce, &challenge)
-        .await
-        .map_err(|e| {
-            eprintln!("ID-porten sign-in for filing {}: {e:#}", filing.id);
-            ApiError::BadRequest("Får ikke kontakt med ID-porten. Prøv igjen om litt.".into())
-        })
+    pending.authorize_url(rail, &login_state).await
 }
 
 #[derive(Deserialize)]
@@ -293,9 +332,7 @@ pub async fn approve(
     .ok_or_else(|| {
         ApiError::BadRequest("Innloggingen er utløpt eller allerede brukt. Prøv igjen.".into())
     })?;
-    let pending: PendingLogin =
-        serde_json::from_slice(&open(&rail.key, &sealed).map_err(anyhow::Error::from)?)
-            .map_err(anyhow::Error::from)?;
+    let pending = PendingLogin::open(rail, &sealed)?;
 
     let period = u8::try_from(filing.period).map_err(anyhow::Error::from)?;
     let (scheme, term) =
@@ -312,19 +349,7 @@ pub async fn approve(
         }
     }
 
-    let approval = rail
-        .client
-        .redeem(
-            &request.code,
-            &pending.verifier,
-            &pending.nonce,
-            pending.started_at,
-        )
-        .await
-        .map_err(|e| {
-            eprintln!("ID-porten approval for filing {filing_id}: {e:#}");
-            ApiError::BadRequest("ID-porten bekreftet ikke innloggingen. Prøv igjen.".into())
-        })?;
+    let approval = pending.redeem(rail, &request.code).await?;
     let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
         .bind(company_id)
         .fetch_one(&state.pool)

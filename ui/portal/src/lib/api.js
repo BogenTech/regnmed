@@ -49,6 +49,7 @@ export async function api(path, options = {}) {
     path.includes("/chat") ||
     path.includes("/agent/oppgaver") ||
     path.includes("/vat-filings") ||
+    path.includes("/annual-accounts-filings") ||
     path === "/notifications"
   ) {
     return request(path, options);

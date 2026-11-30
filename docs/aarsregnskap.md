@@ -6,10 +6,13 @@ forsinkelsesgebyr **31. juli 2027**.
 
 regnmed lager tallene til skjemaet RR-0002 fra hovedboken. De vises i
 portalen og kan lastes ned som underskjemaet i Brønnøysundregistrenes eget
-XML-format. **Innsending fra regnmed er ikke bygget.** Den venter på
-leverandørtilgangen og på at signeringen er avklart, se
-[Hva som gjenstår](#hva-som-gjenstår). I mellomtiden fører kunden tallene
-inn i Altinn-skjemaet selv.
+XML-format. **Innsendingen er bygget** etter mva-meldingens mønster: en
+person godkjenner med ID-porten, og regnmed fyller ut og signerer skjemaet i
+Altinn med personens innlogging ([Innsending fra regnmed](#innsending-fra-regnmed)).
+Den er **av** til Brønnøysundregistrene har forklart feltet
+`noteMaskinellBehandling`, som skjemaet krever og regnmed ikke gjetter på.
+Til da laster kunden ned tallene og sender i Altinn selv, og den veien
+virker uten noen godkjenning.
 
 ## Regelverket
 
@@ -137,12 +140,58 @@ Det gir to veier:
    `altinn:instances.read` og `altinn:instances.write`. ID-porten-klienten
    har dem allerede.
 
-**Anbefaling: vei 2**, med mva-meldingens godkjenningsflyt gjenbrukt.
+**Valgt: vei 2**, med mva-meldingens godkjenningsflyt gjenbrukt (#186).
 Personen ser tallene, logger inn med ID-porten og har signert når flyten
 er ferdig. Det er det samme løftet regnmed allerede gir for
-mva-meldingen. Policyen gir også tilgangspakkene `sign`, men det er ikke
-avklart om appen håndhever personkravet i egen logikk. Det må prøves i
-TT02.
+mva-meldingen. Appen håndhever personkravet selv: tekstressursen
+`SigningValidator.message01` sier «Du må være logget inn som person for å
+signere dokumenter».
+
+### Hva appen krever, lest fra TT02
+
+Hentet uten innlogging 2026-11-30 fra
+`https://brg.apps.tt02.altinn.no/brg/aarsregnskap-vanlig-202406`. Ingen
+instans er opprettet, ingenting er sendt.
+
+**Verifisert** (lest direkte fra appen):
+
+- `applicationmetadata`, `process.bpmn` og begge JSON-skjemaene i TT02 er
+  identiske med produksjonskopiene vendored i `aarsregnskap/`.
+- `Hovedskjema` og `Underskjema` har `autoCreate: true`. De opprettes
+  sammen med instansen og fylles derfor med PUT, ikke legges til.
+- `Vedlegg` hører til oppgaven `Utfylling`, tar blant annet PDF og har
+  høyst 20 filer på 30 MB.
+- Når oppgaven `Signering` avsluttes, skriver appen datatypen `signature`
+  (`signatureDataType`). Den signerer `ref-data-as-pdf`, `Hovedskjema`,
+  `Underskjema`, `Vedlegg` og `VedleggBaerekraft`.
+- Knappen som går fra utfylling til signering er en `ActionButton` med
+  handlingen `confirm`. Knappen «Signer og send inn» har handlingen `sign`
+  (`api/layouts/hovedskjema` og `api/layouts/Signering`).
+- Knappen `reject` vises bare når `systemNavn` er «Altinn». Et skjema
+  fylt ut av et sluttbrukersystem kan altså ikke sendes tilbake til
+  utfylling fra signeringen.
+- Tekstressursene sier at `noteMaskinellBehandling` er påkrevd og «må
+  enten være 10 eller 20», og at `systemNavn` ikke kan være «altinn». Hva
+  10 og 20 betyr, står ingen steder.
+- Feltet `noteMaskinellBehandling` finnes ikke i appens egne
+  utfyllingssider. Appen setter det altså selv når en person fyller ut i
+  Altinn.
+
+**Antatt** (Altinns generelle app-API, ikke prøvd mot denne appen):
+
+- Prosessen flyttes med `PUT …/process/next` og body
+  `{"action": "confirm"}` og så `{"action": "sign"}`, slik appens egne
+  knapper gjør det.
+- `GET …/validate` gir appens egne valideringsfeil før noe flyttes.
+  Alvorlighet 1 er en feil som stopper.
+- Etter `sign` går prosessen gjennom gatewayen til slutthendelsen, og
+  instansen står som avsluttet (`process.ended` satt, ingen
+  `currentTask`).
+- Kvitteringen er Altinns egen oppføring av den avsluttede instansen.
+  Appen har ingen tilbakemeldingsoppgave slik mva-meldingen har.
+
+Det antatte prøves først i TT02, og bare når brukeren har sagt ja til
+det.
 
 ## Formatet
 
@@ -380,9 +429,14 @@ morselskap.
 - **Kontroller:** fastsettelsesdatoen må være etter regnskapsårets slutt,
   organisasjonsnummeret må ha ni sifre, og systemnavnet kan ikke være
   «altinn».
-- **Ikke i API-et ennå:** det gjelder til innsendingen bygges, fordi
-  `noteMaskinellBehandling` ikke kan fylles ut før det er avklart hva
-  verdiene betyr.
+- **`noteMaskinellBehandling`** settes av den som drifter regnmed, i
+  `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` (10 eller 20), når
+  Brønnøysundregistrene har svart. Uten verdien lages hovedskjemaet ikke,
+  og innsendingen sier hvorfor.
+- **`systemNavn`** er «regnmed».
+- **Bare aksjeselskap (AS) og små foretak.** Andre organisasjonsformer og
+  foretak som ikke følger reglene for små foretak, nektes med en
+  forklaring. De skal sende i Altinn.
 
 ### API og portal
 
@@ -390,6 +444,18 @@ morselskap.
 | --- | --- |
 | `GET /companies/{id}/reports/arsregnskap?year=` | `RAPPORT_LES` |
 | `GET …/reports/arsregnskap?year=&format=xml[&aarsverk=]` | `RAPPORT_LES` |
+| `GET /companies/{id}/annual-accounts-filings?year=` | `RAPPORT_LES` |
+| `POST /companies/{id}/annual-accounts-filings` | `ARSREGNSKAP_SEND` |
+| `GET …/annual-accounts-filings/{fid}` | `RAPPORT_LES` |
+| `POST …/annual-accounts-filings/{fid}/authorize` | `ARSREGNSKAP_SEND` |
+| `POST …/annual-accounts-filings/{fid}/approve` | `ARSREGNSKAP_SEND` |
+| `POST …/annual-accounts-filings/{fid}/abandon` | `ARSREGNSKAP_SEND` |
+| `POST …/annual-accounts-filings/{fid}/close-unresolved` | `ARSREGNSKAP_SEND` |
+| `GET …/annual-accounts-filings/{fid}/files/{navn}` | `RAPPORT_LES` |
+
+`ARSREGNSKAP_SEND` ligger i rollene `bokforing` og `admin`, og den kan
+ikke gis til en maskin eller en egendefinert rolle: signaturen skal være en
+persons ([auth.md](auth.md)).
 
 **Forhåndsvisningen** (`?year=`) svarer med:
 
@@ -397,7 +463,8 @@ morselskap.
 - `hindringer`
 - `avrunding_kr`
 - `frist`
-- `innsending_mulig`, som er `false` til innsendingen er bygget
+- `innsending_mulig`: om tallene kan sendes fra regnmed nå
+- `innsending`: hvorfor ikke, når det er noe annet enn tallene
 
 Uten `year` gjelder svaret fjoråret.
 
@@ -410,7 +477,64 @@ fjoråret, siden inneværende år aldri kan sendes inn. Den viser linjene i
 skjemaets rekkefølge med årets og fjorårets tall, delt i
 resultatregnskap, disponering, eiendeler og egenkapital og gjeld.
 Hindringene står øverst. Nedlastingen er sperret så lenge det finnes
-hindringer.
+hindringer. Under tallene står **Send til Regnskapsregisteret** med status,
+filene som er sendt og mottatt, og skjemaet for godkjenning.
+
+### Innsending fra regnmed
+
+Samme regel som for mva-meldingen ([mva.md](mva.md)): **det som sendes,
+lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
+
+1. **Personen fyller ut det bare selskapet vet:** fastsettelsesdato (etter
+   regnskapsårets slutt og ikke fram i tid), hvem som bekrefter
+   fastsettelsen, om reglene for små foretak er fulgt, om revisjonen er
+   valgt bort, om en autorisert regnskapsfører har utarbeidet regnskapet,
+   og antall årsverk. Notene legges ved som PDF, og revisjonsberetningen
+   også når regnskapet er revidert. Ingenting av dette utledes.
+2. **regnmed lagrer innsendingen** (`annual_accounts_filing`, migrasjon
+   0116): hovedskjemaet, underskjemaet og PDF-ene, hver med SHA-256 som
+   databasen selv regner ut (`check (sha256 = sha256(content))`). Alt er
+   innsettings-bart. Status regnes ut av hendelsene, som i mva-meldingen.
+3. **Personen logger inn med ID-porten** for akkurat denne innsendingen.
+   Innloggingen går gjennom samme klient, samme registrerte
+   tilbakeadresse og samme identitetsbinding (`idporten_identity`) som
+   mva-meldingen. `state` bærer en fjerde del, `arsregnskap`, så portalen
+   finner tilbake til riktig side. Bare den som startet innloggingen kan
+   fullføre den. Er regnskapet endret siden personen så tallene, nektes
+   godkjenningen.
+4. **En jobb gjør resten** med personens token, vekslet til et
+   Altinn-token: oppretter instansen (id lagres før noe lastes opp), legger
+   de lagrede bytene inn i `Hovedskjema` og `Underskjema`, legger ved
+   PDF-ene som `Vedlegg` (bare hvis instansen ikke alt har en fil med samme
+   navn), spør appens egen validering, bekrefter (`confirm`) og signerer
+   (`sign`). Hovedboken sjekkes mot det lagrede underskjemaet før
+   instansen lages, før bekreftelsen og før signeringen.
+5. **Signert:** regnmed lagrer Altinns oppføring av den avsluttede
+   instansen (`kvittering`), signaturen (`signatur`) og appens PDF av
+   skjemaet (`skjema_pdf`), med hash. Mangler noe av det, står det i
+   statusen. Innsendingen er signert uansett.
+
+**Det som kan gå galt:**
+
+- Appens validering finner feil: utkastet slettes, og feilene vises.
+  Ingenting er sendt.
+- Altinn svarer ikke sikkert på signeringen: innsendingen blir
+  **uavklart**. Neste innlogging leser instansen. Er den avsluttet, er den
+  signert. Står den fortsatt på signering, sendes signeringen **ikke** på
+  nytt: utkastet slettes først, og personen godkjenner på nytt. Lykkes
+  ikke slettingen, forblir den uavklart.
+- En uavklart innsending kan lukkes av en person som har sjekket Altinn,
+  med funnet og et notat. Funnet lagres som personens, ikke som en
+  kvittering regnmed har sett.
+- Et år som er signert, eller lukket som levert, nektes en ny innsending.
+  Et korrigert årsregnskap sendes i Altinn.
+
+**Slå på:** `AARSREGNSKAP_APP_URL` (for eksempel
+`https://brg.apps.tt02.altinn.no/brg/aarsregnskap-vanlig-202406`) på både
+API-et og arbeideren, sammen med ID-porten-oppsettet mva-meldingen bruker
+([secrets.md](secrets.md)), og `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING`
+når Brønnøysundregistrene har svart. Uten adressen er innsendingen av.
+Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
 
 ### Testet
 
@@ -442,43 +566,62 @@ hindringer.
   - filen nektes før disponeringen
   - et år som ikke er over
   - `404` for en som ikke har tilgang
+- `regnmed-api` (`grupper/annual_accounts_filing.rs`, mot en etterligning
+  av ID-porten og appen):
+  - hele veien: de lagrede bytene havner i appens egne elementer, notene
+    som `Vedlegg`, så `confirm` og `sign`, og bare det vekslede
+    Altinn-tokenet når appen. Hver lagret fil har hashen av sine egne
+    byter, og hverken token eller fødselsnummer blir liggende igjen
+  - en signering uten svar sendes aldri igjen: neste innlogging sletter
+    utkastet. Sett feile med sjekken fjernet: da ble den signert to ganger
+  - appens egen validering stopper før signeringen, og utkastet slettes
+  - vakten: `les` får `403`, en fremmed `404`, og bare den som startet
+    innloggingen kan fullføre den. Sett feile med feil rettighet i vakten
+  - det selskapet ikke har oppgitt, nektes: ikke små foretak, ingen
+    årsverk, noter som ikke er PDF, revidert uten revisjonsberetning,
+    fastsettelse fram i tid
+  - uten `noteMaskinellBehandling` lagres ingenting, og forhåndsvisningen
+    sier hvorfor
+- `regnmed-db::annual_accounts_filing`: statusreglene (en signering uten
+  svar er aldri trygg å avbryte) og at kodeverdien aldri gjettes
+- `regnmed-gov::altinn_app`: bare valideringsfeil med alvorlighet 1
+  stopper, og bare en prosess ved slutthendelsen er avsluttet
 
 ## Hva som gjenstår
 
+### Spørsmål til Brønnøysundregistrene
+
+Skal sendes til lab@brreg.no, som også gir tilgang til Slack-kanalen
+`brg-sbs-årsregnskap-med-systembruker` med XSD-pakken, Postman-samlingen og
+veiledningen. Ingenting er sendt ennå.
+
+- **Hva betyr `noteMaskinellBehandling` 10 og 20?** Innsendingen fra
+  regnmed er av til dette er besvart.
+- Skal `antallAarsverk` skrives med komma eller punktum?
+- Krever appen at summene går opp, og hvordan behandles avrunding?
+- Hvilket fortegn skal disponeringens «Udekket tap» (orid 185) ha ved
+  underskudd?
+- Krever testmiljøet virksomhetssertifikat på syntetiske
+  organisasjonsnumre? Webinaret 13. mars 2025 sier det.
+- Bekreft at signering med et personlig ID-porten-token gjennom app-API-et
+  er støttet («Systeminnsending med signering ID-porten»), og at
+  `confirm` og `sign` gjennom `process/next` er riktig vei.
+- Noter (#84): godtar Regnskapsregisteret notene som PDF-vedlegg fra et
+  sluttbrukersystem, eller forventes de i underskjemaets notefelt?
+- Utbytte: hvordan skal et foreslått utbytte stå i disponeringen når det
+  er avsatt som kortsiktig gjeld?
+
 ### Det brukeren må gjøre
 
-Ingenting av dette er gjort. regnmed har ikke kontaktet Brønnøysund eller
-Altinn.
-
-1. **Skrive til lab@brreg.no** og be om tilgang til Slack-kanalen
-   `brg-sbs-årsregnskap-med-systembruker` for sluttbrukersystemer. Der
-   ligger XSD-pakken, Postman-samlingen og veiledningen. Spør samtidig om
-   dette:
-   - Hva betyr `noteMaskinellBehandling` 10 og 20?
-   - Skal `antallAarsverk` skrives med komma eller punktum?
-   - Krever appen at summene går opp, og hvordan behandles avrunding?
-   - Krever testmiljøet virksomhetssertifikat på syntetiske
-     organisasjonsnumre? Webinaret 13. mars 2025 sier det.
-   - Kan signeringen gjøres med et personlig ID-porten-token gjennom
-     API-et (vei 2 over)?
-   - Hvilket fortegn skal disponeringens «Udekket tap» (orid 185) ha
-     ved underskudd?
-2. **Velge signeringsvei** (vei 1 eller 2 over). Anbefalingen er vei 2,
-   som gjenbruker mva-meldingens ID-porten-godkjenning.
-3. **Til test i TT02:** et syntetisk aksjeselskap i
-   [Tenor](https://www.skatteetaten.no/testnorge/) med en TestID-person
-   som daglig leder eller styreleder. regnmed har alt slike
-   ([mva.md](mva.md)).
-   - Vei 2 trenger ingen ny bestilling. ID-porten-klienten har
-     `altinn:instances.read` og `altinn:instances.write` fra
-     mva-meldingen.
-   - Vei 1 krever at systemet i Altinns systemregister får
-     tilgangspakken `regnskap-okonomi-rapport`, og
-     `regnskapsforer-med-signeringsrettighet` for byråer. Kunden må så
-     godkjenne de nye rettighetene på systembrukeren
-     ([gov.md](gov.md),
-     [systembruker](https://docs.altinn.studio/nb/authorization/getting-started/systemuser/)).
-4. **Produksjon** følger samme port som de andre skjemaene (#186):
+1. **Sende spørsmålene over** til lab@brreg.no.
+2. **Prøve i TT02**, med et syntetisk aksjeselskap fra
+   [Tenor](https://www.skatteetaten.no/testnorge/) og en TestID-person som
+   daglig leder eller styreleder. ID-porten-klienten har allerede
+   `altinn:instances.read` og `altinn:instances.write`. Sett
+   `AARSREGNSKAP_APP_URL` og, for prøven, en verdi i
+   `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` på API-et og arbeideren i
+   test. Det antatte over blir verifisert eller rettet der.
+3. **Produksjon** følger samme port som de andre skjemaene (#186):
    - Altinns
      [bruksvilkår for sluttbrukersystemleverandører](https://samarbeid.digdir.no/altinn/bruksvilkar-sluttbrukersystemleverandorer-i-altinn/3002)
    - [Maskinportens bruksvilkår](https://samarbeid.digdir.no/maskinporten/bruksvilkar-private-virksomheter/73)
@@ -489,18 +632,18 @@ Altinn.
 
 ### Det som må avgjøres før det bygges videre
 
-- **Notene.** Små foretak skal ha noter om blant annet
+- **Notene (#84).** Små foretak skal ha noter om blant annet
   regnskapsprinsipper, antall årsverk, lønn og ytelser,
   aksjekapital og aksjonærer, egne aksjer, lån til ledende personer og
   gjeld med pant (rskl. kap. 7). regnmed lager bare tallet for antall
-  årsverk, og kunden skriver det selv. Mye av resten kan utledes:
+  årsverk. Resten skriver kunden selv og legger ved som PDF i innsendingen.
+  Mye kan utledes:
   - aksjonærene fra aksjeeierboken ([aksjonaer.md](aksjonaer.md))
   - lønn og ytelser fra lønn ([lonn.md](lonn.md))
   - anleggsmidlene fra anleggsregisteret ([anlegg.md](anlegg.md))
 
-  Om regnmed skal lage notene, og om de skal fylles ut i skjemaet eller
-  lages som PDF-vedlegg, er ikke avgjort. Til da skriver kunden notene og
-  legger dem ved i Altinn.
+  Om regnmed skal lage notene, og om de skal stå i skjemaet eller i en
+  PDF, er ikke avgjort.
 - **Utbytte i disponeringen.** Årsavslutningen fører hele resultatet til
   annen egenkapital. Et foreslått utbytte, ført som avsatt utbytte per
   31.12. (2050 mot 2800), vises riktig i balansen som kortsiktig gjeld.
@@ -516,18 +659,15 @@ Altinn.
   avgjort.
 - **Konsern og andre varianter.** Morselskap, konsernregnskap, IFRS,
   oppstilling etter funksjon, begrenset regnskapsplikt, ideelle
-  organisasjoner og utenlandske foretak (NUF) er ikke støttet.
+  organisasjoner, utenlandske foretak (NUF) og andre organisasjonsformer
+  enn AS er ikke støttet.
 
 ### Ikke bygget
 
-- **Innsendingen.** `regnmed-gov::annual_accounts` har bare målet:
-  - appen og datatypene
-  - adressen fra `AARSREGNSKAP_APP_URL`, som er TT02 hvis den ikke er satt
-
-  Kallene bygges når punkt 1–3 over er på plass. Det blir mva-meldingens
-  flyt med en annen app og en signeringsoppgave i stedet for
-  bekreftelsen.
-- **Hovedskjemaet i API-et og portalen.** Det venter på avklaringen av
-  `noteMaskinellBehandling`.
 - **Validering mot den offisielle XSD-en.** Den venter på XSD-pakken.
-- **Vedlegg:** noter, revisjonsberetning og årsberetning.
+- **Årsberetning og bærekraftsvedlegg.** Bare små foretak sendes, og de
+  har ingen av delene.
+- **Revisjonsrapportens kontroll** av innsendte årsregnskap (hash per fil
+  mot den lagrede), slik mva-meldingene har. Filene og hashene ligger klare.
+- **Korrigert årsregnskap** fra regnmed. Et signert år nektes en ny
+  innsending.

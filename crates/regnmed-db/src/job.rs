@@ -42,6 +42,8 @@ pub enum Kind {
     VatFilingSubmit,
     /// The daily fetch of trekkpålegg from Skatteetaten (docs/trekkpalegg.md §2).
     GarnishmentFetch,
+    /// Files one approved årsregnskap through Altinn (docs/aarsregnskap.md).
+    AnnualAccountsSubmit,
 }
 
 impl Kind {
@@ -55,6 +57,7 @@ impl Kind {
             Kind::PeppolSenderSetup => "peppol_sender_setup",
             Kind::VatFilingSubmit => "vat_filing_submit",
             Kind::GarnishmentFetch => "garnishment_fetch",
+            Kind::AnnualAccountsSubmit => "annual_accounts_submit",
         }
     }
     pub fn parse(s: &str) -> Option<Kind> {
@@ -67,6 +70,7 @@ impl Kind {
             "peppol_sender_setup" => Some(Kind::PeppolSenderSetup),
             "vat_filing_submit" => Some(Kind::VatFilingSubmit),
             "garnishment_fetch" => Some(Kind::GarnishmentFetch),
+            "annual_accounts_submit" => Some(Kind::AnnualAccountsSubmit),
             _ => None,
         }
     }
@@ -422,6 +426,8 @@ pub struct Runtime {
     pub vat_filing: Option<std::sync::Arc<crate::vat_filing::Rail>>,
     /// Skatteetaten's trekkpålegg API; None without Maskinporten.
     pub garnishment: Option<std::sync::Arc<crate::garnishment::Rail>>,
+    /// Brønnøysundregistrenes årsregnskap app; None until it is configured.
+    pub annual_accounts: Option<std::sync::Arc<crate::annual_accounts_filing::Rail>>,
 }
 
 async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Value> {
@@ -471,6 +477,9 @@ async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Valu
             crate::peppol_worker::run_sender_setup(pool, job, runtime).await
         }
         Some(Kind::VatFilingSubmit) => crate::vat_filing::run_submit(pool, job, runtime).await,
+        Some(Kind::AnnualAccountsSubmit) => {
+            crate::annual_accounts_filing::run_submit(pool, job, runtime).await
+        }
         Some(Kind::GarnishmentFetch) => {
             let rail = runtime
                 .garnishment

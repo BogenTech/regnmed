@@ -64,6 +64,7 @@ pub enum Right {
     ReportRead,
     VatSchemeAdmin,
     VatReturnSubmit,
+    AnnualAccountsSubmit,
 
     // Faktura and sales
     InvoiceRead,
@@ -169,7 +170,7 @@ pub enum Right {
     MigrationAdmin,
 }
 
-static ALL_RIGHTS: [Right; 74] = [
+static ALL_RIGHTS: [Right; 75] = [
     Right::VoucherRead,
     Right::AttachmentWrite,
     Right::VoucherUpload,
@@ -178,6 +179,7 @@ static ALL_RIGHTS: [Right; 74] = [
     Right::ReportRead,
     Right::VatSchemeAdmin,
     Right::VatReturnSubmit,
+    Right::AnnualAccountsSubmit,
     Right::InvoiceRead,
     Right::InvoiceWrite,
     Right::InvoiceSend,
@@ -260,6 +262,7 @@ impl Right {
             ReportRead => "RAPPORT_LES",
             VatSchemeAdmin => "MVA_ORDNING_ADMIN",
             VatReturnSubmit => "MVA_SEND",
+            AnnualAccountsSubmit => "ARSREGNSKAP_SEND",
             InvoiceRead => "FAKTURA_LES",
             InvoiceWrite => "FAKTURA_SKRIV",
             InvoiceSend => "FAKTURA_SEND",
@@ -380,13 +383,14 @@ impl Right {
 
             // Everything that carries the accounts forward — blocked.
             VoucherUpload | VoucherPost | PeriodLock | VatSchemeAdmin | VatReturnSubmit
-            | InvoiceWrite | InvoiceSend | InvoiceTemplateWrite | QuoteWrite | ReminderWrite
-            | SubledgerWrite | ContactWrite | BankReconcile | OcrImport | PaymentCreate
-            | PaymentApprove | PaymentSettle | CurrencyWrite | ProductWrite | InventoryWrite
-            | AssetWrite | TimesheetWriteOwn | TimesheetWriteAll | TimesheetBill
-            | TimesheetRateWrite | TimesheetLock | ExpenseWriteOwn | ExpenseApprove
-            | ExpensePay | PayrollWrite | PayrollRun | BudgetWrite | DimensionWrite
-            | ShareRegisterWrite | ApprovalPerform | ApprovalAdmin | MigrationAdmin => true,
+            | AnnualAccountsSubmit | InvoiceWrite | InvoiceSend | InvoiceTemplateWrite
+            | QuoteWrite | ReminderWrite | SubledgerWrite | ContactWrite | BankReconcile
+            | OcrImport | PaymentCreate | PaymentApprove | PaymentSettle | CurrencyWrite
+            | ProductWrite | InventoryWrite | AssetWrite | TimesheetWriteOwn
+            | TimesheetWriteAll | TimesheetBill | TimesheetRateWrite | TimesheetLock
+            | ExpenseWriteOwn | ExpenseApprove | ExpensePay | PayrollWrite | PayrollRun
+            | BudgetWrite | DimensionWrite | ShareRegisterWrite | ApprovalPerform
+            | ApprovalAdmin | MigrationAdmin => true,
         }
     }
 
@@ -416,6 +420,7 @@ impl Right {
                 | Right::CompanyAdmin
                 // A filing must name a person, so no machine may hold this.
                 | Right::VatReturnSubmit
+                | Right::AnnualAccountsSubmit
         )
     }
 
@@ -433,6 +438,7 @@ impl Right {
             ReportRead => "Rapporter",
             VatSchemeAdmin => "Rapporter",
             VatReturnSubmit => "Rapporter",
+            AnnualAccountsSubmit => "Rapporter",
             InvoiceRead => "Faktura",
             InvoiceWrite => "Faktura",
             InvoiceSend => "Faktura",
@@ -519,6 +525,7 @@ impl Right {
             ReportRead => "Se regnskapsrapportene",
             VatSchemeAdmin => "Endre mva-terminordning",
             VatReturnSubmit => "Godkjenne og sende inn mva-melding",
+            AnnualAccountsSubmit => "Godkjenne og sende inn årsregnskapet",
             InvoiceRead => "Se fakturaer",
             InvoiceWrite => "Utstede faktura og kreditnota",
             InvoiceSend => "Sende faktura på e-post",
@@ -742,6 +749,7 @@ const BOOKKEEPING_BUNDLE: &[Right] = &[
     Right::PayrollWrite,
     Right::PayrollRun,
     Right::VatReturnSubmit,
+    Right::AnnualAccountsSubmit,
     Right::BudgetWrite,
     Right::DimensionWrite,
     Right::ShareRegisterWrite,
@@ -1049,6 +1057,21 @@ fn manglende(right: Right) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_machine_can_file_the_annual_accounts() {
+        let machine = Access {
+            roles: vec![Role::Admin],
+            egendefinerte: vec![Right::AnnualAccountsSubmit],
+            machine: true,
+        };
+        assert!(!machine.has(Right::AnnualAccountsSubmit));
+        assert!(!machine.right_slugs().contains(&"ARSREGNSKAP_SEND"));
+        assert!(Role::Bookkeeping.has(Right::AnnualAccountsSubmit));
+        assert!(Role::Admin.has(Right::AnnualAccountsSubmit));
+        assert!(!Role::Auditor.has(Right::AnnualAccountsSubmit));
+        assert!(!Role::Read.has(Right::AnnualAccountsSubmit));
+    }
 
     #[test]
     fn no_machine_can_file_an_mva_melding() {

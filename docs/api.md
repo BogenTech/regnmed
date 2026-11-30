@@ -129,6 +129,13 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/anchors/verify` | GET |
 | `/companies/{company_id}/altinn/system-user` | GET POST |
 | `/companies/{company_id}/altinn/system-user/check` | POST |
+| `/companies/{company_id}/annual-accounts-filings` | GET POST |
+| `/companies/{company_id}/annual-accounts-filings/{filing_id}` | GET |
+| `/companies/{company_id}/annual-accounts-filings/{filing_id}/abandon` | POST |
+| `/companies/{company_id}/annual-accounts-filings/{filing_id}/approve` | POST |
+| `/companies/{company_id}/annual-accounts-filings/{filing_id}/authorize` | POST |
+| `/companies/{company_id}/annual-accounts-filings/{filing_id}/close-unresolved` | POST |
+| `/companies/{company_id}/annual-accounts-filings/{filing_id}/files/{name}` | GET |
 | `/firms/{firm_id}/altinn/client-system-user` | GET POST |
 | `/firms/{firm_id}/altinn/client-system-user/check` | POST |
 | `/companies/{company_id}/assets` | GET POST |

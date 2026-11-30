@@ -11,25 +11,15 @@
 //! the documents.
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
+
+#[cfg(test)]
+use crate::altinn_app::http_with;
+use crate::altinn_app::{filing_http, read, unresolved};
+#[cfg(test)]
 use std::time::Duration;
-
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// A call that hangs would hold the worker's slot and the filing's lock.
-fn filing_http() -> reqwest::Client {
-    http_with(CONNECT_TIMEOUT, TOTAL_TIMEOUT)
-}
-
-fn http_with(connect: Duration, total: Duration) -> reqwest::Client {
-    reqwest::Client::builder()
-        .connect_timeout(connect)
-        .timeout(total)
-        .build()
-        .expect("a TLS backend")
-}
+// The app-level types moved to `altinn_app`; named here too so callers of
+// the mva-melding need not know which module holds them.
+pub use crate::altinn_app::{AppClient, DataElement, FilingError, Instance, token_expiry};
 
 pub struct VatReturnClient {
     /// Full URL of the validation endpoint.
@@ -110,66 +100,7 @@ impl VatReturnClient {
     }
 }
 
-/// Why a failed call failed, because the two answers permit different things.
-#[derive(Debug)]
-pub enum FilingError {
-    /// Altinn answered and refused: nothing moved.
-    Refused { status: u16, body: String },
-    /// No clear answer: the call may or may not have taken effect.
-    Unresolved(String),
-}
-
-impl std::fmt::Display for FilingError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Refused { status, body } => write!(f, "Altinn refused ({status}): {body}"),
-            Self::Unresolved(e) => write!(f, "no clear answer from Altinn: {e}"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Instance {
-    pub id: String,
-    #[serde(default)]
-    pub data: Vec<DataElement>,
-    pub process: Option<InstanceProcess>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DataElement {
-    pub id: String,
-    pub data_type: String,
-    #[serde(default)]
-    pub content_type: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstanceProcess {
-    pub current_task: Option<InstanceTask>,
-    #[serde(default)]
-    pub ended: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstanceTask {
-    pub element_id: String,
-    #[serde(default)]
-    pub name: Option<String>,
-}
-
 impl Instance {
-    pub fn task(&self) -> Option<&str> {
-        self.process
-            .as_ref()?
-            .current_task
-            .as_ref()
-            .map(|t| t.element_id.as_str())
-    }
     /// Filed, by the only two states Skatteetaten documents for it: waiting
     /// in `Tilbakemelding`, or a process that has ended.
     pub fn is_submitted(&self) -> bool {
@@ -181,49 +112,6 @@ impl Instance {
             None => process.ended.is_some(),
         }
     }
-    pub fn element(&self, data_type: &str) -> Option<&DataElement> {
-        self.data.iter().find(|d| d.data_type == data_type)
-    }
-}
-
-/// Only the name: the profile also carries the national ID, which the parser
-/// drops. A parse error is not echoed, since it can quote the body.
-fn profile_name(body: &str) -> Result<String, FilingError> {
-    #[derive(Deserialize)]
-    struct Profile {
-        party: Party,
-    }
-    #[derive(Deserialize)]
-    struct Party {
-        name: String,
-        person: Option<Person>,
-    }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Person {
-        first_name: Option<String>,
-        middle_name: Option<String>,
-        last_name: Option<String>,
-    }
-    let unreadable = || FilingError::Unresolved("unreadable Altinn user profile".into());
-    let profile: Profile = serde_json::from_str(body).map_err(|_| unreadable())?;
-    // `party.name` is surname first; Skatteetaten's receipt is given name first.
-    let given_name_first = profile.party.person.as_ref().and_then(|person| {
-        let [first, middle, last] = [&person.first_name, &person.middle_name, &person.last_name]
-            .map(|part| part.as_deref().unwrap_or("").trim());
-        (!first.is_empty() && !last.is_empty()).then(|| {
-            [first, middle, last]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-    });
-    let name = given_name_first.unwrap_or_else(|| profile.party.name.trim().to_string());
-    if name.is_empty() {
-        return Err(unreadable());
-    }
-    Ok(name)
 }
 
 pub const ENVELOPE_DATA_TYPE: &str =
@@ -233,11 +121,16 @@ pub const MELDING_DATA_TYPE: &str = "mvamelding";
 /// Altinn's mva-melding app, reached with the person's exchanged token.
 pub struct VatFilingClient {
     pub validation: VatReturnClient,
-    /// `https://platform.tt02.altinn.no` in test.
-    pub platform_url: String,
-    /// `.../skd/mva-melding-innsending-test/instances` in test.
-    pub instances_url: String,
-    http: reqwest::Client,
+    pub app: AppClient,
+}
+
+/// The generic app calls (`create_instance`, `process_next`, ...) are the
+/// shared [`AppClient`]'s; what is the mva-melding's own is below.
+impl std::ops::Deref for VatFilingClient {
+    type Target = AppClient;
+    fn deref(&self) -> &AppClient {
+        &self.app
+    }
 }
 
 impl VatFilingClient {
@@ -248,83 +141,8 @@ impl VatFilingClient {
     ) -> Result<Self> {
         Ok(Self {
             validation,
-            platform_url: platform_url.into().trim_end_matches('/').to_string(),
-            instances_url: instances_url.into().trim_end_matches('/').to_string(),
-            http: filing_http(),
+            app: AppClient::new(platform_url, instances_url),
         })
-    }
-
-    pub fn instance_url(&self, instance_id: &str) -> String {
-        format!("{}/{instance_id}", self.instances_url)
-    }
-
-    pub async fn altinn_token(&self, idporten_token: &str) -> Result<String, FilingError> {
-        let response = self
-            .http
-            .get(format!(
-                "{}/authentication/api/v1/exchange/id-porten",
-                self.platform_url
-            ))
-            .bearer_auth(idporten_token)
-            .send()
-            .await
-            .map_err(unresolved)?;
-        // The token comes back as a bare JWT, sometimes JSON-quoted.
-        Ok(read(response).await?.trim().trim_matches('"').to_string())
-    }
-
-    /// The name Altinn holds for the person the token belongs to. ID-porten
-    /// gives a name only for some eIDs, so this is the source for all of them.
-    pub async fn signer_name(&self, token: &str) -> Result<String, FilingError> {
-        let app = self
-            .instances_url
-            .strip_suffix("/instances")
-            .unwrap_or(&self.instances_url);
-        let response = self
-            .http
-            .get(format!("{app}/api/v1/profile/user"))
-            .bearer_auth(token)
-            .header("accept", "application/json")
-            .send()
-            .await
-            .map_err(unresolved)?;
-        let status = response.status();
-        // Status only: this endpoint's body is about a person.
-        if !status.is_success() {
-            return Err(FilingError::Unresolved(format!(
-                "Altinn user profile answered {status}"
-            )));
-        }
-        profile_name(&response.text().await.map_err(unresolved)?)
-    }
-
-    pub async fn create_instance(
-        &self,
-        token: &str,
-        orgnumber: &str,
-    ) -> Result<Instance, FilingError> {
-        let response = self
-            .http
-            .post(&self.instances_url)
-            .bearer_auth(token)
-            .json(&serde_json::json!({
-                "instanceOwner": { "organisationNumber": orgnumber }
-            }))
-            .send()
-            .await
-            .map_err(unresolved)?;
-        parse_instance(read(response).await?)
-    }
-
-    pub async fn instance(&self, token: &str, url: &str) -> Result<Instance, FilingError> {
-        let response = self
-            .http
-            .get(url)
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(unresolved)?;
-        parse_instance(read(response).await?)
     }
 
     pub async fn put_envelope(
@@ -334,16 +152,15 @@ impl VatFilingClient {
         element_id: &str,
         xml: &str,
     ) -> Result<(), FilingError> {
-        let response = self
-            .http
-            .put(format!("{instance_url}/data/{element_id}"))
-            .bearer_auth(token)
-            .header("content-type", "application/xml")
-            .body(xml.to_string())
-            .send()
+        self.app
+            .put_data(
+                token,
+                instance_url,
+                element_id,
+                "application/xml",
+                xml.as_bytes().to_vec(),
+            )
             .await
-            .map_err(unresolved)?;
-        read(response).await.map(drop)
     }
 
     pub async fn upload_melding(
@@ -352,44 +169,16 @@ impl VatFilingClient {
         instance_url: &str,
         xml: &str,
     ) -> Result<(), FilingError> {
-        let response = self
-            .http
-            .post(format!("{instance_url}/data?dataType={MELDING_DATA_TYPE}"))
-            .bearer_auth(token)
-            .header("content-type", "text/xml")
-            .header(
-                "content-disposition",
-                "attachment; filename=mva-melding.xml",
+        self.app
+            .post_data(
+                token,
+                instance_url,
+                MELDING_DATA_TYPE,
+                "text/xml",
+                "mva-melding.xml",
+                xml.as_bytes().to_vec(),
             )
-            .body(xml.to_string())
-            .send()
             .await
-            .map_err(unresolved)?;
-        read(response).await.map(drop)
-    }
-
-    pub async fn process_next(&self, token: &str, instance_url: &str) -> Result<(), FilingError> {
-        let response = self
-            .http
-            .put(format!("{instance_url}/process/next"))
-            .bearer_auth(token)
-            .header("content-type", "application/json")
-            .send()
-            .await
-            .map_err(unresolved)?;
-        read(response).await.map(drop)
-    }
-
-    /// Removes a draft that will never be confirmed.
-    pub async fn delete_instance(&self, token: &str, url: &str) -> Result<(), FilingError> {
-        let response = self
-            .http
-            .delete(url)
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(unresolved)?;
-        read(response).await.map(drop)
     }
 
     pub async fn feedback_ready(
@@ -398,6 +187,7 @@ impl VatFilingClient {
         instance_url: &str,
     ) -> Result<bool, FilingError> {
         let response = self
+            .app
             .http
             .get(format!("{instance_url}/feedback/status"))
             .bearer_auth(token)
@@ -409,86 +199,6 @@ impl VatFilingClient {
             .map_err(|e| FilingError::Unresolved(format!("unreadable feedback status: {e}")))?;
         Ok(body["isFeedbackProvided"] == true)
     }
-
-    /// The bytes of one data element and their content type.
-    pub async fn document(
-        &self,
-        token: &str,
-        instance_url: &str,
-        element: &DataElement,
-    ) -> Result<(Vec<u8>, String), FilingError> {
-        let response = self
-            .http
-            .get(format!("{instance_url}/data/{}", element.id))
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(unresolved)?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(refused(
-                status.as_u16(),
-                response.text().await.unwrap_or_default(),
-            ));
-        }
-        let content_type = element
-            .content_type
-            .clone()
-            .unwrap_or_else(|| "application/octet-stream".into());
-        let bytes = response.bytes().await.map_err(unresolved)?;
-        Ok((bytes.to_vec(), content_type))
-    }
-}
-
-fn unresolved(e: reqwest::Error) -> FilingError {
-    // Without the URL: an error text must never carry more than it needs.
-    FilingError::Unresolved(e.without_url().to_string())
-}
-
-fn refused(status: u16, body: String) -> FilingError {
-    let body = body.chars().take(2000).collect();
-    // A 408 is a timeout, so it says nothing about whether the call took effect.
-    if status >= 500 || status == 408 {
-        FilingError::Unresolved(format!("{status}: {body}"))
-    } else {
-        FilingError::Refused { status, body }
-    }
-}
-
-async fn read(response: reqwest::Response) -> Result<String, FilingError> {
-    let status = response.status();
-    let body = response.text().await.map_err(unresolved)?;
-    if status.is_success() {
-        Ok(body)
-    } else {
-        Err(refused(status.as_u16(), body))
-    }
-}
-
-fn parse_instance(body: String) -> Result<Instance, FilingError> {
-    serde_json::from_str(&body)
-        .map_err(|e| FilingError::Unresolved(format!("unreadable instance: {e}")))
-}
-
-/// When a JWT expires, read without verifying it: we hold it as issued
-/// and only need to know when to stop trying it.
-pub fn token_expiry(token: &str) -> Option<DateTime<Utc>> {
-    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
-    validation.insecure_disable_signature_validation();
-    validation.validate_exp = false;
-    validation.validate_aud = false;
-    validation.required_spec_claims.clear();
-    #[derive(Deserialize)]
-    struct Claims {
-        exp: i64,
-    }
-    let data = jsonwebtoken::decode::<Claims>(
-        token,
-        &jsonwebtoken::DecodingKey::from_secret(&[]),
-        &validation,
-    )
-    .ok()?;
-    DateTime::from_timestamp(data.claims.exp, 0)
 }
 
 fn tag<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
@@ -564,50 +274,6 @@ pub fn extract_findings(xml: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_profile_yields_the_name_and_never_the_national_id() {
-        let name = profile_name(
-            r#"{"userId": 1, "party": {"name": " VERD DIODE ", "ssn": "01010112345"}}"#,
-        )
-        .unwrap();
-        assert_eq!(name, "VERD DIODE");
-        for body in [
-            r#"{"party": {"name": " "}}"#,
-            r#"{"party": {"ssn": "01010112345"}}"#,
-        ] {
-            let error = profile_name(body).unwrap_err().to_string();
-            assert!(!error.contains("01010112345"), "{error}");
-        }
-    }
-
-    #[test]
-    fn a_profile_name_is_given_name_first() {
-        let name = |person: &str| {
-            profile_name(&format!(
-                r#"{{"party": {{"name": "METODE HEL", "ssn": "01010112345", "person": {person}}}}}"#
-            ))
-            .unwrap()
-        };
-        // The shape TT02 answered on 2026-11-23.
-        assert_eq!(
-            name(r#"{"firstName": "HEL", "middleName": "", "lastName": "METODE"}"#),
-            "HEL METODE"
-        );
-        assert_eq!(
-            name(r#"{"firstName": " HEL ", "middleName": "VED", "lastName": "METODE"}"#),
-            "HEL VED METODE"
-        );
-        // Without both names, Altinn's own display name is all there is.
-        for person in [
-            "null",
-            "{}",
-            r#"{"firstName": "HEL", "lastName": " "}"#,
-            r#"{"firstName": null, "lastName": "METODE"}"#,
-        ] {
-            assert_eq!(name(person), "METODE HEL");
-        }
-    }
 
     #[test]
     fn extracts_deviation_descriptions() {
@@ -758,21 +424,5 @@ mod tests {
         assert_eq!(info["beloep"], "250");
         assert_eq!(info["konto"], "12345678903");
         assert!(payment_info("<x/>").is_none());
-    }
-
-    #[test]
-    fn a_server_error_is_never_read_as_a_refusal() {
-        assert!(matches!(
-            refused(502, "x".into()),
-            FilingError::Unresolved(_)
-        ));
-        assert!(matches!(
-            refused(408, "x".into()),
-            FilingError::Unresolved(_)
-        ));
-        assert!(matches!(
-            refused(403, "x".into()),
-            FilingError::Refused { status: 403, .. }
-        ));
     }
 }
