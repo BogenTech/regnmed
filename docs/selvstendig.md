@@ -270,7 +270,8 @@ lesere. Eksport sperres ikke av et sperret abonnement.
 ## Ikke bevist ennå
 
 **Ingenting er sendt til Skatteetaten.** Test-scopet ble bestilt
-2026-11-27 (SSV-6691) og er ikke tildelt. Klienten er testet mot et
+2026-11-27 (SSV-6691) og oppgitt som tildelt (DM-14) 2026-11-30, men
+Maskinporten svarer fortsatt «ikke tildelt»; meldt på saken. Klienten er testet mot et
 axum-mock som svarer med dokumentasjonens egen `Leveransebekreftelse`
 ([leveransebekreftelse-eksempel.json](selvstendig/leveransebekreftelse-eksempel.json)).
 Feilsvaret ([feil-eksempel.json](selvstendig/feil-eksempel.json)) er laget

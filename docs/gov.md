@@ -93,28 +93,14 @@ Gjenstår:
    ruten virker med pakkene systemet alt har, mens egen-virksomhet-ruten
    trenger en ressurs-id i systemets `rights` som dokumentasjonen ikke
    oppgir — spør om den når scopet tildeles.
-3. **Innrapportering, bestilt 2026-11-27, sak SSV-6691** (test): `skatteetaten:innleveringkontroll` (#183),
+3. **Innrapportering, sak SSV-6691** (test) — bestilt 2026-11-27,
+   **besvart 2026-11-30, betalinger-scopet venter:** `skatteetaten:innleveringkontroll` (#183),
    `skatteetaten:formueinntekt/skattemelding` (#11),
    `skatteetaten:skattdialogdokument` og
    `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende`
    (RF-1321), pluss en kontrollsak på en syntetisk Tenor-organisasjon.
    `skattdialogdokument` har ingen egen tjeneste i skjemaet og ble bedt
    om i beskrivelsen — sjekk at tildelingen faktisk tar den med.
-   **Svar 2026-11-30:** tildelt i test er nøyaktig de tre avkryssede
-   tjenestene — DM-51 (kontrollopplysninger), DM-30 (skattemelding) og
-   DM-14 (betalinger til næringsdrivende). Det som bare sto i
-   fritekstfeltet (`skattdialogdokument`, kontrollsaken, spørsmålene)
-   ble ikke behandlet. DM-30 ga også
-   `skatteetaten:formueinntekt/skattemelding/eiendom`. Status samme dag,
-   sjekket i Samarbeidsportalen og med `scripts/maskinporten-scope-test.py`:
-   `innleveringkontroll` lagt på Maskinporten-klienten og **tildelt**;
-   `formueinntekt/skattemelding` og `…/eiendom` lagt på ID-porten-klienten
-   (kan bare bevises med en ekte innlogging); betalinger-scopet lagt på
-   Maskinporten-klienten, men **avvist som ikke tildelt** («Tilgang
-   mangler» i portalen) — meldt som kommentar på SSV-6691 2026-11-30.
-   **Regelen: sjekk Samarbeidsportalen før ny bestilling** — klient →
-   Scopes → Legg til, filtrert på «Tildelt meg». En tilgangspakke kan dekke
-   mer enn navnet sier (DM-30 → `eiendom`), og «Delegerte» beviser ingenting.
    Tjenesteområdene i skjemaet er Kontrollopplysninger, Skattemeldingen
    og Tredjepartsopplysninger. Kontrollopplysninger og RF-1321 burde
    vært med i SSV-5760: juli-kartleggingen leste bare `docs/api/` i Skatteetatens
@@ -128,6 +114,21 @@ Gjenstår:
    skjema har sin egen tjenesteliste, og én sak kan ta mange
    tjenesteområder. Kartlegg alle 114 sidene (begge mappene) før neste
    bestilling.
+   **Svar 2026-11-30:** saken behandlet nøyaktig de tre avkryssede
+   tjenestene — DM-51 (kontrollopplysninger), DM-30 (skattemelding) og
+   DM-14 (betalinger til næringsdrivende). Det som bare sto i
+   fritekstfeltet (`skattdialogdokument`, kontrollsaken, spørsmålene)
+   ble ikke behandlet. DM-30 ga også
+   `skatteetaten:formueinntekt/skattemelding/eiendom`. Status samme dag,
+   sjekket i Samarbeidsportalen og med `scripts/maskinporten-scope-test.py`:
+   `innleveringkontroll` lagt på Maskinporten-klienten og **tildelt**;
+   `formueinntekt/skattemelding` og `…/eiendom` lagt på ID-porten-klienten
+   (kan bare bevises med en ekte innlogging); betalinger-scopet oppgitt som
+   tildelt og lagt på Maskinporten-klienten, men **avvist som ikke tildelt** («Tilgang
+   mangler» i portalen) — meldt som kommentar på SSV-6691 2026-11-30.
+   **Regelen: sjekk Samarbeidsportalen før ny bestilling** — klient →
+   Scopes → Legg til, filtrert på «Tildelt meg». En tilgangspakke kan dekke
+   mer enn navnet sier (DM-30 → `eiendom`), og «Delegerte» beviser ingenting.
 4. ~~Altinn 3-tilgangen for mva-melding-INNSENDING~~ **BESVART
    2026-08-11**: `altinn:instances.read`/`write` bestilles i Digdirs
    registreringsskjema for sluttbrukersystem, ikke hos Skatteetaten.
@@ -215,11 +216,11 @@ dyreste måten å gjøre dette på: hver tildeling har ukers ledetid.
 | `skatteetaten:kravogbetalinger` | kundens egne krav og innbetalinger i likviditetsoversikten (#36) | bedt om som kommentar på SSV-6690 2026-11-27; tjenesten er i pilot |
 | `skatteetaten:innleveringkontroll` | SAF-T levert ved kontroll (#183) | eksporten finnes; krav og flyt i docs/saft/README.md. **Tildelt i test 2026-11-30** (DM-51, SSV-6691), på Maskinporten-klienten, token utstedt; levering ikke bygget |
 | `skatteetaten:formueinntekt/skattemelding` | skattemelding m/ næringsspesifikasjon (#11) | næringsspesifikasjon og valideringsklient bygget, innsending ikke (docs/skattemelding.md); krever ID-porten, samme godkjenningsflyt som mva-meldingen. Tildelt i test 2026-11-30 (DM-30, SSV-6691, sammen med `…/skattemelding/eiendom`); begge lagt på ID-porten-test-klienten samme dag, ikke prøvd med innlogging ennå |
-| `skatteetaten:skattdialogdokument` | dokumentene i Skatteetatens dialoger (skattekort, skatteoppgjør, forskuddsskatt) | skattemelding-scopet dekker det bare i en overgangsperiode. Bedt om i beskrivelsen av SSV-6691 (ingen egen tjeneste i skjemaet), **ikke tildelt**; ikke etterspurt på nytt siden skattemelding-scopet dekker det i overgangen |
+| `skatteetaten:skattdialogdokument` | dokumentene i Skatteetatens dialoger (skattekort, skatteoppgjør, forskuddsskatt) | skattemelding-scopet dekker det bare i en overgangsperiode. Bedt om i beskrivelsen av SSV-6691 (ingen egen tjeneste i skjemaet), **ikke tildelt**. Ikke etterspurt på nytt: i overgangen dekker skattemelding-scopet det, men bare på Maskinporten-klienten, og der ligger det ikke ennå (bare på ID-porten-klienten). Scopet er alt tildelt organisasjonen, så det legges til i Samarbeidsportalen uten ny bestilling når dialogdokumentene trengs |
 | `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende (tidligere RF-1321), frist 15. februar | rendring, skjemavalidering, nedlasting og innsending bygget (docs/selvstendig.md, #363); ikke bevist mot Skatteetaten. Oppgitt som tildelt i test (DM-14, SSV-6691), men Maskinporten svarer «ikke tildelt» 2026-11-30 — meldt på saken; Altinn-ressursen ligger i systemets `rights`, men ikke ennå i kundenes systembrukerforespørsel |
 
-De fire nederste radene er bestilt før koden finnes, og det er et
-bevisst unntak fra overskriften: én sak per kategori og ukers ledetid
+De fire nederste radene ble bestilt før koden fantes (svaret står i
+punkt 3 under «Gjenstår»), og det var et bevisst unntak fra overskriften: én sak per kategori og ukers ledetid
 gjør det dyrere å bestille hver for seg (punkt 3 under «Gjenstår»).
 Tre av dem er innrapportering — vi sender, vi henter ingenting.
 `skattdialogdokument` henter bare dokumenter i dialogene til kunden

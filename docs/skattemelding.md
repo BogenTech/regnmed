@@ -33,22 +33,23 @@ send»). Mva-flyten ble kjørt mot TT02 uten avvik 2026-11-22 og 2026-11-23.
 | **Skattemelding + næringsspesifikasjon** | **ID-porten + Altinn 3-app `skd/formueinntekt-skattemelding-v2`** |
 | Aksjonærregisteroppgaven, a-melding, skattekort | Maskinporten + Altinn systembruker |
 
-## Det som stopper innsendingen: scopet mangler på klienten
+## Scopet på klienten
 
 Godkjenningen må be ID-porten om `skatteetaten:formueinntekt/skattemelding`
-i tillegg til `altinn:instances.read` og `.write`. Scopet ble bestilt i
-test i SSV-6691 (docs/gov.md), og Altinn-ressursen
+i tillegg til `altinn:instances.read` og `.write`. Scopet ble tildelt i
+test 2026-11-30 (SSV-6691, DM-30, sammen med `…/skattemelding/eiendom`;
+docs/gov.md) og lagt på ID-porten-test-klienten samme dag, og Altinn-ressursen
 `app_skd_formueinntekt-skattemelding-v2` ligger i systemets `rights`.
 
-**Sjekket 2026-11-29:** test-klienten i ID-porten har ikke scopet. En
+**Sjekket 2026-11-29, før tildelingen:** test-klienten i ID-porten hadde
+ikke scopet. En
 autorisasjonsforespørsel uten innlogging mot `login.test.idporten.no` med
 `scope=openid skatteetaten:formueinntekt/skattemelding` svarer
 `error=invalid_scope`, «not registered on client», mens
 `skatteetaten:mvameldingvalidering` på samme klient gir vanlig
-innloggingsside. Enten er tildelingen i SSV-6691 ikke gjort, eller scopet
-er tildelt organisasjonen men ikke lagt til klienten i Samarbeidsportalen.
-Den samme forespørselen sier fra når det er i orden; ingenting sendes og
-ingen logger inn.
+innloggingsside. Den samme forespørselen sier fra om scopet nå er
+registrert; ingenting sendes og ingen logger inn. Det er ikke kjørt på
+nytt etter tildelingen, og en innlogging med scopet er ikke prøvd.
 
 ## Versjon per inntektsår
 
@@ -153,8 +154,8 @@ midlertidige forskjeller, formue), og det er ikke bygget.
 
 ## Neste steg
 
-1. Få scopet på test-klienten (SSV-6691 eller Samarbeidsportalen), og kjør
-   sjekken over på nytt.
+1. Kjør sjekken over på nytt (scopet ligger på test-klienten siden
+   2026-11-30), og logg inn med scopet én gang.
 2. Innsending etter mva-mønsteret: godkjenningen ber om scopet, arbeideren
    henter gjeldende, validerer, oppretter instans i
    `skd/formueinntekt-skattemelding-v2` med `inntektsaar`, laster opp
