@@ -99,6 +99,8 @@ pub async fn list(
             "note": d.note,
             "attestering": d.attestering,
             "attestert_av": d.approved_by,
+            "kilde": d.source,
+            "peppol_advarsel": d.peppol_warning,
         })).collect::<Vec<_>>(),
     })))
 }

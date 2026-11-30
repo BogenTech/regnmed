@@ -507,7 +507,7 @@ async fn webhook_events_are_routed_idempotently_in_any_order() {
     let delivered = status_event(&document, "delivered", None);
     for _ in 0..2 {
         assert_eq!(
-            handle_provider_event(pool, team, &delivered, 1).await,
+            handle_provider_event(pool, None, team, &delivered, 1).await,
             EventAction::Ack
         );
     }
@@ -520,7 +520,7 @@ async fn webhook_events_are_routed_idempotently_in_any_order() {
     })
     .to_string();
     assert_eq!(
-        handle_provider_event(pool, team, sent.as_bytes(), 1).await,
+        handle_provider_event(pool, None, team, sent.as_bytes(), 1).await,
         EventAction::Ack
     );
     assert_eq!(
@@ -539,7 +539,7 @@ async fn an_ambiguous_transport_failure_is_not_a_safe_resend() {
     let (_, _, id, document) = sent_dispatch(pool).await;
     let event = status_event(&document, "failed", Some("transport"));
     assert_eq!(
-        handle_provider_event(pool, None, &event, 1).await,
+        handle_provider_event(pool, None, None, &event, 1).await,
         EventAction::Ack
     );
     assert_eq!(
@@ -562,16 +562,16 @@ async fn unusable_or_foreign_events_cannot_loop_or_change_anything() {
     let pool = &state.pool;
     let (_, _, id, document) = sent_dispatch(pool).await;
     assert_eq!(
-        handle_provider_event(pool, None, b"not json", 1).await,
+        handle_provider_event(pool, None, None, b"not json", 1).await,
         EventAction::Drop
     );
     assert_eq!(
-        handle_provider_event(pool, None, br#"{"eventType":"document.new_kind"}"#, 1).await,
+        handle_provider_event(pool, None, None, br#"{"eventType":"document.new_kind"}"#, 1).await,
         EventAction::Ack
     );
     let event = status_event(&document, "delivered", None);
     assert_eq!(
-        handle_provider_event(pool, Some("team_other"), &event, 1).await,
+        handle_provider_event(pool, None, Some("team_other"), &event, 1).await,
         EventAction::Ack
     );
     assert_eq!(
@@ -581,11 +581,11 @@ async fn unusable_or_foreign_events_cannot_loop_or_change_anything() {
 
     let unknown = status_event("doc_not_linked_yet", "delivered", None);
     assert_eq!(
-        handle_provider_event(pool, None, &unknown, 1).await,
+        handle_provider_event(pool, None, None, &unknown, 1).await,
         EventAction::Retry
     );
     assert_eq!(
-        handle_provider_event(pool, None, &unknown, 5).await,
+        handle_provider_event(pool, None, None, &unknown, 5).await,
         EventAction::Ack
     );
 }
@@ -610,7 +610,7 @@ async fn company_verification_reaches_the_sender() {
         })
         .to_string();
         assert_eq!(
-            handle_provider_event(pool, None, event.as_bytes(), 1).await,
+            handle_provider_event(pool, None, None, event.as_bytes(), 1).await,
             EventAction::Ack
         );
         assert_eq!(
@@ -764,7 +764,7 @@ async fn webhook(
 }
 
 /// HMAC-SHA256, written out so the test does not trust the code it checks.
-fn hmac_hex(key: &[u8], message: &[u8]) -> String {
+pub(crate) fn hmac_hex(key: &[u8], message: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let mut block = [0u8; 64];
     block[..key.len()].copy_from_slice(key);

@@ -25,6 +25,18 @@ voucher — or rejects it with a note that goes back to the client.
   `ny` is then linked (`existing: true`), not refused and not doubled
   ([meldinger.md](meldinger.md) §4).
 
+## Where documents come from
+
+An upload (portal, mobile queue, MCP), a message attachment, e-post-inn
+([epost-inn.md](epost-inn.md)) or **Peppol**: a company that receives
+EHF gets each invoice stored by a worker as its original XML,
+`uploaded_by` = "Peppol <sender's Peppol id>"
+([efaktura.md](efaktura.md) §3.8). The listing carries `kilde`
+(`peppol`, `epost`, `opplasting`) and, for a Peppol document that is not
+a readable EHF for this company, `peppol_advarsel`. A Peppol document is
+deduplicated on the provider's id AND on content, under the same lock as
+an upload, and nothing about it is ever posted automatically.
+
 ## Bokføring is atomic
 
 `POST /companies/{id}/inbox/{doc}/bokfor` takes a voucher draft and, in

@@ -34,6 +34,11 @@ pub struct InboxRow {
     /// The governing attestation decision (newest row), if any.
     pub attestering: Option<String>,
     pub approved_by: Option<String>,
+    /// `peppol`, `epost` or `opplasting`.
+    pub source: String,
+    /// Set when a document received over Peppol is not a readable EHF for
+    /// this company (docs/efaktura.md §3.8).
+    pub peppol_warning: Option<String>,
 }
 
 /// Stores an uploaded document. `expected_sha256` is what the client
@@ -134,7 +139,11 @@ pub async fn list_inbox(
     let rows = sqlx::query(
         "select d.id, d.filename, d.content_type, d.byte_size, d.sha256, d.uploaded_by,
                 d.created_at, d.status, d.voucher_id, d.expense_id, d.decided_by, d.note,
-                att.decision as attestering, att.decided_by as attestert_av
+                att.decision as attestering, att.decided_by as attestert_av,
+                case when pr.inbox_document_id is not null then 'peppol'
+                     when d.inbox_mail_id is not null then 'epost'
+                     else 'opplasting' end as source,
+                pr.warning as peppol_warning
          from inbox_document d
          left join lateral (
              select a.decision, a.decided_by from attestation a
@@ -142,6 +151,11 @@ pub async fn list_inbox(
                and a.target_kind = 'inbox_document' and a.target_id = d.id
              order by a.created_at desc, a.id desc limit 1
          ) att on true
+         left join lateral (
+             select p.inbox_document_id, p.warning from peppol_received p
+             where p.inbox_document_id = d.id
+             order by p.received_at limit 1
+         ) pr on true
          where d.company_id = $1
            and ($2::text is null
                 or d.status = $2
@@ -171,6 +185,8 @@ pub async fn list_inbox(
             note: r.get("note"),
             attestering: r.get("attestering"),
             approved_by: r.get("attestert_av"),
+            source: r.get("source"),
+            peppol_warning: r.get("peppol_warning"),
         })
         .collect())
 }

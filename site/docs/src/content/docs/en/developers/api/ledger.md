@@ -44,6 +44,8 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | PUT | `/companies/{company_id}/dimensions/{kind}/{code}` | `DIMENSJON_SKRIV` |
 | POST | `/companies/{company_id}/kassaoppgjor` | `BILAG_BOKFOR` |
 | POST | `/companies/{company_id}/kassaoppgjor/rapport` | `BILAG_BOKFOR` |
+| GET | `/companies/{company_id}/peppol/receiver` | `SELSKAP_ADMIN` |
+| POST | `/companies/{company_id}/peppol/receiver` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/peppol/sender` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/peppol/sender` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/period-lock` | `BILAG_LES` |

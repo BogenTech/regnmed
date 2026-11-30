@@ -105,6 +105,10 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
                 if let Err(e) = peppol_worker::reconcile(&pool, &provider).await {
                     eprintln!("peppol reconciliation failed: {e:#}");
                 }
+                // Received documents whose webhook never arrived.
+                if let Err(e) = regnmed_db::peppol_receive::receive_inbox(&pool, &provider).await {
+                    eprintln!("peppol inbox poll failed: {e:#}");
+                }
             }
         })
     });
@@ -123,9 +127,9 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
         })
     });
     let events = js.clone().map(|js| {
-        let pool = pool.clone();
+        let (pool, provider) = (pool.clone(), runtime.peppol.clone());
         tokio::spawn(async move {
-            if let Err(e) = listen_peppol_events(&pool, &js).await {
+            if let Err(e) = listen_peppol_events(&pool, provider.as_deref(), &js).await {
                 eprintln!("the Peppol event listener stopped: {e:#}");
             }
         })
@@ -255,7 +259,11 @@ async fn listen(
 
 /// Webhook events (docs/efaktura.md §3.7). Each is committed before its
 /// ack, so a crash means redelivery and the event key absorbs it.
-async fn listen_peppol_events(pool: &PgPool, js: &jetstream::Context) -> Result<()> {
+async fn listen_peppol_events(
+    pool: &PgPool,
+    provider: Option<&regnmed_gov::recommand::Recommand>,
+    js: &jetstream::Context,
+) -> Result<()> {
     peppol_events::ensure_stream(js).await?;
     let team = std::env::var("RECOMMAND_TEAM_ID").ok();
     let consumer = js
@@ -282,6 +290,7 @@ async fn listen_peppol_events(pool: &PgPool, js: &jetstream::Context) -> Result<
         let delivered = message.info().map(|i| i.delivered).unwrap_or(1);
         let action = peppol_worker::handle_provider_event(
             pool,
+            provider,
             team.as_deref(),
             &message.payload,
             delivered,

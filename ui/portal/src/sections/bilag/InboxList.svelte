@@ -166,8 +166,15 @@
                   {d.filename}
                 </a>
                 <span class="block text-sm opacity-70">
-                  {d.uploaded_by}<span class="sm:hidden">, {formatDate(d.uploaded_at)}</span>
+                  {#if d.kilde === "peppol"}
+                    <span class="badge badge-sm badge-outline mr-1">Peppol</span>{d.uploaded_by.replace(/^Peppol /, "")}
+                  {:else}
+                    {d.uploaded_by}
+                  {/if}<span class="sm:hidden">, {formatDate(d.uploaded_at)}</span>
                 </span>
+                {#if d.peppol_advarsel}
+                  <span class="block text-sm text-warning">{d.peppol_advarsel}</span>
+                {/if}
               </td>
               <td class="hidden sm:table-cell whitespace-nowrap">{formatDate(d.uploaded_at)}</td>
               {#if policyActive}<td><AttesteringMerke document={d} policyAktiv={policyActive} /></td>{/if}

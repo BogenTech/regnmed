@@ -684,9 +684,10 @@ pub enum EventAction {
 const MISSING_LINK_DELIVERIES: i64 = 5;
 
 /// One signed webhook event, as a worker pulls it from the queue. Commits
-/// before answering `Ack`, and uses no provider call.
+/// before answering `Ack`. Only `document.received` calls the provider.
 pub async fn handle_provider_event(
     pool: &PgPool,
+    provider: Option<&Recommand>,
     team_id: Option<&str>,
     body: &[u8],
     delivered: i64,
@@ -732,7 +733,21 @@ pub async fn handle_provider_event(
             }
             None => Ok(EventAction::Drop),
         },
-        // Receiving is phase 3; other event types are not ours to act on.
+        "document.received" => match (event["documentId"].as_str(), provider) {
+            (None, _) => Ok(EventAction::Drop),
+            (Some(document), Some(provider)) => {
+                crate::peppol_receive::receive(pool, provider, document)
+                    .await
+                    .map(|_| EventAction::Ack)
+            }
+            // Still unread at the provider, so the inbox poll of a worker
+            // that has the provider picks it up.
+            (Some(document), None) => {
+                eprintln!("peppol event: {document} received, but no provider is configured");
+                Ok(EventAction::Ack)
+            }
+        },
+        // Other event types are not ours to act on.
         _ => Ok(EventAction::Ack),
     };
     outcome.unwrap_or_else(|e| {

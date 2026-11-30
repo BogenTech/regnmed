@@ -44,6 +44,8 @@ pub enum Kind {
     GarnishmentFetch,
     /// Files one approved årsregnskap through Altinn (docs/aarsregnskap.md).
     AnnualAccountsSubmit,
+    /// Applies the company's newest receive decision at the access point.
+    PeppolReceiverSetup,
 }
 
 impl Kind {
@@ -58,6 +60,7 @@ impl Kind {
             Kind::VatFilingSubmit => "vat_filing_submit",
             Kind::GarnishmentFetch => "garnishment_fetch",
             Kind::AnnualAccountsSubmit => "annual_accounts_submit",
+            Kind::PeppolReceiverSetup => "peppol_receiver_setup",
         }
     }
     pub fn parse(s: &str) -> Option<Kind> {
@@ -71,6 +74,7 @@ impl Kind {
             "vat_filing_submit" => Some(Kind::VatFilingSubmit),
             "garnishment_fetch" => Some(Kind::GarnishmentFetch),
             "annual_accounts_submit" => Some(Kind::AnnualAccountsSubmit),
+            "peppol_receiver_setup" => Some(Kind::PeppolReceiverSetup),
             _ => None,
         }
     }
@@ -475,6 +479,9 @@ async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Valu
         Some(Kind::InvoiceDispatch) => crate::peppol_worker::run_dispatch(pool, job, runtime).await,
         Some(Kind::PeppolSenderSetup) => {
             crate::peppol_worker::run_sender_setup(pool, job, runtime).await
+        }
+        Some(Kind::PeppolReceiverSetup) => {
+            crate::peppol_receive::run_receiver_setup(pool, job, runtime).await
         }
         Some(Kind::VatFilingSubmit) => crate::vat_filing::run_submit(pool, job, runtime).await,
         Some(Kind::AnnualAccountsSubmit) => {

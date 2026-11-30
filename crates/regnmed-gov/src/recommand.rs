@@ -64,6 +64,11 @@ pub struct ProviderDocument {
     pub id: String,
     pub xml: Option<String>,
     pub delivery: DeliveryReport,
+    /// `incoming` or `outgoing`.
+    pub direction: Option<String>,
+    pub provider_company_id: Option<String>,
+    /// The Peppol address of whoever sent it, as `0192:<orgnr>`.
+    pub sender_id: Option<String>,
 }
 
 impl Recommand {
@@ -343,7 +348,65 @@ impl Recommand {
                 .to_string(),
             xml: document["xml"].as_str().map(str::to_string),
             delivery: delivery_report(document),
+            direction: document["direction"].as_str().map(str::to_string),
+            provider_company_id: document["companyId"].as_str().map(str::to_string),
+            sender_id: document["senderId"].as_str().map(str::to_string),
         })
+    }
+
+    /// Publishes the company as a receiver of invoices and credit notes in
+    /// the SMP (ELMA), or takes it out again. Returns what the provider says
+    /// it is now. For Norway the provider publishes only a verified company.
+    pub async fn set_receiver(&self, provider_company_id: &str, receive: bool) -> Result<bool> {
+        let response = self
+            .http
+            .put(self.url(&format!("/companies/{provider_company_id}")))
+            .basic_auth(&self.key, Some(&self.secret))
+            .json(&json!({ "isSmpRecipient": receive }))
+            .send()
+            .await
+            .context("recommand update company")?;
+        let body = Self::read(response, "update company").await?;
+        body["company"]["isSmpRecipient"]
+            .as_bool()
+            .context("recommand: company without isSmpRecipient")
+    }
+
+    /// Every incoming document not yet marked as read, across the team.
+    /// Not paginated by the provider: marking documents read keeps it short.
+    pub async fn inbox(&self) -> Result<Vec<String>> {
+        let response = self
+            .http
+            .get(self.url("/inbox"))
+            .basic_auth(&self.key, Some(&self.secret))
+            .send()
+            .await
+            .context("recommand inbox")?;
+        let body = Self::read(response, "inbox").await?;
+        body["documents"]
+            .as_array()
+            .context("recommand: inbox without documents")?
+            .iter()
+            .map(|d| {
+                d["id"]
+                    .as_str()
+                    .map(str::to_string)
+                    .context("recommand: inbox document without id")
+            })
+            .collect()
+    }
+
+    /// Takes a document out of the provider's inbox. Safe to repeat.
+    pub async fn mark_as_read(&self, id: &str) -> Result<()> {
+        let response = self
+            .http
+            .post(self.url(&format!("/documents/{id}/mark-as-read")))
+            .basic_auth(&self.key, Some(&self.secret))
+            .json(&json!({ "read": true }))
+            .send()
+            .await
+            .context("recommand mark as read")?;
+        Self::read(response, "mark as read").await.map(|_| ())
     }
 }
 

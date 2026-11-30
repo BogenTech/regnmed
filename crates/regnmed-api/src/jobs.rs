@@ -32,7 +32,7 @@ fn right_for(kind: Kind) -> Right {
         // The result names the recipient and whether the invoice went out.
         Kind::PeppolLookup | Kind::InvoiceDispatch => Right::InvoiceSend,
         // The result can hold the company's one-time verification link.
-        Kind::PeppolSenderSetup => Right::CompanyAdmin,
+        Kind::PeppolSenderSetup | Kind::PeppolReceiverSetup => Right::CompanyAdmin,
         Kind::VatFilingSubmit => Right::VatReturnSubmit,
         Kind::AnnualAccountsSubmit => Right::AnnualAccountsSubmit,
         // Counts and Skatteetaten's error text: payroll territory (§3 point 4).
