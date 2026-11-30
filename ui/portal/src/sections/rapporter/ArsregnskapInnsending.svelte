@@ -52,6 +52,7 @@
     skjema_pdf: "Skjemaet som PDF",
     kvittering: "Kvittering",
   };
+  const ext = (type) => (type === "application/pdf" ? ".pdf" : type === "application/json" ? ".json" : ".xml");
   const WORKING = ["godkjent", "oppretter_instans", "instans_opprettet"];
   const NEW_FROM_START = ["avvik", "avbrutt"];
 
@@ -290,7 +291,8 @@
             <button
               class="btn btn-sm"
               title={"SHA-256 " + f.sha256}
-              onclick={() => download(base + "/" + filing.id + "/files/" + f.navn, "arsregnskap-" + year + "-" + f.navn)}
+              onclick={() =>
+                download(base + "/" + filing.id + "/files/" + f.navn, "arsregnskap-" + year + "-" + f.navn + ext(f.content_type))}
             >
               {FILES[f.navn] ?? f.navn}
             </button>

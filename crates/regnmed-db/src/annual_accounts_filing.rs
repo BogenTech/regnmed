@@ -172,6 +172,15 @@ pub fn instance_url(events: &[Event]) -> Option<&str> {
         .and_then(|e| e.detail["url"].as_str())
 }
 
+/// The draft in Altinn of the filing this one replaced, if any.
+fn predecessor_draft(events: &[Event]) -> Option<String> {
+    events
+        .iter()
+        .find(|e| e.kind == "opprettet")
+        .and_then(|e| e.detail["utkast"].as_str())
+        .map(str::to_string)
+}
+
 /// An instance create that was sent and never accounted for.
 fn create_unaccounted(events: &[Event]) -> bool {
     events
@@ -494,6 +503,7 @@ pub async fn prepare(
             )));
         }
     }
+    let mut replaces = json!({});
     if let Some(latest) = earlier.first() {
         lock_writes(&mut tx, latest.id).await?;
         let past = events(&mut *tx, latest.id).await?;
@@ -510,10 +520,15 @@ pub async fn prepare(
                     tx.commit().await?;
                     return Ok(Prepared::Ready(latest.clone()));
                 }
-                if instance_url(&past).is_some() {
+                // Never filed: a sign was never sent, or it would stand as
+                // uavklart. The new filing's worker deletes the old draft
+                // with its own token before it creates anything, so old
+                // notes are never signed in place of new ones.
+                let draft = instance_url(&past).map(str::to_string);
+                if draft.is_some() && past.iter().any(|e| e.kind == "signerer") {
                     return Ok(Prepared::Refused(
-                        "En innsending for året er påbegynt i Altinn. Fortsett den først, så \
-                         avsluttes den hvis tallene er endret."
+                        "Den forrige innsendingen ble sendt til signering i Altinn. Sjekk \
+                         Altinn før du starter en ny."
                             .into(),
                     ));
                 }
@@ -521,9 +536,12 @@ pub async fn prepare(
                     &mut *tx,
                     latest.id,
                     "avbrutt",
-                    json!({ "grunn": "erstattet av en ny innsending" }),
+                    json!({ "grunn": "erstattet av en ny innsending", "utkast": draft }),
                 )
                 .await?;
+                if let Some(url) = draft {
+                    replaces = json!({ "erstatter": latest.id, "utkast": url });
+                }
                 sqlx::query("delete from annual_accounts_filing_grant where filing_id = $1")
                     .bind(latest.id)
                     .execute(&mut *tx)
@@ -549,7 +567,7 @@ pub async fn prepare(
     for f in files {
         store_file(&mut *tx, id, f.name, f.content_type, &f.content).await?;
     }
-    record(&mut *tx, id, "opprettet", json!({})).await?;
+    record(&mut *tx, id, "opprettet", replaces).await?;
     tx.commit().await?;
     Ok(Prepared::Ready(
         get(pool, company_id, id)
@@ -782,6 +800,8 @@ struct Run<'a> {
     past: Vec<Event>,
     last: Option<Uuid>,
     has_instance: bool,
+    /// The Altinn token and the instance, once the run has read or made it.
+    draft: Option<(String, String)>,
     lock: PoolConnection<Postgres>,
 }
 
@@ -816,6 +836,7 @@ impl<'a> Run<'a> {
             filing,
             last: past.last().map(|e| e.id),
             has_instance: instance_url(&past).is_some(),
+            draft: None,
             past,
             lock,
         }))
@@ -909,6 +930,8 @@ const SIGN_UNKNOWN: &str = "Signeringen fikk ikke sikkert svar, så utkastet er 
     og ingenting ble sendt inn. Godkjenn årsregnskapet på nytt.";
 const SIGNED_NOT_ENDED: &str = "Altinn godtok signeringen, men innsendingen står ikke som \
     avsluttet. Sjekk årsregnskapet i Altinn før du gjør noe annet.";
+const REFUSED_DRAFT: &str = "Altinn avviste et steg i innsendingen, så utkastet er slettet og \
+    ingenting ble sendt inn. Rett det som er feil og start en ny innsending.";
 const LEDGER_CHANGED: &str = "Regnskapet er endret, så årsregnskapet ble ikke sendt inn. \
     Godkjenn det på nytt.";
 
@@ -916,6 +939,23 @@ const LEDGER_CHANGED: &str = "Regnskapet er endret, så årsregnskapet ble ikke 
 /// leave the filing uncertain; a refusal or a failed read cannot.
 async fn stop(run: &mut Run<'_>, error: FilingError, changes_state: bool) -> Result<String> {
     eprintln!("annual accounts filing {}: {error}", run.filing.id);
+    // A definite refusal of a step in a draft: sending the same bytes again
+    // would be refused again, so the draft goes and a corrected filing can
+    // start. A missing right is kept apart: someone with it can go on.
+    if let FilingError::Refused { status, body } = &error
+        && !matches!(status, 401 | 403)
+        && let Some((altinn, url)) = run.draft.clone()
+    {
+        let said: String = body.chars().take(500).collect();
+        return abort_unsent(
+            run,
+            &altinn,
+            &url,
+            "avbrutt",
+            json!({ "melding": REFUSED_DRAFT, "avvik": [format!("Altinn svarte {status}: {said}")] }),
+        )
+        .await;
+    }
     let (kind, detail) = match error {
         FilingError::Unresolved(_) if changes_state => (
             "uavklart",
@@ -1163,6 +1203,15 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
                     .close("avbrutt", json!({ "melding": LEDGER_CHANGED }))
                     .await;
             }
+            // The draft of the filing this one replaced goes first, so its
+            // old files can never be signed. Gone already is fine.
+            if let Some(old) = predecessor_draft(&run.past) {
+                run.ensure_live().await?;
+                match rail.client.delete_instance(&altinn, &old).await {
+                    Ok(()) | Err(FilingError::Refused { status: 404, .. }) => {}
+                    Err(e) => return stop(run, e, false).await,
+                }
+            }
             let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
                 .bind(filing.company_id)
                 .fetch_one(pool)
@@ -1182,6 +1231,7 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
         }
     };
 
+    run.draft = Some((altinn.clone(), url.clone()));
     if instance.has_ended() {
         return finish(run, &altinn, &url).await;
     }

@@ -523,6 +523,16 @@ lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
 
 - Appens validering finner feil: utkastet slettes, og feilene vises.
   Ingenting er sendt.
+- Altinn avviser et steg etter at instansen finnes (utfylling, vedlegg,
+  bekreftelse eller signering): de samme bytene ville blitt avvist igjen,
+  så utkastet slettes, innsendingen avbrytes med Altinns svar, og en rettet
+  innsending kan startes. Mangler personen retten i Altinn (401/403), står
+  utkastet igjen, slik at en som har retten kan logge inn og fortsette.
+- Personen endrer noe (noter, revisjonsberetning, fastsettelse, årsverk)
+  mens en innsending står åpen: den gamle avbrytes, og den nye sletter den
+  gamles utkast i Altinn før den gjør noe annet. Gamle noter blir aldri
+  signert i stedet for nye. Er den gamle sendt til signering, nektes det
+  til en person har sjekket Altinn.
 - Altinn svarer ikke sikkert på signeringen: innsendingen blir
   **uavklart**. Neste innlogging leser instansen. Er den avsluttet, er den
   signert. Står den fortsatt på signering, sendes signeringen **ikke** på
@@ -589,6 +599,12 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
   - signaturdokumentet, som navngir den som signerte, lagres ikke. Bare
     hashen beholdes, og ingen lagret fil inneholder fødselsnummeret
   - appens egen validering stopper før signeringen, og utkastet slettes
+  - et steg Altinn avviser etter at instansen finnes, sletter utkastet, og
+    en ny innsending for året kan sendes
+  - nye filer erstatter en åpen innsending, og den nye sletter den gamles
+    utkast før noe annet, så de nye notene er de som signeres
+  - en uavklart innsending som en person fant levert i Altinn, stenger året
+  - hver av de tre vaktene over er sett feile
   - innloggingen ber bare om Altinn-scopene
   - vakten: `les` får `403`, en fremmed `404`, og bare den som startet
     innloggingen kan fullføre den. Sett feile med feil rettighet i vakten

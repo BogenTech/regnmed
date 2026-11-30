@@ -52,6 +52,9 @@ struct Mock {
     sign_fails: Option<u16>,
     /// Sign answers 200, but the process is not read as ended.
     sign_lags: bool,
+    /// The next PUT of a form, and the next confirm, answer this once.
+    put_fails: Option<u16>,
+    confirm_fails: Option<u16>,
 }
 
 type Shared = Arc<Mutex<Mock>>;
@@ -199,7 +202,11 @@ async fn mock_server(idp: &TestIdp) -> Shared {
                  body: Bytes| async move {
                     bearer(&m, &headers);
                     assert_eq!(headers["content-type"], "application/xml");
-                    m.lock().unwrap().puts.insert(id, body.to_vec());
+                    let mut m = m.lock().unwrap();
+                    if let Some(status) = m.put_fails.take() {
+                        return StatusCode::from_u16(status).unwrap();
+                    }
+                    m.puts.insert(id, body.to_vec());
                     StatusCode::OK
                 },
             )
@@ -228,6 +235,9 @@ async fn mock_server(idp: &TestIdp) -> Shared {
                     m.actions.push(action.clone());
                     match (m.task, action.as_str()) {
                         ("Utfylling", "confirm") => {
+                            if let Some(status) = m.confirm_fails.take() {
+                                return StatusCode::from_u16(status).unwrap();
+                            }
                             m.task = "Signering";
                             m.data.push(json!({
                                 "id": "pdf", "dataType": "ref-data-as-pdf",
@@ -444,6 +454,10 @@ async fn call_raw(
 }
 
 fn request() -> Value {
+    request_with(b"%PDF-1.4 notene")
+}
+
+fn request_with(notes: &[u8]) -> Value {
     json!({
         "year": 2025,
         "fastsatt_dato": "2026-05-10",
@@ -452,7 +466,7 @@ fn request() -> Value {
         "revisjon_valgt_bort": true,
         "autorisert_regnskapsforer": false,
         "aarsverk": "1,5",
-        "noter_pdf": STANDARD.encode(b"%PDF-1.4 notene"),
+        "noter_pdf": STANDARD.encode(notes),
     })
 }
 
@@ -766,6 +780,122 @@ async fn an_accepted_sign_is_never_undone() {
     let m = s.mock.lock().unwrap();
     assert_eq!(m.actions, ["confirm", "sign"], "signed once");
     assert_eq!(m.deletes, 0, "a form Altinn accepted is not a draft");
+}
+
+async fn create(s: &Setup, body: Value) -> (String, String) {
+    let (status, body) = call(&s.state, &s.token, "POST", &base(s), body).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let login = sign_in(s, body["authorize_url"].as_str().unwrap());
+    (body["filing"]["id"].as_str().unwrap().to_string(), login)
+}
+
+async fn read(s: &Setup, id: &str) -> Value {
+    call(
+        &s.state,
+        &s.token,
+        "GET",
+        &format!("{}/{id}", base(s)),
+        Value::Null,
+    )
+    .await
+    .1
+}
+
+/// Altinn refuses a step after the instance exists. Sending the same bytes
+/// again would be refused again, so the draft goes, the filing closes, and
+/// a new filing for the year can start and be signed.
+#[tokio::test]
+async fn a_refused_step_leaves_a_way_to_file_again() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().put_fails = Some(400);
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "avbrutt", "{filing}");
+    assert!(
+        filing["avvik"][0]
+            .as_str()
+            .unwrap()
+            .contains("Altinn svarte 400"),
+        "{filing}"
+    );
+    assert_eq!(
+        s.mock.lock().unwrap().deletes,
+        1,
+        "the refused draft is removed"
+    );
+
+    let (again, login) = create(&s, request()).await;
+    assert_ne!(again, id);
+    let (status, body) = approve(&s, &s.token, &again, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(settled(&s, &again).await["status"], "signert");
+    assert_eq!(s.mock.lock().unwrap().creates, 2);
+}
+
+/// A person who found the form delivered in Altinn closes the year: no new
+/// filing for it from regnmed.
+#[tokio::test]
+async fn a_person_found_it_delivered_and_the_year_stays_filed() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().sign_fails = Some(502);
+    let (id, login) = start(&s).await;
+    approve(&s, &s.token, &id, &login).await;
+    assert_eq!(settled(&s, &id).await["status"], "uavklart");
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &format!("{}/{id}/close-unresolved", base(&s)),
+        json!({ "funn": "levert", "notat": "Står som innsendt i Altinn.", "sjekket_altinn": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "lukket_etter_kontroll");
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &base(&s),
+        request_with(b"%PDF-ny"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("er sendt inn"), "{body}");
+}
+
+/// New files replace an open filing. With a draft in Altinn, the new
+/// filing deletes it before anything else, so the old notes are never
+/// signed in place of the new ones.
+#[tokio::test]
+async fn new_files_replace_an_open_filing_and_its_draft() {
+    let Some(s) = setup().await else { return };
+    // Without a draft: the old filing simply closes.
+    let (first, _) = start(&s).await;
+    let (second, login) = create(&s, request_with(b"%PDF-1.4 rettede noter")).await;
+    assert_ne!(first, second);
+    assert_eq!(read(&s, &first).await["status"], "avbrutt");
+
+    // With a draft: a missing right stops it after the instance exists.
+    s.mock.lock().unwrap().confirm_fails = Some(403);
+    approve(&s, &s.token, &second, &login).await;
+    let stuck = settled(&s, &second).await;
+    assert_eq!(stuck["status"], "feilet", "{stuck}");
+    assert_eq!(stuck["kan_vaere_sendt"], true);
+
+    let notes = b"%PDF-1.4 notene, tredje gang";
+    let (third, login) = create(&s, request_with(notes)).await;
+    assert_eq!(read(&s, &second).await["status"], "avbrutt");
+    let (status, body) = approve(&s, &s.token, &third, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(settled(&s, &third).await["status"], "signert");
+    let m = s.mock.lock().unwrap();
+    assert_eq!(m.deletes, 1, "the old draft went first");
+    assert_eq!(m.creates, 2);
+    let attachment = m.data.iter().find(|d| d["dataType"] == "Vedlegg").unwrap();
+    let id = attachment["id"].as_str().unwrap();
+    assert_eq!(m.puts[id], notes, "the new notes, not the old ones");
 }
 
 /// The app's own rules are asked before anything moves to signing.
