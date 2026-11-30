@@ -286,11 +286,11 @@ tildelt, må dette bevises mot testmiljøet:
   eget felt).
 
 **Systembrukeren må bære ressursen.** Ressursen står i systemets `rights`
-(`scripts/altinn-system.py`), men ikke i forespørselen kundene godkjenner
-(`regnmed-gov::altinn_system_user::RESOURCES`). Kunder som allerede har
-godkjent regnmed, må godkjenne en ny forespørsel før innsending virker.
-Dette legges til når scopet er tildelt og systemet er oppdatert i Altinn,
-på samme måte som for trekkpålegg.
+(`scripts/altinn-system.py`) og, siden 2026-11-30, i forespørselen kundene
+godkjenner (`regnmed-gov::altinn_system_user::RESOURCES`). Kunder som
+godkjente regnmed før det, mangler den og må godkjenne en
+endringsforespørsel før innsending virker (docs/gov.md); portalen sender
+ikke slike ennå.
 
 **Versjon 1.1.0** av OpenAPI-en (upublisert, endret 2026-11-25) legger til
 `POST /v2/{inntektsaar}` med `innsenderKontaktinformasjon` (navn og e-post

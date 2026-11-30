@@ -68,14 +68,15 @@
 {:else if state_?.tilgjengelig}
   <Card title="Altinn-tilgang">
     {#if state_.godkjent}
-      <p>regnmed er godkjent i Altinn og kan levere a-melding og aksjonærregisteroppgave og hente skattekort.</p>
+      <p>regnmed er godkjent i Altinn og kan levere oppgaver og hente opplysninger for selskapet.</p>
       <button class="btn mt-3" onclick={checkStatus} disabled={working} aria-busy={working}>
         Sjekk status
       </button>
     {:else}
       <p class="mb-3">
-        For å levere a-melding og aksjonærregisteroppgave og hente skattekort må noen med fullmakt
-        i selskapet godkjenne regnmed i Altinn.
+        For å levere a-melding, aksjonærregisteroppgaven, skattemeldingen, betalinger til
+        selvstendig næringsdrivende og SAF-T ved kontroll, og hente skattekort og trekkpålegg, må
+        noen med fullmakt i selskapet godkjenne regnmed i Altinn.
       </p>
       {#if state_.status === "Revoked"}
         <p class="mb-3 text-sm font-medium" role="status">

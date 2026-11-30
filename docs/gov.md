@@ -219,7 +219,7 @@ dyreste måten å gjøre dette på: hver tildeling har ukers ledetid.
 | `skatteetaten:innleveringkontroll` | SAF-T levert ved kontroll (#183) | eksporten finnes; krav og flyt i docs/saft/README.md. **Tildelt i test 2026-11-30** (DM-51, SSV-6691), på Maskinporten-klienten, token utstedt; levering ikke bygget |
 | `skatteetaten:formueinntekt/skattemelding` | skattemelding m/ næringsspesifikasjon (#11) | næringsspesifikasjon og valideringsklient bygget, innsending ikke (docs/skattemelding.md); krever ID-porten, samme godkjenningsflyt som mva-meldingen. Tildelt i test 2026-11-30 (DM-30, SSV-6691, sammen med `…/skattemelding/eiendom`); begge lagt på ID-porten-test-klienten samme dag, ikke prøvd med innlogging ennå. `…/skattemelding` også lagt på Maskinporten-test-klienten 2026-11-30, token utstedt (dekker `skattdialogdokument` i overgangen, raden under) |
 | `skatteetaten:skattdialogdokument` | dokumentene i Skatteetatens dialoger (skattekort, skatteoppgjør, forskuddsskatt) | skattemelding-scopet dekker det bare i en overgangsperiode. Bedt om i beskrivelsen av SSV-6691 (ingen egen tjeneste i skjemaet), **ikke tildelt**. Ikke etterspurt på nytt: i overgangen dekker skattemelding-scopet det, men bare på Maskinporten-klienten. Det ble lagt dit 2026-11-30 og et token ble utstedt; at det faktisk gir dokumentene, er ikke prøvd (ingen kode henter dem ennå) |
-| `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende (tidligere RF-1321), frist 15. februar | rendring, skjemavalidering, nedlasting og innsending bygget (docs/selvstendig.md, #363); ikke bevist mot Skatteetaten. Oppgitt som tildelt i test (DM-14, SSV-6691), men Maskinporten svarer «ikke tildelt» 2026-11-30 — meldt på saken; Altinn-ressursen ligger i systemets `rights`, men ikke ennå i kundenes systembrukerforespørsel |
+| `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende (tidligere RF-1321), frist 15. februar | rendring, skjemavalidering, nedlasting og innsending bygget (docs/selvstendig.md, #363); ikke bevist mot Skatteetaten. Oppgitt som tildelt i test (DM-14, SSV-6691), men Maskinporten svarer «ikke tildelt» 2026-11-30 — meldt på saken; Altinn-ressursen ligger i systemets `rights`, og i forespørselen portalen sender kundene (2026-11-30); kunder som godkjente før det, mangler den |
 
 De fire nederste radene ble bestilt før koden fantes (svaret står i
 punkt 3 under «Gjenstår»), og det var et bevisst unntak fra overskriften: én sak per kategori og ukers ledetid
@@ -776,8 +776,13 @@ Tre ting å vite til neste gang:
 En kunde kobler regnmed til Altinn under **Administrasjon →
 Firmaopplysninger → Altinn-tilgang** (`SELSKAP_ADMIN`, og kundevilkårene må
 være godtatt). `POST /companies/{id}/altinn/system-user` sender
-forespørselen med de tre ressursene over, og portalen lenker til Altinns
-`confirmUrl`, der noen med fullmakt i selskapet godkjenner. Et nytt kall
+forespørselen med alle ressursene i systemets `rights`
+(`regnmed-gov::altinn_system_user::RESOURCES`, holdt lik
+`scripts/altinn-system.py` av en test), og portalen lenker til Altinns
+`confirmUrl`, der noen med fullmakt i selskapet godkjenner. Listen ble
+utvidet fra tre til sju ressurser 2026-11-30; en kunde som godkjente før
+det, beholder de tre til en endringsforespørsel er godkjent, og den
+sendes foreløpig bare med `scripts/altinn-system.py change <orgnr>`. Et nytt kall
 sjekker en åpen forespørsel i stedet for å lage en ny. En avvist forespørsel
 slettes hos Altinn før en ny sendes, fordi Altinn ellers svarer med den gamle
 og `externalRef` må forbli standardverdien for at Maskinporten skal finne

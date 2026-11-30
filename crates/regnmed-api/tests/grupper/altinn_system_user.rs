@@ -218,7 +218,16 @@ async fn a_company_requests_approval_once_and_sees_it_complete() {
     {
         let m = altinn.lock().unwrap();
         assert_eq!(m.requests[0].body["redirectUrl"], "https://portal.example/");
-        assert_eq!(m.requests[0].body["rights"].as_array().unwrap().len(), 3);
+        let requested: Vec<&str> = m.requests[0].body["rights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["resource"][0]["value"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            requested,
+            regnmed_gov::altinn_system_user::RESOURCES.to_vec()
+        );
     }
 
     // Checking again does not open a second request.
