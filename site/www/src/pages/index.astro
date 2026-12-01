@@ -7,6 +7,21 @@ import { loadPricing, priceLabel, fromPrice, fmtN, fmtKr } from "../data/pricing
 const { plans } = await loadPricing();
 const from = fromPrice(plans);
 const anyUpcoming = plans.some((p) => !p.in_force);
+const product = {
+  "@type": "SoftwareApplication",
+  "@id": "https://www.regnmed.no/#app",
+  name: "regnmed",
+  url: "https://www.regnmed.no/",
+  applicationCategory: "BusinessApplication",
+  applicationSubCategory: "Regnskapssystem",
+  operatingSystem: "Web",
+  inLanguage: "nb",
+  description: "Regnskapssystem for det norske markedet med en hovedbok som ikke kan endres i det stille.",
+  license: "https://www.gnu.org/licenses/agpl-3.0.html",
+  isAccessibleForFree: false,
+  publisher: { "@id": "https://www.bogentech.no/#org" },
+  ...(from != null && { offers: { "@type": "Offer", price: (from / 100).toFixed(2), priceCurrency: "NOK", url: "https://www.regnmed.no/priser/" } }),
+};
 const areas = [
   ["Hovedbok og bilag", "Fortløpende bilagsnummer uten hull, korrigering med reverserende bilag, periodelåsing og vedlegg med oppbevaringsplikt.", "bokføringsloven §§ 4, 13"],
   ["Faktura og purring", "Kreditnota, repeterende faktura, tilbud og ordre, KID, PDF og EHF. Purregebyr og forsinkelsesrente beregnes etter satsene som gjelder.", "bokføringsforskriften § 5-1-1"],
@@ -18,7 +33,7 @@ const areas = [
   ["Migrering", "SAF-T inn fra Tripletex, Fiken, Visma og Conta, også en fil per regnskapsår. SAF-T ut når som helst.", "SAF-T Financial 1.30"],
 ];
 ---
-<Base title="regnmed" description="Regnskapssystem for det norske markedet med en hovedbok som ikke kan endres i det stille. Du, regnskapsføreren og revisoren kan hver for seg bevise det.">
+<Base title="regnmed" jsonld={[product]} description="Regnskapssystem for det norske markedet med en hovedbok som ikke kan endres i det stille. Du, regnskapsføreren og revisoren kan hver for seg bevise det.">
   <section class="hero">
     <div class="wrap">
       <p class="eyebrow">Regnskapssystem for Norge · åpen kildekode</p>
