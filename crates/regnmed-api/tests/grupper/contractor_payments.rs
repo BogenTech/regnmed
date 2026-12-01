@@ -83,6 +83,10 @@ async fn post(state: &AppState, company: Uuid, date: (i32, u32, u32), entries: V
         .unwrap();
 }
 
+/// The tail of the feedback document link the mock's dialog carries.
+const FEEDBACK: &str = "forsendelser/01a23231-c4df-762c-9008-f58ebf42602b/\
+                        dokumenter/01a23231-c55b-7395-bd51-216fae820b41";
+
 /// (idempotencyKey, body) per POST, and how many to refuse first.
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
@@ -133,8 +137,26 @@ async fn mock_skatteetaten(refuse_first: usize) -> (String, Calls) {
                 axum::Json(json!({"transmissions": [
                     {"id": f, "type": "Submission"},
                     {"id": "a-1", "type": "Acceptance", "relatedTransmissionId": f,
-                     "content": {"title": {"value": [{"languageCode": "nb", "value": "Godkjent"}]}}}
+                     "content": {"title": {"value": [{"languageCode": "nb", "value": "Godkjent"}]}},
+                     // As Dialogporten gives it: a link into Skatteetaten's web.
+                     "attachments": [{
+                         "displayName": [{"languageCode": "nb", "value": "tilbakemelding.xml"}],
+                         "urls": [{"url": format!("https://skatt-test.sits.no/web/x/dialoger/{id}/{FEEDBACK}")}]
+                     }]}
                 ]}))
+            }),
+        )
+        .route(
+            "/v1/{year}/forsendelser/{f}/dokumenter/{d}",
+            get(|Path((year, f, d)): Path<(String, String, String)>, h: HeaderMap| async move {
+                assert_eq!(h["authorization"], "Bearer t");
+                assert_eq!(
+                    format!("forsendelser/{f}/dokumenter/{d}"),
+                    FEEDBACK,
+                    "the ids come from the stored link"
+                );
+                assert_eq!(year, "2026");
+                ([("content-type", "application/xml")], "<tilbakemelding/>")
             }),
         )
         .with_state(calls.clone());
@@ -576,6 +598,27 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
         statuses,
         ["godkjent", "lastet_ned", "levert", "lastet_ned"],
         "{body}"
+    );
+
+    // Skatteetaten's feedback document, through regnmed and the filing's
+    // system user — never the web link Dialogporten gave. Behind the
+    // report's read right: an outsider learns nothing.
+    let doc = format!("{base}/reports/selvstendig/submissions/{id}/documents");
+    let (status, bytes) = raw(&state, &token, &format!("{doc}/0")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"<tilbakemelding/>");
+    assert_eq!(
+        raw(&state, &token, &format!("{doc}/1")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let outsider = format!("test|{}", Uuid::new_v4());
+    regnmed_db::ensure_person(&state.pool, &outsider, Some("Utenforstående"), None)
+        .await
+        .unwrap();
+    let outsider = idp.token(&outsider, "Utenforstående");
+    assert_eq!(
+        raw(&state, &outsider, &format!("{doc}/0")).await.0,
+        StatusCode::NOT_FOUND
     );
 
     // The correction's copies: the painter's record is a withdrawal.

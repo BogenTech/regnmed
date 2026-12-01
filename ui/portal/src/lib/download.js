@@ -18,7 +18,11 @@ export function saveText(text, filename, type = "application/xml") {
 export async function download(path, filename) {
   try {
     const response = await api(path);
-    const blob = await response.blob();
+    // api() hands JSON back parsed (and cached); anything else as a Response.
+    const blob =
+      response instanceof Response
+        ? await response.blob()
+        : new Blob([JSON.stringify(response)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;

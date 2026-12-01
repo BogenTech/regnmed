@@ -86,7 +86,11 @@ impl ShareholderReturnClient {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             dialogporten_url: dialogporten_url.into().trim_end_matches('/').to_string(),
-            http: reqwest::Client::new(),
+            // A user waits on the document download; never forever.
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(60))
+                .build()
+                .expect("a TLS backend"),
         }
     }
 
@@ -125,6 +129,18 @@ impl ShareholderReturnClient {
             forsendelse_id,
         )
         .await
+    }
+
+    /// One feedback document from an [`Outcome`], through the API.
+    pub async fn document(
+        &self,
+        tokens: &SystemUserTokens<'_>,
+        orgnumber: &str,
+        income_year: i32,
+        url: &str,
+    ) -> Result<Document> {
+        let token = tokens.token_for_systemuser(orgnumber).await?;
+        feedback_document(&self.http, &self.base_url, &token, income_year, url).await
     }
 
     /// Files one oppgave: hovedskjema, every underskjema, bekreft.
@@ -219,6 +235,69 @@ pub(crate) async fn dialog_outcome(
     }
     let dialog: serde_json::Value = serde_json::from_str(&body)?;
     Ok(outcome_in(&dialog, forsendelse_id))
+}
+
+/// One feedback document in an [`Outcome`]: its content type and bytes.
+pub struct Document {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The (forsendelse, dokument) ids at the end of an [`Outcome`] document
+/// URL (`…/forsendelser/{f}/dokumenter/{d}`). Dialogporten hands out a
+/// link into Skatteetaten's web, which answers a machine with a browser
+/// check; the ids are the same ones the API's own document endpoint takes.
+pub fn document_ids(url: &str) -> Option<(Uuid, Uuid)> {
+    let mut parts = url.trim_end_matches('/').rsplit('/');
+    let dokument = Uuid::parse_str(parts.next()?).ok()?;
+    (parts.next()? == "dokumenter").then_some(())?;
+    let forsendelse = Uuid::parse_str(parts.next()?).ok()?;
+    (parts.next()? == "forsendelser").then_some(())?;
+    Some((forsendelse, dokument))
+}
+
+/// `GET {base}/{inntektsaar}/forsendelser/{f}/dokumenter/{d}` — «Hent ut
+/// dokument», the same path in RF-1086's and the self-employed report's
+/// APIs.
+pub(crate) async fn feedback_document(
+    http: &reqwest::Client,
+    base_url: &str,
+    token: &str,
+    income_year: i32,
+    url: &str,
+) -> Result<Document> {
+    let (forsendelse, dokument) =
+        document_ids(url).with_context(|| format!("no document ids in {url}"))?;
+    let response = http
+        .get(format!(
+            "{base_url}/{income_year}/forsendelser/{forsendelse}/dokumenter/{dokument}"
+        ))
+        .bearer_auth(token)
+        .send()
+        .await
+        .context("fetching the document")?;
+    let status = response.status();
+    if !status.is_success() {
+        // The refusal can be a whole HTML page; a user reads this.
+        let body: String = response
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        bail!("{status}: {body}");
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .to_string();
+    Ok(Document {
+        content_type,
+        bytes: response.bytes().await?.to_vec(),
+    })
 }
 
 /// The transmission answering `forsendelse_id`: related to it, and not
@@ -411,6 +490,62 @@ mod tests {
         );
         // A later filing in the same dialog has no answer yet.
         assert_eq!(outcome_in(&dialog, "f-2"), None);
+    }
+
+    /// A document link as Dialogporten stored it in test 2026-11-29: the
+    /// ids go to the API's own endpoint, the web host is never called.
+    #[tokio::test]
+    async fn a_feedback_document_is_fetched_through_the_api_not_the_web_link() {
+        let stored = "https://skatt-test.sits.no/web/aksjonaerregister/uthenting/v1/dialoger/\
+                      01a1cc59-886f-7194-a8da-b07631bee713/forsendelser/\
+                      01a21c5b-b26a-7177-a0ae-4dc664dd7a1c/dokumenter/\
+                      01a21c5b-b396-741e-a265-ec048de5a8a8";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async {
+                    Json(serde_json::json!({"access_token": "sysuser-token", "expires_in": 120}))
+                }),
+            )
+            .route(
+                "/v1/{*rest}",
+                axum::routing::get(|Path(rest): Path<String>, headers: HeaderMap| async move {
+                    assert_eq!(headers["authorization"], "Bearer sysuser-token");
+                    assert_eq!(
+                        rest,
+                        "2026/forsendelser/01a21c5b-b26a-7177-a0ae-4dc664dd7a1c/\
+                         dokumenter/01a21c5b-b396-741e-a265-ec048de5a8a8"
+                    );
+                    (
+                        [("content-type", "application/xml;charset=UTF-8")],
+                        "<tilbakemelding/>",
+                    )
+                }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
+        let client = ShareholderReturnClient::new(format!("{base}/v1"), "unused");
+        let doc = client
+            .document(
+                &crate::maskinporten::TokenProvider::new(config).own(),
+                "311032240",
+                2026,
+                stored,
+            )
+            .await
+            .unwrap();
+        assert_eq!(doc.content_type, "application/xml;charset=UTF-8");
+        assert_eq!(doc.bytes, b"<tilbakemelding/>");
+        // Anything that is not that shape is refused before a call is made.
+        assert_eq!(document_ids("https://x/doc.pdf"), None);
+        assert_eq!(
+            document_ids(
+                "https://x/forsendelser/../dokumenter/01a21c5b-b396-741e-a265-ec048de5a8a8"
+            ),
+            None
+        );
     }
 
     #[tokio::test]

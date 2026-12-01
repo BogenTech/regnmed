@@ -727,6 +727,71 @@ pub async fn tax_return_outcome(
     Ok(Json(submission_json(&s, &status)))
 }
 
+/// One of Skatteetaten's feedback documents for a filing (tilbakemelding
+/// PDF/XML), fetched through the API with the filing's own system user —
+/// the Dialogporten link is to Skatteetaten's web, which a machine cannot
+/// open. Downloaded, not shown: Skatteetaten's bytes, not ours.
+pub async fn tax_return_document(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, submission_id, index)): Path<(Uuid, Uuid, usize)>,
+) -> Result<axum::response::Response, ApiError> {
+    require(
+        &state,
+        person.person_id,
+        company_id,
+        Right::ShareRegisterRead,
+    )
+    .await?;
+    use regnmed_db::shareholder_return_submission as db;
+    let (s, status) = db::submission(&state.pool, company_id, submission_id)
+        .await
+        .map_err(|_| ApiError::NotFound)?;
+    let db::SubmissionStatus::Delivered {
+        outcome: Some(outcome),
+        ..
+    } = status
+    else {
+        return Err(ApiError::NotFound);
+    };
+    let outcome: regnmed_gov::shareholder_return::Outcome =
+        serde_json::from_value(outcome).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let (name, url) = outcome
+        .documents
+        .into_iter()
+        .nth(index)
+        .ok_or(ApiError::NotFound)?;
+    let Some(rail) = state.shareholder_return.clone() else {
+        return Err(ApiError::BadRequest(
+            "innsending av aksjonærregisteroppgaven er ikke satt opp på denne serveren \
+             (Maskinporten)"
+                .into(),
+        ));
+    };
+    let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
+        .await?
+        .orgnumber;
+    let route = regnmed_db::altinn_agent::route(
+        &state.pool,
+        company_id,
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+        "shareholder_return",
+        s.id,
+    )
+    .await?;
+    let doc = rail
+        .client
+        .document(&rail.tokens.via(&route), &orgnumber, s.income_year, &url)
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente dokumentet: {e:#}")))?;
+    Ok(crate::herding::file_response(
+        crate::herding::Vis::Attachment,
+        &name,
+        &doc.content_type,
+        doc.bytes,
+    ))
+}
+
 /// Fetches Skatteetaten's answer for a delivered filing that still waits
 /// for it, and stores it when it exists. Shared by the button and the
 /// Altinn event.

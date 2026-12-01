@@ -278,8 +278,20 @@ Aksjonærregisteroppgave for organisasjonsnummer …») eller etter
 Dialogportens vokabular `Rejection` — med tilbakemeldingen som PDF og
 XML. `POST …/submissions/{id}/outcome` henter og lagrer det
 (hendelse `outcome`, én per innsending); statusen blir `godkjent`,
-`avvist` eller `behandlet`. Portalen har en knapp for det, og lenker til
-tilbakemeldingsdokumentene (de åpnes med innlogging hos Skatteetaten).
+`avvist` eller `behandlet`. Portalen har en knapp for det.
+
+**Tilbakemeldingsdokumentene** hentes gjennom regnmed, ikke fra lenkene
+Dialogporten oppgir: de peker på `skatt-test.sits.no/web/…`, en
+nettleserflate som svarer et API-kall med en nettlesersjekk.
+`GET …/submissions/{id}/documents/{nr}` (`{nr}` fra 0 i det lagrede
+svaret; `AKSJEBOK_LES`, ingen tilgang gir 404) tar de to id-ene på
+slutten av lenken (må være UUID-er) og kaller aksjonærregister-API-ets
+eget endepunkt `GET /v1/{inntektsaar}/forsendelser/{forsendelseId}/dokumenter/{dokumentId}`
+med innsendingens systembruker. Samme form som i API-et for betalinger
+til selvstendig næringsdrivende (docs/selvstendig.md); for RF-1086 er
+ingen OpenAPI vendret, så formen ble prøvd mot TT02 2026-12-01 med
+systembrukertokenet for 311032240: `AKRE26840` ga XML-en og PDF-en.
+Dokumentet lastes ned, det vises aldri på regnmeds adresse.
 
 **Svaret kommer av seg selv** når `ALTINN_EVENTS_ENDPOINT` er satt, på
 samme skinne som a-meldingen (docs/lonn.md, «Tilbakemelding som
@@ -367,6 +379,7 @@ levering og står på innsendingen for alltid.
 | GET | `/companies/{id}/reports/aksjonaeroppgave/submissions?year=` | innsendinger m/ status og kvittering |
 | POST | `/companies/{id}/reports/aksjonaeroppgave/submissions?year=&korriger=` | send oppgaven til Skatteetaten (`AKSJEBOK_SKRIV`); `korriger=true` for et år som er levert |
 | POST | `/companies/{id}/reports/aksjonaeroppgave/submissions/{sid}/outcome` | hent Skatteetatens svar fra Dialogporten |
+| GET | `/companies/{id}/reports/aksjonaeroppgave/submissions/{sid}/documents/{nr}` | tilbakemeldingsdokument nr (PDF/XML), hentet gjennom API-et |
 
 Lesing er åpen for alle tilgangsnivåer — revisor skal kunne lese
 aksjeeierboken, og §4-5 gir enhver innsynsrett. Å føre hendelser, endre

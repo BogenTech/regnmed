@@ -23,6 +23,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/reports/aksjonaeroppgave` | `AKSJEBOK_LES` |
 | GET | `/companies/{company_id}/reports/aksjonaeroppgave/submissions` | `AKSJEBOK_LES` |
 | POST | `/companies/{company_id}/reports/aksjonaeroppgave/submissions` | `AKSJEBOK_SKRIV` |
+| GET | `/companies/{company_id}/reports/aksjonaeroppgave/submissions/{submission_id}/documents/{index}` | `AKSJEBOK_LES` |
 | POST | `/companies/{company_id}/reports/aksjonaeroppgave/submissions/{submission_id}/outcome` | `AKSJEBOK_LES` |
 | GET | `/companies/{company_id}/share-events` | `AKSJEBOK_LES` |
 | POST | `/companies/{company_id}/share-events` | `AKSJEBOK_SKRIV` |

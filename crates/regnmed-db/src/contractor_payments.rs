@@ -724,6 +724,51 @@ pub async fn fetch_outcome(
     Ok(true)
 }
 
+/// Feedback document `index` of the stored answer to `submission_id`:
+/// (file name, Skatteetaten's document). `None` when the company has no
+/// such filing, or the filing no such document.
+pub async fn feedback_document(
+    pool: &PgPool,
+    company_id: Uuid,
+    rail: &Rail,
+    submission_id: Uuid,
+    index: usize,
+    acting: crate::altinn_agent::Acting,
+) -> Result<Option<(String, regnmed_gov::contractor_payments::Document)>> {
+    let Some(year): Option<i32> = sqlx::query_scalar(
+        "select income_year from contractor_report_submission where id = $1 and company_id = $2",
+    )
+    .bind(submission_id)
+    .bind(company_id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let Some(s) = submissions(pool, company_id, year)
+        .await?
+        .into_iter()
+        .find(|s| s.id == submission_id)
+    else {
+        return Ok(None);
+    };
+    let Some(outcome) = s.outcome else {
+        return Ok(None);
+    };
+    let outcome: regnmed_gov::contractor_payments::Outcome = serde_json::from_value(outcome)?;
+    let Some((name, url)) = outcome.documents.into_iter().nth(index) else {
+        return Ok(None);
+    };
+    let orgnumber = crate::company_settings(pool, company_id).await?.orgnumber;
+    let route =
+        crate::altinn_agent::route(pool, company_id, acting, "contractor_report", s.id).await?;
+    let doc = rail
+        .client
+        .document(&rail.tokens.via(&route), &orgnumber, year, &url)
+        .await?;
+    Ok(Some((name, doc)))
+}
+
 async fn record(
     pool: &PgPool,
     submission_id: Uuid,
