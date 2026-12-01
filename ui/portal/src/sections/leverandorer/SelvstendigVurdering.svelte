@@ -32,14 +32,16 @@
   let trengerFnr = $derived(valg === "ja" && !party.orgnr && !data?.gjeldende?.har_fodselsnummer);
   // Nothing to save until the choice or the number differs from what is
   // stored, so a greyed-out button reads as "saved".
-  let lagretValg = $derived(data?.gjeldende ? (data.gjeldende.selvstendig ? "ja" : "nei") : "");
-  let kanLagre = $derived(valg !== "" && (valg !== lagretValg || fnr.trim() !== ""));
+  let savedChoice = $derived(data?.gjeldende ? (data.gjeldende.selvstendig ? "ja" : "nei") : "");
+  // A typed number counts only where it would be sent (see lagre).
+  let sendsNumber = $derived(valg === "ja" && !party.orgnr && fnr.trim() !== "");
+  let kanLagre = $derived(valg !== "" && (valg !== savedChoice || sendsNumber));
   // What the server holds, said where the button is: the toast alone sits
   // in a corner, and the number field empties after every save.
-  let idNavn = $derived(data?.gjeldende?.d_nummer ? "D-nummer" : "fødselsnummer");
-  let lagretId = $derived(
+  let idKind = $derived(data?.gjeldende?.d_nummer ? "D-nummer" : "fødselsnummer");
+  let savedId = $derived(
     data?.gjeldende?.har_fodselsnummer
-      ? idNavn + " registrert" + (data.gjeldende.fodselsdato ? " (født " + formatDate(data.gjeldende.fodselsdato) + ")" : "")
+      ? idKind + " registrert" + (data.gjeldende.fodselsdato ? " (født " + formatDate(data.gjeldende.fodselsdato) + ")" : "")
       : ""
   );
 
@@ -48,7 +50,7 @@
     busy = true;
     try {
       const body = { selvstendig: valg === "ja" };
-      if (valg === "ja" && !party.orgnr && fnr.trim()) body.fodselsnummer = fnr.trim();
+      if (sendsNumber) body.fodselsnummer = fnr.trim();
       vis(await post(url, body));
       toast("Vurderingen er lagret", true);
     } catch (e) {
@@ -87,7 +89,7 @@
                 inputmode="numeric"
                 maxlength="11"
                 autocomplete="off"
-                placeholder={lagretId ? (data.gjeldende.d_nummer ? "D-nummer" : "Fødselsnummer") + " registrert" : ""}
+                placeholder={savedId ? (data.gjeldende.d_nummer ? "D-nummer" : "Fødselsnummer") + " registrert" : ""}
                 bind:value={fnr}
               />
               <span class="text-xs opacity-70">Leverandøren har ikke organisasjonsnummer, så Skatteetaten må ha fødselsnummeret.</span>
@@ -97,16 +99,18 @@
             <p class="text-sm text-warning">Uten fødselsnummer kan oppgaven ikke leveres.</p>
           {/if}
           <div class="flex flex-wrap items-center gap-3">
-            <button class="btn btn-primary btn-sm" disabled={!kanLagre || busy}>
+            <button class="btn btn-primary btn-sm" disabled={!kanLagre || busy} aria-busy={busy}>
               {#if busy}<span class="loading loading-spinner loading-xs"></span>{/if}
               Lagre vurderingen
             </button>
             <span role="status" class="text-sm">
-              {#if data.gjeldende}
+              {#if kanLagre && !busy}
+                <span class="text-warning">Endringen er ikke lagret.</span>
+              {:else if data.gjeldende}
                 <span class="text-success" aria-hidden="true">✓</span>
                 Lagret {formatTime(data.gjeldende.vurdert)} av {data.gjeldende.vurdert_av}: {data.gjeldende.selvstendig
                   ? "ja, rapporteres"
-                  : "nei"}{lagretId && data.gjeldende.selvstendig ? ", " + lagretId : ""}
+                  : "nei"}{savedId && data.gjeldende.selvstendig ? ", " + savedId : ""}
               {/if}
             </span>
           </div>

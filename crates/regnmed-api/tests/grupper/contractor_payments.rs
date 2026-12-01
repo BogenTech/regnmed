@@ -411,6 +411,22 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["gjeldende"]["har_fodselsnummer"], true, "{body}");
     assert_eq!(body["gjeldende"]["d_nummer"], false, "{body}");
+    // A D-nummer is named as one; then back to the fødselsnummer the
+    // rest of the test files with.
+    let (_, body) = assess(
+        snekker,
+        json!({"selvstendig": true, "fodselsnummer": "41019010110"}),
+    )
+    .await;
+    assert_eq!(body["gjeldende"]["d_nummer"], true, "{body}");
+    assert_eq!(body["gjeldende"]["fodselsdato"], "1990-01-01", "{body}");
+    let (status, body) = assess(
+        snekker,
+        json!({"selvstendig": true, "fodselsnummer": "26829398612"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["gjeldende"]["d_nummer"], false, "{body}");
 
     let (status, body) = call(&state, &token, "GET", &report, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
