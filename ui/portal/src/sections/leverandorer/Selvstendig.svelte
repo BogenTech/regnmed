@@ -268,9 +268,13 @@
           {/if}
           <!-- Through regnmed: the link Dialogporten gives opens Skatteetaten's web, not the document. -->
           {#each i.svar?.documents || [] as [navn, url], n (url)}
-            <button class="link text-xs" onclick={() => download(base() + "/submissions/" + i.id + "/documents/" + n, navn)}>
-              {navn}
-            </button>
+            {#if innsending.mulig}
+              <button class="link text-xs" onclick={() => download(base() + "/submissions/" + i.id + "/documents/" + n, navn)}>
+                {navn}
+              </button>
+            {:else}
+              <span class="text-xs opacity-70" title="Henting fra Skatteetaten er ikke satt opp på denne serveren">{navn}</span>
+            {/if}
           {/each}
           {#if i.status === "levert" && innsending.mulig}
             <button class="btn btn-ghost btn-xs" onclick={() => hentSvar(i)}>Hent svar fra Skatteetaten</button>

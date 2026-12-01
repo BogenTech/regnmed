@@ -86,7 +86,11 @@ impl ShareholderReturnClient {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             dialogporten_url: dialogporten_url.into().trim_end_matches('/').to_string(),
-            http: reqwest::Client::new(),
+            // A user waits on the document download; never forever.
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(60))
+                .build()
+                .expect("a TLS backend"),
         }
     }
 
@@ -274,7 +278,14 @@ pub(crate) async fn feedback_document(
         .context("fetching the document")?;
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
+        // The refusal can be a whole HTML page; a user reads this.
+        let body: String = response
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
         bail!("{status}: {body}");
     }
     let content_type = response

@@ -624,6 +624,12 @@ async fn events_cannot_be_changed_or_deleted() {
     .unwrap();
 }
 
+/// A feedback document link as Dialogporten gives it: into Skatteetaten's
+/// web, which a machine cannot open.
+const FEEDBACK_LINK: &str = "https://skatt-test.sits.no/web/aksjonaerregister/uthenting/v1/\
+    dialoger/01a1cc59-886f-7194-a8da-b07631bee713/forsendelser/\
+    01a21c5b-b26a-7177-a0ae-4dc664dd7a1c/dokumenter/01a21c5b-b26a-7177-a0ae-4dc664dd7a1c";
+
 /// Skatteetatens RF-1086 API in a box: records (path, idempotencyKey) per
 /// call and refuses the first `fail_confirms` bekreft calls.
 /// Skatteetaten's filing API, Dialogporten and Altinn Events. `calls` holds
@@ -631,12 +637,6 @@ async fn events_cannot_be_changed_or_deleted() {
 /// (`subscribe <resourceFilter>`) and dialogs read (`dialog <id>`). The
 /// dialog id is fresh per mock: the dev database is shared between runs,
 /// and an event names every waiting filing in its dialog.
-/// A feedback document link as Dialogporten gives it: into Skatteetaten's
-/// web, which a machine cannot open.
-const FEEDBACK_LINK: &str = "https://skatt-test.sits.no/web/aksjonaerregister/uthenting/v1/\
-    dialoger/01a1cc59-886f-7194-a8da-b07631bee713/forsendelser/\
-    01a21c5b-b26a-7177-a0ae-4dc664dd7a1c/dokumenter/01a21c5b-b26a-7177-a0ae-4dc664dd7a1c";
-
 async fn mock_skatteetaten(
     fail_confirms: usize,
 ) -> (
