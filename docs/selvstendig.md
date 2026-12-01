@@ -295,15 +295,18 @@ om til «nei», og «Send korrigering» sendte den samme mottakeren med
 `01a2326b-8939-7a53-be52-e9afa2bd4646`). Skatteetaten la svaret i
 **samme dialog** som den første leveransen og godkjente den
 (`BENA27106`). Tilbakemeldingens XML viser at oppgaven ble **erstattet,
-ikke lagt til**: `antallNyeOppgaver` er 0 (1 i den første), og betalt
-beløp hos Skatteetaten er 0. At 0 kr betyr slettet, er Skatteetatens
-egen regel; tilbakemeldingen sier ikke ordet.
+ikke lagt til**: `antallNyeOppgaver` er 0 (1 i den første). Summen
+«Betalt beløp» er 0 på begge sider, men den gjelder bare denne
+leveransen, ikke det Skatteetaten nå har registrert. At 0 kr betyr
+slettet, er Skatteetatens egen regel; tilbakemeldingen sier ikke ordet.
 
-**Tilbakemeldingsdokumentene** hentes fra API-ets eget endepunkt,
-`GET /v1/{inntektsaar}/forsendelser/{forsendelseId}/dokumenter/{dokumentId}`
-med systembrukertokenet. Lenkene Dialogporten oppgir, går til
-`skatt-test.sits.no/web/…`, en nettleserflate: et API-kall dit med
-samme token får en nettlesersjekk, ikke dokumentet. Om lenkene åpner
+**Tilbakemeldingsdokumentene** ble lest for hånd 2026-12-01 fra API-ets
+eget endepunkt,
+`GET /v1/{inntektsaar}/forsendelser/{forsendelseId}/dokumenter/{dokumentId}`,
+med systembrukertokenet. regnmed kaller ikke det endepunktet: portalen
+lenker rett til adressene Dialogporten oppgir, på
+`skatt-test.sits.no/web/…`. Det er en nettleserflate, og et API-kall dit
+med samme token får en nettlesersjekk, ikke dokumentet. Om lenkene åpner
 dokumentet for en innlogget bruker i nettleseren, er ikke prøvd.
 
 **Ikke bevist ennå:**
