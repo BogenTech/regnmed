@@ -8,7 +8,8 @@ const attr = (src, name) => src.match(new RegExp(`<Base[^>]*?\\s${name}="([^"]*)
 export function GET() {
   const pages = Object.entries(sources)
     .map(([file, src]) => ({ slug: file.slice(2, -6), title: attr(src, "title"), description: attr(src, "description") }))
-    .filter((p) => p.title && !["index", "404"].includes(p.slug))
+    .filter((p) => !["index", "404"].includes(p.slug))
+    .map((p) => { if (!p.title || !p.description) throw new Error(`llms.txt: no literal title/description on <Base> in ${p.slug}.astro`); return p; })
     .sort((a, b) => a.slug.localeCompare(b.slug));
   const home = attr(sources["./index.astro"], "description");
   const body = `# regnmed
