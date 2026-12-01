@@ -318,10 +318,18 @@ testmiljøet (sha-0495ae13): et klikk i portalen for 311777378 ga alle
 fire dokumentene for `BENA27103` og `BENA27106`, PDF-ene (~118 KB) og
 XML-ene (`<tilbakemelding …>`), med 200 fra `…/documents/{nr}`.
 
+**D-nummer, samme dag, godkjent.** En leverandør uten
+organisasjonsnummer, den syntetiske Tenor-personen HANDLENDE FIOLIN med
+D-nummer (dag + 40, og syntetisk måned + 80), ble vurdert som selvstendig
+med nummeret lagt inn i portalen, og fakturerte 8 000 kr (bilag 2026-2).
+Korrigeringen bar to oppgaver: FIOLIN med D-nummeret i `foedselsnummer`
+og 8 000 kr, og 311765213 igjen med 0 kr (innsending
+`01a2331f-09f1-77e2-a1e5-1fb8db6c2b3f`). Godkjent i samme dialog
+(`BENA27111`): `antallOppgaver` 2, `antallNyeOppgaver` 1, ingen avviste
+og ingen varsler. Feltet `foedselsnummer` tar altså imot et D-nummer.
+
 **Ikke bevist ennå:**
 
-- at et D-nummer tas imot i feltet `foedselsnummer` (skjemaet har ikke
-  eget felt);
 - et avvist svar: feilsvaret
   ([feil-eksempel.json](selvstendig/feil-eksempel.json)) er laget etter
   skjemaets `Feil` og feilkodetabellen, ikke tatt opp.
