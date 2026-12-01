@@ -12,10 +12,12 @@ const SECTIONS: [string, string][] = [
 export async function GET() {
   const docs = await getCollection("docs");
   const line = (d: (typeof docs)[number]) => `- [${d.data.title}](${SITE}/${d.id}/)${d.data.description ? `: ${d.data.description}` : ""}`;
+  const parent = (d: (typeof docs)[number]) => d.id.slice(0, d.id.lastIndexOf("/"));
+  // Grouped by folder (api/* after the pages beside it), then in sidebar order.
   const order = (a: (typeof docs)[number], b: (typeof docs)[number]) =>
-    (a.data.sidebar?.order ?? 999) - (b.data.sidebar?.order ?? 999) || a.data.title.localeCompare(b.data.title, "nb");
+    parent(a).localeCompare(parent(b)) || (a.data.sidebar?.order ?? 999) - (b.data.sidebar?.order ?? 999) || a.data.title.localeCompare(b.data.title, "nb");
   const sections = SECTIONS.map(([dir, label]) => {
-    const pages = docs.filter((d) => d.id.startsWith(`${dir}/`) && !d.id.slice(dir.length + 1).includes("/")).sort(order);
+    const pages = docs.filter((d) => d.id.startsWith(`${dir}/`)).sort(order);
     return `## ${label}\n\n${pages.map(line).join("\n")}`;
   });
   const body = `# regnmed docs
