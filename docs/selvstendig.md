@@ -313,8 +313,8 @@ samme token får en nettlesersjekk, ikke dokumentet. regnmed bruker dem
 bare for de to id-ene på slutten, som må være UUID-er; noe annet nektes
 før et kall gjøres. Dokumentet vises aldri på regnmeds egen adresse,
 det lastes ned — det er Skatteetatens bytes, ikke våre. Endepunktet ble
-lest for hånd 2026-12-01 og er siden bevist gjennom regnmed i
-testmiljøet (se under).
+lest for hånd 2026-12-01; at det virker gjennom regnmed, er bevist
+mot et mock i integrasjonstesten, ikke ennå i testmiljøet.
 
 **Ikke bevist ennå:**
 
