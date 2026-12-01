@@ -43,6 +43,12 @@ fn birth_date(nin: &Option<String>) -> serde_json::Value {
     )
 }
 
+/// Whether the stored number is a D-nummer, so the portal can name it
+/// right without ever seeing the number.
+fn d_number(nin: &Option<String>) -> bool {
+    nin.as_deref().is_some_and(regnmed_core::nin::is_dnumber)
+}
+
 fn line_json(l: &db::Line) -> serde_json::Value {
     json!({
         "party_id": l.party_id,
@@ -50,6 +56,7 @@ fn line_json(l: &db::Line) -> serde_json::Value {
         "navn": l.name,
         "orgnr": l.orgnumber,
         "fodselsdato": birth_date(&l.nin),
+        "d_nummer": d_number(&l.nin),
         "fakturert_ore": l.invoiced_ore,
         "rapporteres_kr": regnmed_core::contractor_payments::kroner(l.invoiced_ore),
     })
@@ -69,6 +76,7 @@ pub async fn assessment(
             "selvstendig": a.self_employed,
             "fodselsdato": birth_date(&a.nin),
             "har_fodselsnummer": a.nin.is_some(),
+            "d_nummer": d_number(&a.nin),
             "vurdert_av": a.decided_by,
             "vurdert": a.created_at,
         })

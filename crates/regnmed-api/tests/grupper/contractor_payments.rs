@@ -410,6 +410,7 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     let (status, body) = assess(snekker, json!({"selvstendig": true})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["gjeldende"]["har_fodselsnummer"], true, "{body}");
+    assert_eq!(body["gjeldende"]["d_nummer"], false, "{body}");
 
     let (status, body) = call(&state, &token, "GET", &report, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -437,6 +438,7 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     assert_eq!(body["ikke_vurdert"][0]["navn"], "Rørlegger Rask");
     assert!(!body.to_string().contains("26829398612"));
     assert_eq!(body["mottakere"][1]["fodselsdato"], "1993-02-26");
+    assert_eq!(body["mottakere"][1]["d_nummer"], false);
 
     // The file to file by hand carries the number.
     let (_, file) = call(&state, &token, "GET", &format!("{report}&format=fil"), None).await;
