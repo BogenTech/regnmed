@@ -16,6 +16,24 @@ export default defineConfig({
       editLink: { baseUrl: "https://github.com/BogenTech/regnmed/edit/main/site/docs/" },
       routeMiddleware: "./src/routeData.ts",
       customCss: ["./src/styles/docs.css"],
+      head: [
+        // Share card and publisher are the product site's, so both sites read as one product.
+        { tag: "meta", attrs: { property: "og:image", content: "https://www.regnmed.no/og.png" } },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "regnmed – regnskap du kan etterprøve" } },
+        {
+          tag: "script",
+          attrs: { type: "application/ld+json" },
+          content: JSON.stringify({
+            "@context": "https://schema.org",
+            "@graph": [
+              { "@type": "Organization", "@id": "https://www.bogentech.no/#org", name: "BogenTech AS", url: "https://www.bogentech.no", taxID: "935115086", identifier: { "@type": "PropertyValue", propertyID: "orgnr", value: "935115086" } },
+              { "@type": "WebSite", "@id": "https://docs.regnmed.no/#site", name: "regnmed docs", url: "https://docs.regnmed.no/", inLanguage: ["nb", "en"], publisher: { "@id": "https://www.bogentech.no/#org" }, about: { "@type": "SoftwareApplication", "@id": "https://www.regnmed.no/#app", name: "regnmed", url: "https://www.regnmed.no/" } },
+            ],
+          }),
+        },
+      ],
       lastUpdated: false,
       sidebar: [
         { label: "Brukerveiledning", translations: { en: "User guide (Norwegian)" }, items: [{ autogenerate: { directory: "brukerveiledning" } }] },
