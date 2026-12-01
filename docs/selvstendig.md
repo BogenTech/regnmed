@@ -282,6 +282,10 @@ tre minutter etter, hentet med «Hent svar»: «Leveransen er godkjent»,
 med tilbakemeldingen som PDF og XML (`tilbakemelding_311777378_BENA27103`),
 slik det kommer for RF-1086.
 
+Klienten er også testet mot et axum-mock som svarer med dokumentasjonens
+egen `Leveransebekreftelse`
+([leveransebekreftelse-eksempel.json](selvstendig/leveransebekreftelse-eksempel.json)).
+
 Scopet ble bestilt 2026-11-27 (SSV-6691) og tildelt (DM-14): Maskinporten
 avviste det 2026-11-30, og Skatteetaten rettet det 2026-12-01.
 

@@ -40,5 +40,5 @@ site/*/.astro/
 site/*/public/screens/
 site/docs/src/content/docs/teknisk/
 
-# Python bytecode (scripts/)
+# Python bytecode
 __pycache__/
