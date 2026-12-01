@@ -76,7 +76,9 @@
       <p class="mb-3">
         For å levere a-melding, aksjonærregisteroppgaven, skattemeldingen, betalinger til
         selvstendig næringsdrivende og SAF-T ved kontroll, og hente skattekort og trekkpålegg, må
-        noen med fullmakt i selskapet godkjenne regnmed i Altinn.
+        noen med fullmakt i selskapet godkjenne regnmed i Altinn. Det er som regel daglig leder:
+        den som godkjenner, må selv ha alle disse tilgangene, og Altinn avviser for eksempel et
+        styremedlem uten signaturrett.
       </p>
       {#if state_.status === "Revoked"}
         <p class="mb-3 text-sm font-medium" role="status">

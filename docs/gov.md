@@ -782,7 +782,17 @@ forespørselen med alle ressursene i systemets `rights`
 `confirmUrl`, der noen med fullmakt i selskapet godkjenner. Listen ble
 utvidet fra tre til sju ressurser 2026-11-30; en kunde som godkjente før
 det, beholder de tre til en endringsforespørsel er godkjent, og den
-sendes foreløpig bare med `scripts/altinn-system.py change <orgnr>`. Et nytt kall
+sendes foreløpig bare med `scripts/altinn-system.py change <orgnr>`.
+En ny forespørsel med alle sju ble prøvd i TT02 2026-11-30 for det
+syntetiske Tenor-selskapet AKADEMISK AKTUELL TIGER AS (311777378, id
+`6b7b7be8-9718-4a21-a32d-94e52d7efadc`): Altinn tok imot den (`201`),
+godkjenningssiden listet alle sju enkelttjenestene for daglig leder, og
+den ble **godkjent** med TestID 2026-12-01 (`status` → `Accepted`,
+systembrukeren finnes). Et styremedlem uten signatur fikk samme side og
+knapp, men Altinn svarte at personen ikke har rettighetene som trengs for
+å godkjenne, og forespørselen ble stående som `New` til daglig leder
+godkjente. Om styremedlemmet kunne godkjent den gamle tre-ressurslisten,
+er ikke prøvd. Et nytt kall
 sjekker en åpen forespørsel i stedet for å lage en ny. En avvist forespørsel
 slettes hos Altinn før en ny sendes, fordi Altinn ellers svarer med den gamle
 og `externalRef` må forbli standardverdien for at Maskinporten skal finne
