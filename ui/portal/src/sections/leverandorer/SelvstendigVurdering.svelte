@@ -3,7 +3,7 @@
   // Det er kundens vurdering — regnmed gjetter aldri (docs/selvstendig.md).
   // Bare en leverandør med «ja» kommer med i oppgaven til Skatteetaten.
   import { api, post } from "../../lib/api.js";
-  import { formatDate } from "../../lib/format.js";
+  import { formatDate, formatTime } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { harRett } from "../../lib/me.svelte.js";
 
@@ -30,14 +30,27 @@
   // Fødselsnummer trengs bare når leverandøren ikke har orgnr og ikke
   // allerede har ett lagret.
   let trengerFnr = $derived(valg === "ja" && !party.orgnr && !data?.gjeldende?.har_fodselsnummer);
-  let kanLagre = $derived(valg !== "");
+  // Nothing to save until the choice or the number differs from what is
+  // stored, so a greyed-out button reads as "saved".
+  let savedChoice = $derived(data?.gjeldende ? (data.gjeldende.selvstendig ? "ja" : "nei") : "");
+  // A typed number counts only where it would be sent (see lagre).
+  let sendsNumber = $derived(valg === "ja" && !party.orgnr && fnr.trim() !== "");
+  let kanLagre = $derived(valg !== "" && (valg !== savedChoice || sendsNumber));
+  // What the server holds, said where the button is: the toast alone sits
+  // in a corner, and the number field empties after every save.
+  let idKind = $derived(data?.gjeldende?.d_nummer ? "D-nummer" : "fødselsnummer");
+  let savedId = $derived(
+    data?.gjeldende?.har_fodselsnummer
+      ? idKind + " registrert" + (data.gjeldende.fodselsdato ? " (født " + formatDate(data.gjeldende.fodselsdato) + ")" : "")
+      : ""
+  );
 
   async function lagre(event) {
     event.preventDefault();
     busy = true;
     try {
       const body = { selvstendig: valg === "ja" };
-      if (valg === "ja" && !party.orgnr && fnr.trim()) body.fodselsnummer = fnr.trim();
+      if (sendsNumber) body.fodselsnummer = fnr.trim();
       vis(await post(url, body));
       toast("Vurderingen er lagret", true);
     } catch (e) {
@@ -71,14 +84,36 @@
               <span class="fieldset-legend">
                 Fødselsnummer eller D-nummer{data.gjeldende?.har_fodselsnummer ? " (lagret, fyll inn bare for å endre)" : ""}
               </span>
-              <input class="input input-sm w-48 font-mono" inputmode="numeric" maxlength="11" autocomplete="off" bind:value={fnr} />
+              <input
+                class="input input-sm w-64 font-mono"
+                inputmode="numeric"
+                maxlength="11"
+                autocomplete="off"
+                placeholder={savedId ? (data.gjeldende.d_nummer ? "D-nummer" : "Fødselsnummer") + " registrert" : ""}
+                bind:value={fnr}
+              />
               <span class="text-xs opacity-70">Leverandøren har ikke organisasjonsnummer, så Skatteetaten må ha fødselsnummeret.</span>
             </label>
           {/if}
           {#if trengerFnr && !fnr.trim()}
             <p class="text-sm text-warning">Uten fødselsnummer kan oppgaven ikke leveres.</p>
           {/if}
-          <div><button class="btn btn-primary btn-sm" disabled={!kanLagre || busy}>Lagre vurderingen</button></div>
+          <div class="flex flex-wrap items-center gap-3">
+            <button class="btn btn-primary btn-sm" disabled={!kanLagre || busy} aria-busy={busy}>
+              {#if busy}<span class="loading loading-spinner loading-xs"></span>{/if}
+              Lagre vurderingen
+            </button>
+            <span role="status" class="text-sm">
+              {#if kanLagre && !busy}
+                <span class="text-warning">Endringen er ikke lagret.</span>
+              {:else if data.gjeldende}
+                <span class="text-success" aria-hidden="true">✓</span>
+                Lagret {formatTime(data.gjeldende.vurdert)} av {data.gjeldende.vurdert_av}: {data.gjeldende.selvstendig
+                  ? "ja, rapporteres"
+                  : "nei"}{savedId && data.gjeldende.selvstendig ? ", " + savedId : ""}
+              {/if}
+            </span>
+          </div>
         </form>
       {:else}
         <p class="text-sm">
@@ -91,8 +126,8 @@
           <ul class="mt-1">
             {#each data.historikk as h, i (i)}
               <li>
-                {formatDate(h.vurdert.slice(0, 10))}: {h.selvstendig ? "ja" : "nei"}{h.fodselsdato
-                  ? ", født " + formatDate(h.fodselsdato)
+                {formatTime(h.vurdert)}: {h.selvstendig ? "ja" : "nei"}{h.fodselsdato
+                  ? ", " + (h.d_nummer ? "D-nummer, " : "") + "født " + formatDate(h.fodselsdato)
                   : ""} — {h.vurdert_av}
               </li>
             {/each}

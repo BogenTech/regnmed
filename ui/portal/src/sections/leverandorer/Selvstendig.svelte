@@ -207,7 +207,7 @@
             <tr>
               <td><a class="link" href={lev(m)}>{m.navn}</a></td>
               <td class="hidden sm:table-cell">
-                {m.orgnr ? "orgnr " + m.orgnr : m.fodselsdato ? "fødselsnr. (født " + formatDate(m.fodselsdato) + ")" : "mangler"}
+                {m.orgnr ? "orgnr " + m.orgnr : m.fodselsdato ? (m.d_nummer ? "D-nummer" : "fødselsnr.") + " (født " + formatDate(m.fodselsdato) + ")" : "mangler"}
               </td>
               <td class="text-right tabular-nums">{kr(m.fakturert_ore)}</td>
               <td class="text-right tabular-nums">{n(m.rapporteres_kr)} kr</td>

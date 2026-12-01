@@ -73,7 +73,8 @@ leverandør i `contractor_assessment` (migrasjon 0112) som ja eller nei,
 med hvem som sa det og når. Tabellen er bare innsetting, og nyeste rad
 gjelder. Fødselsnummeret lagres bare for en leverandør uten
 organisasjonsnummer, og vises aldri i portalen eller i API-ets
-forhåndsvisning (bare fødselsdatoen). Det står bare i filen som leveres.
+forhåndsvisning (bare fødselsdatoen, og om det er et D-nummer, så
+portalen kan kalle det riktig). Det står bare i filen som leveres.
 
 Tre utfall per leverandør med fakturaer i året:
 
