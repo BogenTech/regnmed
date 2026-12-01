@@ -312,6 +312,36 @@ og 8 000 kr, og 311765213 igjen med 0 kr (innsending
 (`BENA27111`): `antallOppgaver` 2, `antallNyeOppgaver` 1, ingen avviste
 og ingen varsler. Feltet `foedselsnummer` tar altså imot et D-nummer.
 
+**Et avvist svar, samme kveld.** En leverandør med et organisasjonsnummer
+som har gyldig kontrollsiffer, men ikke finnes i Enhetsregisteret
+(319999906, sjekket 404 i både test- og produksjonsregisteret), ble
+vurdert som selvstendig og fakturerte 1 000 kr (bilag 2026-3). regnmed
+sjekker bare kontrollsifferet, så oppgaven var leverbar, og kallet ble
+tatt imot (`levert`, innsending `01a233b3-6201-7450-8bc5-2d802addaab0`,
+sha-b1e8edf0). Under to minutter senere svarte Skatteetaten i samme
+dialog **«Leveransen er avvist»** (`BENA27118`), og regnmed satte status
+`avvist` fra Dialogporten-svarets `Rejection`. Svaret hadde ett dokument
+mer enn et godkjent svar: en `feilliste_…csv` ved siden av PDF og XML,
+alle tre hentet gjennom `…/documents/{nr}`. Avvikene:
+
+| Kode | Tekst | Gjelder |
+| --- | --- | --- |
+| `MAGNET-000018` | Oppgaveeier kan ikke identifiseres | oppgaven for 319999906 |
+| `MAGNET-000043` | Leveransen inneholder så mange oppgaver med uidentifiserte oppgaveeiere at vi ikke kan akseptere den | leveransen |
+| `MAGNET-000022` | Leveransen inneholder så mange feil at vi ikke kan akseptere den | leveransen |
+
+Én uidentifisert oppgave av tre var nok til å avvise **hele**
+leveransen, også de to riktige (`antallAvvisteOppgaver` 1,
+`leveransestatus` avvist). Veiledningen sier «send inn hele leveransen
+på nytt». Det stemmer med regnmeds regel om at en avvist levering regnes
+som ikke levert, og det ble sett: portalen viser «Avvist av
+Skatteetaten» uten kopier til mottakerne, `BENA27111` står fortsatt som
+gjeldende, og da leverandøren ble rettet til «nei», var oppgaven lik
+`BENA27111` igjen. Ingenting skulle trekkes tilbake, og «Send» ble
+nektet med «allerede levert» før noe kall ble gjort. En avvisning skjer
+altså etter kallet, ikke i det: regnmed kan ikke vite om et
+organisasjons- eller fødselsnummer finnes, bare om det er gyldig.
+
 **Tilbakemeldingsdokumentene** hentes gjennom regnmed:
 `GET …/reports/selvstendig/submissions/{sid}/documents/{nr}` (`{nr}` er
 dokumentets plass i det lagrede svaret, fra 0; `RESKONTRO_LES`, ingen
@@ -331,9 +361,10 @@ XML-ene (`<tilbakemelding …>`), med 200 fra `…/documents/{nr}`.
 
 **Ikke bevist ennå:**
 
-- et avvist svar: feilsvaret
+- et feilsvar på selve kallet (HTTP 4xx med `Feil`): eksempelet
   ([feil-eksempel.json](selvstendig/feil-eksempel.json)) er laget etter
-  skjemaets `Feil` og feilkodetabellen, ikke tatt opp.
+  skjemaets `Feil` og feilkodetabellen, ikke tatt opp. En oppgave med
+  ukjent identifikator gir det ikke; den avvises i svaret (over).
 
 **Systembrukeren må bære ressursen.** Ressursen står i systemets `rights`
 (`scripts/altinn-system.py`) og, siden 2026-11-30, i forespørselen kundene
