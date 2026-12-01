@@ -248,6 +248,7 @@ over kopier viser hver sendt kopi (til, av hvem, når).
 | --- | --- |
 | `GET …/reports/selvstendig/submissions/{sid}/copies` | Postene i innsendingen: navn, orgnr eller fødselsdato, rapportert beløp, e-post, utsendelser |
 | `GET …/copies/{nr}` | Kopien som PDF |
+| `GET …/documents/{nr}` | Skatteetatens tilbakemelding (PDF/XML), hentet gjennom API-et |
 | `POST …/copies/{nr}/send` | Send kopien på e-post |
 
 I portalen: Leverandører → Betalinger til selvstendig næringsdrivende →
@@ -300,14 +301,20 @@ ikke lagt til**: `antallNyeOppgaver` er 0 (1 i den første). Summen
 leveransen, ikke det Skatteetaten nå har registrert. At 0 kr betyr
 slettet, er Skatteetatens egen regel; tilbakemeldingen sier ikke ordet.
 
-**Tilbakemeldingsdokumentene** ble lest for hånd 2026-12-01 fra API-ets
-eget endepunkt,
+**Tilbakemeldingsdokumentene** hentes gjennom regnmed:
+`GET …/reports/selvstendig/submissions/{sid}/documents/{nr}` (`{nr}` er
+dokumentets plass i det lagrede svaret, fra 0; `RESKONTRO_LES`, ingen
+tilgang gir 404) kaller API-ets eget endepunkt,
 `GET /v1/{inntektsaar}/forsendelser/{forsendelseId}/dokumenter/{dokumentId}`,
-med systembrukertokenet. regnmed kaller ikke det endepunktet: portalen
-lenker rett til adressene Dialogporten oppgir, på
-`skatt-test.sits.no/web/…`. Det er en nettleserflate, og et API-kall dit
-med samme token får en nettlesersjekk, ikke dokumentet. Om lenkene åpner
-dokumentet for en innlogget bruker i nettleseren, er ikke prøvd.
+med innsendingens egen systembruker (samme vei som «Hent svar»), og gir
+PDF-en eller XML-en som nedlasting. Adressene Dialogporten oppgir, på
+`skatt-test.sits.no/web/…`, er en nettleserflate: et API-kall dit med
+samme token får en nettlesersjekk, ikke dokumentet. regnmed bruker dem
+bare for de to id-ene på slutten, som må være UUID-er; noe annet nektes
+før et kall gjøres. Dokumentet vises aldri på regnmeds egen adresse,
+det lastes ned — det er Skatteetatens bytes, ikke våre. Endepunktet ble
+lest for hånd 2026-12-01 og er siden bevist gjennom regnmed i
+testmiljøet (se under).
 
 **Ikke bevist ennå:**
 

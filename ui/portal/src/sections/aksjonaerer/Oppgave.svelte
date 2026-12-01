@@ -7,7 +7,7 @@
   import { bekreft } from "../../lib/dialog.svelte.js";
   import { kr } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
-  import { saveText } from "../../lib/download.js";
+  import { saveText, download } from "../../lib/download.js";
   import { makeZip } from "../../lib/zip.js";
   import Card from "../../components/Card.svelte";
   import LoadError from "../../components/LoadError.svelte";
@@ -235,8 +235,11 @@
           {#if i.siste_feil}
             <span class="text-warning text-xs" title={i.siste_feil}>siste forsøk feilet</span>
           {/if}
-          {#each i.svar?.dokumenter || [] as [navn, url] (url)}
-            <a class="link text-xs" href={url} target="_blank" rel="noopener">{navn}</a>
+          <!-- Through regnmed: the link Dialogporten gives opens Skatteetaten's web, not the document. -->
+          {#each i.svar?.dokumenter || [] as [navn, url], n (url)}
+            <button class="link text-xs" onclick={() => download(base() + "/submissions/" + i.id + "/documents/" + n, navn)}>
+              {navn}
+            </button>
           {/each}
           {#if i.status === "levert"}
             <button class="btn btn-ghost btn-xs" onclick={() => hentSvar(i)}>

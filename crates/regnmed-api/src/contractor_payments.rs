@@ -7,6 +7,7 @@
 //! - GET  /companies/{id}/reports/selvstendig/submissions?year=  deliveries (RESKONTRO_LES)
 //! - POST /companies/{id}/reports/selvstendig/submissions?year=  file with Skatteetaten (RESKONTRO_SKRIV)
 //! - POST …/submissions/{sid}/outcome                            fetch Skatteetaten's answer (RESKONTRO_LES)
+//! - GET  …/submissions/{sid}/documents/{nr}                     Skatteetaten's feedback document nr (RESKONTRO_LES)
 //! - GET  …/submissions/{sid}/copies                             the recipients' copies (RESKONTRO_LES)
 //! - GET  …/submissions/{sid}/copies/{nr}                        one copy as PDF (RESKONTRO_LES)
 //! - POST …/submissions/{sid}/copies/{nr}/send                   e-mail it to the supplier (RESKONTRO_SKRIV)
@@ -219,6 +220,37 @@ pub async fn outcome(
         return Err(ApiError::NotFound);
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+/// One of Skatteetaten's feedback documents (tilbakemelding PDF/XML),
+/// fetched through the API with the filing's own system user: the
+/// Dialogporten link is to Skatteetaten's web, which a machine cannot open
+/// and a customer should not need to.
+pub async fn document(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, submission_id, index)): Path<(Uuid, Uuid, usize)>,
+) -> Result<Response, ApiError> {
+    require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
+    let rail = rail(&state)?;
+    let (name, doc) = db::feedback_document(
+        &state.pool,
+        company_id,
+        &rail,
+        submission_id,
+        index,
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente dokumentet: {e:#}")))?
+    .ok_or(ApiError::NotFound)?;
+    // Downloaded, not shown: Skatteetaten's bytes, not ours (herding.rs).
+    Ok(file_response(
+        Vis::Attachment,
+        &name,
+        &doc.content_type,
+        doc.bytes,
+    ))
 }
 
 pub async fn copies(

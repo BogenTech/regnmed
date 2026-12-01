@@ -1046,6 +1046,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(contractor_payments::outcome),
         )
         .route(
+            "/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/documents/{index}",
+            get(contractor_payments::document),
+        )
+        .route(
             "/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies",
             get(contractor_payments::copies),
         )
@@ -1073,6 +1077,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/reports/aksjonaeroppgave/submissions/{submission_id}/outcome",
             axum::routing::post(share_register::tax_return_outcome),
+        )
+        .route(
+            "/companies/{company_id}/reports/aksjonaeroppgave/submissions/{submission_id}/documents/{index}",
+            get(share_register::tax_return_document),
         )
         .route(
             "/companies/{company_id}/assets",

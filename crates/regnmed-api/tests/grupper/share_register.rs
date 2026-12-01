@@ -631,6 +631,12 @@ async fn events_cannot_be_changed_or_deleted() {
 /// (`subscribe <resourceFilter>`) and dialogs read (`dialog <id>`). The
 /// dialog id is fresh per mock: the dev database is shared between runs,
 /// and an event names every waiting filing in its dialog.
+/// A feedback document link as Dialogporten gives it: into Skatteetaten's
+/// web, which a machine cannot open.
+const FEEDBACK_LINK: &str = "https://skatt-test.sits.no/web/aksjonaerregister/uthenting/v1/\
+    dialoger/01a1cc59-886f-7194-a8da-b07631bee713/forsendelser/\
+    01a21c5b-b26a-7177-a0ae-4dc664dd7a1c/dokumenter/01a21c5b-b26a-7177-a0ae-4dc664dd7a1c";
+
 async fn mock_skatteetaten(
     fail_confirms: usize,
 ) -> (
@@ -734,9 +740,23 @@ async fn mock_skatteetaten(
                      "content": {"title": {"value": [{"languageCode": "nb",
                         "value": "Innsending av godkjent Aksjonærregisteroppgave"}]}},
                      "attachments": [{"displayName": [{"languageCode": "nb", "value": "tilbakemelding.pdf"}],
-                                      "urls": [{"consumerType": "Gui", "url": "https://x/t.pdf"}]}]}
+                                      "urls": [{"consumerType": "Gui", "url": FEEDBACK_LINK}]}]}
                 ]}))
             }),
+        )
+        .route(
+            "/v1/{year}/forsendelser/{f}/dokumenter/{d}",
+            axum::routing::get(
+                |Path((year, f, d)): Path<(String, String, String)>, h: HeaderMap| async move {
+                    assert_eq!(h["authorization"], "Bearer t");
+                    assert!(
+                        FEEDBACK_LINK.ends_with(&format!("forsendelser/{f}/dokumenter/{d}")),
+                        "the ids come from the stored link"
+                    );
+                    assert_eq!(year, "2026");
+                    ([("content-type", "application/pdf")], "%PDF-tilbakemelding")
+                },
+            ),
         )
         .with_state(calls.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -960,7 +980,55 @@ async fn the_return_is_filed_once_and_retried_with_the_same_keys() {
             .unwrap()
             .contains("godkjent")
     );
-    assert_eq!(body["svar"]["dokumenter"][0][1], "https://x/t.pdf");
+    assert_eq!(body["svar"]["dokumenter"][0][1], FEEDBACK_LINK);
+
+    // The document itself comes through regnmed, downloaded, behind the
+    // share register's read right; an outsider learns nothing.
+    let doc = format!("{base}/reports/aksjonaeroppgave/submissions/{delivered}/documents");
+    let get = |token: String, uri: String| {
+        let state = state.clone();
+        async move {
+            let response = router(state)
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .header("authorization", format!("Bearer {token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let disposition = response
+                .headers()
+                .get("content-disposition")
+                .map(|v| v.to_str().unwrap().to_string());
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            (status, disposition, bytes)
+        }
+    };
+    let (status, disposition, bytes) = get(token.clone(), format!("{doc}/0")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(&bytes[..], b"%PDF-tilbakemelding");
+    assert!(
+        disposition.unwrap().starts_with("attachment"),
+        "Skatteetaten's bytes are never rendered on our origin"
+    );
+    assert_eq!(
+        get(token.clone(), format!("{doc}/1")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let outsider = format!("test|{}", Uuid::new_v4());
+    regnmed_db::ensure_person(&state.pool, &outsider, Some("Utenforstående"), None)
+        .await
+        .unwrap();
+    let outsider = idp.token(&outsider, "Utenforstående");
+    assert_eq!(
+        get(outsider, format!("{doc}/0")).await.0,
+        StatusCode::NOT_FOUND
+    );
 
     // Delivered: not filed again.
     let (status, body) = call(&state, &token, "POST", &submissions, None).await;

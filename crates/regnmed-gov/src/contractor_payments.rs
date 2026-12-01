@@ -23,7 +23,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::maskinporten::SystemUserTokens;
-pub use crate::shareholder_return::Outcome;
+pub use crate::shareholder_return::{Document, Outcome};
 
 /// `digdir:dialogporten` to read the answer, `altinn:events.subscribe` as
 /// for the other filings.
@@ -130,6 +130,25 @@ impl ContractorPaymentsClient {
             &token,
             dialog_id,
             forsendelse_id,
+        )
+        .await
+    }
+
+    /// One feedback document from an [`Outcome`], through the API.
+    pub async fn document(
+        &self,
+        tokens: &SystemUserTokens<'_>,
+        orgnumber: &str,
+        income_year: i32,
+        url: &str,
+    ) -> Result<Document> {
+        let token = tokens.token_for_systemuser(orgnumber).await?;
+        crate::shareholder_return::feedback_document(
+            &self.http,
+            &self.base_url,
+            &token,
+            income_year,
+            url,
         )
         .await
     }
