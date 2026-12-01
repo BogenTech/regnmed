@@ -3,8 +3,8 @@ import "@fontsource-variable/schibsted-grotesk";
 import "@fontsource-variable/jetbrains-mono";
 import "../styles/global.css";
 import { APP, DOCS, REPO } from "../data/links.js";
-interface Props { title: string; description: string; path?: string }
-const { title, description, path = Astro.url.pathname } = Astro.props;
+interface Props { title: string; description: string; path?: string; noindex?: boolean; jsonld?: object[] }
+const { title, description, path = Astro.url.pathname, noindex = false, jsonld = [] } = Astro.props;
 const full = title === "regnmed" ? "regnmed – regnskap du kan etterprøve" : `${title} – regnmed`;
 const url = new URL(path, "https://www.regnmed.no").href;
 const nav = [
@@ -15,6 +15,9 @@ const nav = [
   ["/priser/", "Priser"],
 ];
 const here = Astro.url.pathname;
+// The publisher, referenced by @id from the product node; same @id as on www.bogentech.no.
+const ORG = { "@type": "Organization", "@id": "https://www.bogentech.no/#org", name: "BogenTech AS", url: "https://www.bogentech.no", taxID: "935115086", identifier: { "@type": "PropertyValue", propertyID: "orgnr", value: "935115086" } };
+const ld = JSON.stringify({ "@context": "https://schema.org", "@graph": [ORG, ...jsonld] });
 ---
 <!doctype html>
 <html lang="nb">
@@ -23,6 +26,7 @@ const here = Astro.url.pathname;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{full}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
     <link rel="canonical" href={url} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" data-scheme="light" />
@@ -33,8 +37,15 @@ const here = Astro.url.pathname;
     <meta property="og:title" content={full} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={url} />
+    <meta property="og:site_name" content="regnmed" />
     <meta property="og:image" content="https://www.regnmed.no/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="regnmed – regnskap du kan etterprøve" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={full} />
+    <meta name="twitter:description" content={description} />
+    <script type="application/ld+json" set:html={ld} />
   </head>
   <body>
     <a href="#main" class="skip">Hopp til innhold</a>
