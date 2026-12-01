@@ -301,6 +301,16 @@ ikke lagt til**: `antallNyeOppgaver` er 0 (1 i den første). Summen
 leveransen, ikke det Skatteetaten nå har registrert. At 0 kr betyr
 slettet, er Skatteetatens egen regel; tilbakemeldingen sier ikke ordet.
 
+**D-nummer, samme dag, godkjent.** En leverandør uten
+organisasjonsnummer, den syntetiske Tenor-personen HANDLENDE FIOLIN med
+D-nummer (dag + 40, og syntetisk måned + 80), ble vurdert som selvstendig
+med nummeret lagt inn i portalen, og fakturerte 8 000 kr (bilag 2026-2).
+Den tredje leveransen bar to oppgaver: FIOLIN med D-nummeret i `foedselsnummer`
+og 8 000 kr, og 311765213 igjen med 0 kr (innsending
+`01a2331f-09f1-77e2-a1e5-1fb8db6c2b3f`). Godkjent i samme dialog
+(`BENA27111`): `antallOppgaver` 2, `antallNyeOppgaver` 1, ingen avviste
+og ingen varsler. Feltet `foedselsnummer` tar altså imot et D-nummer.
+
 **Tilbakemeldingsdokumentene** hentes gjennom regnmed:
 `GET …/reports/selvstendig/submissions/{sid}/documents/{nr}` (`{nr}` er
 dokumentets plass i det lagrede svaret, fra 0; `RESKONTRO_LES`, ingen
@@ -317,16 +327,6 @@ lest for hånd 2026-12-01, og samme dag bevist gjennom regnmed i
 testmiljøet (sha-0495ae13): et klikk i portalen for 311777378 ga alle
 fire dokumentene for `BENA27103` og `BENA27106`, PDF-ene (~118 KB) og
 XML-ene (`<tilbakemelding …>`), med 200 fra `…/documents/{nr}`.
-
-**D-nummer, samme dag, godkjent.** En leverandør uten
-organisasjonsnummer, den syntetiske Tenor-personen HANDLENDE FIOLIN med
-D-nummer (dag + 40, og syntetisk måned + 80), ble vurdert som selvstendig
-med nummeret lagt inn i portalen, og fakturerte 8 000 kr (bilag 2026-2).
-Korrigeringen bar to oppgaver: FIOLIN med D-nummeret i `foedselsnummer`
-og 8 000 kr, og 311765213 igjen med 0 kr (innsending
-`01a2331f-09f1-77e2-a1e5-1fb8db6c2b3f`). Godkjent i samme dialog
-(`BENA27111`): `antallOppgaver` 2, `antallNyeOppgaver` 1, ingen avviste
-og ingen varsler. Feltet `foedselsnummer` tar altså imot et D-nummer.
 
 **Ikke bevist ennå:**
 
