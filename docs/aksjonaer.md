@@ -291,6 +291,8 @@ med innsendingens systembruker. Samme form som i API-et for betalinger
 til selvstendig næringsdrivende (docs/selvstendig.md); for RF-1086 er
 ingen OpenAPI vendret, så formen ble prøvd mot TT02 2026-12-01 med
 systembrukertokenet for 311032240: `AKRE26840` ga XML-en og PDF-en.
+Bevist gjennom regnmed i testmiljøet samme dag (sha-0495ae13): et klikk
+i portalen ga PDF og XML for både `AKRE26488` og `AKRE26840`.
 Dokumentet lastes ned, det vises aldri på regnmeds adresse.
 
 **Svaret kommer av seg selv** når `ALTINN_EVENTS_ENDPOINT` er satt, på
