@@ -313,8 +313,10 @@ samme token får en nettlesersjekk, ikke dokumentet. regnmed bruker dem
 bare for de to id-ene på slutten, som må være UUID-er; noe annet nektes
 før et kall gjøres. Dokumentet vises aldri på regnmeds egen adresse,
 det lastes ned — det er Skatteetatens bytes, ikke våre. Endepunktet ble
-lest for hånd 2026-12-01; at det virker gjennom regnmed, er bevist
-mot et mock i integrasjonstesten, ikke ennå i testmiljøet.
+lest for hånd 2026-12-01, og samme dag bevist gjennom regnmed i
+testmiljøet (sha-0495ae13): et klikk i portalen for 311777378 ga alle
+fire dokumentene for `BENA27103` og `BENA27106`, PDF-ene (~118 KB) og
+XML-ene (`<tilbakemelding …>`), med 200 fra `…/documents/{nr}`.
 
 **Ikke bevist ennå:**
 
