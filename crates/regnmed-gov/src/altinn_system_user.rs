@@ -31,11 +31,18 @@ pub const AGENT_PACKAGES: [&str; 3] = [
     "regnskapsforer-lonn",
 ];
 
-/// What a company reporting for itself grants regnmed.
-pub const RESOURCES: [&str; 3] = [
+/// What a company reporting for itself grants regnmed: every resource in the
+/// system's `rights` (scripts/altinn-system.py), so a customer who connects
+/// once can use everything regnmed files or fetches. A test keeps the two
+/// lists equal.
+pub const RESOURCES: [&str; 7] = [
     "ske-innrapportering-amelding",
     "ske-skattekort-til-arbeidsgiver",
     "ske-innrapportering-aksjonaerregisteroppgave",
+    "ske-informasjon-om-trekkpaalegg",
+    "ske-kontroll",
+    "app_skd_formueinntekt-skattemelding-v2",
+    crate::contractor_payments::RESOURCE,
 ];
 
 const EXISTING_SYSTEM_USER: &str = "AUTH-00004";
@@ -454,5 +461,29 @@ mod tests {
         assert!(parse_request(body).is_err());
         let ok = r#"{"id":"1","status":"New","confirmUrl":"https://authn.ui.tt02.altinn.no/a"}"#;
         assert_eq!(parse_request(ok).unwrap().status, "New");
+    }
+
+    /// The request and the registered system must name the same resources:
+    /// a right the system lacks gets the request refused, and one the request
+    /// lacks leaves the customer without it.
+    #[test]
+    fn the_request_asks_for_every_right_the_system_has() {
+        let script = include_str!("../../../scripts/altinn-system.py");
+        let rights = script
+            .split_once("\"rights\": [")
+            .and_then(|(_, rest)| rest.split_once("for r in ("))
+            .and_then(|(_, rest)| rest.split_once("\n        )"))
+            .expect("the rights block in scripts/altinn-system.py")
+            .0;
+        let mut registered: Vec<&str> = rights
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('"'))
+            .map(|line| line.trim_end_matches(',').trim_matches('"'))
+            .collect();
+        let mut requested = RESOURCES.to_vec();
+        registered.sort_unstable();
+        requested.sort_unstable();
+        assert_eq!(requested, registered);
     }
 }

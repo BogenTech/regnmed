@@ -1585,8 +1585,10 @@ async fn switching_packages_bills_upgrades_defers_downgrades_and_checks_fit() {
         .unwrap();
     make_invoiceable(&state.pool, drift).await;
     let today = Utc::now().date_naive();
-    // The monthly run bills coverage valid on the 1st, so let it start then.
-    sqlx::query("update abonnement set valid_from = date_trunc('month', current_date)::date where company_id = $1 and valid_to is null")
+    // The monthly run bills coverage valid on the 1st. Start it a month earlier, not on the
+    // 1st itself: on the 1st that is today, and coverage lasts at least a day, so the upgrade
+    // would start tomorrow.
+    sqlx::query("update abonnement set valid_from = (date_trunc('month', current_date) - interval '1 month')::date where company_id = $1 and valid_to is null")
         .bind(company)
         .execute(&state.pool)
         .await
