@@ -29,6 +29,9 @@
   // innsending om gangen: { id, kopier, mulig } eller { id, error }.
   let copies = $state(null);
   let sendingCopy = $state(false);
+  // Why Skatteetaten rejected a filing, per submission id: the reasons, or
+  // { error }. Read from the feedback XML when the list shows a rejection.
+  let deviations = $state({});
 
   const base = () => "/companies/" + companyId + "/reports/selvstendig";
   const sti = () => base() + "/submissions?year=" + year;
@@ -99,7 +102,21 @@
     } catch (error) {
       toast(error.message, false);
     }
+    if (y !== year || !innsending.mulig) return;
+    for (const i of innsending.innsendinger) {
+      if (i.status === "avvist" && !(i.id in deviations)) loadDeviations(i.id);
+    }
   }
+  async function loadDeviations(id) {
+    deviations[id] = null;
+    try {
+      deviations[id] = await api(base() + "/submissions/" + id + "/deviations");
+    } catch (error) {
+      deviations[id] = { error: error.message };
+    }
+  }
+  const ident = (r) =>
+    r.orgnr ? "orgnr " + r.orgnr : r.fodselsdato ? (r.d_nummer ? "D-nummer" : "fødselsnr.") + ", født " + formatDate(r.fodselsdato) : "";
   $effect(() => {
     companyId;
     year;
@@ -286,6 +303,42 @@
             <button class="btn btn-ghost btn-xs" aria-expanded={copies?.id === i.id} onclick={() => toggleCopies(i)}>
               Kopi til mottakerne
             </button>
+          {/if}
+          {#if i.status === "avvist" && i.id in deviations}
+            {@const d = deviations[i.id]}
+            <div class="w-full mt-1 mb-2 border-l-2 border-error pl-3" role="region" aria-label="Hvorfor oppgaven ble avvist">
+              {#if d === null}
+                <span class="loading loading-spinner loading-sm" aria-label="Henter avvikene fra Skatteetaten"></span>
+              {:else if d.error}
+                <LoadError error={d.error} retry={() => loadDeviations(i.id)} />
+              {:else}
+                <p class="font-medium">
+                  Hele innsendingen er avvist og regnes som ikke levert.{idx === 0
+                    ? " Rett det som står under, og send på nytt."
+                    : ""}
+                </p>
+                {#if d.avviste.length}
+                  <ul class="mt-1 space-y-1">
+                    {#each d.avviste as r, k (k)}
+                      <li>
+                        <b>{r.navn}</b>{#if ident(r)}{" "}<span class="opacity-70">({ident(r)})</span>{/if}:
+                        {#each r.avvik as a, m (m)}
+                          {a.tekst}. <span class="opacity-70">{a.veiledning}</span>
+                          <span class="text-xs opacity-50">{a.kode}</span>
+                        {/each}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+                {#if d.leveranse.length}
+                  <ul class="mt-1 text-xs opacity-70">
+                    {#each d.leveranse as a, k (k)}
+                      <li>{a.tekst} <span class="opacity-70">{a.kode}</span></li>
+                    {/each}
+                  </ul>
+                {/if}
+              {/if}
+            </div>
           {/if}
           {#if copies?.id === i.id}
             <div class="w-full mt-1 mb-2">

@@ -384,6 +384,107 @@ pub fn render_copy(c: &CopyInput) -> Vec<u8> {
     pdf.finish()
 }
 
+/// One deviation (`avvik`) in Skatteetaten's feedback.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Deviation {
+    pub code: String,
+    pub text: String,
+    /// `veiledning`: what to do about it.
+    pub guidance: String,
+    /// `alvorlighetsgrad`: `avvist` or a warning.
+    pub severity: String,
+}
+
+/// A record (`oppgave`) Skatteetaten rejected or warned about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecordDeviations {
+    pub name: String,
+    /// `oppgaveeier/identifikator`: an orgnr or a fødselsnummer.
+    pub id: String,
+    pub deviations: Vec<Deviation>,
+}
+
+/// The deviation list of a feedback document (`tilbakemelding`, the XML
+/// next to the PDF in Dialogporten).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Feedback {
+    /// `leveransestatus`, e.g. `godkjent` or `avvist`.
+    pub status: String,
+    /// `leveranseavvik`: about the delivery as a whole.
+    pub delivery: Vec<Deviation>,
+    pub rejected: Vec<RecordDeviations>,
+    pub warned: Vec<RecordDeviations>,
+}
+
+/// Reads the deviation list out of Skatteetaten's feedback XML
+/// (`leveransetilbakemelding:v2`). Only what a person must act on is
+/// kept; `verdiavvik` is left out, since it can repeat a fødselsnummer.
+pub fn parse_feedback(xml: &str) -> Result<Feedback, String> {
+    use quick_xml::Reader;
+    use quick_xml::events::Event;
+
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut path: Vec<String> = Vec::new();
+    let mut feedback = Feedback::default();
+    let mut deviation = Deviation::default();
+    let mut record = RecordDeviations::default();
+    loop {
+        match reader.read_event().map_err(|e| e.to_string())? {
+            Event::Start(start) => {
+                let local = String::from_utf8_lossy(start.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "avvik" => deviation = Deviation::default(),
+                    "oppgave" => record = RecordDeviations::default(),
+                    _ => {}
+                }
+                path.push(local);
+            }
+            Event::Text(text) => {
+                let value = text.unescape().map_err(|e| e.to_string())?.into_owned();
+                let parent = path.len().checked_sub(2).map(|i| path[i].as_str());
+                match (parent, path.last().map(String::as_str)) {
+                    (Some("leveranseoppsummering"), Some("leveransestatus")) => {
+                        feedback.status = value
+                    }
+                    (Some("avvik"), Some("avvikskode")) => deviation.code = value,
+                    (Some("avvik"), Some("avvikstekst")) => deviation.text = value,
+                    (Some("avvik"), Some("veiledning")) => deviation.guidance = value,
+                    (Some("avvik"), Some("alvorlighetsgrad")) => deviation.severity = value,
+                    (Some("oppgaveeier"), Some("identifikator")) => record.id = value,
+                    (Some("oppgaveeier"), Some("navn")) => record.name = value,
+                    _ => {}
+                }
+            }
+            Event::End(_) => {
+                let local = path.pop().unwrap_or_default();
+                let parent = path.last().map(String::as_str);
+                match (local.as_str(), parent) {
+                    ("avvik", Some("leveranseavvik")) => {
+                        feedback.delivery.push(std::mem::take(&mut deviation))
+                    }
+                    ("avvik", Some("oppgave")) => {
+                        record.deviations.push(std::mem::take(&mut deviation))
+                    }
+                    ("oppgave", Some("avvisteOppgaver")) => {
+                        feedback.rejected.push(std::mem::take(&mut record))
+                    }
+                    ("oppgave", Some("oppgaverMedVarsel")) => {
+                        feedback.warned.push(std::mem::take(&mut record))
+                    }
+                    _ => {}
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if feedback.status.is_empty() {
+        return Err("ikke en tilbakemelding fra Skatteetaten (mangler leveransestatus)".into());
+    }
+    Ok(feedback)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -612,5 +713,35 @@ mod tests {
             text.contains("0 kr") && text.contains("trekker tilbake"),
             "{text}"
         );
+    }
+
+    /// The rejection Skatteetaten sent in TT02 for BENA27118 (2026-12-01),
+    /// vendored as it came: one unidentified recipient rejected the whole
+    /// delivery.
+    #[test]
+    fn a_rejection_names_the_record_and_the_reason() {
+        let xml = include_str!("../../../docs/selvstendig/avvist-tilbakemelding-eksempel.xml");
+        let f = parse_feedback(xml).unwrap();
+        assert_eq!(f.status, "avvist");
+        let codes: Vec<_> = f.delivery.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["MAGNET-000043", "MAGNET-000022"]);
+        assert_eq!(f.rejected.len(), 1);
+        let r = &f.rejected[0];
+        assert_eq!(
+            (r.name.as_str(), r.id.as_str()),
+            ("UIDENTIFISERT TEST ENK", "319999906")
+        );
+        assert_eq!(r.deviations.len(), 1);
+        assert_eq!(r.deviations[0].code, "MAGNET-000018");
+        assert_eq!(r.deviations[0].text, "Oppgaveeier kan ikke identifiseres");
+        assert!(r.deviations[0].guidance.starts_with("Vi gjenkjenner ikke"));
+        assert_eq!(r.deviations[0].severity, "avvist");
+        assert!(f.warned.is_empty());
+    }
+
+    #[test]
+    fn something_else_is_not_feedback() {
+        assert!(parse_feedback("<annet/>").is_err());
+        assert!(parse_feedback("ikke xml <").is_err());
     }
 }

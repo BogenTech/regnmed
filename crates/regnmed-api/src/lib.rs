@@ -1050,6 +1050,10 @@ pub fn router(state: AppState) -> Router {
             get(contractor_payments::document),
         )
         .route(
+            "/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/deviations",
+            get(contractor_payments::deviations),
+        )
+        .route(
             "/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies",
             get(contractor_payments::copies),
         )

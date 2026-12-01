@@ -8,6 +8,7 @@
 //! - POST /companies/{id}/reports/selvstendig/submissions?year=  file with Skatteetaten (RESKONTRO_SKRIV)
 //! - POST …/submissions/{sid}/outcome                            fetch Skatteetaten's answer (RESKONTRO_LES)
 //! - GET  …/submissions/{sid}/documents/{nr}                     Skatteetaten's feedback document nr (RESKONTRO_LES)
+//! - GET  …/submissions/{sid}/deviations                        why it was rejected, from the feedback XML (RESKONTRO_LES)
 //! - GET  …/submissions/{sid}/copies                             the recipients' copies (RESKONTRO_LES)
 //! - GET  …/submissions/{sid}/copies/{nr}                        one copy as PDF (RESKONTRO_LES)
 //! - POST …/submissions/{sid}/copies/{nr}/send                   e-mail it to the supplier (RESKONTRO_SKRIV)
@@ -259,6 +260,53 @@ pub async fn document(
         &doc.content_type,
         doc.bytes,
     ))
+}
+
+/// Why Skatteetaten rejected (or warned about) a filing, read from its
+/// feedback XML so the portal can say it where the filing is listed.
+/// A fødselsnummer in the feedback goes out as a birth date, like
+/// everywhere else outside the file.
+pub async fn deviations(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, submission_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
+    let rail = rail(&state)?;
+    let f = db::feedback(
+        &state.pool,
+        company_id,
+        &rail,
+        submission_id,
+        regnmed_db::altinn_agent::Acting::Person(person.person_id),
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente avvikene: {e:#}")))?
+    .ok_or(ApiError::NotFound)?;
+    let deviation = |d: &regnmed_core::contractor_payments::Deviation| {
+        json!({
+            "kode": d.code,
+            "tekst": d.text,
+            "veiledning": d.guidance,
+            "alvorlighet": d.severity,
+        })
+    };
+    let record = |r: &regnmed_core::contractor_payments::RecordDeviations| {
+        let nin = regnmed_core::nin::is_valid(&r.id).then(|| r.id.clone());
+        json!({
+            "navn": r.name,
+            "orgnr": (nin.is_none() && !r.id.is_empty()).then_some(&r.id),
+            "fodselsdato": birth_date(&nin),
+            "d_nummer": d_number(&nin),
+            "avvik": r.deviations.iter().map(deviation).collect::<Vec<_>>(),
+        })
+    };
+    Ok(Json(json!({
+        "status": f.status,
+        "leveranse": f.delivery.iter().map(deviation).collect::<Vec<_>>(),
+        "avviste": f.rejected.iter().map(record).collect::<Vec<_>>(),
+        "varsler": f.warned.iter().map(record).collect::<Vec<_>>(),
+    })))
 }
 
 pub async fn copies(

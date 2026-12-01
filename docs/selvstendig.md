@@ -186,6 +186,17 @@ Samme skinne som a-meldingen og RF-1086:
 - **Svaret** hentes fra Dialogporten med «Hent svar» (samme kode som
   RF-1086). Det kommer ikke av seg selv ennå, fordi det ikke finnes noe
   Altinn-abonnement for denne ressursen.
+- **Avvikene** står der innsendingen står. Er den avvist, leser
+  `GET …/submissions/{sid}/deviations` tilbakemeldingens XML
+  (`regnmed-core::contractor_payments::parse_feedback`), og portalen viser
+  hvilke oppgaver som ble avvist, med Skatteetatens tekst, veiledning og
+  kode, og avvikene for leveransen som helhet. Det er bare den nyeste
+  avviste innsendingen som ber om å sende på nytt. Et fødselsnummer i
+  tilbakemeldingen går ut som fødselsdato, og `verdiavvik` leses ikke,
+  fordi det kan gjenta nummeret. Avvikene lagres ikke; de hentes fra
+  Skatteetaten når listen vises, som dokumentene. Testet mot
+  tilbakemeldingen for `BENA27118`, vendored som
+  [avvist-tilbakemelding-eksempel.xml](selvstendig/avvist-tilbakemelding-eksempel.xml).
 - **Registeret.** Hver innsending står i registeret over kall til
   myndighetene (`terms::authority_calls`, skjema `betalinger-selvstendig`).
 

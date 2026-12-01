@@ -87,6 +87,11 @@ async fn post(state: &AppState, company: Uuid, date: (i32, u32, u32), entries: V
 const FEEDBACK: &str = "forsendelser/01a23231-c4df-762c-9008-f58ebf42602b/\
                         dokumenter/01a23231-c55b-7395-bd51-216fae820b41";
 
+/// The feedback XML the mock serves: the rejection Skatteetaten sent in
+/// TT02 for BENA27118, as it came.
+const FEEDBACK_XML: &str =
+    include_str!("../../../../docs/selvstendig/avvist-tilbakemelding-eksempel.xml");
+
 /// (idempotencyKey, body) per POST, and how many to refuse first.
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
@@ -156,7 +161,7 @@ async fn mock_skatteetaten(refuse_first: usize) -> (String, Calls) {
                     "the ids come from the stored link"
                 );
                 assert_eq!(year, "2026");
-                ([("content-type", "application/xml")], "<tilbakemelding/>")
+                ([("content-type", "application/xml")], FEEDBACK_XML)
             }),
         )
         .with_state(calls.clone());
@@ -624,7 +629,7 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     let doc = format!("{base}/reports/selvstendig/submissions/{id}/documents");
     let (status, bytes) = raw(&state, &token, &format!("{doc}/0")).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(bytes, b"<tilbakemelding/>");
+    assert_eq!(bytes, FEEDBACK_XML.as_bytes());
     assert_eq!(
         raw(&state, &token, &format!("{doc}/1")).await.0,
         StatusCode::NOT_FOUND
@@ -636,6 +641,22 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     let outsider = idp.token(&outsider, "Utenforstående");
     assert_eq!(
         raw(&state, &outsider, &format!("{doc}/0")).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Why it was rejected, read from that XML for the portal to show.
+    let why = format!("{base}/reports/selvstendig/submissions/{id}/deviations");
+    let (status, body) = call(&state, &token, "GET", &why, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "avvist");
+    assert_eq!(body["leveranse"][0]["kode"], "MAGNET-000043");
+    assert_eq!(body["avviste"][0]["navn"], "UIDENTIFISERT TEST ENK");
+    assert_eq!(body["avviste"][0]["orgnr"], "319999906");
+    assert_eq!(body["avviste"][0]["fodselsdato"], json!(null));
+    assert_eq!(body["avviste"][0]["avvik"][0]["kode"], "MAGNET-000018");
+    assert_eq!(body["varsler"], json!([]));
+    assert_eq!(
+        call(&state, &outsider, "GET", &why, None).await.0,
         StatusCode::NOT_FOUND
     );
 
