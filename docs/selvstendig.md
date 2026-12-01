@@ -332,14 +332,17 @@ alle tre hentet gjennom `…/documents/{nr}`. Avvikene:
 
 Én uidentifisert oppgave av tre var nok til å avvise **hele**
 leveransen, også de to riktige (`antallAvvisteOppgaver` 1,
-`leveransestatus` avvist). Veiledningen sier «send inn hele leveransen
+`leveransestatus` avvist). `antallNyeOppgaver` 1 i samme svar teller hva
+leveransen ville lagt til; siden hele leveransen ble avvist, ble
+ingenting registrert. Veiledningen sier «send inn hele leveransen
 på nytt». Det stemmer med regnmeds regel om at en avvist levering regnes
 som ikke levert, og det ble sett: portalen viser «Avvist av
 Skatteetaten» uten kopier til mottakerne, `BENA27111` står fortsatt som
-gjeldende, og da leverandøren ble rettet til «nei», var oppgaven lik
+gjeldende, og da leverandøren ble rettet til «nei» (den og bilaget står
+igjen i testselskapet som historikk, leverandør 50002), var oppgaven lik
 `BENA27111` igjen. Ingenting skulle trekkes tilbake, og «Send» ble
-nektet med «allerede levert» før noe kall ble gjort. En avvisning skjer
-altså etter kallet, ikke i det: regnmed kan ikke vite om et
+nektet med «allerede levert» før noe kall ble gjort. En ukjent
+identifikator avvises altså etter kallet, ikke i det: regnmed kan ikke vite om et
 organisasjons- eller fødselsnummer finnes, bare om det er gyldig.
 
 **Tilbakemeldingsdokumentene** hentes gjennom regnmed:
