@@ -267,23 +267,36 @@ levering.
 Filen bærer fødselsnumre, akkurat som RF-1086-filen bak aksjebokens
 lesere. Eksport sperres ikke av et sperret abonnement.
 
-## Ikke bevist ennå
+## Bevist i testmiljøet
 
-**Ingenting er sendt til Skatteetaten.** Test-scopet ble bestilt
-2026-11-27 (SSV-6691) og oppgitt som tildelt (DM-14) 2026-11-30, men
-Maskinporten svarer fortsatt «ikke tildelt»; meldt på saken. Klienten er testet mot et
-axum-mock som svarer med dokumentasjonens egen `Leveransebekreftelse`
+**Første levering 2026-12-01, godkjent.** Fra test.regnmed.no for
+Tenor-selskapet AKADEMISK AKTUELL TIGER AS (311777378, systembruker med
+alle sju rettighetene), inntektsår 2026: én mottaker, det syntetiske
+enkeltpersonforetaket 311765213, 12 500 kr fra én leverandørfaktura
+(bilag 2026-1). Kallet ble tatt imot med systembrukertoken og ga
+`Leveransebekreftelse` på ett sekund (innsending
+`01a23230-a362-7692-b99d-21b07f6a6d71`, dialog
+`01a23230-a7e7-7220-97cc-b045969ae663`, forsendelse
+`01a23230-a83e-738e-9c8d-361cef3d34b0`). Svaret lå i Dialogporten knapt
+tre minutter etter, hentet med «Hent svar»: «Leveransen er godkjent»,
+med tilbakemeldingen som PDF og XML (`tilbakemelding_311777378_BENA27103`),
+slik det kommer for RF-1086.
+
+Klienten er også testet mot et axum-mock som svarer med dokumentasjonens
+egen `Leveransebekreftelse`
 ([leveransebekreftelse-eksempel.json](selvstendig/leveransebekreftelse-eksempel.json)).
-Feilsvaret ([feil-eksempel.json](selvstendig/feil-eksempel.json)) er laget
-etter skjemaets `Feil` og feilkodetabellen, ikke tatt opp. Når scopet er
-tildelt, må dette bevises mot testmiljøet:
 
-- at kallet tas imot med systembrukertoken for testselskapet 311032240;
-- at svaret kommer som en transmisjon i Dialogporten knyttet til vår
-  `forsendelseId`, slik det gjør for RF-1086;
+Scopet ble bestilt 2026-11-27 (SSV-6691) og tildelt (DM-14): Maskinporten
+avviste det 2026-11-30, og Skatteetaten rettet det 2026-12-01.
+
+**Ikke bevist ennå:**
+
 - at en korrigering med 0 kr sletter oppgaven;
 - at et D-nummer tas imot i feltet `foedselsnummer` (skjemaet har ikke
-  eget felt).
+  eget felt);
+- et avvist svar: feilsvaret
+  ([feil-eksempel.json](selvstendig/feil-eksempel.json)) er laget etter
+  skjemaets `Feil` og feilkodetabellen, ikke tatt opp.
 
 **Systembrukeren må bære ressursen.** Ressursen står i systemets `rights`
 (`scripts/altinn-system.py`) og, siden 2026-11-30, i forespørselen kundene
