@@ -50,6 +50,7 @@ CLAUDE.md).
 | [migration.md](migration.md) | SAF-T import: the universal migration path |
 | [ehf.md](ehf.md) | EHF/PEPPOL ut og inn: dokumentet vi sender og leser, transporten som egen tier |
 | [inntektsmelding.md](inntektsmelding.md) | Inntektsmelding til Nav (#184) — forslag, ikke bygget: Navs API-er slik de er dokumentert, hva lønnen mangler, flyten og avgjørelsene som gjenstår |
+| [frister.md](frister.md) | Frister fra Skatteetaten: kommende og forfalte frister for mva-melding og skattemelding hentet med systembruker, vist på Oversikt og brukt til å kontrollere mva-fristene vi beregner; tilgang gitt i test og produksjon 2026-12-02, ikke prøvd mot testmiljøet ennå |
 | [trekkpalegg.md](trekkpalegg.md) | Trekkpålegg: pålegg registrert for hånd (#339) trekkes, bokføres, betales og rapporteres; henting fra Skatteetatens API (#334) er planlagt, ikke bygget |
 | [efaktura.md](efaktura.md) | E-faktura ut fra 1.1.2027 — forslag, ikke bygget: lovkravet (ELMA-regelen), leverandør framfor eget aksesspunkt, én utsendelseslogg, faser og operatørens avgjørelser |
 | [bank.md](bank.md) | Bank reconciliation: camt.053 import, matching, connectivity tiers |

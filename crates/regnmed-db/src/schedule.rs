@@ -60,6 +60,14 @@ pub fn rules(kind: Kind) -> Option<Rules> {
                         join amelding_submission_event e on e.submission_id = a.id
                         where a.company_id = $1 and e.kind = 'receipt')",
         }),
+        Kind::DeadlineFetch => Some(Rules {
+            name: "Daglig henting av frister fra Skatteetaten",
+            max_per_day: 1,
+            // Skatteetaten serves frister only with the company's approved
+            // systembruker (docs/frister.md §1).
+            applies: "exists (select 1 from altinn_system_user s
+                        where s.company_id = $1 and s.status = 'Accepted')",
+        }),
         Kind::SaftImport
         | Kind::AuditReport
         | Kind::PeppolLookup

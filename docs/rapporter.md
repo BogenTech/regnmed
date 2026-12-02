@@ -116,7 +116,9 @@ SUM-spørringer (aldri lagret tilstand):
   for inneværende periode = «disponibelt om alt gjøres opp».
 - **Kommende frister**: de neste mva-fristene etter selskapets
   terminordning (docs/mva.md) — fristbevissthet uten varsler, som
-  første steg.
+  første steg. Hver frist bærer `skatteetaten`: `true` når Skatteetatens
+  egen liste har en mva-frist samme dag, `false` når listen er hentet
+  uten den, `null` når ingenting er hentet (docs/frister.md §3).
 
 Året styrer «hittil»-tallene og månedskolonnene; likviditet og
 frister er alltid nå. Budsjettavvik hører til

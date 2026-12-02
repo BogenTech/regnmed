@@ -10,6 +10,7 @@
   import Nokkeltall from "./Nokkeltall.svelte";
   import ImportKort from "./ImportKort.svelte";
   import InviterKort from "./InviterKort.svelte";
+  import FristerKort from "./FristerKort.svelte";
 
   let { companyId } = $props();
 
@@ -114,7 +115,13 @@
         section: "mva",
         text: "Lever mva-melding for " + lowerFirst(deadline.label),
         detail:
-          "frist " + formatDate(deadline.frist) + (days === 0 ? ", i dag" : ", om " + plural(days, "dag", "dager")),
+          "frist " + formatDate(deadline.frist) + (days === 0 ? ", i dag" : ", om " + plural(days, "dag", "dager")) +
+          // Checked against Skatteetaten's own list when it has been fetched.
+          (deadline.skatteetaten === true
+            ? ", bekreftet av Skatteetaten"
+            : deadline.skatteetaten === false
+              ? ", men Skatteetaten har ingen mva-frist den dagen"
+              : ""),
         urgent: days <= 7,
       });
     }
@@ -219,6 +226,8 @@
       {/if}
     </div>
   {/if}
+
+  <FristerKort {companyId} />
 
   {#if data.figures?.maaneder.some((v) => v !== 0)}
     <Nokkeltall tall={data.figures} />

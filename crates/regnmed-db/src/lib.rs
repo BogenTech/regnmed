@@ -28,6 +28,7 @@ pub mod chat;
 pub mod company_card;
 pub mod contractor_payments;
 pub mod currency;
+pub mod deadlines;
 pub mod dimension;
 pub mod dispatch;
 pub mod ehf;

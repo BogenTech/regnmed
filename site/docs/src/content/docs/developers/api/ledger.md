@@ -42,6 +42,8 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/dimensions/prosjekt/{code}/satser` | `TIMER_SATS_SKRIV` |
 | POST | `/companies/{company_id}/dimensions/prosjekt/{code}/satser` | `TIMER_SATS_SKRIV` |
 | PUT | `/companies/{company_id}/dimensions/{kind}/{code}` | `DIMENSJON_SKRIV` |
+| GET | `/companies/{company_id}/frister` | `RAPPORT_LES` |
+| POST | `/companies/{company_id}/frister/fetch` | `MVA_SEND` |
 | POST | `/companies/{company_id}/kassaoppgjor` | `BILAG_BOKFOR` |
 | POST | `/companies/{company_id}/kassaoppgjor/rapport` | `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/peppol/receiver` | `SELSKAP_ADMIN` |

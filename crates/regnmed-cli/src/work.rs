@@ -59,6 +59,8 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
         // Maskinporten client the API uses. None: the daily fetch fails
         // with a message saying the worker is not set up for it.
         garnishment: regnmed_db::garnishment::Rail::from_env()?.map(Arc::new),
+        // Frister from Skatteetaten (docs/frister.md): the same client.
+        deadlines: regnmed_db::deadlines::Rail::from_env()?.map(Arc::new),
     };
 
     if once {
