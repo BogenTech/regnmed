@@ -280,8 +280,8 @@
           {#if i.forsendelse_id}
             <span class="text-xs opacity-60" title="Skatteetatens forsendelse-id">{i.forsendelse_id}</span>
           {/if}
-          {#if i.siste_feil}
-            <span class="text-warning text-xs" title={i.siste_feil}>siste forsøk feilet</span>
+          {#if i.siste_feil && i.status === "ikke_levert"}
+            <p class="w-full text-xs text-warning">Siste forsøk feilet: {i.siste_feil}</p>
           {/if}
           <!-- Through regnmed: the link Dialogporten gives opens Skatteetaten's web, not the document. -->
           {#each i.svar?.documents || [] as [navn, url], n (url)}

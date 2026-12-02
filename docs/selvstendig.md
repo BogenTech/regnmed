@@ -394,13 +394,24 @@ gang, HTTP 400 `application/json`, lagret som
 
 Det skiller seg fra eksempelet vi hadde laget etter skjemaet: den
 overordnede koden er `GLD_011`, ikke `GLD_006` «Feil i request», og
-spesifiseringen har verken `sti` eller `angittVerdi`. Ingenting i regnmed
-leser feltene; feilen lagres som `failed` på innsendingen med svaret
-ordrett, og brukeren ser «Skatteetaten tok ikke imot oppgaven: 400 Bad
-Request: {…}». Den teksten sier også at oppgaven sendes uendret neste
-gang. Det hjelper ved en nettverksfeil, og ved 401/403 når systembrukerens
-tilgang er rettet, men ikke ved en 400 som denne: feilen ligger i
-innholdet, og det må endres før det blir en ny innsending.
+spesifiseringen har verken `sti` eller `angittVerdi`.
+
+**Slik vises feilen** (`regnmed-gov::contractor_payments::Refused`).
+`Feil` leses til én setning: `melding`, så hver spesifisering med kode
+(og `sti` når den finnes), så korrelasjons-id-en til Skatteetatens
+brukerstøtte. `angittVerdi` tas aldri med, fordi den kan gjenta et
+fødselsnummer. Svaret slik det kom lagres ved siden av, som bevis, på
+innsendingens `failed`-hendelse. Hva brukeren får beskjed om, avhenger av
+statusen:
+
+| Status | Beskjed |
+| --- | --- |
+| 400 og andre 4xx | «Skatteetaten avviste oppgaven, og den er ikke levert: …» — feilen ligger i innholdet, rett den og send på nytt |
+| 401, 403, 408, 429, 5xx | «Skatteetaten tok ikke imot oppgaven (HTTP …): …» — den lagrede oppgaven sendes uendret neste gang |
+| ingen svar | det samme, med nettverksfeilen |
+
+En innsending som ikke er levert, viser siste feil som tekst i listen,
+ikke bare som verktøytips.
 
 **Systembrukeren må bære ressursen.** Ressursen står i systemets `rights`
 (`scripts/altinn-system.py`) og, siden 2026-11-30, i forespørselen kundene
