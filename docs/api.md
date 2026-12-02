@@ -311,6 +311,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/reports/selvstendig/submissions` | GET POST |
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/outcome` | POST |
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/documents/{index}` | GET |
+| `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/deviations` | GET |
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies` | GET |
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}` | GET |
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}/send` | POST |

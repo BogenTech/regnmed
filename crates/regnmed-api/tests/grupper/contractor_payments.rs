@@ -87,6 +87,31 @@ async fn post(state: &AppState, company: Uuid, date: (i32, u32, u32), entries: V
 const FEEDBACK: &str = "forsendelser/01a23231-c4df-762c-9008-f58ebf42602b/\
                         dokumenter/01a23231-c55b-7395-bd51-216fae820b41";
 
+/// The feedback XML the mock serves: the rejection Skatteetaten sent in
+/// TT02 for BENA27118, as it came.
+const FEEDBACK_XML: &str =
+    include_str!("../../../../docs/selvstendig/avvist-tilbakemelding-eksempel.xml");
+
+/// The same document with two warned records added that TT02 did not
+/// give us: a Tenor fødselsnummer, and the same number with a broken
+/// check digit. Neither may come back out of regnmed as a number.
+fn feedback_xml() -> String {
+    let warned = |id: &str, name: &str| {
+        format!(
+            "<oppgave><oppgavenoekkel>{id}</oppgavenoekkel><oppgaveeier><identifikator>{id}\
+             </identifikator><navn>{name}</navn></oppgaveeier><avvik><avvikskode>MAGNET-000001\
+             </avvikskode><avvikstekst>Varsel</avvikstekst><veiledning>Sjekk</veiledning>\
+             <alvorlighetsgrad>varsel</alvorlighetsgrad><verdiavvik>{id}</verdiavvik></avvik></oppgave>"
+        )
+    };
+    let added = format!(
+        "<oppgaverMedVarsel>{}{}</oppgaverMedVarsel>",
+        warned("26829398612", "TENOR PERSON"),
+        warned("26829398613", "FEIL KONTROLLSIFFER"),
+    );
+    FEEDBACK_XML.replace("<oppgaverMedVarsel/>", &added)
+}
+
 /// (idempotencyKey, body) per POST, and how many to refuse first.
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
@@ -134,6 +159,9 @@ async fn mock_skatteetaten(refuse_first: usize) -> (String, Calls) {
             "/dp/enduser/dialogs/{id}",
             get(|Path(id): Path<String>| async move {
                 let f = id.replace("d-", "f-");
+                // Acceptance on purpose, so the copies further down see a
+                // filing that counts; the document it links to is the
+                // rejection, which is all the deviations endpoint reads.
                 axum::Json(json!({"transmissions": [
                     {"id": f, "type": "Submission"},
                     {"id": "a-1", "type": "Acceptance", "relatedTransmissionId": f,
@@ -156,7 +184,7 @@ async fn mock_skatteetaten(refuse_first: usize) -> (String, Calls) {
                     "the ids come from the stored link"
                 );
                 assert_eq!(year, "2026");
-                ([("content-type", "application/xml")], "<tilbakemelding/>")
+                ([("content-type", "application/xml")], feedback_xml())
             }),
         )
         .with_state(calls.clone());
@@ -624,7 +652,7 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     let doc = format!("{base}/reports/selvstendig/submissions/{id}/documents");
     let (status, bytes) = raw(&state, &token, &format!("{doc}/0")).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(bytes, b"<tilbakemelding/>");
+    assert_eq!(bytes, feedback_xml().as_bytes());
     assert_eq!(
         raw(&state, &token, &format!("{doc}/1")).await.0,
         StatusCode::NOT_FOUND
@@ -636,6 +664,29 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
     let outsider = idp.token(&outsider, "Utenforstående");
     assert_eq!(
         raw(&state, &outsider, &format!("{doc}/0")).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Why it was rejected, read from that XML for the portal to show.
+    let why = format!("{base}/reports/selvstendig/submissions/{id}/deviations");
+    let (status, body) = call(&state, &token, "GET", &why, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "avvist");
+    assert_eq!(body["leveranse"][0]["kode"], "MAGNET-000043");
+    assert_eq!(body["avviste"][0]["navn"], "UIDENTIFISERT TEST ENK");
+    assert_eq!(body["avviste"][0]["orgnr"], "319999906");
+    assert_eq!(body["avviste"][0]["fodselsdato"], json!(null));
+    assert_eq!(body["avviste"][0]["avvik"][0]["kode"], "MAGNET-000018");
+    // A personal number goes out as a birth date, and one whose check
+    // digit is wrong is still not an orgnr. Neither number is anywhere.
+    assert_eq!(body["varsler"][0]["orgnr"], json!(null));
+    assert_eq!(body["varsler"][0]["fodselsdato"], "1993-02-26");
+    assert_eq!(body["varsler"][0]["d_nummer"], false);
+    assert_eq!(body["varsler"][1]["orgnr"], json!(null));
+    assert_eq!(body["varsler"][1]["navn"], "FEIL KONTROLLSIFFER");
+    assert!(!body.to_string().contains("2682939861"), "{body}");
+    assert_eq!(
+        call(&state, &outsider, "GET", &why, None).await.0,
         StatusCode::NOT_FOUND
     );
 

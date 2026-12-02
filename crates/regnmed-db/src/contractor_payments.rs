@@ -735,6 +735,40 @@ pub async fn feedback_document(
     index: usize,
     acting: crate::altinn_agent::Acting,
 ) -> Result<Option<(String, regnmed_gov::contractor_payments::Document)>> {
+    feedback_document_by(pool, company_id, rail, submission_id, acting, |docs| {
+        docs.into_iter().nth(index)
+    })
+    .await
+}
+
+/// Skatteetaten's deviation list for a filing, read from the feedback XML;
+/// `None` while there is no answer, or no XML in it.
+pub async fn feedback(
+    pool: &PgPool,
+    company_id: Uuid,
+    rail: &Rail,
+    submission_id: Uuid,
+    acting: crate::altinn_agent::Acting,
+) -> Result<Option<regnmed_core::contractor_payments::Feedback>> {
+    let xml = feedback_document_by(pool, company_id, rail, submission_id, acting, |docs| {
+        docs.into_iter().find(|(name, _)| name.ends_with(".xml"))
+    })
+    .await?;
+    let Some((_, doc)) = xml else { return Ok(None) };
+    let text = String::from_utf8_lossy(&doc.bytes);
+    regnmed_core::contractor_payments::parse_feedback(&text)
+        .map(Some)
+        .map_err(|e| anyhow::anyhow!("tilbakemeldingen kunne ikke leses: {e}"))
+}
+
+async fn feedback_document_by(
+    pool: &PgPool,
+    company_id: Uuid,
+    rail: &Rail,
+    submission_id: Uuid,
+    acting: crate::altinn_agent::Acting,
+    pick: impl FnOnce(Vec<(String, String)>) -> Option<(String, String)>,
+) -> Result<Option<(String, regnmed_gov::contractor_payments::Document)>> {
     let Some(year): Option<i32> = sqlx::query_scalar(
         "select income_year from contractor_report_submission where id = $1 and company_id = $2",
     )
@@ -756,7 +790,7 @@ pub async fn feedback_document(
         return Ok(None);
     };
     let outcome: regnmed_gov::contractor_payments::Outcome = serde_json::from_value(outcome)?;
-    let Some((name, url)) = outcome.documents.into_iter().nth(index) else {
+    let Some((name, url)) = pick(outcome.documents) else {
         return Ok(None);
     };
     let orgnumber = crate::company_settings(pool, company_id).await?.orgnumber;
