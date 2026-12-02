@@ -1,13 +1,11 @@
 {
-  "kode": "GLD_006",
-  "melding": "Feil i request",
-  "korrelasjonsid": "13a865f5-28f9-47db-9abd-ab78977c79fe",
+  "kode": "GLD_011",
+  "melding": "Feil i metadata",
+  "korrelasjonsid": "0749a40c-27f0-4ba9-aade-05741beab573",
   "spesifisering": [
     {
       "kode": "GLD_1052",
-      "melding": "Inntektsår i path og i innsending er ulike",
-      "sti": "leveranse/inntektsaar",
-      "angittVerdi": "2025"
+      "melding": "Inntektsår i path og i innsending er ulike"
     }
   ]
 }
