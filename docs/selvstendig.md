@@ -396,22 +396,25 @@ Det skiller seg fra eksempelet vi hadde laget etter skjemaet: den
 overordnede koden er `GLD_011`, ikke `GLD_006` «Feil i request», og
 spesifiseringen har verken `sti` eller `angittVerdi`.
 
-**Slik vises feilen** (`regnmed-gov::contractor_payments::Refused`).
+**Slik vises feilen** (`regnmed-gov::contractor_payments::CallRefused`).
 `Feil` leses til én setning: `melding`, så hver spesifisering med kode
 (og `sti` når den finnes), så korrelasjons-id-en til Skatteetatens
 brukerstøtte. `angittVerdi` tas aldri med, fordi den kan gjenta et
-fødselsnummer. Svaret slik det kom lagres ved siden av, som bevis, på
-innsendingens `failed`-hendelse. Hva brukeren får beskjed om, avhenger av
+fødselsnummer. Er svaret ikke en `Feil` (mangler `melding`, er tomt,
+eller er en HTML-side fra en gateway), vises «svaret hadde ingen
+forklaring» og aldri selve svaret. Svaret slik det kom lagres ved siden
+av, som bevis, på innsendingens `failed`-hendelse. Hva brukeren får beskjed om, avhenger av
 statusen:
 
 | Status | Beskjed |
 | --- | --- |
-| 400 og andre 4xx | «Skatteetaten avviste oppgaven, og den er ikke levert: …» — feilen ligger i innholdet, rett den og send på nytt |
-| 401, 403, 408, 429, 5xx | «Skatteetaten tok ikke imot oppgaven (HTTP …): …» — den lagrede oppgaven sendes uendret neste gang |
+| 400, 422 | «Skatteetaten avviste oppgaven, og den er ikke levert: …» — feilen ligger i innholdet, rett den og send på nytt |
+| andre 4xx (401, 403, 404, 415 …), 5xx | «Skatteetaten tok ikke imot oppgaven (HTTP …): …» — den lagrede oppgaven sendes uendret neste gang |
 | ingen svar | det samme, med nettverksfeilen |
 
 En innsending som ikke er levert, viser siste feil som tekst i listen,
-ikke bare som verktøytips.
+ikke bare som verktøytips. Feil lagret før denne endringen står som
+rå JSON.
 
 **Systembrukeren må bære ressursen.** Ressursen står i systemets `rights`
 (`scripts/altinn-system.py`) og, siden 2026-11-30, i forespørselen kundene

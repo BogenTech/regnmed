@@ -12,7 +12,7 @@
 //!
 //! Proven in TT02 on 2026-12-01 and 2026-12-02: approved and rejected
 //! deliveries, with the answer read from the receipt's Dialogporten
-//! dialog, and a refused call (`Refused`). docs/selvstendig.md has each.
+//! dialog, and a refused call (`CallRefused`). docs/selvstendig.md has each.
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -41,25 +41,26 @@ pub struct ContractorPaymentsClient {
 /// is its `Feil` as one sentence for the user; `body` is the answer as it
 /// came, kept as evidence.
 #[derive(Debug)]
-pub struct Refused {
+pub struct CallRefused {
     pub status: reqwest::StatusCode,
     pub message: String,
     pub body: String,
 }
 
-impl std::fmt::Display for Refused {
+impl std::fmt::Display for CallRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.status, self.message)
     }
 }
 
-impl std::error::Error for Refused {}
+impl std::error::Error for CallRefused {}
 
-impl Refused {
+impl CallRefused {
     /// A fault in what was sent: the same bytes will be refused again.
-    /// 401/403 are access, 408/429 timing, and those can pass on a resend.
+    /// Only 400 and 422 say that; 404, 405, 415 and the like point at the
+    /// address or the setup, which the person filing cannot fix in the data.
     pub fn is_content_error(&self) -> bool {
-        self.status.is_client_error() && !matches!(self.status.as_u16(), 401 | 403 | 408 | 429)
+        matches!(self.status.as_u16(), 400 | 422)
     }
 }
 
@@ -69,7 +70,12 @@ impl Refused {
 /// `None` when the body is not a `Feil`.
 fn read_feil(body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
-    let text = |v: &serde_json::Value, key: &str| v[key].as_str().map(str::to_string);
+    let text = |v: &serde_json::Value, key: &str| {
+        v[key]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+    };
     let mut out = text(&v, "melding")?;
     let details: Vec<String> = v["spesifisering"]
         .as_array()
@@ -165,8 +171,11 @@ impl ContractorPaymentsClient {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         if !status.is_success() {
-            let message = read_feil(&body).unwrap_or_else(|| body.clone());
-            return Err(Refused {
+            // Never the body itself: a JSON answer that is not a `Feil` can
+            // still carry `angittVerdi`, and a gateway's can be a whole page.
+            let message =
+                read_feil(&body).unwrap_or_else(|| "svaret hadde ingen forklaring".to_string());
+            return Err(CallRefused {
                 status,
                 message,
                 body,
@@ -327,7 +336,7 @@ mod tests {
             .submit(&tokens, "311032240", 2026, "{}", Uuid::new_v4())
             .await
             .unwrap_err();
-        let refused = err.downcast_ref::<Refused>().expect("a Refused");
+        let refused = err.downcast_ref::<CallRefused>().expect("a CallRefused");
         assert!(refused.is_content_error());
         assert_eq!(
             refused.message,
@@ -350,5 +359,12 @@ mod tests {
             "Uspesifisert systemfeil (GLD_017)"
         );
         assert_eq!(read_feil("<html>"), None);
+        assert_eq!(read_feil(""), None);
+        // Not a `Feil` without its `melding`: falls back, the value unread.
+        assert_eq!(
+            read_feil(r#"{"spesifisering":[{"melding":"x","angittVerdi":"26829398612"}]}"#),
+            None
+        );
+        assert_eq!(read_feil(r#"{"kode":"GLD_017","melding":" "}"#), None);
     }
 }

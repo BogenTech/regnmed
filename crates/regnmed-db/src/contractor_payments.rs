@@ -609,7 +609,7 @@ async fn prepare(pool: &PgPool, company_id: Uuid, year: i32, by: &str) -> Result
 /// What the person filing is told when a delivery got no receipt. A fault
 /// in the content is refused again on a resend; anything else may pass.
 fn refusal_message(e: &anyhow::Error) -> String {
-    match e.downcast_ref::<regnmed_gov::contractor_payments::Refused>() {
+    match e.downcast_ref::<regnmed_gov::contractor_payments::CallRefused>() {
         Some(r) if r.is_content_error() => format!(
             "Skatteetaten avviste oppgaven, og den er ikke levert: {}. Feilen ligger i \
              innholdet, så å sende den samme oppgaven igjen hjelper ikke. Rett det feilen \
@@ -675,7 +675,7 @@ pub async fn submit(
             .await?
         }
         Err(e) => {
-            let refused = e.downcast_ref::<regnmed_gov::contractor_payments::Refused>();
+            let refused = e.downcast_ref::<regnmed_gov::contractor_payments::CallRefused>();
             // `error` is what the portal shows; the answer itself stays as evidence.
             let detail = match refused {
                 Some(r) => serde_json::json!({
@@ -1160,10 +1160,10 @@ pub async fn log_copy_dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use regnmed_gov::contractor_payments::Refused;
+    use regnmed_gov::contractor_payments::CallRefused;
 
     fn refused(status: u16) -> anyhow::Error {
-        Refused {
+        CallRefused {
             status: reqwest::StatusCode::from_u16(status).unwrap(),
             message: "Feil i metadata: Inntektsår i path og i innsending er ulike (GLD_1052)"
                 .into(),
@@ -1174,14 +1174,17 @@ mod tests {
 
     #[test]
     fn a_content_error_says_to_fix_it_and_anything_else_to_resend() {
-        let content = refusal_message(&refused(400));
-        assert!(
-            content.contains("ikke levert: Feil i metadata"),
-            "{content}"
-        );
-        assert!(content.contains("Rett det"), "{content}");
-        assert!(!content.contains("sendes uendret"), "{content}");
-        for status in [403, 500] {
+        for status in [400, 422] {
+            let content = refusal_message(&refused(status));
+            assert!(
+                content.contains("ikke levert: Feil i metadata"),
+                "{content}"
+            );
+            assert!(content.contains("Rett det"), "{content}");
+            assert!(!content.contains("sendes uendret"), "{content}");
+        }
+        // The address or the setup, not the data: nothing in it to correct.
+        for status in [403, 404, 415, 500] {
             let other = refusal_message(&refused(status));
             assert!(other.contains(&format!("(HTTP {status})")), "{other}");
             assert!(other.contains("sendes uendret"), "{other}");
