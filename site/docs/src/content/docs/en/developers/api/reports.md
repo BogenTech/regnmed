@@ -42,6 +42,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies` | `RESKONTRO_LES` |
 | GET | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}` | `RESKONTRO_LES` |
 | POST | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}/send` | `RESKONTRO_SKRIV` |
+| GET | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/deviations` | `RESKONTRO_LES` |
 | GET | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/documents/{index}` | `RESKONTRO_LES` |
 | POST | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/outcome` | `RESKONTRO_LES` |
 | GET | `/companies/{company_id}/reports/skattemelding` | `RAPPORT_LES` |
