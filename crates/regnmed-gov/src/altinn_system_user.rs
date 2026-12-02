@@ -35,7 +35,7 @@ pub const AGENT_PACKAGES: [&str; 3] = [
 /// system's `rights` (scripts/altinn-system.py), so a customer who connects
 /// once can use everything regnmed files or fetches. A test keeps the two
 /// lists equal.
-pub const RESOURCES: [&str; 8] = [
+pub const RESOURCES: [&str; 7] = [
     "ske-innrapportering-amelding",
     "ske-skattekort-til-arbeidsgiver",
     "ske-innrapportering-aksjonaerregisteroppgave",
@@ -43,7 +43,6 @@ pub const RESOURCES: [&str; 8] = [
     "ske-kontroll",
     "app_skd_formueinntekt-skattemelding-v2",
     crate::contractor_payments::RESOURCE,
-    crate::deadlines::RESOURCE,
 ];
 
 const EXISTING_SYSTEM_USER: &str = "AUTH-00004";

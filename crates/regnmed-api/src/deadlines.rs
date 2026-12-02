@@ -60,7 +60,10 @@ pub async fn fetch(
         regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(|e| match e.downcast_ref::<db::NotFetched>() {
+        Some(why) => ApiError::BadRequest(why.to_string()),
+        None => ApiError::from(e),
+    })?;
     regnmed_db::schedule::ensure(
         &state.pool,
         company_id,

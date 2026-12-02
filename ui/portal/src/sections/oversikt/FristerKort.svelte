@@ -23,13 +23,17 @@
   });
 
   async function fetchNow() {
+    // The answer belongs to the company it was asked for.
+    const id = companyId;
     busy = true;
     try {
-      data = await post("/companies/" + companyId + "/frister/fetch", {});
+      const r = await post("/companies/" + id + "/frister/fetch", {});
+      if (id === companyId) data = r;
       toast("Fristene er hentet fra Skatteetaten", true);
     } catch (e) {
       toast(e.message, false);
-      data = await api("/companies/" + companyId + "/frister").catch(() => data);
+      const r = await api("/companies/" + id + "/frister").catch(() => null);
+      if (r && id === companyId) data = r;
     } finally {
       busy = false;
     }
@@ -82,8 +86,8 @@
       {/if}
     {:else}
       <p class="text-sm opacity-70">
-        Hent fristene for mva-melding og skattemelding slik Skatteetaten har dem. Etter første
-        henting oppdateres de hver natt.
+        Hent fristene for mva-melding og skattemelding slik Skatteetaten har dem. Har selskapet
+        egen systembruker, oppdateres de hver natt etter første henting.
       </p>
     {/if}
   </Card>

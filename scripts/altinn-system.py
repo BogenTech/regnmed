@@ -69,15 +69,15 @@ SYSTEM = {
         "nb": "Regnskapssystem for små og mellomstore virksomheter og deres regnskapsførere. "
         "Leverer a-melding, aksjonærregisteroppgaven, skattemeldingen, opplysninger om "
         "betalinger til selvstendig næringsdrivende og SAF-T ved kontroll, og henter "
-        "skattekort, trekkpålegg og frister.",
+        "skattekort og trekkpålegg.",
         "nn": "Rekneskapssystem for små og mellomstore verksemder og rekneskapsførarane deira. "
         "Leverer a-melding, aksjonærregisteroppgåva, skattemeldinga, opplysningar om "
         "betalingar til sjølvstendig næringsdrivande og SAF-T ved kontroll, og hentar "
-        "skattekort, trekkpålegg og fristar.",
+        "skattekort og trekkpålegg.",
         "en": "Accounting system for small and medium-sized businesses and their accountants. "
         "Files the a-melding, the shareholder register return and the tax return, reports "
         "payments to self-employed people, delivers SAF-T for tax audits, and fetches tax "
-        "cards, garnishment orders and deadlines.",
+        "cards and garnishment orders.",
     },
     # Egen virksomhet: Skatteetatens ressurser (API-dokumentasjonen, ikke gjettet).
     "rights": [
@@ -88,8 +88,6 @@ SYSTEM = {
             "ske-innrapportering-aksjonaerregisteroppgave",
             # Garnishment orders (#334, docs/trekkpalegg.md); scope ordered in SSV-6690.
             "ske-informasjon-om-trekkpaalegg",
-            # The company's deadlines (docs/frister.md); granted in test and prod (SSV-6690).
-            "ske-frister",
             # SAF-T delivered in a control (#183, docs/saft/README.md); scope granted in test (SSV-6691).
             "ske-kontroll",
             # Skattemelding with næringsspesifikasjon (#11): Skatteetaten's Altinn 3 app,

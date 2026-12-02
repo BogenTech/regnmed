@@ -354,4 +354,35 @@ async fn frister_are_fetched_stored_scheduled_and_confirm_the_computed_ones() {
         "form and reference: {text}"
     );
     assert!(!text.contains("FRI-005"), "{text}");
+
+    // A stored answer a stricter reading rejects is shown as a failure,
+    // never as «no deadlines».
+    sqlx::query(
+        "with f as (insert into deadline_fetch (id, company_id, requested_by)
+                    values (gen_random_uuid(), $1, 'test') returning id)
+         insert into deadline_fetch_outcome (fetch_id, ok, upcoming, overdue)
+         select id, true, '{\"kilder\": [], \"virksomhet\": \"999999999\"}', '{\"kilder\": []}'
+         from f",
+    )
+    .bind(company)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let (_, body) = call(
+        &state,
+        reader,
+        "GET",
+        &format!("{base}/frister"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(body["hentet"], Value::Null, "{body}");
+    assert_eq!(body["kommende"], json!([]));
+    assert!(
+        body["siste_feil"]["melding"]
+            .as_str()
+            .unwrap()
+            .contains("kan ikke leses"),
+        "{body}"
+    );
 }

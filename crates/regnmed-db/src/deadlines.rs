@@ -5,10 +5,10 @@
 //! terms' §7.1 register shows every request. The answers are stored
 //! verbatim and read when shown.
 
-use anyhow::{Result, bail, ensure};
+use anyhow::Result;
 use chrono::{DateTime, NaiveDate, Utc};
 use regnmed_gov::contractor_payments::CallRefused;
-use regnmed_gov::deadlines::{Deadline, Deadlines, parse};
+use regnmed_gov::deadlines::{Deadline, parse};
 use serde_json::Value;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -33,6 +33,20 @@ impl Rail {
     }
 }
 
+/// Why a fetch gave nothing, in words for the person who asked: the terms,
+/// Skatteetaten's refusal, or an answer that could not be read. Anything
+/// else from [`fetch`] is a fault on our side.
+#[derive(Debug)]
+pub struct NotFetched(pub String);
+
+impl std::fmt::Display for NotFetched {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotFetched {}
+
 /// What regnmed holds: the newest successful fetch, and the newest
 /// attempt when that one failed after it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -55,12 +69,15 @@ pub async fn fetch(
     by: &str,
     acting: crate::altinn_agent::Acting,
 ) -> Result<View> {
-    ensure!(
-        crate::terms::may_file(&crate::terms::acceptances(pool, company_id).await?),
-        "selskapet har ikke godtatt gjeldende kundevilkår for kall mot myndighetene, så \
-         fristene hentes ikke. En administrator godtar dem under Administrasjon → \
-         Firmaopplysninger."
-    );
+    if !crate::terms::may_file(&crate::terms::acceptances(pool, company_id).await?) {
+        return Err(NotFetched(
+            "selskapet har ikke godtatt gjeldende kundevilkår for kall mot myndighetene, så \
+             fristene hentes ikke. En administrator godtar dem under Administrasjon → \
+             Firmaopplysninger."
+                .into(),
+        )
+        .into());
+    }
     let (orgnumber, today): (String, NaiveDate) =
         sqlx::query_as("select orgnr, current_date from company where id = $1")
             .bind(company_id)
@@ -91,12 +108,12 @@ pub async fn fetch(
                 None => format!("{e:#}"),
             };
             record(pool, fetch_id, None, Some(&detail)).await?;
-            bail!("Skatteetaten ga ikke fristene: {detail}");
+            return Err(NotFetched(format!("Skatteetaten ga ikke fristene: {detail}")).into());
         }
     };
     if let Err(e) = parse(&upcoming, &orgnumber).and(parse(&overdue, &orgnumber)) {
         record(pool, fetch_id, Some((&upcoming, &overdue)), Some(&e)).await?;
-        bail!("svaret fra Skatteetaten kunne ikke leses: {e}");
+        return Err(NotFetched(format!("svaret fra Skatteetaten kunne ikke leses: {e}")).into());
     }
     record(pool, fetch_id, Some((&upcoming, &overdue)), None).await?;
     view(pool, company_id).await
@@ -148,16 +165,23 @@ pub async fn view(pool: &PgPool, company_id: Uuid) -> Result<View> {
     for r in rows {
         let at: DateTime<Utc> = r.get("created_at");
         if !r.get::<bool, _>("ok") {
-            if view.fetched_at.is_none_or(|ok| at > ok) {
+            if view.fetched_at.is_none_or(|ok| at > ok)
+                && view.last_failure.as_ref().is_none_or(|(t, _)| at > *t)
+            {
                 view.last_failure = Some((at, r.get("detail")));
             }
             continue;
         }
-        let read = |column: &str| -> Deadlines {
-            // Stored only once it was read, so it reads again.
-            parse(&r.get::<Value, _>(column), &orgnumber).unwrap_or_default()
+        // Stored only once it was read; should a stricter reading reject it
+        // later, say so rather than show no deadlines.
+        let read = |column: &str| parse(&r.get::<Value, _>(column), &orgnumber);
+        let (upcoming, overdue) = match (read("upcoming"), read("overdue")) {
+            (Ok(u), Ok(o)) => (u, o),
+            (Err(e), _) | (_, Err(e)) => {
+                view.last_failure = Some((at, format!("det siste svaret kan ikke leses: {e}")));
+                continue;
+            }
         };
-        let (upcoming, overdue) = (read("upcoming"), read("overdue"));
         view.fetched_at = Some(at);
         view.upcoming = upcoming.items;
         view.overdue = overdue.items;

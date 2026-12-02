@@ -41,8 +41,9 @@ OpenAPI-spesifikasjonen (SwaggerHub `skatteetaten/frister-api`, versjon
   kunden. Tjenestebeskrivelsen setter ingen grense for hvor ofte det kan
   hentes eller hvor lenge svaret kan lagres.
 - **Altinn-ressursen** for systembrukeren er `ske-frister` («Frister»).
-  `ske-delegeringsplan-frister` er den gamle delegeringen til en
-  leverandør, ikke den systembrukeren trenger. For en regnskapsfører gir
+  `ske-delegeringsplan-frister` («Frister API - På vegne av») er
+  Maskinporten-delegeringen en virksomhet gir en leverandør, ikke den
+  systembrukeren trenger. For en regnskapsfører gir
   tilgangspakkene `regnskapsforer-med-signeringsrettighet` og
   `regnskapsforer-uten-signeringsrettighet` tilgang.
 
@@ -64,7 +65,12 @@ OpenAPI-spesifikasjonen (SwaggerHub `skatteetaten/frister-api`, versjon
   bare selskapets organisasjonsnummer.
 - **Hva som vises** (`regnmed-db::deadlines::view`) er den nyeste
   vellykkede hentingen, og den nyeste feilen når den er nyere enn den. En
-  feilet henting skjuler aldri det som ble hentet før.
+  feilet henting skjuler aldri det som ble hentet før. Et lagret svar som
+  en strengere lesing senere avviser, vises som en feil, aldri som «ingen
+  frister».
+- **Feil som vises**: kundevilkårene, Skatteetatens avslag og et svar som
+  ikke kan leses er brukerens sak og kommer tilbake som 400 med teksten
+  (`NotFetched`); alt annet er en feil hos oss og gir 500.
 - **Kommende frister lagres som de kom.** En frist som har passert siden
   hentingen, blir stående under «kommende» til neste henting flytter den.
   Den daglige hentingen holder dette til ett døgn.
@@ -79,6 +85,8 @@ OpenAPI-spesifikasjonen (SwaggerHub `skatteetaten/frister-api`, versjon
   vellykkede hentingen fra portalen setter opp jobben. Den kjøres bare når
   selskapet har sin egen godkjente systembruker; Skatteetaten avgjør
   resten (har kunden rapportert gjennom regnmed?) og sier det i svaret.
+  Et selskap som hentes gjennom regnskapsførerens klient-systembruker,
+  hentes bare når noen trykker «Hent frister», og portalen lover ikke mer.
 
 ## 3. Kontrollen av mva-fristene
 
@@ -102,9 +110,14 @@ en frist Skatteetaten ikke har lagt ut ennå.
 1. Legge `skatteetaten:frister` til Maskinporten-klienten i
    Samarbeidsportalen (test, så produksjon). `scripts/maskinporten-scope-test.py
    skatteetaten:frister` sa «IKKE PÅ KLIENTEN» 2026-12-02.
-2. Legge `ske-frister` til systemets rettigheter
-   (`scripts/altinn-system.py update`) og be selskapene som alt har
-   systembruker, om endringen (`change <orgnr>`).
+2. Legge `ske-frister` til systemets rettigheter i
+   `scripts/altinn-system.py` OG i `altinn_system_user::RESOURCES`, kjøre
+   `update` (test og produksjon), og be selskapene som alt har
+   systembruker, om endringen (`change <orgnr>`). De to listene endres i
+   samme endring som `update` kjøres: Altinn avviser en
+   systembrukerforespørsel som ber om en rettighet systemet ikke har, så
+   å legge ressursen i `RESOURCES` først ville stoppet alle nye
+   tilkoblinger.
 3. Hente for testselskapet 311032240, som har levert a-melding gjennom
    regnmed, og føre det første ekte svaret inn her.
 
