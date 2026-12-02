@@ -193,8 +193,11 @@ Samme skinne som a-meldingen og RF-1086:
   kode, og avvikene for leveransen som helhet. Det er bare den nyeste
   avviste innsendingen som ber om å sende på nytt. Et fødselsnummer i
   tilbakemeldingen går ut som fødselsdato, og `verdiavvik` leses ikke,
-  fordi det kan gjenta nummeret. Avvikene lagres ikke; de hentes fra
-  Skatteetaten når listen vises, som dokumentene. Testet mot
+  fordi det kan gjenta nummeret. En identifikator som ikke er nøyaktig ni
+  sifre, regnes som et personnummer og sendes aldri ut, heller ikke når
+  kontrollsifferet er feil. Avvikene lagres ikke; hver visning er et kall
+  til Skatteetaten. Derfor hentes de av seg selv bare for den nyeste
+  avviste innsendingen, og for eldre med «Vis hvorfor». Testet mot
   tilbakemeldingen for `BENA27118`, vendored som
   [avvist-tilbakemelding-eksempel.xml](selvstendig/avvist-tilbakemelding-eksempel.xml).
 - **Registeret.** Hver innsending står i registeret over kall til

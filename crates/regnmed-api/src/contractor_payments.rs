@@ -292,10 +292,13 @@ pub async fn deviations(
         })
     };
     let record = |r: &regnmed_core::contractor_payments::RecordDeviations| {
-        let nin = regnmed_core::nin::is_valid(&r.id).then(|| r.id.clone());
+        // Classified by shape, not by check digit: an 11-digit number that
+        // fails MOD11 is still somebody's personal number and never goes out.
+        let orgnr = r.id.len() == 9 && r.id.bytes().all(|b| b.is_ascii_digit());
+        let nin = (!orgnr && !r.id.is_empty()).then(|| r.id.clone());
         json!({
             "navn": r.name,
-            "orgnr": (nin.is_none() && !r.id.is_empty()).then_some(&r.id),
+            "orgnr": orgnr.then_some(&r.id),
             "fodselsdato": birth_date(&nin),
             "d_nummer": d_number(&nin),
             "avvik": r.deviations.iter().map(deviation).collect::<Vec<_>>(),

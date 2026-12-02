@@ -103,9 +103,9 @@
       toast(error.message, false);
     }
     if (y !== year || !innsending.mulig) return;
-    for (const i of innsending.innsendinger) {
-      if (i.status === "avvist" && !(i.id in deviations)) loadDeviations(i.id);
-    }
+    // Each load is a call to Skatteetaten: only the newest rejection opens by itself, older ones on click.
+    const newest = innsending.innsendinger.find((i) => i.status === "avvist");
+    if (newest && !(newest.id in deviations)) loadDeviations(newest.id);
   }
   async function loadDeviations(id) {
     deviations[id] = null;
@@ -304,9 +304,16 @@
               Kopi til mottakerne
             </button>
           {/if}
+          {#if i.status === "avvist" && innsending.mulig && !(i.id in deviations)}
+            <button class="btn btn-ghost btn-xs" onclick={() => loadDeviations(i.id)}>Vis hvorfor</button>
+          {/if}
           {#if i.status === "avvist" && i.id in deviations}
             {@const d = deviations[i.id]}
-            <div class="w-full mt-1 mb-2 border-l-2 border-error pl-3" role="region" aria-label="Hvorfor oppgaven ble avvist">
+            <div
+              class="w-full mt-1 mb-2 border-l-2 border-error pl-3"
+              role="region"
+              aria-label={"Hvorfor innsendingen " + new Date(i.opprettet).toLocaleString("nb-NO") + " ble avvist"}
+            >
               {#if d === null}
                 <span class="loading loading-spinner loading-sm" aria-label="Henter avvikene fra Skatteetaten"></span>
               {:else if d.error}
