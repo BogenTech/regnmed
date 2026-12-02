@@ -68,7 +68,7 @@ impl CallRefused {
 /// `spesifisering` with its code, and the `korrelasjonsid` for their
 /// support. `angittVerdi` is left out: it can echo a personal number.
 /// `None` when the body is not a `Feil`.
-fn read_feil(body: &str) -> Option<String> {
+pub(crate) fn read_feil(body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let text = |v: &serde_json::Value, key: &str| {
         v[key]

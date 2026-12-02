@@ -12,6 +12,8 @@ mod audit;
 mod budget;
 #[path = "grupper/kontoplan.rs"]
 mod chart_of_accounts;
+#[path = "grupper/frister.rs"]
+mod frister;
 #[path = "grupper/hovedbok.rs"]
 mod hovedbok;
 #[path = "grupper/nokkeltall.rs"]

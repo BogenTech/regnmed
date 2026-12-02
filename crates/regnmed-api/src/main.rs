@@ -148,6 +148,13 @@ async fn main() -> Result<()> {
         std::sync::Arc::new(rail)
     });
 
+    // Frister (docs/frister.md): same client, its own scope, and
+    // Skatteetatens TEST environment unless FRISTER_URL says otherwise.
+    let deadlines = regnmed_db::deadlines::Rail::from_env()?.map(|rail| {
+        println!("frister fetching is on ({})", rail.client.base_url);
+        std::sync::Arc::new(rail)
+    });
+
     // Payments to self-employed people (docs/selvstendig.md): same client,
     // its own scope, TEST unless CONTRACTOR_PAYMENTS_URL says otherwise.
     let contractor_payments = regnmed_db::contractor_payments::Rail::from_env()?.map(|rail| {
@@ -253,6 +260,7 @@ async fn main() -> Result<()> {
         shareholder_return,
         tax_card,
         garnishment,
+        deadlines,
         contractor_payments,
         bank_feed,
         peppol_webhook_secret,

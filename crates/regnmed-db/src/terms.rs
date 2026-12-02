@@ -297,6 +297,13 @@ pub async fn authority_calls(pool: &PgPool, company_id: Uuid) -> Result<Vec<Auth
                   from garnishment_fetch_outcome o where o.fetch_id = r.id), '[]'::jsonb)
            from garnishment_fetch r where r.company_id = $1
          union all
+         select 'frister', r.id, 'frister', r.requested_by, r.created_at,
+                coalesce((select jsonb_agg(jsonb_build_object(
+                    'hendelse', case when o.ok then 'answer' else 'failed' end,
+                    'tidspunkt', o.created_at, 'av', null, 'forsendelse_id', null))
+                  from deadline_fetch_outcome o where o.fetch_id = r.id), '[]'::jsonb)
+           from deadline_fetch r where r.company_id = $1
+         union all
          select 'mva-melding', f.id, f.year::text || '-' || f.period, f.requested_by, f.created_at,
                 coalesce((select jsonb_agg(jsonb_build_object(
                     'hendelse', e.kind, 'tidspunkt', e.created_at, 'av', e.detail->>'name',

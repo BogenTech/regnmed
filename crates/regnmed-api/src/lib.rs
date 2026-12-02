@@ -21,6 +21,7 @@ pub mod chart_of_accounts;
 pub mod chat;
 pub mod contractor_payments;
 pub mod currency;
+pub mod deadlines;
 pub mod dimension;
 pub mod dispatch;
 pub mod email;
@@ -120,6 +121,8 @@ pub struct AppState {
     /// Trekkpålegg from Skatteetaten (docs/trekkpalegg.md §2). None when
     /// MASKINPORTEN_* is unset.
     pub garnishment: Option<Arc<regnmed_db::garnishment::Rail>>,
+    /// Skatteetaten's Frister API (docs/frister.md); None without Maskinporten.
+    pub deadlines: Option<Arc<regnmed_db::deadlines::Rail>>,
     /// Payments to self-employed people (docs/selvstendig.md). None when
     /// MASKINPORTEN_* is unset.
     pub contractor_payments: Option<Arc<regnmed_db::contractor_payments::Rail>>,
@@ -1023,6 +1026,11 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/tax-cards/{order_id}/answer",
             axum::routing::post(tax_card::answer),
+        )
+        .route("/companies/{company_id}/frister", get(deadlines::view))
+        .route(
+            "/companies/{company_id}/frister/fetch",
+            axum::routing::post(deadlines::fetch),
         )
         .route("/companies/{company_id}/terms", get(terms::status))
         .route(

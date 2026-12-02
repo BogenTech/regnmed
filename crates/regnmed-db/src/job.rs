@@ -46,6 +46,8 @@ pub enum Kind {
     AnnualAccountsSubmit,
     /// Applies the company's newest receive decision at the access point.
     PeppolReceiverSetup,
+    /// The daily fetch of the company's frister from Skatteetaten (docs/frister.md).
+    DeadlineFetch,
 }
 
 impl Kind {
@@ -61,6 +63,7 @@ impl Kind {
             Kind::GarnishmentFetch => "garnishment_fetch",
             Kind::AnnualAccountsSubmit => "annual_accounts_submit",
             Kind::PeppolReceiverSetup => "peppol_receiver_setup",
+            Kind::DeadlineFetch => "deadline_fetch",
         }
     }
     pub fn parse(s: &str) -> Option<Kind> {
@@ -75,6 +78,7 @@ impl Kind {
             "garnishment_fetch" => Some(Kind::GarnishmentFetch),
             "annual_accounts_submit" => Some(Kind::AnnualAccountsSubmit),
             "peppol_receiver_setup" => Some(Kind::PeppolReceiverSetup),
+            "deadline_fetch" => Some(Kind::DeadlineFetch),
             _ => None,
         }
     }
@@ -430,6 +434,8 @@ pub struct Runtime {
     pub vat_filing: Option<std::sync::Arc<crate::vat_filing::Rail>>,
     /// Skatteetaten's trekkpålegg API; None without Maskinporten.
     pub garnishment: Option<std::sync::Arc<crate::garnishment::Rail>>,
+    /// Skatteetaten's Frister API; None without Maskinporten.
+    pub deadlines: Option<std::sync::Arc<crate::deadlines::Rail>>,
     /// Brønnøysundregistrenes årsregnskap app; None until it is configured.
     pub annual_accounts: Option<std::sync::Arc<crate::annual_accounts_filing::Rail>>,
 }
@@ -502,6 +508,25 @@ async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Valu
             )
             .await?;
             Ok(serde_json::to_value(summary)?)
+        }
+        Some(Kind::DeadlineFetch) => {
+            let rail = runtime
+                .deadlines
+                .as_deref()
+                .context("henting av frister er ikke satt opp på denne arbeideren")?;
+            let view = crate::deadlines::fetch(
+                pool,
+                job.company_id,
+                rail,
+                &job.created_by,
+                // Its schedule applies only with the company's own system user.
+                crate::altinn_agent::Acting::Unattended,
+            )
+            .await?;
+            Ok(serde_json::json!({
+                "upcoming": view.upcoming.len(),
+                "overdue": view.overdue.len(),
+            }))
         }
         None => bail!("unknown job kind {}", job.kind),
     }

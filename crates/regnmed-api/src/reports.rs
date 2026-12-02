@@ -925,6 +925,22 @@ pub async fn key_figures(
     let (output, input) = regnmed_core::vat::vat_totals(&spes);
     let vat_net = output - input;
 
+    // Whether Skatteetaten's own list, when fetched, has an mva deadline
+    // on the same day (docs/frister.md §3); null when it cannot say.
+    let fetched = regnmed_db::deadlines::view(&state.pool, company_id).await?;
+    let vat = "merverdiavgift";
+    let confirmed = |date: NaiveDate| {
+        (fetched.fetched_at.is_some() && !fetched.failed_sources.iter().any(|s| s == vat)).then(
+            || {
+                fetched
+                    .upcoming
+                    .iter()
+                    .chain(&fetched.overdue)
+                    .any(|d| d.source == vat && d.date == date)
+            },
+        )
+    };
+
     let this_year = chrono::Datelike::year(&today);
     let mut frister = Vec::new();
     for y in [this_year, this_year + 1] {
@@ -936,6 +952,7 @@ pub async fn key_figures(
                         "type": "mva",
                         "label": scheme.label(period),
                         "frist": deadline.to_string(),
+                        "skatteetaten": confirmed(deadline),
                     }));
                 }
             }

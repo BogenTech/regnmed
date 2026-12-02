@@ -299,6 +299,8 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/quotes/{quote_id}/pdf` | GET |
 | `/companies/{company_id}/quotes/{quote_id}/status` | POST |
 | `/companies/{company_id}/reports/aksjonaeroppgave` | GET |
+| `/companies/{company_id}/frister` | GET |
+| `/companies/{company_id}/frister/fetch` | POST |
 | `/companies/{company_id}/terms` | GET |
 | `/companies/{company_id}/terms/accept` | POST |
 | `/companies/{company_id}/authority-calls` | GET |

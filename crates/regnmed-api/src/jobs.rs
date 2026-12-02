@@ -37,6 +37,7 @@ fn right_for(kind: Kind) -> Right {
         Kind::AnnualAccountsSubmit => Right::AnnualAccountsSubmit,
         // Counts and Skatteetaten's error text: payroll territory (§3 point 4).
         Kind::GarnishmentFetch => Right::PayrollRead,
+        Kind::DeadlineFetch => Right::ReportRead,
     }
 }
 

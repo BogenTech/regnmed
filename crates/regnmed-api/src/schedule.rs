@@ -22,6 +22,7 @@ fn right_to_change(kind: Kind) -> Option<Right> {
     match kind {
         Kind::BankSync => Some(Right::BankReconcile),
         Kind::GarnishmentFetch => Some(Right::PayrollWrite),
+        Kind::DeadlineFetch => Some(Right::VatReturnSubmit),
         Kind::SaftImport
         | Kind::AuditReport
         | Kind::PeppolLookup
