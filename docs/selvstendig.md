@@ -398,7 +398,9 @@ spesifiseringen har verken `sti` eller `angittVerdi`. Ingenting i regnmed
 leser feltene; feilen lagres som `failed` på innsendingen med svaret
 ordrett, og brukeren ser «Skatteetaten tok ikke imot oppgaven: 400 Bad
 Request: {…}». Den teksten sier også at oppgaven sendes uendret neste
-gang, noe som hjelper ved en nettverksfeil, men ikke ved en 4xx.
+gang. Det hjelper ved en nettverksfeil, og ved 401/403 når systembrukerens
+tilgang er rettet, men ikke ved en 400 som denne: feilen ligger i
+innholdet, og det må endres før det blir en ny innsending.
 
 **Systembrukeren må bære ressursen.** Ressursen står i systemets `rights`
 (`scripts/altinn-system.py`) og, siden 2026-11-30, i forespørselen kundene
