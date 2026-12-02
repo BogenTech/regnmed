@@ -376,12 +376,31 @@ testmiljøet (sha-0495ae13): et klikk i portalen for 311777378 ga alle
 fire dokumentene for `BENA27103` og `BENA27106`, PDF-ene (~118 KB) og
 XML-ene (`<tilbakemelding …>`), med 200 fra `…/documents/{nr}`.
 
-**Ikke bevist ennå:**
+**Et feilsvar på selve kallet, 2026-12-02.** En oppgave med ukjent
+identifikator gir ikke feil på kallet; den avvises i svaret (over). For å
+se Skatteetatens `Feil` sendte vi ett kall utenom regnmed, med
+systembrukeren for 311777378 og innholdet i `BENA27111` (leveransen som
+gjelder, så et uventet ja hadde ikke endret noe), til `/v1/2025` med
+`inntektsaar` 2026 i innholdet. regnmed kan ikke lage den feilen selv:
+året i adressen og i dokumentet kommer fra samme sted. Svaret kom med en
+gang, HTTP 400 `application/json`, lagret som
+[feil-eksempel.json](selvstendig/feil-eksempel.json):
 
-- et feilsvar på selve kallet (HTTP 4xx med `Feil`): eksempelet
-  ([feil-eksempel.json](selvstendig/feil-eksempel.json)) er laget etter
-  skjemaets `Feil` og feilkodetabellen, ikke tatt opp. En oppgave med
-  ukjent identifikator gir det ikke; den avvises i svaret (over).
+| Felt | Verdi |
+| --- | --- |
+| `kode` | `GLD_011` «Feil i metadata» |
+| `spesifisering[0]` | `GLD_1052` «Inntektsår i path og i innsending er ulike» |
+| `korrelasjonsid` | med, til Skatteetatens brukerstøtte |
+
+Det skiller seg fra eksempelet vi hadde laget etter skjemaet: den
+overordnede koden er `GLD_011`, ikke `GLD_006` «Feil i request», og
+spesifiseringen har verken `sti` eller `angittVerdi`. Ingenting i regnmed
+leser feltene; feilen lagres som `failed` på innsendingen med svaret
+ordrett, og brukeren ser «Skatteetaten tok ikke imot oppgaven: 400 Bad
+Request: {…}». Den teksten sier også at oppgaven sendes uendret neste
+gang. Det hjelper ved en nettverksfeil, og ved 401/403 når systembrukerens
+tilgang er rettet, men ikke ved en 400 som denne: feilen ligger i
+innholdet, og det må endres før det blir en ny innsending.
 
 **Systembrukeren må bære ressursen.** Ressursen står i systemets `rights`
 (`scripts/altinn-system.py`) og, siden 2026-11-30, i forespørselen kundene

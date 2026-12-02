@@ -109,7 +109,8 @@ impl ContractorPaymentsClient {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         if !status.is_success() {
-            // Skatteetatens `Feil` verbatim: it names the field.
+            // Skatteetaten's `Feil` verbatim: its `melding` says what is wrong
+            // (TT02 sends no `sti`, docs/selvstendig.md).
             bail!("{status}: {body}");
         }
         serde_json::from_str(&body).with_context(|| format!("reading the receipt from {body}"))
