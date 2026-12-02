@@ -10,15 +10,11 @@
 //! answered by a `Leveransebekreftelse` (`dialogId`, `forsendelseId`) —
 //! proof of delivery, not of approval.
 //!
-//! **Not proven against Skatteetaten.** The test scope was ordered
-//! 2026-11-27 (SSV-6691) and reported granted on 2026-11-30, but
-//! Maskinporten still answers "not granted". The request and answer below
-//! follow the documentation's own example; the answer is expected in the
-//! receipt's Dialogporten dialog as for RF-1086 (the documentation says
-//! Skatteetaten usually opens one transmission for the delivery and
-//! another for its feedback), and that too is unverified for this form.
+//! Proven in TT02 on 2026-12-01 and 2026-12-02: approved and rejected
+//! deliveries, with the answer read from the receipt's Dialogporten
+//! dialog, and a refused call (`CallRefused`). docs/selvstendig.md has each.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -39,6 +35,72 @@ pub struct ContractorPaymentsClient {
     pub base_url: String,
     pub dialogporten_url: String,
     http: reqwest::Client,
+}
+
+/// Skatteetaten refused the call itself: nothing was delivered. `message`
+/// is its `Feil` as one sentence for the user; `body` is the answer as it
+/// came, kept as evidence.
+#[derive(Debug)]
+pub struct CallRefused {
+    pub status: reqwest::StatusCode,
+    pub message: String,
+    pub body: String,
+}
+
+impl std::fmt::Display for CallRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.status, self.message)
+    }
+}
+
+impl std::error::Error for CallRefused {}
+
+impl CallRefused {
+    /// A fault in what was sent: the same bytes will be refused again.
+    /// Only 400 and 422 say that; 404, 405, 415 and the like point at the
+    /// address or the setup, which the person filing cannot fix in the data.
+    pub fn is_content_error(&self) -> bool {
+        matches!(self.status.as_u16(), 400 | 422)
+    }
+}
+
+/// Skatteetaten's `Feil` as one sentence: the overall `melding`, each
+/// `spesifisering` with its code, and the `korrelasjonsid` for their
+/// support. `angittVerdi` is left out: it can echo a personal number.
+/// `None` when the body is not a `Feil`.
+fn read_feil(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let text = |v: &serde_json::Value, key: &str| {
+        v[key]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+    };
+    let mut out = text(&v, "melding")?;
+    let details: Vec<String> = v["spesifisering"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let m = text(s, "melding")?;
+            Some(match (text(s, "kode"), text(s, "sti")) {
+                (Some(k), Some(sti)) => format!("{m} ({k}, {sti})"),
+                (Some(k), None) => format!("{m} ({k})"),
+                (None, _) => m,
+            })
+        })
+        .collect();
+    if details.is_empty() {
+        if let Some(k) = text(&v, "kode") {
+            out = format!("{out} ({k})");
+        }
+    } else {
+        out = format!("{out}: {}", details.join("; "));
+    }
+    if let Some(id) = text(&v, "korrelasjonsid") {
+        out = format!("{out}. Korrelasjons-id {id}");
+    }
+    Some(out)
 }
 
 /// Skatteetatens `Leveransebekreftelse`.
@@ -109,9 +171,16 @@ impl ContractorPaymentsClient {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         if !status.is_success() {
-            // Skatteetaten's `Feil` verbatim: its `melding` says what is wrong
-            // (TT02 sends no `sti`, docs/selvstendig.md).
-            bail!("{status}: {body}");
+            // Never the body itself: a JSON answer that is not a `Feil` can
+            // still carry `angittVerdi`, and a gateway's can be a whole page.
+            let message =
+                read_feil(&body).unwrap_or_else(|| "svaret hadde ingen forklaring".to_string());
+            return Err(CallRefused {
+                status,
+                message,
+                body,
+            }
+            .into());
         }
         serde_json::from_str(&body).with_context(|| format!("reading the receipt from {body}"))
     }
@@ -267,7 +336,35 @@ mod tests {
             .submit(&tokens, "311032240", 2026, "{}", Uuid::new_v4())
             .await
             .unwrap_err();
-        let err = format!("{err:#}");
-        assert!(err.contains("400") && err.contains("GLD_1052"), "{err}");
+        let refused = err.downcast_ref::<CallRefused>().expect("a CallRefused");
+        assert!(refused.is_content_error());
+        assert_eq!(
+            refused.message,
+            "Feil i metadata: Inntektsår i path og i innsending er ulike (GLD_1052). \
+             Korrelasjons-id 0749a40c-27f0-4ba9-aade-05741beab573"
+        );
+        assert!(refused.body.contains("\"GLD_011\""), "kept as it came");
+    }
+
+    #[test]
+    fn a_feil_reads_as_one_sentence_without_the_value_sent() {
+        let body = r#"{"kode":"GLD_006","melding":"Feil i request","spesifisering":[
+            {"kode":"GLD_1","melding":"Ugyldig fødselsnummer","sti":"leveranse/oppgave[0]","angittVerdi":"26829398612"}]}"#;
+        assert_eq!(
+            read_feil(body).unwrap(),
+            "Feil i request: Ugyldig fødselsnummer (GLD_1, leveranse/oppgave[0])"
+        );
+        assert_eq!(
+            read_feil(r#"{"kode":"GLD_017","melding":"Uspesifisert systemfeil"}"#).unwrap(),
+            "Uspesifisert systemfeil (GLD_017)"
+        );
+        assert_eq!(read_feil("<html>"), None);
+        assert_eq!(read_feil(""), None);
+        // Not a `Feil` without its `melding`: falls back, the value unread.
+        assert_eq!(
+            read_feil(r#"{"spesifisering":[{"melding":"x","angittVerdi":"26829398612"}]}"#),
+            None
+        );
+        assert_eq!(read_feil(r#"{"kode":"GLD_017","melding":" "}"#), None);
     }
 }

@@ -546,14 +546,21 @@ async fn the_report_comes_from_the_supplier_ledger_and_is_filed_once() {
 
     let (status, body) = call(&state, &token, "POST", &submissions, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Skatteetaten's Feil as words, not as the JSON it came in.
+    let error = body["error"].as_str().unwrap();
     assert!(
-        body["error"].as_str().unwrap().contains("GLD_017"),
+        error.contains("(HTTP 500): Uspesifisert systemfeil (GLD_017)"),
         "{body}"
     );
+    assert!(!error.contains("\"kode\""), "{body}");
     // An attempt without a receipt is not delivered: no copies of it.
     let (_, list) = call(&state, &token, "GET", &submissions, None).await;
     let attempt = list["innsendinger"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(list["innsendinger"][0]["status"], "ikke_levert", "{list}");
+    assert_eq!(
+        list["innsendinger"][0]["siste_feil"], "Uspesifisert systemfeil (GLD_017)",
+        "{list}"
+    );
     let (status, body) = call(
         &state,
         &token,

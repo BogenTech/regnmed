@@ -606,6 +606,31 @@ async fn prepare(pool: &PgPool, company_id: Uuid, year: i32, by: &str) -> Result
         .context("the delivery just stored")
 }
 
+/// What the person filing is told when a delivery got no receipt. A fault
+/// in the content is refused again on a resend; anything else may pass.
+fn refusal_message(e: &anyhow::Error) -> String {
+    match e.downcast_ref::<regnmed_gov::contractor_payments::CallRefused>() {
+        Some(r) if r.is_content_error() => format!(
+            "Skatteetaten avviste oppgaven, og den er ikke levert: {}. Feilen ligger i \
+             innholdet, så å sende den samme oppgaven igjen hjelper ikke. Rett det feilen \
+             peker på, og send på nytt.",
+            r.message
+        ),
+        Some(r) => format!(
+            "Skatteetaten tok ikke imot oppgaven (HTTP {}): {}. Den er lagret og sendes \
+             uendret (samme idempotensnøkkel) neste gang du sender, så lenge tallene ikke er \
+             endret — den leveres ikke to ganger.",
+            r.status.as_u16(),
+            r.message
+        ),
+        None => format!(
+            "Skatteetaten tok ikke imot oppgaven: {e:#}. Den er lagret og sendes uendret \
+             (samme idempotensnøkkel) neste gang du sender, så lenge tallene ikke er endret \
+             — den leveres ikke to ganger."
+        ),
+    }
+}
+
 /// Files the year's report with Skatteetaten: stored first, sent second.
 /// Refused unless the company has accepted the terms in force. `acting` is
 /// the person filing, who picks the system user (`altinn_agent::route`).
@@ -650,21 +675,18 @@ pub async fn submit(
             .await?
         }
         Err(e) => {
-            let e = format!("{e:#}");
-            record(
-                pool,
-                s.id,
-                "failed",
-                None,
-                Some(serde_json::json!({ "error": e })),
-                by,
-            )
-            .await?;
-            bail!(
-                "Skatteetaten tok ikke imot oppgaven: {e}. Den er lagret og sendes uendret \
-                 (samme idempotensnøkkel) neste gang du sender, så lenge tallene ikke er \
-                 endret — den leveres ikke to ganger."
-            );
+            let refused = e.downcast_ref::<regnmed_gov::contractor_payments::CallRefused>();
+            // `error` is what the portal shows; the answer itself stays as evidence.
+            let detail = match refused {
+                Some(r) => serde_json::json!({
+                    "error": r.message,
+                    "status": r.status.as_u16(),
+                    "response": r.body,
+                }),
+                None => serde_json::json!({ "error": format!("{e:#}") }),
+            };
+            record(pool, s.id, "failed", None, Some(detail), by).await?;
+            bail!(refusal_message(&e));
         }
     }
     submissions(pool, company_id, year)
@@ -1133,4 +1155,41 @@ pub async fn log_copy_dispatch(
     .execute(pool)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use regnmed_gov::contractor_payments::CallRefused;
+
+    fn refused(status: u16) -> anyhow::Error {
+        CallRefused {
+            status: reqwest::StatusCode::from_u16(status).unwrap(),
+            message: "Feil i metadata: Inntektsår i path og i innsending er ulike (GLD_1052)"
+                .into(),
+            body: "{}".into(),
+        }
+        .into()
+    }
+
+    #[test]
+    fn a_content_error_says_to_fix_it_and_anything_else_to_resend() {
+        for status in [400, 422] {
+            let content = refusal_message(&refused(status));
+            assert!(
+                content.contains("ikke levert: Feil i metadata"),
+                "{content}"
+            );
+            assert!(content.contains("Rett det"), "{content}");
+            assert!(!content.contains("sendes uendret"), "{content}");
+        }
+        // The address or the setup, not the data: nothing in it to correct.
+        for status in [403, 404, 415, 500] {
+            let other = refusal_message(&refused(status));
+            assert!(other.contains(&format!("(HTTP {status})")), "{other}");
+            assert!(other.contains("sendes uendret"), "{other}");
+        }
+        let network = refusal_message(&anyhow::anyhow!("connection reset"));
+        assert!(network.contains("connection reset") && network.contains("sendes uendret"));
+    }
 }
