@@ -64,6 +64,32 @@ pub struct SystemUserRequest {
     pub status: String,
     #[serde(default)]
     pub confirm_url: Option<String>,
+    /// What the request asks for, in the shape [`SystemUserClient::create`]
+    /// sends. `None` when Altinn leaves it out.
+    #[serde(default)]
+    pub rights: Option<Vec<Value>>,
+}
+
+impl SystemUserRequest {
+    /// False when the request asks for a different set than [`RESOURCES`],
+    /// as one filed before regnmed added a right does: approving it would
+    /// give a system user without that right. Unknown counts as current.
+    pub fn asks_for_current_rights(&self) -> bool {
+        let Some(rights) = &self.rights else {
+            return true;
+        };
+        let mut asked: Vec<&str> = rights
+            .iter()
+            .flat_map(|r| r["resource"].as_array().into_iter().flatten())
+            .filter(|a| a["id"] == "urn:altinn:resource")
+            .filter_map(|a| a["value"].as_str())
+            .collect();
+        let mut current = RESOURCES.to_vec();
+        asked.sort_unstable();
+        asked.dedup();
+        current.sort_unstable();
+        asked == current
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -467,6 +493,31 @@ mod tests {
     /// The request and the registered system must name the same resources:
     /// a right the system lacks gets the request refused, and one the request
     /// lacks leaves the customer without it.
+    #[test]
+    fn a_request_for_fewer_rights_is_not_current() {
+        let request = |resources: &[&str]| SystemUserRequest {
+            id: "r".into(),
+            status: "New".into(),
+            confirm_url: None,
+            rights: Some(
+                resources
+                    .iter()
+                    .map(|r| json!({ "resource": [{ "id": "urn:altinn:resource", "value": r }] }))
+                    .collect(),
+            ),
+        };
+        let mut reversed = RESOURCES.to_vec();
+        reversed.reverse();
+        assert!(request(&reversed).asks_for_current_rights());
+        assert!(!request(&RESOURCES[..3]).asks_for_current_rights());
+        assert!(!request(&[RESOURCES.as_slice(), &["extra"]].concat()).asks_for_current_rights());
+        let unknown = SystemUserRequest {
+            rights: None,
+            ..request(&[])
+        };
+        assert!(unknown.asks_for_current_rights());
+    }
+
     #[test]
     fn the_request_asks_for_every_right_the_system_has() {
         let script = include_str!("../../../scripts/altinn-system.py");

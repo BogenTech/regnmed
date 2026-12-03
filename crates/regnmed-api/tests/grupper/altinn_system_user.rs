@@ -44,6 +44,7 @@ fn answer(request: &Filed) -> Value {
         "id": request.id,
         "status": request.status,
         "confirmUrl": format!("https://authn.ui.tt02.altinn.no/confirm?id={}", request.id),
+        "rights": request.body["rights"],
     })
 }
 
@@ -250,6 +251,45 @@ async fn a_company_requests_approval_once_and_sees_it_complete() {
     assert_eq!(revoked["godkjent"], false);
     assert!(revoked["godkjenningslenke"].is_string());
     assert_eq!(altinn.lock().unwrap().created, 2);
+}
+
+#[tokio::test]
+async fn a_pending_request_for_fewer_rights_is_replaced() {
+    let idp = TestIdp::new();
+    let Some(mut state) = test_state(&idp).await else {
+        return;
+    };
+    let (base, altinn) = mock_altinn().await;
+    state.system_user = Some(rail(&idp, &base));
+    let (company, token) = company_with(&state, &idp, "admin").await;
+    accept_terms(&state, &token, company).await;
+    let uri = format!("/companies/{company}/altinn/system-user");
+    call(&state, &token, "POST", &uri, json!({})).await;
+    // Filed before regnmed asked for more than three rights.
+    let old = {
+        let mut m = altinn.lock().unwrap();
+        let filed = m.requests.last_mut().unwrap();
+        filed.body["rights"].as_array_mut().unwrap().truncate(3);
+        filed.id.clone()
+    };
+
+    // Opening the page shows it is outdated, without asking for anything.
+    let (_, checked) = call(&state, &token, "POST", &format!("{uri}/check"), json!({})).await;
+    assert_eq!(checked["status"], "Outdated");
+    assert!(checked["godkjenningslenke"].is_null());
+    assert_eq!(altinn.lock().unwrap().created, 1);
+
+    let (status, again) = call(&state, &token, "POST", &uri, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["status"], "New");
+    assert!(again["godkjenningslenke"].is_string());
+    let m = altinn.lock().unwrap();
+    assert_eq!((m.created, m.requests.len()), (2, 1));
+    assert_ne!(m.requests[0].id, old);
+    assert_eq!(
+        m.requests[0].body["rights"].as_array().unwrap().len(),
+        regnmed_gov::altinn_system_user::RESOURCES.len()
+    );
 }
 
 #[tokio::test]
