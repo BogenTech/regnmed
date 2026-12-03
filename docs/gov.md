@@ -814,7 +814,16 @@ blir status `Outdated` (vår, ikke Altinns): portalen viser ingen
 godkjenningslenke, men ber om en ny forespørsel, og «Koble til Altinn»
 sletter den gamle hos Altinn og sender en ny med alle ressursene.
 `Outdated` sjekkes på nytt som `New`, så en gammel forespørsel som likevel
-ble godkjent i mellomtiden, vises som godkjent. En avvist forespørsel
+ble godkjent i mellomtiden, vises som godkjent. **Prøvd i TT02 2026-12-03**
+for 312661802 (FORSTÅELSESFULL OVERBEVISENDE KROKODILLE), som hadde en
+åpen forespørsel fra 2026-11-21 (`312d31a9-…`) med tre ressurser: kortet
+viste «regnmed trenger flere tilganger enn forespørselen som venter i
+Altinn» uten godkjenningslenke. Første klikk på «Koble til Altinn» ble
+stoppet av kundevilkårene før noe ble sendt; etter at de var godtatt,
+slettet klikket den gamle (Altinn svarer nå 404 `AUTH-00010` på id-en) og
+sendte `34b2147c-…` med alle åtte, status `New`, og kortet lenket til den.
+Den nye er ikke godkjent — det er samme godkjenning som før og ikke det
+som ble prøvd. En avvist forespørsel
 slettes hos Altinn før en ny sendes, fordi Altinn ellers svarer med den gamle
 og `externalRef` må forbli standardverdien for at Maskinporten skal finne
 systembrukeren. En forespørsel Altinn ikke lenger har, regnes som utløpt.
