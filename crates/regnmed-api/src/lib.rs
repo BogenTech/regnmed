@@ -1016,6 +1016,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(altinn::check),
         )
         .route(
+            "/companies/{company_id}/altinn/system-user/change",
+            axum::routing::post(altinn::change),
+        )
+        .route(
             "/firms/{firm_id}/altinn/client-system-user",
             get(altinn::firm_status).post(altinn::firm_request),
         )

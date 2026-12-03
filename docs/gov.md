@@ -794,8 +794,7 @@ forespørselen med alle ressursene i systemets `rights`
 `scripts/altinn-system.py` av en test), og portalen lenker til Altinns
 `confirmUrl`, der noen med fullmakt i selskapet godkjenner. Listen ble
 utvidet fra tre til sju ressurser 2026-11-30; en kunde som godkjente før
-det, beholder de tre til en endringsforespørsel er godkjent, og den
-sendes foreløpig bare med `scripts/altinn-system.py change <orgnr>`.
+det, beholder de tre til en endringsforespørsel er godkjent (under).
 En ny forespørsel med alle sju ble prøvd i TT02 2026-11-30 for det
 syntetiske Tenor-selskapet AKADEMISK AKTUELL TIGER AS (311777378, id
 `6b7b7be8-9718-4a21-a32d-94e52d7efadc`): Altinn tok imot den (`201`),
@@ -815,9 +814,7 @@ blir status `Outdated` (vår, ikke Altinns): portalen viser ingen
 godkjenningslenke, men ber om en ny forespørsel, og «Koble til Altinn»
 sletter den gamle hos Altinn og sender en ny med alle ressursene.
 `Outdated` sjekkes på nytt som `New`, så en gammel forespørsel som likevel
-ble godkjent i mellomtiden, vises som godkjent. En systembruker som alt er
-godkjent, får nye rettigheter fortsatt bare gjennom en endringsforespørsel
-(over). En avvist forespørsel
+ble godkjent i mellomtiden, vises som godkjent. En avvist forespørsel
 slettes hos Altinn før en ny sendes, fordi Altinn ellers svarer med den gamle
 og `externalRef` må forbli standardverdien for at Maskinporten skal finne
 systembrukeren. En forespørsel Altinn ikke lenger har, regnes som utløpt.
@@ -832,6 +829,59 @@ En godkjenning
 Altinn meldte uten forespørsel (`AUTH-00004`/`AUTH-00006`) har ingenting å
 slå opp, så for den spør «Sjekk status» Altinn ved å be om tilgang på nytt.
 Bare lenker til `altinn.no` vises.
+
+**Nye rettigheter for en godkjent systembruker.** Legger regnmed til en
+ressurs i `RESOURCES`, mangler den hos alle som godkjente før. Den kommer
+gjennom en **endringsforespørsel**, som selskapet godkjenner i Altinn på
+samme måte som den første. Tre ting ble prøvd i TT02 2026-12-03, og de
+bestemmer formen:
+
+- Altinn forteller ikke en leverandør hvilke rettigheter en systembruker
+  har. `GET …/systemuser/vendor/byquery?system-id=&orgno=` gir
+  systembrukerens id (lik id-en til forespørselen som ble godkjent) og
+  ingen rettigheter; 404 når selskapet ikke har noen.
+- Altinn tar imot en endringsforespørsel selv når systembrukeren alt har
+  alt den ber om (`201`, status `New` og en `confirmUrl` — prøvd for
+  311032240 med alle åtte, og slettet igjen). Bare en forespørsel med
+  tomme lister får svaret `NoChangeNeeded`. regnmed må derfor selv vite
+  hva som mangler, ellers ber den kunden godkjenne ingenting.
+- Godkjenningssiden for en endring ligger på `am.ui.tt02.altinn.no`, ikke
+  `authn.ui` som for den første forespørselen. Begge er `altinn.no`.
+
+regnmed holder derfor regnskap med hva den har sett godkjent
+(`altinn_system_user.granted_rights`, migrasjon 0119): rettighetene i den
+godkjente forespørselen (Altinns svar bærer `rights`), pluss
+`requiredRights` i hver endringsforespørsel regnmed sendte og som ble
+godkjent. Listen vokser bare; Altinn viser ingen leverandør at en
+rettighet tas bort igjen. Det som mangler, er `RESOURCES` minus den, og
+vises med en gang regnmed legger til en ressurs. Er rettighetene ukjent —
+en godkjenning Altinn meldte uten forespørsel, eller et svar uten lesbare
+`rights` — sier regnmed ingenting om manglende rettigheter, heller enn å be
+om en godkjenning som kanskje ikke trengs.
+
+Mangler noe, viser portalen det på Altinn-kortet med knappen «Oppdater
+tilgang i Altinn». `POST /companies/{id}/altinn/system-user/change`
+(`SELSKAP_ADMIN`, kundevilkårene godtatt) sjekker først mot Altinn, slår
+opp systembrukeren med `byquery` og sender
+`POST …/systemuser/changerequest/vendor?correlation-id=<ny uuid>&system-user-id=<id>`
+med alle ressursene i `RESOURCES` som `requiredRights` — som
+`scripts/altinn-system.py change`; det som alt er godkjent, lar Altinn stå.
+Portalen går rett til `confirmUrl`. Id, status og lenke lagres på
+selskapets rad. En åpen endringsforespørsel sjekkes
+(`GET …/changerequest/vendor/{id}`) ved hver kontroll og sendes aldri to
+ganger; en som er avvist, utløpt eller borte hos Altinn, kan sendes på
+nytt. Er den godkjent, telles rettighetene dens som gitt, og Altinn spørres
+ikke om den igjen. Ingenting sendes når ingenting mangler. En ny første
+forespørsel (etter `Revoked` eller avvisning) nullstiller alt dette.
+
+Klient-systembrukere (byråene, under) berøres ikke: Altinn avviser
+endringsforespørsler for dem (`CreateChangeRequest` svarer
+`SystemUserNotFound` for en agent-systembruker), og en ny tilgangspakke
+krever at byrået sletter systembrukeren i Altinn og kobler til på nytt.
+
+To selskaper i TT02 fikk de nye rettighetene med skriptet før dette fantes
+(311032240 og 310857734). regnmed har ikke sett de endringene, så portalen
+vil be dem oppdatere; godkjenningen endrer da ingenting.
 
 ### Klient-systembruker: byrået rapporterer for klientene
 
