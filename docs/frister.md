@@ -149,7 +149,9 @@ i Skatteetatens testregister og har levert mva-melding for 5. termin
 2026: systembruker godkjent (først med de tre rettighetene fra en
 forespørsel fra 2026-11-21, så alle åtte gjennom en endringsforespørsel),
 kundevilkårene godtatt, og «Hent frister» svarte igjen 200 med begge
-kildene `OK` og tomme lister — også for forfalte.
+kildene `OK` og tomme lister — også for forfalte. At den leverte 5.
+terminen mangler, sier lite (en levert termin har ingenting å gjøre),
+men 6. termin (10.02.2027) og skattemeldingen for 2026 manglet også.
 
 **Ikke bevist**: et svar med innhold. Skatteetatens testmiljø ser ikke
 ut til å ha fristdata for syntetiske selskaper — API-dokumentasjonen sier
