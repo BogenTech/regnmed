@@ -2,7 +2,8 @@
 
 **Status** (2026-12-03): **bevist mot testmiljøet** for kjeden —
 Maskinporten, systembrukertokenet, rettighetspakken i adressen, lesing og
-lagring — men bare med tomme lister (§4). Tilgangen er gitt i både test
+lagring — men bare med tomme lister, for to testselskaper; testmiljøet
+ser ikke ut til å ha fristdata (§4). Tilgangen er gitt i både test
 og produksjon (SSV-6690, 2026-12-02); i produksjon står scopet og
 Altinn-rettigheten igjen.
 
@@ -144,9 +145,20 @@ klient-systembruker kan ikke endres slik — Altinn krever at den slettes
 og opprettes på nytt (docs/gov.md) — men pakkene den alt har, gir tilgang
 til Frister.
 
-**Ikke bevist**: et svar med innhold. Det krever et testselskap med
-frister hos Skatteetaten og en systembruker for oss — 310857734 er
-mva-registrert og har levert mva-melding, men har ingen systembruker.
+**Prøvd også for 310857734** samme dag, et selskap som er mva-registrert
+i Skatteetatens testregister og har levert mva-melding for 5. termin
+2026: systembruker godkjent (først med de tre rettighetene fra en
+forespørsel fra 2026-11-21, så alle åtte gjennom en endringsforespørsel),
+kundevilkårene godtatt, og «Hent frister» svarte igjen 200 med begge
+kildene `OK` og tomme lister — også for forfalte. At den leverte 5.
+terminen mangler, sier lite (en levert termin har ingenting å gjøre),
+men 6. termin (10.02.2027) og skattemeldingen for 2026 manglet også.
+
+**Ikke bevist**: et svar med innhold. Skatteetatens testmiljø ser ikke
+ut til å ha fristdata for syntetiske selskaper — API-dokumentasjonen sier
+selv at det ikke finnes Tenor-søk for tjenesten — så et svar med frister
+kan trolig bare sees i produksjon. Lesingen av et slikt svar er testet
+mot dokumentasjonens eksempel (§5), ikke mot et ekte svar.
 
 **Produksjon**: scopet på produksjonsklienten og `ske-frister` på
 produksjonssystemet i Altinn når produksjonsintegrasjonen settes opp.
