@@ -900,8 +900,9 @@ endringsstatus `Accepted`. Kortet viste igjen bare «regnmed er godkjent i
 Altinn og kan levere oppgaver …». Siden systembrukeren alt hadde alle
 åtte, beviser dette flyten og bokføringen, ikke at Altinn legger til en
 manglende rettighet. Det viste skriptets endringsforespørsel for samme
-selskap tidligere samme dag: Frister-hentingen, som krever `ske-frister`,
-lyktes først etter den (docs/frister.md §4). Etter godkjenningen sendte Altinn brukeren til portalens
+selskap tidligere samme dag: systembrukeren hadde bare tre rettigheter
+før den, og Frister-hentingen, som krever `ske-frister`, lyktes etter den
+(docs/frister.md §4). Etter godkjenningen sendte Altinn brukeren til portalens
 forside (`redirectUrl`), ikke tilbake til selskapet.
 
 ### Klient-systembruker: byrået rapporterer for klientene
