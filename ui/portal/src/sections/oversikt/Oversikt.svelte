@@ -108,7 +108,16 @@
         urgent: true,
       });
     }
-    const deadline = data.figures?.frister?.[0];
+    // A term sent and still unanswered waits on Skatteetaten, not on the user.
+    for (const sent of (data.figures?.frister ?? []).filter((f) => f.sendt)) {
+      lines.push({
+        section: "mva",
+        key: "mva-sendt-" + sent.ar + "-" + sent.termin,
+        text: "Mva-melding for " + lowerFirst(sent.label) + " er sendt",
+        detail: "venter på svar fra Skatteetaten",
+      });
+    }
+    const deadline = data.figures?.frister?.find((f) => !f.sendt);
     if (deadline) {
       const days = daysUntil(deadline.frist);
       lines.push({
@@ -163,7 +172,7 @@
   <Card title="Til oppfølging">
     {#if todo.length}
       <ul class="-mx-2">
-        {#each todo as l (l.section)}
+        {#each todo as l (l.key ?? l.section)}
           <li>
             <a class="flex items-center gap-3 rounded-box px-2 py-2 hover:bg-base-200" href={href(l.to || l.section)}>
               <span class={l.urgent ? "text-error" : "opacity-60"}><Ikon navn={l.section} /></span>

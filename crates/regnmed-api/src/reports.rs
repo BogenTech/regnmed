@@ -941,21 +941,39 @@ pub async fn key_figures(
         )
     };
 
+    // From last year: its last term (or a yearly one) is due early this
+    // year. Three years ahead keeps two deadlines in a yearly scheme after
+    // the current term is delivered.
     let this_year = chrono::Datelike::year(&today);
     let mut frister = Vec::new();
-    for y in [this_year, this_year + 1] {
+    'years: for y in this_year - 1..=this_year + 2 {
         for n in 1..=scheme.period_count() {
-            if let Some(period) = scheme.new_period(y, n) {
-                let deadline = scheme.deadline(period);
-                if deadline >= today && frister.len() < 2 {
-                    frister.push(serde_json::json!({
-                        "type": "mva",
-                        "label": scheme.label(period),
-                        "frist": deadline.to_string(),
-                        "skatteetaten": confirmed(deadline),
-                    }));
-                }
+            if frister.len() == 2 {
+                break 'years;
             }
+            let Some(period) = scheme.new_period(y, n) else {
+                continue;
+            };
+            let deadline = scheme.deadline(period);
+            if deadline < today {
+                continue;
+            }
+            // A term delivered through regnmed is not a to-do; one sent and
+            // still unanswered is shown as such, not as «lever».
+            let state =
+                regnmed_db::vat_filing::term_state(&state.pool, company_id, y, n.into()).await?;
+            if state == regnmed_db::vat_filing::TermState::Delivered {
+                continue;
+            }
+            frister.push(serde_json::json!({
+                "type": "mva",
+                "ar": y,
+                "termin": n,
+                "label": scheme.label(period),
+                "frist": deadline.to_string(),
+                "sendt": state == regnmed_db::vat_filing::TermState::AwaitingAnswer,
+                "skatteetaten": confirmed(deadline),
+            }));
         }
     }
 
