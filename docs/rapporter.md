@@ -116,9 +116,17 @@ SUM-spørringer (aldri lagret tilstand):
   for inneværende periode = «disponibelt om alt gjøres opp».
 - **Kommende frister**: de neste mva-fristene etter selskapets
   terminordning (docs/mva.md) — fristbevissthet uten varsler, som
-  første steg. Hver frist bærer `skatteetaten`: `true` når Skatteetatens
-  egen liste har en mva-frist samme dag, `false` når listen er hentet
-  uten den, `null` når ingenting er hentet (docs/frister.md §3).
+  første steg. Søket begynner i fjor, fordi fjorårets siste termin (og
+  en årstermin) har frist tidlig i år. En termin som er levert gjennom
+  regnmed (kvittert av Skatteetaten, eller funnet levert i Altinn ved
+  kontroll — `vat_filing::term_state`), er ikke lenger en frist og hoppes
+  over; en avvist innsending teller ikke. En termin som er sendt og ennå
+  ikke besvart, står med `sendt: true`, og portalen viser den som «sendt,
+  venter på svar» i stedet for «lever». En termin levert utenfor regnmed
+  kan ikke regnmed se, og står til fristen er passert. Hver frist bærer
+  `ar`, `termin`, `sendt` og `skatteetaten`: `true` når Skatteetatens egen
+  liste har en mva-frist samme dag, `false` når listen er hentet uten den,
+  `null` når ingenting er hentet (docs/frister.md §3).
 
 Året styrer «hittil»-tallene og månedskolonnene; likviditet og
 frister er alltid nå. Budsjettavvik hører til
@@ -129,7 +137,9 @@ fastsatt plan.
 Testet i `crates/regnmed-api/tests/grupper/nokkeltall.rs`: resultat mot
 håndregnede tall (fjorårets poster ETTER cutoff teller ikke),
 månedskolonner med kostnadsmåned, likviditetsbildet fra reskontro og
-bank, og at fristene aldri ligger i fortiden.
+bank, at fristene aldri ligger i fortiden, at en kvittert termin
+forsvinner fra listen mens en avvist blir stående, og at en sendt termin
+uten svar står med `sendt: true`.
 
 ## Prosjektlønnsomhet (#71)
 
