@@ -681,3 +681,30 @@ async fn only_a_company_admin_can_connect_altinn() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(altinn.lock().unwrap().created, 0);
 }
+
+/// A pending row with no request id has nothing to check, so asking again
+/// files a request instead of answering with the empty row forever.
+#[tokio::test]
+async fn a_pending_row_without_a_request_id_can_be_requested() {
+    let idp = TestIdp::new();
+    let Some(mut state) = test_state(&idp).await else {
+        return;
+    };
+    let (base, altinn) = mock_altinn().await;
+    state.system_user = Some(rail(&idp, &base));
+    let (company, token) = company_with(&state, &idp, "admin").await;
+    accept_terms(&state, &token, company).await;
+    let row = regnmed_db::altinn_system_user::SystemUserRow {
+        status: "New".into(),
+        ..Default::default()
+    };
+    regnmed_db::altinn_system_user::save(&state.pool, company, &row, "test")
+        .await
+        .unwrap();
+
+    let uri = format!("/companies/{company}/altinn/system-user");
+    let (status, body) = call(&state, &token, "POST", &uri, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["godkjenningslenke"].is_string(), "{body}");
+    assert_eq!(altinn.lock().unwrap().created, 1);
+}

@@ -607,9 +607,6 @@ mod tests {
         assert!(change.confirm_url.is_some());
     }
 
-    /// The request and the registered system must name the same resources:
-    /// a right the system lacks gets the request refused, and one the request
-    /// lacks leaves the customer without it.
     #[test]
     fn a_request_for_fewer_rights_is_not_current() {
         let request = |resources: &[&str]| SystemUserRequest {
@@ -640,6 +637,9 @@ mod tests {
         assert!(unreadable.asks_for_current_rights());
     }
 
+    /// The request and the registered system must name the same resources:
+    /// a right the system lacks gets the request refused, and one the request
+    /// lacks leaves the customer without it.
     #[test]
     fn the_request_asks_for_every_right_the_system_has() {
         let script = include_str!("../../../scripts/altinn-system.py");

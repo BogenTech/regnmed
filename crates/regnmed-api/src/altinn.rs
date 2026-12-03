@@ -230,7 +230,9 @@ pub async fn request(
         .unwrap_or(&person.sub);
 
     let mut existing = altinn_system_user::get(&state.pool, company_id).await?;
+    // Without a request id there is nothing to check, so it is asked for again.
     if let Some(row) = existing.clone()
+        && row.altinn_request_id.is_some()
         && [PENDING, OUTDATED].contains(&row.status.as_str())
     {
         // An open request is checked, never replaced by a second one, unless
