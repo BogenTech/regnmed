@@ -8,7 +8,8 @@
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
 
-  let { companyId } = $props();
+  // onFetched: the overview reloads, so its mva line shows Skatteetaten's verdict.
+  let { companyId, onFetched } = $props();
   let data = $state(null);
   let busy = $state(false);
   const canFetch = $derived(harRett(companyId, "MVA_SEND"));
@@ -28,7 +29,10 @@
     busy = true;
     try {
       const r = await post("/companies/" + id + "/frister/fetch", {});
-      if (id === companyId) data = r;
+      if (id === companyId) {
+        data = r;
+        onFetched?.();
+      }
       toast("Fristene er hentet fra Skatteetaten", true);
     } catch (e) {
       toast(e.message, false);

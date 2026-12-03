@@ -135,6 +135,14 @@ Gjort 2026-12-03, i denne rekkefølgen:
    svar fra en kilde er altså 200 med en tom liste; `404 FRI-007` er ikke
    sett ennå.
 
+**Andre selskaper med systembruker** har ikke ressursen før de godkjenner
+sin egen endringsforespørsel (`scripts/altinn-system.py change <orgnr>`);
+til da avviser Skatteetaten hentingen, og avslaget vises på kortet. Det
+gjelder i test blant andre 313807487. En regnskapsførers
+klient-systembruker kan ikke endres slik — Altinn krever at den slettes
+og opprettes på nytt (docs/gov.md) — men pakkene den alt har, gir tilgang
+til Frister.
+
 **Ikke bevist**: et svar med innhold. Det krever et testselskap med
 frister hos Skatteetaten og en systembruker for oss — 310857734 er
 mva-registrert og har levert mva-melding, men har ingen systembruker.
