@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{Request, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -29,6 +29,8 @@ struct Altinn {
     requests: Vec<Filed>,
     created: usize,
     refuse_with: Option<&'static str>,
+    /// Change requests; `body` carries the `system-user-id` it was sent for.
+    changes: Vec<Filed>,
 }
 
 impl Altinn {
@@ -38,6 +40,21 @@ impl Altinn {
 }
 
 type Mock = Arc<Mutex<Altinn>>;
+
+/// Altinn's answer to a change request: `requiredRights`, and a link on
+/// am.ui like TT02's.
+fn change_answer(change: &Filed) -> Value {
+    json!({
+        "id": change.id,
+        "systemUserId": change.body["systemUserId"],
+        "status": change.status,
+        "confirmUrl": format!(
+            "https://am.ui.tt02.altinn.no/accessmanagement/ui/systemuser/changerequest?id={}",
+            change.id
+        ),
+        "requiredRights": change.body["requiredRights"],
+    })
+}
 
 fn answer(request: &Filed) -> Value {
     json!({
@@ -94,6 +111,58 @@ async fn mock_altinn() -> (String, Mock) {
             .delete(|State(m): State<Mock>, Path(id): Path<String>| async move {
                 m.lock().unwrap().requests.retain(|r| r.id != id);
                 StatusCode::ACCEPTED
+            }),
+        )
+        // An approved request's id is the system user's id (TT02, 2026-12-03).
+        .route(
+            "/authentication/api/v1/systemuser/vendor/byquery",
+            get(
+                |State(m): State<Mock>,
+                 Query(q): Query<std::collections::HashMap<String, String>>| async move {
+                    assert_eq!(q["system-id"], "935115086_regnmed");
+                    let m = m.lock().unwrap();
+                    match m.requests.iter().find(|r| {
+                        r.status == "Accepted" && r.body["partyOrgNo"] == q["orgno"].as_str()
+                    }) {
+                        Some(r) => (
+                            StatusCode::OK,
+                            Json(json!({ "id": r.id, "userType": "standard" })),
+                        ),
+                        None => (StatusCode::NOT_FOUND, Json(json!({ "status": 404 }))),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/authentication/api/v1/systemuser/changerequest/vendor",
+            post(
+                |State(m): State<Mock>,
+                 Query(q): Query<std::collections::HashMap<String, String>>,
+                 Json(mut body): Json<Value>| async move {
+                    let mut m = m.lock().unwrap();
+                    let user = &q["system-user-id"];
+                    assert!(m.requests.iter().any(|r| &r.id == user), "an existing user");
+                    assert_ne!(&q["correlation-id"], user);
+                    body["systemUserId"] = user.as_str().into();
+                    let filed = Filed {
+                        id: q["correlation-id"].clone(),
+                        status: "New".into(),
+                        body,
+                    };
+                    let reply = change_answer(&filed);
+                    m.changes.push(filed);
+                    (StatusCode::CREATED, Json(reply))
+                },
+            ),
+        )
+        .route(
+            "/authentication/api/v1/systemuser/changerequest/vendor/{id}",
+            get(|State(m): State<Mock>, Path(id): Path<String>| async move {
+                let m = m.lock().unwrap();
+                match m.changes.iter().find(|r| r.id == id) {
+                    Some(r) => (StatusCode::OK, Json(change_answer(r))),
+                    None => (StatusCode::NOT_FOUND, Json(json!({ "code": "AUTH-00010" }))),
+                }
             }),
         )
         .with_state(mock.clone());
@@ -305,6 +374,117 @@ async fn a_pending_request_for_fewer_rights_is_replaced() {
 }
 
 #[tokio::test]
+async fn an_approval_missing_newer_rights_is_updated_by_a_change_request() {
+    let idp = TestIdp::new();
+    let Some(mut state) = test_state(&idp).await else {
+        return;
+    };
+    let (base, altinn) = mock_altinn().await;
+    state.system_user = Some(rail(&idp, &base));
+    state.portal_base = Some("https://portal.example".into());
+    let (company, token) = company_with(&state, &idp, "admin").await;
+    accept_terms(&state, &token, company).await;
+    let uri = format!("/companies/{company}/altinn/system-user");
+    let check = format!("{uri}/check");
+    let change = format!("{uri}/change");
+    let all = regnmed_gov::altinn_system_user::RESOURCES;
+    call(&state, &token, "POST", &uri, json!({})).await;
+    // Approved before regnmed asked for more than three rights.
+    let user = {
+        let mut m = altinn.lock().unwrap();
+        let filed = m.requests.last_mut().unwrap();
+        filed.body["rights"].as_array_mut().unwrap().truncate(3);
+        filed.status = "Accepted".into();
+        filed.id.clone()
+    };
+
+    let (_, checked) = call(&state, &token, "POST", &check, json!({})).await;
+    assert_eq!(checked["godkjent"], true);
+    assert_eq!(checked["mangler_rettigheter"], json!(all[3..]));
+    assert!(checked["endringslenke"].is_null());
+    assert!(altinn.lock().unwrap().changes.is_empty());
+
+    let (status, asked) = call(&state, &token, "POST", &change, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{asked}");
+    assert_eq!(asked["endringsstatus"], "New");
+    assert!(
+        asked["endringslenke"]
+            .as_str()
+            .unwrap()
+            .contains("altinn.no")
+    );
+    {
+        let m = altinn.lock().unwrap();
+        assert_eq!(m.changes.len(), 1);
+        let body = &m.changes[0].body;
+        assert_eq!(body["systemUserId"], user.as_str());
+        assert_eq!(body["redirectUrl"], "https://portal.example/");
+        let required: Vec<&str> = body["requiredRights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["resource"][0]["value"].as_str().unwrap())
+            .collect();
+        assert_eq!(required, all.to_vec());
+    }
+
+    // An open change request is shown, never sent twice.
+    let (_, again) = call(&state, &token, "POST", &change, json!({})).await;
+    assert!(again["endringslenke"].is_string());
+    let (_, read) = call(&state, &token, "GET", &uri, Value::Null).await;
+    assert!(read["endringslenke"].is_string());
+    assert_eq!(read["mangler_rettigheter"], json!(all[3..]));
+    assert_eq!(altinn.lock().unwrap().changes.len(), 1);
+
+    // A rejected one can be sent again.
+    altinn.lock().unwrap().changes[0].status = "Rejected".into();
+    let (_, rejected) = call(&state, &token, "POST", &check, json!({})).await;
+    assert_eq!(rejected["endringsstatus"], "Rejected");
+    assert!(rejected["endringslenke"].is_null());
+    assert_eq!(rejected["godkjent"], true);
+    call(&state, &token, "POST", &change, json!({})).await;
+    assert_eq!(altinn.lock().unwrap().changes.len(), 2);
+
+    // Approved: nothing is missing, and nothing more is asked for.
+    altinn.lock().unwrap().changes[1].status = "Accepted".into();
+    let (_, done) = call(&state, &token, "POST", &check, json!({})).await;
+    assert_eq!(done["endringsstatus"], "Accepted");
+    assert_eq!(done["mangler_rettigheter"], json!([]));
+    let (_, nothing) = call(&state, &token, "POST", &change, json!({})).await;
+    assert_eq!(nothing["mangler_rettigheter"], json!([]));
+    assert_eq!(altinn.lock().unwrap().changes.len(), 2);
+    // Once accepted, the change request is not asked about again.
+    altinn.lock().unwrap().changes.clear();
+    let (_, later) = call(&state, &token, "POST", &check, json!({})).await;
+    assert_eq!(later["mangler_rettigheter"], json!([]));
+    assert_eq!(later["godkjent"], true);
+}
+
+/// Altinn accepts a change request with nothing to change (TT02,
+/// 2026-12-03), so regnmed must not send one.
+#[tokio::test]
+async fn an_approval_with_every_right_asks_for_no_change() {
+    let idp = TestIdp::new();
+    let Some(mut state) = test_state(&idp).await else {
+        return;
+    };
+    let (base, altinn) = mock_altinn().await;
+    state.system_user = Some(rail(&idp, &base));
+    let (company, token) = company_with(&state, &idp, "admin").await;
+    accept_terms(&state, &token, company).await;
+    let uri = format!("/companies/{company}/altinn/system-user");
+    call(&state, &token, "POST", &uri, json!({})).await;
+    altinn.lock().unwrap().set_status("Accepted");
+
+    let (_, checked) = call(&state, &token, "POST", &format!("{uri}/check"), json!({})).await;
+    assert_eq!(checked["mangler_rettigheter"], json!([]));
+    let (status, body) = call(&state, &token, "POST", &format!("{uri}/change"), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["endringslenke"].is_null());
+    assert!(altinn.lock().unwrap().changes.is_empty());
+}
+
+#[tokio::test]
 async fn a_revoked_approval_is_shown_without_requesting_a_new_one() {
     let idp = TestIdp::new();
     let Some(mut state) = test_state(&idp).await else {
@@ -382,6 +562,11 @@ async fn an_approval_without_a_request_is_not_called_revoked() {
     let (_, checked) = call(&state, &token, "POST", &format!("{uri}/check"), json!({})).await;
     assert_eq!(checked["godkjent"], true);
     assert_eq!(checked["kontrollerbar"], false);
+    // Its rights are unknown, so nothing is called missing or asked for.
+    assert_eq!(checked["mangler_rettigheter"], json!([]));
+    let (status, _) = call(&state, &token, "POST", &format!("{uri}/change"), json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(altinn.lock().unwrap().changes.is_empty());
 }
 
 #[tokio::test]
@@ -488,6 +673,8 @@ async fn only_a_company_admin_can_connect_altinn() {
     let (status, _) = call(&state, &reader, "POST", &uri, json!({})).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = call(&state, &reader, "POST", &format!("{uri}/check"), json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&state, &reader, "POST", &format!("{uri}/change"), json!({})).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let foreign = format!("/companies/{other}/altinn/system-user");
     let (status, _) = call(&state, &reader, "GET", &foreign, Value::Null).await;

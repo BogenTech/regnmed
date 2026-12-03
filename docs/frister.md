@@ -136,7 +136,8 @@ Gjort 2026-12-03, i denne rekkefølgen:
    sett ennå.
 
 **Andre selskaper med systembruker** har ikke ressursen før de godkjenner
-sin egen endringsforespørsel (`scripts/altinn-system.py change <orgnr>`);
+sin egen endringsforespørsel («Oppdater tilgang i Altinn» i portalen,
+docs/gov.md «Godkjenning fra portalen»);
 til da avviser Skatteetaten hentingen, og avslaget vises på kortet. Det
 gjelder i test blant andre 313807487. En regnskapsførers
 klient-systembruker kan ikke endres slik — Altinn krever at den slettes

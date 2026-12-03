@@ -65,8 +65,9 @@ pub struct SystemUserRequest {
     #[serde(default)]
     pub confirm_url: Option<String>,
     /// What the request asks for, in the shape [`SystemUserClient::create`]
-    /// sends. `None` when Altinn leaves it out.
-    #[serde(default)]
+    /// sends. `None` when Altinn leaves it out. A change request calls it
+    /// `requiredRights`.
+    #[serde(default, alias = "requiredRights")]
     pub rights: Option<Vec<Value>>,
 }
 
@@ -76,24 +77,29 @@ impl SystemUserRequest {
     /// give a system user without that right. Missing or unreadable rights
     /// count as current.
     pub fn asks_for_current_rights(&self) -> bool {
-        let Some(rights) = &self.rights else {
+        // A shape we cannot read must not mark every open request outdated.
+        let Some(mut asked) = self.resources() else {
             return true;
         };
-        let mut asked: Vec<&str> = rights
-            .iter()
-            .flat_map(|r| r["resource"].as_array().into_iter().flatten())
-            .filter(|a| a["id"] == "urn:altinn:resource")
-            .filter_map(|a| a["value"].as_str())
-            .collect();
-        // A shape we cannot read must not mark every open request outdated.
-        if asked.is_empty() {
-            return true;
-        }
         let mut current = RESOURCES.to_vec();
         asked.sort_unstable();
         asked.dedup();
         current.sort_unstable();
         asked == current
+    }
+
+    /// The resource ids asked for; `None` when Altinn left them out or sent
+    /// a shape we cannot read.
+    pub fn resources(&self) -> Option<Vec<&str>> {
+        let asked: Vec<&str> = self
+            .rights
+            .as_ref()?
+            .iter()
+            .flat_map(|r| r["resource"].as_array().into_iter().flatten())
+            .filter(|a| a["id"] == "urn:altinn:resource")
+            .filter_map(|a| a["value"].as_str())
+            .collect();
+        (!asked.is_empty()).then_some(asked)
     }
 }
 
@@ -133,6 +139,13 @@ impl SystemUserClient {
         )
     }
 
+    fn change_url(&self, suffix: &str) -> String {
+        format!(
+            "{}/authentication/api/v1/systemuser/changerequest/vendor{suffix}",
+            self.platform_url
+        )
+    }
+
     pub async fn create(
         &self,
         tokens: &TokenProvider,
@@ -143,14 +156,10 @@ impl SystemUserClient {
             regnmed_core::orgnumber::is_valid(orgnumber),
             "invalid org number: {orgnumber}"
         );
-        let rights: Vec<Value> = RESOURCES
-            .iter()
-            .map(|r| json!({ "resource": [{ "id": "urn:altinn:resource", "value": r }] }))
-            .collect();
         let mut body = json!({
             "systemId": self.system_id,
             "partyOrgNo": orgnumber,
-            "rights": rights,
+            "rights": rights(),
         });
         if let Some(url) = redirect_url {
             body["redirectUrl"] = url.into();
@@ -225,7 +234,7 @@ impl SystemUserClient {
         tokens: &TokenProvider,
         id: &str,
     ) -> Result<Option<SystemUserRequest>> {
-        self.status_at(tokens, &format!("/{id}")).await
+        self.status_at(tokens, self.url(&format!("/{id}"))).await
     }
 
     /// [`Self::status`] for a client system user request.
@@ -234,17 +243,99 @@ impl SystemUserClient {
         tokens: &TokenProvider,
         id: &str,
     ) -> Result<Option<SystemUserRequest>> {
-        self.status_at(tokens, &format!("/agent/{id}")).await
+        self.status_at(tokens, self.url(&format!("/agent/{id}")))
+            .await
+    }
+
+    /// The id of `orgnumber`'s standard system user for this system, `None`
+    /// when it has none. Altinn's answer carries no rights (TT02, 2026-12-03).
+    pub async fn system_user_id(
+        &self,
+        tokens: &TokenProvider,
+        orgnumber: &str,
+    ) -> Result<Option<String>> {
+        anyhow::ensure!(
+            regnmed_core::orgnumber::is_valid(orgnumber),
+            "invalid org number: {orgnumber}"
+        );
+        let response = self
+            .http
+            .get(format!(
+                "{}/authentication/api/v1/systemuser/vendor/byquery",
+                self.platform_url
+            ))
+            .query(&[("system-id", self.system_id.as_str()), ("orgno", orgnumber)])
+            .bearer_auth(tokens.token().await?)
+            .header("accept", "application/json")
+            .send()
+            .await
+            .context("looking up the Altinn system user")?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            bail!("Altinn could not look up the system user: {status}: {text}");
+        }
+        let found: Value = serde_json::from_str(&text).context("reading the system user")?;
+        Ok(found["id"].as_str().map(str::to_string))
+    }
+
+    /// Asks the company to approve every right in [`RESOURCES`] on an
+    /// existing system user. Altinn creates the request even when the system
+    /// user already has them all (TT02, 2026-12-03); approving leaves the
+    /// rights it already has alone.
+    pub async fn create_change(
+        &self,
+        tokens: &TokenProvider,
+        system_user_id: &str,
+        redirect_url: Option<&str>,
+    ) -> Result<SystemUserRequest> {
+        let mut body = json!({ "requiredRights": rights() });
+        if let Some(url) = redirect_url {
+            body["redirectUrl"] = url.into();
+        }
+        let correlation_id = uuid::Uuid::new_v4().to_string();
+        let response = self
+            .http
+            .post(self.change_url(""))
+            .query(&[
+                ("correlation-id", correlation_id.as_str()),
+                ("system-user-id", system_user_id),
+            ])
+            .bearer_auth(tokens.token().await?)
+            .header("accept", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .context("requesting an Altinn system user change")?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        if !status.is_success() {
+            bail!("Altinn refused the change request: {status}: {text}");
+        }
+        parse_request(&text)
+    }
+
+    /// [`Self::status`] for a change request.
+    pub async fn change_status(
+        &self,
+        tokens: &TokenProvider,
+        id: &str,
+    ) -> Result<Option<SystemUserRequest>> {
+        self.status_at(tokens, self.change_url(&format!("/{id}")))
+            .await
     }
 
     async fn status_at(
         &self,
         tokens: &TokenProvider,
-        suffix: &str,
+        url: String,
     ) -> Result<Option<SystemUserRequest>> {
         let response = self
             .http
-            .get(self.url(suffix))
+            .get(url)
             .bearer_auth(tokens.token().await?)
             .header("accept", "application/json")
             .send()
@@ -404,6 +495,14 @@ fn collect_parties(value: &Value, firm_orgnumber: &str, out: &mut Vec<String>) {
     }
 }
 
+/// Every resource in [`RESOURCES`], in the shape Altinn's requests take.
+fn rights() -> Vec<Value> {
+    RESOURCES
+        .iter()
+        .map(|r| json!({ "resource": [{ "id": "urn:altinn:resource", "value": r }] }))
+        .collect()
+}
+
 fn is_unknown_request(status: reqwest::StatusCode, text: &str) -> bool {
     status == reqwest::StatusCode::NOT_FOUND
         || serde_json::from_str::<Value>(text).is_ok_and(|e| e["code"] == UNKNOWN_REQUEST)
@@ -493,6 +592,19 @@ mod tests {
         assert!(parse_request(body).is_err());
         let ok = r#"{"id":"1","status":"New","confirmUrl":"https://authn.ui.tt02.altinn.no/a"}"#;
         assert_eq!(parse_request(ok).unwrap().status, "New");
+    }
+
+    /// The shape TT02 answered a change request with on 2026-12-03.
+    #[test]
+    fn a_change_request_reads_its_required_rights() {
+        let body = r#"{"id":"b2627011-10cc-44ae-8ab1-f335ddf00135",
+            "systemUserId":"f6fe9ef1-63a2-467d-a363-bb8334f82104","status":"New",
+            "requiredRights":[{"resource":[{"id":"urn:altinn:resource","value":"ske-kontroll"}]}],
+            "unwantedRights":[],
+            "confirmUrl":"https://am.ui.tt02.altinn.no/accessmanagement/ui/systemuser/changerequest?id=b2627011-10cc-44ae-8ab1-f335ddf00135&DONTCHOOSEREPORTEE=true"}"#;
+        let change = parse_request(body).unwrap();
+        assert_eq!(change.resources(), Some(vec!["ske-kontroll"]));
+        assert!(change.confirm_url.is_some());
     }
 
     /// The request and the registered system must name the same resources:
