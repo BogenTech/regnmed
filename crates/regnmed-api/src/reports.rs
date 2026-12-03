@@ -947,9 +947,16 @@ pub async fn key_figures(
         for n in 1..=scheme.period_count() {
             if let Some(period) = scheme.new_period(y, n) {
                 let deadline = scheme.deadline(period);
-                if deadline >= today && frister.len() < 2 {
+                // A term already delivered through regnmed is not a to-do.
+                if deadline >= today
+                    && frister.len() < 2
+                    && !regnmed_db::vat_filing::is_delivered(&state.pool, company_id, y, n.into())
+                        .await?
+                {
                     frister.push(serde_json::json!({
                         "type": "mva",
+                        "ar": y,
+                        "termin": n,
                         "label": scheme.label(period),
                         "frist": deadline.to_string(),
                         "skatteetaten": confirmed(deadline),

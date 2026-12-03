@@ -517,6 +517,16 @@ pub async fn prepare(
     ))
 }
 
+/// Whether a term is delivered: Skatteetaten gave a receipt for a filing
+/// of it, or a person found one delivered in Altinn. A term filed outside
+/// regnmed is not known here.
+pub async fn is_delivered(pool: &PgPool, company_id: Uuid, year: i32, period: i32) -> Result<bool> {
+    let mut conn = pool.acquire().await?;
+    Ok(delivered(&mut conn, company_id, year, period)
+        .await?
+        .is_some())
+}
+
 /// The filing that counts for a term: the newest one Skatteetaten gave a
 /// receipt for, or that a person found delivered in Altinn.
 async fn delivered(

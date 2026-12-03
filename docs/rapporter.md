@@ -116,7 +116,12 @@ SUM-spørringer (aldri lagret tilstand):
   for inneværende periode = «disponibelt om alt gjøres opp».
 - **Kommende frister**: de neste mva-fristene etter selskapets
   terminordning (docs/mva.md) — fristbevissthet uten varsler, som
-  første steg. Hver frist bærer `skatteetaten`: `true` når Skatteetatens
+  første steg. En termin som er levert gjennom regnmed (kvittert av
+  Skatteetaten, eller funnet levert i Altinn ved kontroll — samme regel
+  som `vat_filing::is_delivered`), er ikke lenger en frist og hoppes over;
+  en avvist innsending teller ikke. En termin levert utenfor regnmed kan
+  ikke regnmed se, og står til fristen er passert. Hver frist bærer `ar`
+  og `termin`. Hver frist bærer `skatteetaten`: `true` når Skatteetatens
   egen liste har en mva-frist samme dag, `false` når listen er hentet
   uten den, `null` når ingenting er hentet (docs/frister.md §3).
 
@@ -129,7 +134,8 @@ fastsatt plan.
 Testet i `crates/regnmed-api/tests/grupper/nokkeltall.rs`: resultat mot
 håndregnede tall (fjorårets poster ETTER cutoff teller ikke),
 månedskolonner med kostnadsmåned, likviditetsbildet fra reskontro og
-bank, og at fristene aldri ligger i fortiden.
+bank, at fristene aldri ligger i fortiden, og at en kvittert termin
+forsvinner fra listen mens en avvist blir stående.
 
 ## Prosjektlønnsomhet (#71)
 

@@ -228,4 +228,49 @@ async fn key_figures_result_liquidity_and_deadlines() {
         assert_eq!(deadline["type"], "mva");
         assert!(deadline["frist"].as_str().unwrap() >= today.to_string().as_str());
     }
+
+    // A term delivered through regnmed is no longer a to-do; a refused
+    // filing does not count as delivered.
+    let (first, second) = (frister[0].clone(), frister[1].clone());
+    let file = |kind: &'static str| {
+        let pool = state.pool.clone();
+        let (year, period) = (
+            first["ar"].as_i64().unwrap() as i32,
+            first["termin"].as_i64().unwrap() as i32,
+        );
+        async move {
+            let filing = Uuid::now_v7();
+            sqlx::query(
+                "insert into vat_filing (id, company_id, year, period, melding_xml, melding_sha256,
+                     assessed_kr, requested_by_person, requested_by)
+                 values ($1, $2, $3, $4, '<x/>', sha256('<x/>'), 0, $5, 'Nøkkel Tall')",
+            )
+            .bind(filing)
+            .bind(company)
+            .bind(year)
+            .bind(period)
+            .bind(person)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query("insert into vat_filing_event (id, filing_id, kind) values ($1, $2, $3)")
+                .bind(Uuid::now_v7())
+                .bind(filing)
+                .bind(kind)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let uri = format!("/companies/{company}/reports/nokkeltall");
+    file("avvist").await;
+    let (_, figures) = request(&state, &uri, &token).await;
+    assert_eq!(
+        figures["frister"][0], first,
+        "a refused filing is not delivered"
+    );
+    file("kvittert").await;
+    let (_, figures) = request(&state, &uri, &token).await;
+    assert_eq!(figures["frister"][0], second, "{figures}");
+    assert_eq!(figures["frister"].as_array().unwrap().len(), 2);
 }
