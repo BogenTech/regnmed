@@ -19,6 +19,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | PUT | `/companies/{company_id}/accounts/{account_number}/reskontro` | `RESKONTRO_SKRIV` |
 | GET | `/companies/{company_id}/altinn/system-user` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/altinn/system-user` | `SELSKAP_ADMIN` |
+| POST | `/companies/{company_id}/altinn/system-user/change` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/altinn/system-user/check` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/annual-accounts-filings` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/annual-accounts-filings` | `ARSREGNSKAP_SEND` |
