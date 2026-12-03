@@ -73,7 +73,8 @@ pub struct SystemUserRequest {
 impl SystemUserRequest {
     /// False when the request asks for a different set than [`RESOURCES`],
     /// as one filed before regnmed added a right does: approving it would
-    /// give a system user without that right. Unknown counts as current.
+    /// give a system user without that right. Missing or unreadable rights
+    /// count as current.
     pub fn asks_for_current_rights(&self) -> bool {
         let Some(rights) = &self.rights else {
             return true;
@@ -84,6 +85,10 @@ impl SystemUserRequest {
             .filter(|a| a["id"] == "urn:altinn:resource")
             .filter_map(|a| a["value"].as_str())
             .collect();
+        // A shape we cannot read must not mark every open request outdated.
+        if asked.is_empty() {
+            return true;
+        }
         let mut current = RESOURCES.to_vec();
         asked.sort_unstable();
         asked.dedup();
@@ -516,6 +521,11 @@ mod tests {
             ..request(&[])
         };
         assert!(unknown.asks_for_current_rights());
+        let unreadable = SystemUserRequest {
+            rights: Some(vec![json!({ "Resource": "ske-kontroll" })]),
+            ..request(&[])
+        };
+        assert!(unreadable.asks_for_current_rights());
     }
 
     #[test]

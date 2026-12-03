@@ -283,9 +283,21 @@ async fn a_pending_request_for_fewer_rights_is_replaced() {
     assert_eq!(status, StatusCode::OK, "{again}");
     assert_eq!(again["status"], "New");
     assert!(again["godkjenningslenke"].is_string());
+    {
+        let m = altinn.lock().unwrap();
+        assert_eq!((m.created, m.requests.len()), (2, 1));
+        assert_ne!(m.requests[0].id, old);
+    }
+
+    // Asking again finds it outdated on its own, without a check first.
+    altinn.lock().unwrap().requests[0].body["rights"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(3);
+    let (_, replaced) = call(&state, &token, "POST", &uri, json!({})).await;
+    assert_eq!(replaced["status"], "New");
     let m = altinn.lock().unwrap();
-    assert_eq!((m.created, m.requests.len()), (2, 1));
-    assert_ne!(m.requests[0].id, old);
+    assert_eq!((m.created, m.requests.len()), (3, 1));
     assert_eq!(
         m.requests[0].body["rights"].as_array().unwrap().len(),
         regnmed_gov::altinn_system_user::RESOURCES.len()
