@@ -517,14 +517,55 @@ pub async fn prepare(
     ))
 }
 
-/// Whether a term is delivered: Skatteetaten gave a receipt for a filing
-/// of it, or a person found one delivered in Altinn. A term filed outside
-/// regnmed is not known here.
-pub async fn is_delivered(pool: &PgPool, company_id: Uuid, year: i32, period: i32) -> Result<bool> {
+/// Where a term stands with regnmed's own filings. A term filed outside
+/// regnmed is not known here and is `Open`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TermState {
+    Open,
+    /// The newest filing may have reached Altinn and has no answer yet.
+    AwaitingAnswer,
+    /// Skatteetaten gave a receipt for a filing of it, or a person found
+    /// one delivered in Altinn.
+    Delivered,
+}
+
+pub async fn term_state(
+    pool: &PgPool,
+    company_id: Uuid,
+    year: i32,
+    period: i32,
+) -> Result<TermState> {
     let mut conn = pool.acquire().await?;
-    Ok(delivered(&mut conn, company_id, year, period)
+    if delivered(&mut conn, company_id, year, period)
         .await?
-        .is_some())
+        .is_some()
+    {
+        return Ok(TermState::Delivered);
+    }
+    let newest: Option<Uuid> = sqlx::query_scalar(
+        "select id from vat_filing where company_id = $1 and year = $2 and period = $3
+         order by created_at desc limit 1",
+    )
+    .bind(company_id)
+    .bind(year)
+    .bind(period)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(id) = newest else {
+        return Ok(TermState::Open);
+    };
+    let past = events(&mut *conn, id).await?;
+    // A final answer, or a filing waiting for a person, is not waiting on Altinn.
+    let waiting = may_have_reached_altinn(&past)
+        && !matches!(
+            status(&past),
+            "kvittert" | "avvist" | "avvik" | "avbrutt" | "lukket_etter_kontroll" | "ma_godkjennes"
+        );
+    Ok(if waiting {
+        TermState::AwaitingAnswer
+    } else {
+        TermState::Open
+    })
 }
 
 /// The filing that counts for a term: the newest one Skatteetaten gave a

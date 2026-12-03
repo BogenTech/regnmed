@@ -230,9 +230,11 @@ async fn key_figures_result_liquidity_and_deadlines() {
     }
 
     // A term delivered through regnmed is no longer a to-do; a refused
-    // filing does not count as delivered.
+    // filing does not count as delivered; one sent and unanswered is
+    // marked as such.
     let (first, second) = (frister[0].clone(), frister[1].clone());
-    let file = |kind: &'static str| {
+    assert_eq!(first["sendt"], false);
+    let file = |kind: &'static str, detail: serde_json::Value| {
         let pool = state.pool.clone();
         let (year, period) = (
             first["ar"].as_i64().unwrap() as i32,
@@ -253,23 +255,34 @@ async fn key_figures_result_liquidity_and_deadlines() {
             .execute(&pool)
             .await
             .unwrap();
-            sqlx::query("insert into vat_filing_event (id, filing_id, kind) values ($1, $2, $3)")
-                .bind(Uuid::now_v7())
-                .bind(filing)
-                .bind(kind)
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "insert into vat_filing_event (id, filing_id, kind, detail) values ($1, $2, $3, $4)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(filing)
+            .bind(kind)
+            .bind(detail)
+            .execute(&pool)
+            .await
+            .unwrap();
         }
     };
     let uri = format!("/companies/{company}/reports/nokkeltall");
-    file("avvist").await;
+    file(
+        "instans_opprettet",
+        serde_json::json!({"url": "https://altinn.invalid/instances/1"}),
+    )
+    .await;
+    let (_, figures) = request(&state, &uri, &token).await;
+    assert_eq!(figures["frister"][0]["sendt"], true, "{figures}");
+    assert_eq!(figures["frister"][0]["termin"], first["termin"]);
+    file("avvist", serde_json::json!({})).await;
     let (_, figures) = request(&state, &uri, &token).await;
     assert_eq!(
         figures["frister"][0], first,
         "a refused filing is not delivered"
     );
-    file("kvittert").await;
+    file("kvittert", serde_json::json!({})).await;
     let (_, figures) = request(&state, &uri, &token).await;
     assert_eq!(figures["frister"][0], second, "{figures}");
     assert_eq!(figures["frister"].as_array().unwrap().len(), 2);
