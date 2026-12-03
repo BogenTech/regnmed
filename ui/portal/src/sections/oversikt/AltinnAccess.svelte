@@ -30,7 +30,7 @@
         if (id !== companyId) return;
         state_ = answer;
         // Back from Altinn, or access was withdrawn there since last time.
-        const open = ["New", "Accepted", "Revoked"].includes(answer.status);
+        const open = ["New", "Accepted", "Revoked", "Outdated"].includes(answer.status);
         if (open && answer.kontrollerbar) return post(url(id) + "/check", {}).then((fresh) => {
           if (id === companyId && clicks === clicksAtLoad) state_ = fresh;
         }).catch(() => {});
@@ -84,6 +84,11 @@
         <p class="mb-3 text-sm font-medium" role="status">
           Tilgangen er trukket tilbake i Altinn. regnmed kan ikke levere for selskapet før den er
           godkjent på nytt.
+        </p>
+      {:else if state_.status === "Outdated"}
+        <p class="mb-3 text-sm font-medium" role="status">
+          regnmed trenger flere tilganger enn forespørselen som venter i Altinn. Send en ny
+          forespørsel og godkjenn den i stedet.
         </p>
       {:else if state_.status && state_.status !== "New"}
         <p class="mb-3 text-sm opacity-70">Forrige forespørsel ble ikke godkjent. Du kan sende en ny.</p>
