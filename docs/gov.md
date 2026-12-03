@@ -636,7 +636,7 @@ Ressursene til den første (fra API-dokumentasjonen, ikke gjettet):
 `ske-informasjon-om-trekkpaalegg` (2026-11-26), `ske-kontroll`,
 `app_skd_formueinntekt-skattemelding-v2` og
 `ske-innrapportering-betalinger-selvstendig-naeringsdrivende` (alle
-2026-11-27). Den ruten berøres ikke av regel 1 i det hele tatt.
+2026-11-27), og `ske-frister` (2026-12-03). Den ruten berøres ikke av regel 1 i det hele tatt.
 
 Til den andre gir ER-rollen «Regnskapsfører» disse tre pakkene, og
 API-ene godtar dem slik:
@@ -760,6 +760,16 @@ signeringspakkene systemet alt har; dokumentasjonens femte pakke,
 og trengs ikke. `update` mot TT02 og ny endringsforespørsel for
 311032240 (id `98812aa0-4510-469e-87fd-0697965ef942`, alle sju
 ressursene), **godkjent** samme dag med TestID (`Accepted`).
+
+**`ske-frister` lagt til 2026-12-03** (frister, docs/frister.md): ressursen
+for Skatteetatens Frister API, scope `skatteetaten:frister` (SSV-6690).
+For regnskapsførerruten gir `regnskapsforer-med-signeringsrettighet` og
+`-uten-signeringsrettighet` tilgang, og begge har systemet alt. `update`
+mot TT02 og ny endringsforespørsel for 311032240 (id
+`781afa77-daef-4206-b189-9af45f11858c`, alle åtte ressursene),
+**godkjent** samme dag med TestID (`Accepted`). Ressursen lå i
+`RESOURCES` først i den endringen som kjørte `update`: Altinn avviser en
+ny systembrukerforespørsel som ber om en rettighet systemet ikke har.
 
 Tre ting å vite til neste gang:
 

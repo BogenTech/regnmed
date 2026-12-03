@@ -227,7 +227,7 @@
     </div>
   {/if}
 
-  <FristerKort {companyId} />
+  <FristerKort {companyId} onFetched={reload} />
 
   {#if data.figures?.maaneder.some((v) => v !== 0)}
     <Nokkeltall tall={data.figures} />

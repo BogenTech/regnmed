@@ -25,9 +25,6 @@ use crate::maskinporten::SystemUserTokens;
 
 pub const SCOPES: &str = "skatteetaten:frister";
 /// The Altinn resource a system user needs for it (docs/frister.md §1).
-/// Not yet in `altinn_system_user::RESOURCES`: Altinn refuses a request
-/// for a right the registered system lacks, so it joins that list in the
-/// same change that runs `scripts/altinn-system.py update` (§4).
 pub const RESOURCE: &str = "ske-frister";
 /// The rights package for an end-user system acting through a system user.
 const RIGHTS_PACKAGE: &str = "regnskapssystem";

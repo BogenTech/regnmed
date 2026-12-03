@@ -1,10 +1,10 @@
 # Frister fra Skatteetaten
 
-**Status** (2026-12-02): bygget og testet mot Skatteetatens dokumenterte
-format, **ikke prøvd mot testmiljøet ennå**. Tilgangen er gitt i både test
-og produksjon (SSV-6690, 2026-12-02), men scopet `skatteetaten:frister`
-står ikke på vår Maskinporten-klient, og ressursen `ske-frister` står ikke
-i systemets rettigheter i Altinn (§4).
+**Status** (2026-12-03): **bevist mot testmiljøet** for kjeden —
+Maskinporten, systembrukertokenet, rettighetspakken i adressen, lesing og
+lagring — men bare med tomme lister (§4). Tilgangen er gitt i både test
+og produksjon (SSV-6690, 2026-12-02); i produksjon står scopet og
+Altinn-rettigheten igjen.
 
 Selskapets frister for mva-melding og skattemelding slik Skatteetaten har
 dem, vist på Oversikt og brukt til å kontrollere mva-fristene regnmed
@@ -105,21 +105,50 @@ ingen mva-frist den dagen» bak fristen i «Til oppfølging». `false` er et
 spørsmål, ikke en dom: det kan bety en feil terminordning hos oss, eller
 en frist Skatteetaten ikke har lagt ut ennå.
 
-## 4. Gjenstår før den er bevist
+## 4. Prøvd mot testmiljøet
 
-1. Legge `skatteetaten:frister` til Maskinporten-klienten i
-   Samarbeidsportalen (test, så produksjon). `scripts/maskinporten-scope-test.py
-   skatteetaten:frister` sa «IKKE PÅ KLIENTEN» 2026-12-02.
-2. Legge `ske-frister` til systemets rettigheter i
-   `scripts/altinn-system.py` OG i `altinn_system_user::RESOURCES`, kjøre
-   `update` (test og produksjon), og be selskapene som alt har
-   systembruker, om endringen (`change <orgnr>`). De to listene endres i
-   samme endring som `update` kjøres: Altinn avviser en
-   systembrukerforespørsel som ber om en rettighet systemet ikke har, så
-   å legge ressursen i `RESOURCES` først ville stoppet alle nye
-   tilkoblinger.
-3. Hente for testselskapet 311032240, som har levert a-melding gjennom
-   regnmed, og føre det første ekte svaret inn her.
+Gjort 2026-12-03, i denne rekkefølgen:
+
+1. `skatteetaten:frister` lagt til Maskinporten-klienten `regnmed-test`
+   i Samarbeidsportalen (scopet sto under «Tildelt meg»).
+   `scripts/maskinporten-scope-test.py skatteetaten:frister` svarte
+   GRANTED, også med `--systemuser 311032240`.
+2. `ske-frister` lagt til i `scripts/altinn-system.py` og i
+   `altinn_system_user::RESOURCES` i samme endring, `update` kjørt mot
+   TT02, og en endringsforespørsel (`change 311032240`) godkjent av
+   selskapets daglige leder med TestID. De to listene endres sammen med
+   `update`: Altinn avviser en systembrukerforespørsel som ber om en
+   rettighet systemet ikke har, så å legge ressursen i `RESOURCES` først
+   ville stoppet alle nye tilkoblinger.
+3. «Hent frister» for 311032240 på test.regnmed.no. Begge kallene svarte
+   200, med begge kildene `OK` og tomme lister:
+
+   ```json
+   {"kilder": [{"kilde": "merverdiavgift", "status": "OK", "frister": []},
+               {"kilde": "skatt", "status": "OK", "frister": []}],
+    "virksomhet": "311032240"}
+   ```
+
+   Det stemmer med selskapet: det er ikke mva-registrert i Skatteetatens
+   testregister, så det har ingen mva-frister, og
+   nøkkeltallenes beregnede mva-frist får `skatteetaten: false`. Et tomt
+   svar fra en kilde er altså 200 med en tom liste; `404 FRI-007` er ikke
+   sett ennå.
+
+**Andre selskaper med systembruker** har ikke ressursen før de godkjenner
+sin egen endringsforespørsel (`scripts/altinn-system.py change <orgnr>`);
+til da avviser Skatteetaten hentingen, og avslaget vises på kortet. Det
+gjelder i test blant andre 313807487. En regnskapsførers
+klient-systembruker kan ikke endres slik — Altinn krever at den slettes
+og opprettes på nytt (docs/gov.md) — men pakkene den alt har, gir tilgang
+til Frister.
+
+**Ikke bevist**: et svar med innhold. Det krever et testselskap med
+frister hos Skatteetaten og en systembruker for oss — 310857734 er
+mva-registrert og har levert mva-melding, men har ingen systembruker.
+
+**Produksjon**: scopet på produksjonsklienten og `ske-frister` på
+produksjonssystemet i Altinn når produksjonsintegrasjonen settes opp.
 
 ## 5. Testet
 
