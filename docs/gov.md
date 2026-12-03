@@ -880,8 +880,30 @@ endringsforespørsler for dem (`CreateChangeRequest` svarer
 krever at byrået sletter systembrukeren i Altinn og kobler til på nytt.
 
 To selskaper i TT02 fikk de nye rettighetene med skriptet før dette fantes
-(311032240 og 310857734). regnmed har ikke sett de endringene, så portalen
-vil be dem oppdatere; godkjenningen endrer da ingenting.
+(311032240 og 310857734). regnmed har ikke sett de endringene. 311032240
+har ingen forespørsel regnmed kan slå opp (godkjenningen ble meldt uten),
+så rettighetene dens er ukjente og portalen ber ikke om noe.
+
+**Prøvd i TT02 2026-12-03 for 310857734.** Den første forespørselen
+(`ddf35724-…`, tre ressurser) var godkjent, og skriptet hadde gitt de
+andre fem samme dag, men regnmed hadde ikke sett det. Ved første kontroll
+ble `granted_rights` etter koden de tre fra forespørselen, og kortet sa «regnmed er
+godkjent i Altinn, men kan nå gjøre mer …» med «Oppdater tilgang i
+Altinn». Klikket opprettet endringsforespørselen `c5e971ba-…` med alle
+åtte og sendte fanen rett til Altinns godkjenningsside. Første innlogging
+der feilet i ID-porten («Ugyldig eller utløpt sesjon», 400 «No session
+found» — trolig fordi innloggingssiden hadde stått for lenge), og tilbake i portalen
+lenket kortet til den samme åpne forespørselen i stedet for å sende en ny.
+Daglig leder godkjente med TestID på nivå høyt; Altinn svarte `Accepted`
+med alle åtte, og raden ble `Accepted`, åtte i `granted_rights` og
+endringsstatus `Accepted`. Kortet viste igjen bare «regnmed er godkjent i
+Altinn og kan levere oppgaver …». Siden systembrukeren alt hadde alle
+åtte, beviser dette flyten og bokføringen, ikke at Altinn legger til en
+manglende rettighet. Det viste skriptets endringsforespørsel for samme
+selskap tidligere samme dag: systembrukeren hadde bare tre rettigheter
+før den, og Frister-hentingen, som krever `ske-frister`, lyktes etter den
+(docs/frister.md §4). Etter godkjenningen sendte Altinn brukeren til portalens
+forside (`redirectUrl`), ikke tilbake til selskapet.
 
 ### Klient-systembruker: byrået rapporterer for klientene
 
