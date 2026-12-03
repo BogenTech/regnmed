@@ -22,6 +22,9 @@ const PENDING: &str = "New";
 const TIMED_OUT: &str = "Timedout";
 /// Ours, not Altinn's: an approval whose request Altinn no longer has.
 const REVOKED: &str = "Revoked";
+/// Ours, not Altinn's: an open request for fewer rights than regnmed asks for
+/// now, filed before a right was added. A new request replaces it.
+const OUTDATED: &str = "Outdated";
 
 fn view(state: &AppState, row: Option<&SystemUserRow>) -> Value {
     let status = row.map(|r| r.status.as_str());
@@ -49,8 +52,9 @@ async fn refresh(
     company_id: Uuid,
     row: SystemUserRow,
 ) -> Result<SystemUserRow, ApiError> {
-    // Revoked is rechecked too: a stray 404 from Altinn must not stick.
-    let open = [PENDING, ACCEPTED, REVOKED].contains(&row.status.as_str());
+    // Revoked is rechecked too: a stray 404 from Altinn must not stick, and
+    // Outdated because the old request can still be approved in Altinn.
+    let open = [PENDING, ACCEPTED, REVOKED, OUTDATED].contains(&row.status.as_str());
     let Some(id) = row.altinn_request_id.clone().filter(|_| open) else {
         return Ok(row);
     };
@@ -60,6 +64,9 @@ async fn refresh(
         .await
         .map_err(|e| refused(company_id, e))?;
     let (status, confirm_url) = match current {
+        Some(current) if current.status == PENDING && !current.asks_for_current_rights() => {
+            (OUTDATED.to_string(), None)
+        }
         Some(current) => (
             current.status,
             current.confirm_url.or_else(|| row.confirm_url.clone()),
@@ -126,21 +133,26 @@ pub async fn request(
         .filter(|name| !name.is_empty())
         .unwrap_or(&person.sub);
 
-    let existing = altinn_system_user::get(&state.pool, company_id).await?;
+    let mut existing = altinn_system_user::get(&state.pool, company_id).await?;
+    if let Some(row) = existing.clone()
+        && [PENDING, OUTDATED].contains(&row.status.as_str())
+    {
+        // An open request is checked, never replaced by a second one, unless
+        // it is Outdated: that one is deleted below and asked for again.
+        let row = refresh(&state, &rail, company_id, row).await?;
+        if row.status != OUTDATED {
+            return Ok(Json(view(&state, Some(&row))));
+        }
+        existing = Some(row);
+    }
     if let Some(row) = &existing
         && let Some(id) = &row.altinn_request_id
+        && ![ACCEPTED, TIMED_OUT, REVOKED].contains(&row.status.as_str())
     {
-        // An open request is checked, never replaced by a second one.
-        if row.status == PENDING {
-            let updated = refresh(&state, &rail, company_id, row.clone()).await?;
-            return Ok(Json(view(&state, Some(&updated))));
-        }
-        if ![ACCEPTED, TIMED_OUT, REVOKED].contains(&row.status.as_str()) {
-            rail.client
-                .delete(&rail.tokens, id)
-                .await
-                .map_err(|e| refused(company_id, e))?;
-        }
+        rail.client
+            .delete(&rail.tokens, id)
+            .await
+            .map_err(|e| refused(company_id, e))?;
     }
 
     let settings = regnmed_db::company_settings(&state.pool, company_id).await?;
