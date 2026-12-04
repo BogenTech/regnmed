@@ -128,6 +128,8 @@ pub async fn tax_return(
         "arsresultat_ore": spec.annual_result_ore(),
         "eiendeler_ore": spec.assets_ore(),
         "egenkapital_og_gjeld_ore": spec.equity_and_liabilities_ore(),
+        // What regnmed puts in the skattemelding as næringsinntekt.
+        "inntekt_for_skatt_ore": spec.income_before_tax_ore(),
         "advarsler": spec.warnings,
         // The deadline for upersonlige skattepliktige (sktfvf. § 8-2).
         "frist": format!("{}-05-31", year + 1),
@@ -270,6 +272,10 @@ pub async fn detail(
 #[derive(Deserialize)]
 pub struct CreateRequest {
     year: i32,
+    /// Which årsregnskap rules the company follows. Stated, never derived:
+    /// a small company may choose the general rules.
+    #[serde(rename = "smaa_foretak")]
+    small_company: bool,
 }
 
 pub async fn create(
@@ -288,12 +294,14 @@ pub async fn create(
     if !obstacles.is_empty() {
         return Err(ApiError::BadRequest(obstacles.join(" ")));
     }
-    let basis = filings::approved_basis(&spec).map_err(ApiError::BadRequest)?;
+    let basis =
+        filings::approved_basis(&spec, request.small_company).map_err(ApiError::BadRequest)?;
     let prepared = filings::prepare(
         &state.pool,
         company_id,
         request.year,
         &basis,
+        request.small_company,
         person.person_id,
         name(&person),
     )

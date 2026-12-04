@@ -6,14 +6,17 @@
   // skatteetaten.no. The server decides everything; this shows where the
   // filing stands.
   import { api, post } from "../../lib/api.js";
-  import { formatTime } from "../../lib/format.js";
+  import { formatTime, kr } from "../../lib/format.js";
   import { download } from "../../lib/download.js";
   import { harRett } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
   import { huskTermin, taRetur } from "../../lib/mvaretur.js";
 
-  let { companyId, year, figuresReady } = $props();
+  let { companyId, year, figuresReady, income } = $props();
+  // The årsregnskap rules the company follows. No default: it goes to
+  // Skatteetaten, so the person chooses.
+  let small = $state(null);
 
   let loaded = $state(false);
   let available = $state(false);
@@ -143,12 +146,15 @@
   async function approve() {
     working = true;
     try {
-      const answer = await post(base, { year });
+      const answer = await post(base, { year, smaa_foretak: small });
       const ok = await bekreft(
         "Du logger inn med ID-porten, og innloggingen din godkjenner næringsspesifikasjonen for " +
           year +
-          ". regnmed henter skattemeldingen Skatteetaten har laget, lar Skatteetaten kontrollere den, og sender " +
-          "næringsspesifikasjonen med skattemeldingen uendret. Etterpå fullfører du skattemeldingen på skatteetaten.no.",
+          ". regnmed henter skattemeldingen Skatteetaten har laget, fyller inn næringsinntekten (" +
+          kr(income) +
+          " kr), lar Skatteetaten kontrollere den og sender den med næringsspesifikasjonen. Har selskapet " +
+          "underskudd fra tidligere år eller konsernbidrag, retter du det når du fullfører skattemeldingen på " +
+          "skatteetaten.no.",
         { tittel: "Godkjenne og sende næringsspesifikasjonen?", ok: "Gå til ID-porten" },
       );
       if (ok) toIdporten(answer.authorize_url);
@@ -300,10 +306,24 @@
       {:else}
         <p class="text-sm opacity-70 max-w-xl">
           Du logger inn med ID-porten og må ha rett til å levere skattemeldingen for selskapet. regnmed sender
-          næringsspesifikasjonen over; resten av skattemeldingen fullfører du på skatteetaten.no.
+          næringsspesifikasjonen og fyller inn næringsinntekten i skattemeldingen, {kr(income)} kr (resultat før skatt);
+          resten av skattemeldingen fullfører du på skatteetaten.no.
         </p>
+        <fieldset class="flex flex-col gap-1 text-sm">
+          <legend class="mb-1">Hvilke regler følger årsregnskapet?</legend>
+          <label class="flex gap-2 items-center">
+            <input type="radio" class="radio radio-sm" name="regeltype" value={true} bind:group={small} />
+            Regnskapslovens regler for små foretak
+          </label>
+          <label class="flex gap-2 items-center">
+            <input type="radio" class="radio radio-sm" name="regeltype" value={false} bind:group={small} />
+            Regnskapslovens alminnelige regler
+          </label>
+        </fieldset>
         <div>
-          <button class="btn btn-primary" onclick={approve} disabled={working} aria-busy={working}>Godkjenn og send</button>
+          <button class="btn btn-primary" onclick={approve} disabled={working || small === null} aria-busy={working}
+            >Godkjenn og send</button
+          >
         </div>
       {/if}
     {:else}

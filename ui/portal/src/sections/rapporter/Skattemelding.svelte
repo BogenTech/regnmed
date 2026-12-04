@@ -79,5 +79,10 @@
       </tr>
     </tfoot>
   </table>
-  <SkattemeldingInnsending {companyId} {year} figuresReady={data.hindringer.length === 0} />
+  <SkattemeldingInnsending
+    {companyId}
+    {year}
+    figuresReady={data.hindringer.length === 0}
+    income={data.inntekt_for_skatt_ore}
+  />
 {/if}

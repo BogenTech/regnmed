@@ -14,8 +14,9 @@
 //! is the one step that files: it is noted before it is sent, and a confirm
 //! without a definite answer is never sent again.
 //!
-//! The filing is «ikke komplett»: the skattemelding goes back unchanged and
-//! the person finishes it on skatteetaten.no, where the næringsspesifikasjon
+//! The filing is «ikke komplett»: the skattemelding goes back with only the
+//! income filled in from the ledger, and the person finishes it on
+//! skatteetaten.no, where the næringsspesifikasjon
 //! stands locked because it came from an accounting system.
 
 use anyhow::{Context, Result};
@@ -87,19 +88,33 @@ pub async fn business_specification(
     Ok(BusinessSpecification::from_ledger(year, &income, &balance))
 }
 
-fn render(spec: &BusinessSpecification, party_number: i64) -> Result<String, String> {
+fn render(
+    spec: &BusinessSpecification,
+    party_number: i64,
+    small_company: bool,
+) -> Result<String, String> {
     regnmed_core::tax_return::render_business_specification(&regnmed_core::tax_return::Filing {
         spec,
         party_number,
-        small_company: None,
+        small_company,
     })
 }
 
 /// What the person approves: the næringsspesifikasjon with partsreferanse
-/// 0, since only their token can fetch the real one. Err holds why it
-/// cannot be filed, in the user's language.
-pub fn approved_basis(spec: &BusinessSpecification) -> Result<String, String> {
-    render(spec, 0)
+/// 0, since only their token can fetch the real one, and the årsregnskap
+/// rules they stated. Err holds why it cannot be filed, in the user's
+/// language.
+pub fn approved_basis(spec: &BusinessSpecification, small_company: bool) -> Result<String, String> {
+    render(spec, 0, small_company)
+}
+
+/// The årsregnskap rules the person stated when the filing was created.
+/// None for a filing from before the question was asked.
+fn small_company(events: &[Event]) -> Option<bool> {
+    events
+        .iter()
+        .find(|e| e.kind == "opprettet")
+        .and_then(|e| e.detail["smaaforetak"].as_bool())
 }
 
 #[derive(Debug, Clone)]
@@ -420,8 +435,11 @@ pub async fn unchanged(pool: &PgPool, filing: &Filing) -> Result<bool> {
     let (stored, _) = file(pool, filing.id, "grunnlag")
         .await?
         .context("a filing has a grunnlag")?;
+    let Some(small) = small_company(&events(pool, filing.id).await?) else {
+        return Ok(false);
+    };
     let spec = business_specification(pool, filing.company_id, filing.year).await?;
-    Ok(approved_basis(&spec).is_ok_and(|xml| xml.as_bytes() == stored.as_slice()))
+    Ok(approved_basis(&spec, small).is_ok_and(|xml| xml.as_bytes() == stored.as_slice()))
 }
 
 pub enum Prepared {
@@ -438,6 +456,7 @@ pub async fn prepare(
     company_id: Uuid,
     year: i32,
     basis: &str,
+    small_company: bool,
     person_id: Uuid,
     requested_by: &str,
 ) -> Result<Prepared> {
@@ -524,6 +543,7 @@ pub async fn prepare(
         basis.as_bytes(),
     )
     .await?;
+    replaces["smaaforetak"] = json!(small_company);
     record(&mut *tx, id, "opprettet", replaces).await?;
     tx.commit().await?;
     Ok(Prepared::Ready(
@@ -1154,7 +1174,22 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
             .await
             .map(Some);
     }
-    let specification = render(&spec, current.party_number).map_err(anyhow::Error::msg)?;
+    let small = small_company(&run.past).context("an unchanged filing states its rules")?;
+    let specification = render(&spec, current.party_number, small).map_err(anyhow::Error::msg)?;
+    // Skatteetaten's draft with the income from the ledger.
+    let filled = match regnmed_core::tax_return::fill_corporate_return(&current.return_xml, &spec) {
+        Ok(xml) => xml,
+        Err(why) => {
+            return run
+                .close("feilet", json!({ "melding": why }))
+                .await
+                .map(Some);
+        }
+    };
+    let current = regnmed_gov::tax_return::Current {
+        return_xml: filled,
+        ..current
+    };
     let envelope = regnmed_gov::tax_return::render_request(
         filing.year,
         &current,

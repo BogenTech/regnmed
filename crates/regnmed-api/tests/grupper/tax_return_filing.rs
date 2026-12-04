@@ -77,6 +77,9 @@ type Shared = Arc<Mutex<Mock>>;
 /// The skattemelding Skatteetaten drafted, as `hent gjeldende` returns it.
 const RETURN: &str = r#"<?xml version="1.0" encoding="UTF-8"?><skattemelding xmlns="urn:no:skatteetaten:fastsetting:formueinntekt:skattemelding:upersonlig:ekstern:v5"><partsnummer>3001217497</partsnummer><inntektsaar>2025</inntektsaar></skattemelding>"#;
 
+/// The year's result before tax in setup(): 10 000 kr of sales.
+const INCOME_KR: i64 = 10_000;
+
 fn control_answer(ok: bool) -> String {
     let result = if ok { "validertOK" } else { "validertMedFeil" };
     let findings = if ok {
@@ -540,7 +543,7 @@ async fn start(s: &Setup) -> (String, String) {
         &s.token,
         "POST",
         &base(s),
-        json!({ "year": 2025 }),
+        json!({ "year": 2025, "smaa_foretak": true }),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -641,6 +644,11 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
     )
     .await;
     assert_eq!(preview["innsending_mulig"], true, "{preview}");
+    assert_eq!(
+        preview["inntekt_for_skatt_ore"],
+        INCOME_KR * 100,
+        "{preview}"
+    );
 
     let (id, login) = start(&s).await;
     assert!(
@@ -701,10 +709,27 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
     assert!(envelope.contains(&format!(
         "<dokumentidentifikator>{DOCUMENT_ID}</dokumentidentifikator>"
     )));
+    // Skatteetaten's draft, with the income from the ledger and nothing else.
+    let corporate_return = document(&envelope, "skattemeldingUpersonlig");
+    let income = format!(
+        "<inntektOgUnderskudd><inntekt><naeringsinntekt><beloepSomHeltall>{INCOME_KR}</beloepSomHeltall>"
+    );
     assert_eq!(
-        document(&envelope, "skattemeldingUpersonlig"),
-        RETURN,
-        "the skattemelding goes back unchanged"
+        corporate_return
+            .replacen(&income, "", 1)
+            .split("<inntektOgUnderskudd>")
+            .count(),
+        1,
+        "{corporate_return}"
+    );
+    assert!(corporate_return.contains(&income), "{corporate_return}");
+    assert!(
+        corporate_return.starts_with(RETURN.split("</inntektsaar>").next().unwrap()),
+        "{corporate_return}"
+    );
+    assert!(
+        basis.contains("regnskapslovensReglerForSmaaForetak"),
+        "{basis}"
     );
     // The approved figures, with Skatteetaten's partsnummer and nothing else.
     let sent_spec = document(&envelope, "naeringsspesifikasjon");
@@ -756,7 +781,7 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
         &s.token,
         "POST",
         &base(&s),
-        json!({ "year": 2025 }),
+        json!({ "year": 2025, "smaa_foretak": true }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -886,7 +911,7 @@ async fn a_rejected_answer_leaves_the_year_open() {
         &s.token,
         "POST",
         &base(&s),
-        json!({ "year": 2025 }),
+        json!({ "year": 2025, "smaa_foretak": true }),
     )
     .await;
     assert_eq!(
@@ -966,7 +991,7 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     let Some(s) = setup().await else { return };
     let reader = member(&s.state, &s.idp, s.company, "les").await;
     let stranger = member(&s.state, &s.idp, s.company, "").await;
-    let body = json!({ "year": 2025 });
+    let body = json!({ "year": 2025, "smaa_foretak": true });
     let (status, answer) = call(&s.state, &reader, "POST", &base(&s), body.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     let (status, _) = call(&s.state, &stranger, "POST", &base(&s), body).await;
@@ -993,7 +1018,7 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
         &s.token,
         "POST",
         &base(&s),
-        json!({ "year": 2026 }),
+        json!({ "year": 2026, "smaa_foretak": true }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
