@@ -154,7 +154,9 @@ async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Val
         .find(|e| e.detail.get("melding").is_some() || e.detail.get("avvik").is_some())
         .filter(|e| e.kind == status);
     let sent = events.iter().find(|e| e.kind == "sendt");
-    let answered = events.iter().find(|e| e.kind == "kvittert");
+    let answered = events
+        .iter()
+        .find(|e| matches!(e.kind.as_str(), "kvittert" | "avvist"));
     Ok(json!({
         "id": filing.id,
         "year": filing.year,
@@ -164,6 +166,7 @@ async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Val
         "godkjent_av": approved.and_then(|e| e.detail["name"].as_str()),
         "godkjent_at": approved.map(|e| e.created_at.to_rfc3339()),
         "sendt_at": sent.map(|e| e.created_at.to_rfc3339()),
+        "bekreftet_i_altinn": sent.is_some_and(|e| e.detail["utenfor_regnmed"] == true),
         "kvittert_at": answered.map(|e| e.created_at.to_rfc3339()),
         "melding": problem.and_then(|e| e.detail["melding"].as_str()),
         "avvik": problem.and_then(|e| e.detail.get("avvik")).cloned().unwrap_or(json!([])),

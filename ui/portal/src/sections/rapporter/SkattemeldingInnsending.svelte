@@ -33,6 +33,7 @@
     instans_opprettet: ["Sender til Skatteetaten …", "info"],
     sendt: ["Sendt til Skatteetaten. Venter på svar …", "info"],
     kvittert: ["Skatteetaten har tatt imot næringsspesifikasjonen.", "success"],
+    avvist: ["Skatteetaten avviste skattemeldingen. Rett feilene og send på nytt.", "error"],
     avvik: ["Skatteetatens kontroll fant feil, så ingenting er sendt. Rett feilene og godkjenn på nytt.", "warning"],
     uavklart: ["Vi vet ikke sikkert om skattemeldingen ble sendt. Sjekk Altinn før du gjør noe annet.", "warning"],
     feilet: ["Innsendingen stoppet.", "error"],
@@ -48,7 +49,10 @@
   };
   const ext = (type) => (type === "application/json" ? ".json" : ".xml");
   const WORKING = ["godkjent", "oppretter_instans", "instans_opprettet"];
-  const NEW_FROM_START = ["avvik", "avbrutt"];
+  const NEW_FROM_START = ["avvik", "avvist", "avbrutt"];
+  // The worker keeps collecting the answer; a new sign-in is offered only
+  // once it has had time to.
+  const ANSWER_WAIT_MS = 30 * 60_000;
 
   // What the person can do next. The server's flags decide.
   const step = $derived.by(() => {
@@ -56,7 +60,10 @@
     if (filing.jobb_aktiv) return { action: null, poll: 2_000 };
     // The worker collects the answer on its own; a new sign-in fetches one
     // that came after the held login ran out.
-    if (filing.status === "sendt") return { action: "hent", poll: 10_000 };
+    if (filing.status === "sendt") {
+      const late = Date.now() - Date.parse(filing.sendt_at) > ANSWER_WAIT_MS;
+      return { action: late ? "hent" : null, poll: 10_000 };
+    }
     if (filing.status === "kvittert" || filing.lukking?.funn === "levert") return { action: null, poll: null };
     if (NEW_FROM_START.includes(filing.status) || filing.lukking) return { action: "godkjenn", poll: null };
     if (!filing.kan_godkjennes) return { action: null, poll: null };
@@ -244,7 +251,9 @@
           {#if filing.lukking}
             <p class="text-sm">Kontrollert av {filing.lukking.av}, {formatTime(filing.lukking.tidspunkt)}: {filing.lukking.notat}</p>
           {/if}
-          {#if filing.godkjent_av}
+          {#if filing.bekreftet_i_altinn}
+            <p class="text-sm opacity-80">Bekreftet direkte i Altinn, {formatTime(filing.sendt_at)}.</p>
+          {:else if filing.godkjent_av}
             <p class="text-sm opacity-80">
               {sent ? "Sendt" : "Godkjent"} av {filing.godkjent_av},
               {formatTime(filing.sendt_at ?? filing.godkjent_at)}.
@@ -279,7 +288,7 @@
     {#if !available}
       <p class="text-sm">{obstacle}</p>
     {:else if !canSend}
-      {#if step.action}
+      {#if step.action === "godkjenn" || step.action === "fortsett"}
         <p class="text-sm opacity-80">
           Du kan se næringsspesifikasjonen, men ikke sende den. Det krever rettigheten «Godkjenne og sende inn
           skattemeldingen».

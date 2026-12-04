@@ -295,26 +295,25 @@ pub async fn events<'e>(executor: impl PgExecutor<'e>, filing_id: Uuid) -> Resul
         .collect())
 }
 
-/// A second `sendt` or `kvittert` is dropped by its unique index.
+/// A second `sendt` or answer is dropped by its unique index, and then no
+/// id comes back: nothing was written.
 async fn record<'e>(
     executor: impl PgExecutor<'e>,
     filing_id: Uuid,
     kind: &str,
     detail: Value,
-) -> Result<Uuid> {
-    let id = Uuid::now_v7();
-    sqlx::query(
+) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
         "insert into tax_return_filing_event (id, filing_id, kind, detail, created_at)
          values ($1, $2, $3, $4, clock_timestamp())
-         on conflict do nothing",
+         on conflict do nothing returning id",
     )
-    .bind(id)
+    .bind(Uuid::now_v7())
     .bind(filing_id)
     .bind(kind)
     .bind(detail)
-    .execute(executor)
-    .await?;
-    Ok(id)
+    .fetch_optional(executor)
+    .await?)
 }
 
 async fn store_file<'e>(
@@ -448,7 +447,8 @@ pub async fn prepare(
     let earlier = list(&mut *tx, company_id, year).await?;
     for filing in &earlier {
         let past = events(&mut *tx, filing.id).await?;
-        if sent(&past) || closed_as_delivered(&past) {
+        // Rejected by Skatteetaten is not filed: the year can be sent again.
+        if (sent(&past) && status(&past) != "avvist") || closed_as_delivered(&past) {
             return Ok(Prepared::Refused(format!(
                 "Skattemeldingen for {year} er sendt fra regnmed. Endringer gjør du i \
                  skattemeldingen på skatteetaten.no."
@@ -833,9 +833,16 @@ impl<'a> Run<'a> {
         Ok(tx)
     }
 
-    async fn commit_noted(&mut self, tx: Transaction<'a, Postgres>, id: Uuid) -> Result<()> {
+    async fn commit_noted(
+        &mut self,
+        tx: Transaction<'a, Postgres>,
+        id: Option<Uuid>,
+    ) -> Result<()> {
         tx.commit().await?;
-        self.last = Some(id);
+        // A dropped duplicate wrote nothing, so the latest event is unchanged.
+        if id.is_some() {
+            self.last = id;
+        }
         self.past = events(self.pool, self.filing.id).await?;
         Ok(())
     }
@@ -855,7 +862,9 @@ impl<'a> Run<'a> {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        self.last = Some(id);
+        if id.is_some() {
+            self.last = id;
+        }
         Ok(kind.to_string())
     }
 
@@ -1181,8 +1190,14 @@ async fn collect_feedback(run: &mut Run<'_>, altinn: &str) -> Result<String> {
     // The answer's shape is not published apart from the validation answer;
     // read as one when it is one, and kept whole either way.
     let parsed = regnmed_gov::tax_return::parse_validation(&String::from_utf8_lossy(&bytes)).ok();
+    // Only an answer that reads as a rejection is one; anything else is a receipt.
+    let kind = if parsed.as_ref().is_some_and(|v| !v.ok) {
+        "avvist"
+    } else {
+        "kvittert"
+    };
     run.close(
-        "kvittert",
+        kind,
         json!({
             "godkjent": parsed.as_ref().map(|v| v.ok),
             "avvik": parsed.as_ref().map(findings).unwrap_or_default(),
@@ -1194,8 +1209,14 @@ async fn collect_feedback(run: &mut Run<'_>, altinn: &str) -> Result<String> {
 /// The confirm went through: the skattemelding is with Skatteetaten.
 async fn mark_sent(run: &mut Run<'_>, altinn: &str) -> Result<String> {
     if !sent(&run.past) {
-        let confirmer = approved_by(&run.past).map(|e| e.detail["name"].clone());
-        run.note("sendt", json!({ "name": confirmer })).await?;
+        // Without a confirm of ours standing, someone confirmed in Altinn
+        // itself, and regnmed cannot say who.
+        let detail = if confirm_unsettled(&run.past) {
+            json!({ "name": approved_by(&run.past).map(|e| e.detail["name"].clone()) })
+        } else {
+            json!({ "name": null, "utenfor_regnmed": true })
+        };
+        run.note("sendt", detail).await?;
     }
     run.hold_for_feedback(altinn).await?;
     collect_feedback(run, altinn).await
@@ -1207,7 +1228,7 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
     let current = status(&run.past).to_string();
     if matches!(
         current.as_str(),
-        "kvittert" | "avvik" | "avbrutt" | "lukket_etter_kontroll"
+        "kvittert" | "avvist" | "avvik" | "avbrutt" | "lukket_etter_kontroll"
     ) {
         return Ok(current);
     }
@@ -1578,7 +1599,13 @@ mod tests {
         );
         assert!(!can_abandon(&waiting, false));
         assert!(!can_close_unresolved(&waiting, false));
-        for done in ["kvittert", "avvik", "avbrutt", "lukket_etter_kontroll"] {
+        for done in [
+            "kvittert",
+            "avvist",
+            "avvik",
+            "avbrutt",
+            "lukket_etter_kontroll",
+        ] {
             assert!(
                 !can_authorize(&events(&["opprettet", done]), false),
                 "{done}"

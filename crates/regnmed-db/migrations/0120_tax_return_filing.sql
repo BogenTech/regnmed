@@ -41,7 +41,7 @@ create table tax_return_filing_event (
     kind       text not null check (kind in (
         'opprettet', 'godkjent', 'kontrollert', 'oppretter_instans', 'instans_opprettet',
         'bekrefter', 'bekreftelse_avvist', 'bekreftelse_godtatt', 'sendt', 'kvittert',
-        'avvik', 'uavklart', 'feilet', 'ma_godkjennes', 'avbrutt', 'lukket_etter_kontroll')),
+        'avvist', 'avvik', 'uavklart', 'feilet', 'ma_godkjennes', 'avbrutt', 'lukket_etter_kontroll')),
     detail     jsonb not null default '{}',
     created_at timestamptz not null default now(),
     -- A person's close always says what they found in Altinn.
@@ -52,7 +52,7 @@ create index tax_return_filing_event_filing on tax_return_filing_event (filing_i
 create unique index tax_return_filing_event_one_send
     on tax_return_filing_event (filing_id) where kind = 'sendt';
 create unique index tax_return_filing_event_one_answer
-    on tax_return_filing_event (filing_id) where kind = 'kvittert';
+    on tax_return_filing_event (filing_id) where kind in ('kvittert', 'avvist');
 
 do $$
 declare t text;

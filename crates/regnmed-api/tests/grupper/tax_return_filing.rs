@@ -61,6 +61,10 @@ struct Mock {
     control_fails: bool,
     /// The next confirm answers this once.
     confirm_fails: Option<u16>,
+    /// Skatteetaten's answer rejects the filing.
+    answer_rejects: bool,
+    /// Someone confirms in Altinn as soon as filling is left.
+    confirmed_in_altinn: bool,
 }
 
 type Shared = Arc<Mutex<Mock>>;
@@ -251,10 +255,12 @@ async fn mock_server(idp: &TestIdp) -> Shared {
         )
         .route(
             "/instances/{party}/{guid}/data/{id}",
-            get(|Path((_, _, id)): Path<(String, String, String)>| async move {
-                assert_eq!(id, "answer");
-                control_answer(true)
-            }),
+            get(
+                |State(m): State<Shared>, Path((_, _, id)): Path<(String, String, String)>| async move {
+                    assert_eq!(id, "answer");
+                    control_answer(!m.lock().unwrap().answer_rejects)
+                },
+            ),
         )
         .route(
             "/instances/{party}/{guid}/process/next",
@@ -269,7 +275,7 @@ async fn mock_server(idp: &TestIdp) -> Shared {
                     m.actions.push(action.clone());
                     match (m.task, action.as_str()) {
                         ("Task_1", "") => {
-                            m.task = "Task_2";
+                            m.task = if m.confirmed_in_altinn { "Task_3" } else { "Task_2" };
                             StatusCode::OK
                         }
                         ("Task_2", "confirm") => {
@@ -821,6 +827,74 @@ async fn a_new_sign_in_collects_an_answer_that_came_late() {
     let m = s.mock.lock().unwrap();
     assert_eq!(m.actions, ["", "confirm"], "confirmed once");
     assert_eq!(m.creates, 1);
+}
+
+/// Skatteetaten's answer rejects the filing: it is not shown as received,
+/// and the year can be sent again.
+#[tokio::test]
+async fn a_rejected_answer_leaves_the_year_open() {
+    let Some(s) = setup().await else { return };
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(settled(&s, &id).await["status"], "sendt");
+    {
+        let mut m = s.mock.lock().unwrap();
+        m.task = "";
+        m.answer_rejects = true;
+        m.data.push(json!({
+            "id": "answer", "dataType": "tilbakemelding", "contentType": "text/xml",
+        }));
+    }
+    regnmed_db::tax_return_filing::reconcile(&s.state.pool, &s.rail)
+        .await
+        .unwrap();
+    let filing = read(&s, &id).await;
+    assert_eq!(filing["status"], "avvist", "{filing}");
+    assert!(
+        filing["avvik"].to_string().contains("manglerSkattemelding"),
+        "{filing}"
+    );
+    assert!(filing["kvittert_at"].is_string(), "{filing}");
+
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &base(&s),
+        json!({ "year": 2025 }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "a rejected year is sent again: {body}"
+    );
+    assert_ne!(body["filing"]["id"], id.as_str());
+}
+
+/// Confirmed in Altinn itself, not by regnmed: sent, but in nobody's name.
+#[tokio::test]
+async fn a_confirm_made_in_altinn_names_nobody() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().confirmed_in_altinn = true;
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(settled(&s, &id).await["status"], "uavklart");
+
+    let login = reauthorize(&s, &id).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "sendt", "{filing}");
+    assert_eq!(filing["godkjent_av"], Value::Null, "{filing}");
+    assert_eq!(filing["bekreftet_i_altinn"], true, "{filing}");
+    assert_eq!(
+        s.mock.lock().unwrap().actions,
+        [""],
+        "regnmed never confirmed"
+    );
 }
 
 /// Who may do what, and what the books must say first. Every body here is

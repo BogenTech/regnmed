@@ -172,7 +172,7 @@ hendelsene.
 | 4. Avvik | `validertMedFeil` stopper innsendingen. Ingenting er sendt. | hendelsen `avvik` med årsak, avvik og veiledning |
 | 5. Altinn | Instans med `inntektsaar`, konvolutten som `skattemeldingOgNaeringsspesifikasjon` (`text/xml`, `filename=skattemelding.xml`, som Skatteetaten skriver), `Utfylling` → `Bekreftelse`. Kallene bærer Altinn-tokenet personens ID-porten-token ble vekslet til. | instans-id før første opplasting |
 | 6. Bekreft | `confirm` i `Bekreftelse` er steget som leverer. Det noteres før det sendes, og en bekreftelse uten sikkert svar sendes aldri igjen: utkastet slettes, eller innsendingen står som uavklart til en person har sjekket Altinn. | `bekrefter`, så `sendt` |
-| 7. Svar | Skatteetaten legger `tilbakemelding` på instansen etter noen minutter. Altinn-tokenet holdes forseglet så lenge det gjelder, og arbeideren henter svaret hvert tiende sekund; et svar som kommer senere, hentes ved en ny innlogging. | `tilbakemelding` og `kvittering` (instansen som JSON) |
+| 7. Svar | Skatteetaten legger `tilbakemelding` på instansen etter noen minutter. Altinn-tokenet holdes forseglet så lenge det gjelder, og arbeideren henter svaret hvert tiende sekund; et svar som kommer senere, hentes ved en ny innlogging (portalen tilbyr den etter 30 minutter). Et svar som leses som en avvisning, lukker innsendingen som `avvist`, og året kan da sendes på nytt; alt annet er `kvittert`. | `tilbakemelding` og `kvittering` (instansen som JSON) |
 
 Prosessen er lest fra appen i TT02 2026-12-04 og ligger i
 `docs/skattemelding/altinn/` (`applicationmetadata.json` fra
@@ -200,6 +200,12 @@ Tilbakemelding → slutt. `Task_2Revisor` tas bare når instansen sier
 - **Hvordan `tilbakemelding` ser ut.** Skatteetaten publiserer ikke
   formatet. regnmed lagrer den hel og leser den som et valideringssvar når
   den er det; ellers viser portalen bare at svaret har kommet.
+  Leses det som et valideringssvar med feil, står innsendingen som
+  `avvist`, ikke `kvittert`.
+- **Bekreftet utenfor regnmed.** Finner arbeideren instansen ferdig
+  bekreftet uten at regnmed sendte `confirm`, er den bekreftet direkte i
+  Altinn. `sendt` får da ikke noe navn (`utenfor_regnmed`), for regnmed vet
+  ikke hvem som gjorde det.
 - **Hvilken rolle i Altinn som kreves** for å levere skattemeldingen for et
   AS, og om en regnskapsfører når klientens skattemelding.
 
