@@ -51,7 +51,13 @@ pub fn instances_url_from_env() -> Option<String> {
 pub struct TaxReturnClient {
     base_url: String,
     http: reqwest::Client,
+    /// Asks Skatteetaten to prepare a party that has no draft. Only against
+    /// the test environment, where test parties often lack one.
+    pub prepares_parties: bool,
 }
+
+/// Skatteetaten's test environment for the skattemelding API.
+pub const TEST_API_URL: &str = "https://idporten-api-test.sits.no";
 
 /// The skattemelding Skatteetaten holds for the company now.
 #[derive(Debug)]
@@ -90,16 +96,36 @@ impl TaxReturnClient {
                 .timeout(Duration::from_secs(120))
                 .build()
                 .expect("a TLS backend"),
+            prepares_parties: false,
         }
     }
 
     /// Reads SKATTEMELDING_API_URL; the test host is the one Skatteetaten's
     /// api-dokumentasjon names (the same host as the mva validation).
     pub fn from_env() -> Self {
-        Self::new(
-            std::env::var("SKATTEMELDING_API_URL")
-                .unwrap_or_else(|_| "https://idporten-api-test.sits.no".into()),
-        )
+        let url = std::env::var("SKATTEMELDING_API_URL").unwrap_or_else(|_| TEST_API_URL.into());
+        let mut client = Self::new(url);
+        client.prepares_parties = client.base_url == TEST_API_URL;
+        client
+    }
+
+    /// POST /api/skattemelding/v2/klargjoerpart/{år}/{orgnr}: prepares a
+    /// party that has no draft for an active year. The verdict is in the
+    /// body's `status` (`OK`, or why not), not in the HTTP status.
+    pub async fn prepare_party(&self, token: &str, year: i32, orgnumber: &str) -> Result<String> {
+        let url = format!(
+            "{}/api/skattemelding/v2/klargjoerpart/{year}/{orgnumber}",
+            self.base_url
+        );
+        let request = self
+            .http
+            .post(url)
+            .bearer_auth(token)
+            .header("content-type", "application/json");
+        let body = self.call(request).await?;
+        let answer: serde_json::Value =
+            serde_json::from_str(&body).context("reading the klargjoerpart answer")?;
+        Ok(answer["status"].as_str().unwrap_or("").to_string())
     }
 
     /// GET /api/skattemelding/v2/{år}/{orgnr}
@@ -137,11 +163,35 @@ impl TaxReturnClient {
         let status = response.status();
         let body = response.text().await.context("reading the answer")?;
         if !status.is_success() {
-            bail!("the skattemelding API returned {status}: {body}");
+            return Err(Refused {
+                status: status.as_u16(),
+                body,
+            }
+            .into());
         }
         Ok(body)
     }
 }
+
+/// The skattemelding API answered, and said no. `body` is Skatteetaten's
+/// own reason, such as «Skatteplikt ikke registrert».
+#[derive(Debug)]
+pub struct Refused {
+    pub status: u16,
+    pub body: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the skattemelding API returned {}: {}",
+            self.status, self.body
+        )
+    }
+}
+
+impl std::error::Error for Refused {}
 
 /// Every text between `<tag>` and `</tag>`, in order. Skatteetaten writes
 /// these documents with a default namespace and no prefixes.

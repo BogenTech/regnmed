@@ -929,6 +929,81 @@ const REFUSED_DRAFT: &str = "Altinn avviste et steg i innsendingen, så utkastet
     ingenting ble sendt inn. Rett det som er feil og start en ny innsending.";
 const LEDGER_CHANGED: &str = "Regnskapet er endret, så skattemeldingen ble ikke sendt inn. \
     Godkjenn den på nytt.";
+/// The skattemelding Skatteetaten holds now. Where the client prepares
+/// parties (the test environment), a 403 is answered by preparing the
+/// party once and waiting for its draft.
+async fn fetch_current(
+    tax: &TaxReturnClient,
+    token: &str,
+    year: i32,
+    orgnumber: &str,
+) -> anyhow::Result<regnmed_gov::tax_return::Current> {
+    let refused = |e: &anyhow::Error| {
+        e.downcast_ref::<regnmed_gov::tax_return::Refused>()
+            .is_some_and(|r| r.status == 403)
+    };
+    let first = tax.current(token, year, orgnumber).await;
+    match &first {
+        Err(e) if tax.prepares_parties && refused(e) => {}
+        _ => return first,
+    }
+    // The fetch's own refusal stays the answer when preparing does not help.
+    let status = match tax.prepare_party(token, year, orgnumber).await {
+        Ok(status) => status,
+        Err(e) => {
+            eprintln!("skattemelding {year} {orgnumber}: klargjoerpart failed: {e:#}");
+            return first;
+        }
+    };
+    if status != "OK" {
+        eprintln!("skattemelding {year} {orgnumber}: klargjoerpart answered {status:?}");
+        // Skatteetaten's verdict (an unsupported year or company type) is
+        // the useful half of the answer, so the person sees it too.
+        return first.map_err(|e| match e.downcast::<regnmed_gov::tax_return::Refused>() {
+            Ok(refused) => regnmed_gov::tax_return::Refused {
+                body: format!("{} (klargjoerpart: {status})", refused.body.trim()),
+                ..refused
+            }
+            .into(),
+            Err(e) => e,
+        });
+    }
+    // The draft follows the OK by some seconds (about 20 seen elsewhere).
+    for _ in 0..PREPARE_POLLS {
+        tokio::time::sleep(PREPARE_WAIT).await;
+        match tax.current(token, year, orgnumber).await {
+            Err(e) if refused(&e) => continue,
+            answer => return answer,
+        }
+    }
+    tax.current(token, year, orgnumber).await
+}
+
+const PREPARE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+const PREPARE_POLLS: usize = 8;
+
+/// Why the skattemelding was not fetched, with Skatteetaten's own reason
+/// when it gave one: «Skatteplikt ikke registrert» is not a missing right.
+fn not_fetched(error: &anyhow::Error) -> String {
+    let Some(refused) = error.downcast_ref::<regnmed_gov::tax_return::Refused>() else {
+        return "Skatteetaten svarte ikke da skattemeldingen skulle hentes. Ingenting er \
+                sendt inn. Prøv igjen."
+            .into();
+    };
+    let said: String = refused.body.trim().chars().take(300).collect();
+    let mut text = format!(
+        "Skatteetaten ga ikke ut skattemeldingen for selskapet og svarte «{said}». \
+         Ingenting er sendt inn."
+    );
+    if matches!(refused.status, 401 | 403) {
+        text.push_str(
+            " Den som godkjenner må ha rett til å se selskapets skattemelding, og selskapet \
+             må være registrert som skattepliktig for året.",
+        );
+    }
+    text
+}
+
 const CONTROL_FAILED: &str = "Skatteetatens kontroll svarte ikke. Ingenting er sendt inn. \
     Prøv igjen.";
 
@@ -1058,7 +1133,7 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
         .bind(filing.company_id)
         .fetch_one(pool)
         .await?;
-    let current = match rail.tax.current(token, filing.year, &orgnumber).await {
+    let current = match fetch_current(&rail.tax, token, filing.year, &orgnumber).await {
         Ok(current) => current,
         Err(e) => {
             eprintln!(
@@ -1066,12 +1141,7 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
                 filing.id
             );
             return run
-                .close(
-                    "feilet",
-                    json!({ "melding": "Skatteetaten ga ikke ut skattemeldingen for selskapet. \
-                                         Ingenting er sendt inn. Den som godkjenner må ha rett \
-                                         til å se selskapets skattemelding. Prøv igjen." }),
-                )
+                .close("feilet", json!({ "melding": not_fetched(&e) }))
                 .await
                 .map(Some);
         }
@@ -1611,6 +1681,22 @@ mod tests {
                 "{done}"
             );
         }
+    }
+
+    /// Seen in TT02 on 2026-12-04: the reason is Skatteetaten's, not a guess.
+    #[test]
+    fn a_refused_fetch_says_what_skatteetaten_said() {
+        let refused: anyhow::Error = regnmed_gov::tax_return::Refused {
+            status: 403,
+            body: "Skatteplikt ikke registrert".into(),
+        }
+        .into();
+        let text = not_fetched(&refused);
+        assert!(text.contains("«Skatteplikt ikke registrert»"), "{text}");
+        assert!(text.contains("registrert som skattepliktig"), "{text}");
+        let down = not_fetched(&anyhow::anyhow!("connection reset"));
+        assert!(!down.contains("connection reset"), "{down}");
+        assert!(down.contains("Prøv igjen"), "{down}");
     }
 
     #[test]

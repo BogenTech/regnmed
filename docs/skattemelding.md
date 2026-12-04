@@ -190,6 +190,20 @@ Tilbakemelding → slutt. `Task_2Revisor` tas bare når instansen sier
   endringer på skatteetaten.no.
 - Personen mangler rett i Altinn: 401/403 gir en melding om hvem som kan
   godkjenne. Rollene Altinn krever for skattemeldingen er Skatteetatens.
+- Skatteetaten nekter å gi ut skattemeldingen: meldingen siterer
+  Skatteetatens egen begrunnelse, for eksempel «Skatteplikt ikke
+  registrert», i stedet for å gjette på en manglende rett.
+- **Testmiljøet har ikke utkast for de fleste testparter.** Første kjøring
+  i TT02 (2026-12-04, 314048679, inntektsår 2025) fikk 403 «Skatteplikt ikke
+  registrert» ved hentingen. Skatteetatens svar er
+  `POST /api/skattemelding/v2/klargjoerpart/{år}/{orgnr}` med personens
+  ID-porten-token: det gjør parten klar, og utkastet kommer noen sekunder
+  etter `{"status":"OK"}`
+  ([api-dokumentasjon](https://github.com/Skatteetaten/api-dokumentasjon/blob/main/docs/api/innrapportering-skattemelding-klargjoer-part.md)).
+  Arbeideren gjør det selv, én gang, og venter inntil 40 sekunder på
+  utkastet, men **bare** når `SKATTEMELDING_API_URL` er Skatteetatens
+  testvert. I produksjon endrer regnmed aldri noe hos Skatteetaten uten at
+  en person har bedt om det, så der står 403-en som den er.
 
 **Ikke prøvd, og må avklares i første kjøring i TT02:**
 
