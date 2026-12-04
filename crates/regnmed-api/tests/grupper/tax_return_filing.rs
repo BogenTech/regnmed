@@ -740,6 +740,13 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
             &format!("<partsreferanse>{PARTY_NUMBER}</partsreferanse>")
         )
     );
+    // Its tax result is the income the skattemelding carries.
+    assert!(
+        sent_spec.contains(&format!(
+            "<skattemessigResultat>\n      <beloep>\n        <beloep>{INCOME_KR}.00</beloep>"
+        )),
+        "{sent_spec}"
+    );
 
     // Skatteetaten answers a few minutes later; the worker's round finds it.
     {
