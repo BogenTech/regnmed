@@ -221,6 +221,44 @@
       </beloep>
     </sumGjeldOgEgenkapital>
   </balanseregnskap>
+  <beregnetNaeringsinntekt>
+    <fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig>
+      <id>1</id>
+      <fordeltSkattemessigResultat>
+        <beloep>
+          <beloep>80500.50</beloep>
+        </beloep>
+      </fordeltSkattemessigResultat>
+      <fordeltSkattemessigResultatEtterKorreksjon>
+        <beloep>
+          <beloep>80500.50</beloep>
+        </beloep>
+      </fordeltSkattemessigResultatEtterKorreksjon>
+    </fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig>
+    <skattemessigResultat>
+      <beloep>
+        <beloep>80500.50</beloep>
+      </beloep>
+    </skattemessigResultat>
+  </beregnetNaeringsinntekt>
+  <forskjellMellomRegnskapsmessigOgSkattemessigVerdi>
+    <permanentForskjell>
+      <id>positivSkattekostnad</id>
+      <permanentForskjellstype>
+        <permanentForskjellstype>positivSkattekostnad</permanentForskjellstype>
+      </permanentForskjellstype>
+      <beloep>
+        <beloep>
+          <beloep>17699.61</beloep>
+        </beloep>
+      </beloep>
+    </permanentForskjell>
+    <sumTilleggINaeringsinntekt>
+      <beloep>
+        <beloep>17699.61</beloep>
+      </beloep>
+    </sumTilleggINaeringsinntekt>
+  </forskjellMellomRegnskapsmessigOgSkattemessigVerdi>
   <virksomhet>
     <regnskapspliktstype>
       <regnskapspliktstype>fullRegnskapsplikt</regnskapspliktstype>

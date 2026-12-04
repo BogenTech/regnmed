@@ -182,6 +182,22 @@ Det er riktig bare når regnskap og skatt er like. Derfor:
 - Fremførbart underskudd og konsernbidrag kan ikke ses i hovedboken.
   Godkjenningsteksten sier at personen retter det på skatteetaten.no.
 
+**Skattekostnaden tilbakeføres.** Andre kjøring i TT02 (samme dag) viste
+at Skatteetaten regner næringsinntekten selv ut fra næringsspesifikasjonen
+og sammenligner: uten forskjeller ble den årsresultatet, 117 000 kr, mot
+skattemeldingens 150 000 kr (`avvikSkattemelding`), og
+`N_AVVIK_TILBAKEFØRT_SKATTEKOSTNAD` krevde skattekostnaden tilbakeført.
+Næringsspesifikasjonen fører derfor skattekostnaden som permanent forskjell
+(`positivSkattekostnad`, eller `negativSkattekostnad` når den er negativ,
+fra `2025_permanentForskjellstype`) med `sumTilleggINaeringsinntekt`, og
+`beregnetNaeringsinntekt` med `skattemessigResultat` og det fordelte
+resultatet, alle lik resultatet før skatt. Andre forskjeller kan ikke
+oppstå, fordi `TAX_DIFFERENCES` nekter året.
+
+De tre merknadene samme svar ga (`N_MANGLER_VERDI_BAK_AKSJENE`,
+`N_EGENKAPITALAVSTEMMING_MANGLER`, `N_MANGLER_OPPLYSNINGER_OM_SELSKAPET`) er
+`merknadStandard`, ikke feil: personen fyller dem ut på skatteetaten.no.
+
 Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
 tillater å utelate den, kontrollen gjør det ikke
 (`N_REGELTYPE_AARSREGNSKAP_MANGLER`). Personen oppgir reglene når
