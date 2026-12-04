@@ -61,6 +61,14 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/settings` | `SELSKAP_LES` |
 | PUT | `/companies/{company_id}/settings` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/settings/registrering` | `SELSKAP_ADMIN` |
+| GET | `/companies/{company_id}/tax-return-filings` | `RAPPORT_LES` |
+| POST | `/companies/{company_id}/tax-return-filings` | `SKATTEMELDING_SEND` |
+| GET | `/companies/{company_id}/tax-return-filings/{filing_id}` | `RAPPORT_LES` |
+| POST | `/companies/{company_id}/tax-return-filings/{filing_id}/abandon` | `SKATTEMELDING_SEND` |
+| POST | `/companies/{company_id}/tax-return-filings/{filing_id}/approve` | `SKATTEMELDING_SEND` |
+| POST | `/companies/{company_id}/tax-return-filings/{filing_id}/authorize` | `SKATTEMELDING_SEND` |
+| POST | `/companies/{company_id}/tax-return-filings/{filing_id}/close-unresolved` | `SKATTEMELDING_SEND` |
+| GET | `/companies/{company_id}/tax-return-filings/{filing_id}/files/{name}` | `RAPPORT_LES` |
 | GET | `/companies/{company_id}/vat-filings` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/vat-filings` | `MVA_SEND` |
 | GET | `/companies/{company_id}/vat-filings/{filing_id}` | `RAPPORT_LES` |

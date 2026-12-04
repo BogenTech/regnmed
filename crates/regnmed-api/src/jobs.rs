@@ -35,6 +35,7 @@ fn right_for(kind: Kind) -> Right {
         Kind::PeppolSenderSetup | Kind::PeppolReceiverSetup => Right::CompanyAdmin,
         Kind::VatFilingSubmit => Right::VatReturnSubmit,
         Kind::AnnualAccountsSubmit => Right::AnnualAccountsSubmit,
+        Kind::TaxReturnSubmit => Right::TaxReturnSubmit,
         // Counts and Skatteetaten's error text: payroll territory (§3 point 4).
         Kind::GarnishmentFetch => Right::PayrollRead,
         Kind::DeadlineFetch => Right::ReportRead,
@@ -155,6 +156,7 @@ pub(crate) async fn enqueue(state: &AppState, job_id: Uuid) {
             .idporten
             .as_ref()
             .and_then(|r| r.annual_accounts.clone()),
+        tax_return: state.idporten.as_ref().and_then(|r| r.tax_return.clone()),
         ..Default::default()
     };
     tokio::spawn(async move {

@@ -320,6 +320,13 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/reports/selvstendig/submissions/{submission_id}/copies/{record}/send` | POST |
 | `/companies/{company_id}/reports/arsregnskap` | GET |
 | `/companies/{company_id}/reports/skattemelding` | GET |
+| `/companies/{company_id}/tax-return-filings` | GET POST |
+| `/companies/{company_id}/tax-return-filings/{filing_id}` | GET |
+| `/companies/{company_id}/tax-return-filings/{filing_id}/abandon` | POST |
+| `/companies/{company_id}/tax-return-filings/{filing_id}/approve` | POST |
+| `/companies/{company_id}/tax-return-filings/{filing_id}/authorize` | POST |
+| `/companies/{company_id}/tax-return-filings/{filing_id}/close-unresolved` | POST |
+| `/companies/{company_id}/tax-return-filings/{filing_id}/files/{name}` | GET |
 | `/companies/{company_id}/reports/avvik` | GET |
 | `/companies/{company_id}/reports/balanse` | GET |
 | `/companies/{company_id}/reports/bokforingsspesifikasjon` | GET |

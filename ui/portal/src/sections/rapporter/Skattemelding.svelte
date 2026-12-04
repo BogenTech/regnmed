@@ -1,11 +1,11 @@
 <script>
   // Næringsspesifikasjonen til skattemeldingen (#11, docs/skattemelding.md):
   // resultatregnskap and balanse from the ledger, each line on the
-  // standard account Skatteetaten expects. Filing from regnmed is not
-  // built; the customer enters the figures at skatteetaten.no.
+  // standard account Skatteetaten expects, and «Godkjenn og send» below.
   import { api } from "../../lib/api.js";
   import { formatDate, kr } from "../../lib/format.js";
   import LoadError from "../../components/LoadError.svelte";
+  import SkattemeldingInnsending from "./SkattemeldingInnsending.svelte";
 
   let { companyId, year } = $props();
 
@@ -79,5 +79,5 @@
       </tr>
     </tfoot>
   </table>
-  <p class="text-sm mt-3">{data.innsending}</p>
+  <SkattemeldingInnsending {companyId} {year} figuresReady={data.hindringer.length === 0} />
 {/if}

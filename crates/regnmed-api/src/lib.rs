@@ -149,6 +149,9 @@ pub struct IdportenRail {
     /// Filing the årsregnskap (docs/aarsregnskap.md); None while
     /// `AARSREGNSKAP_APP_URL` is unset. Also the local worker's rail.
     pub annual_accounts: Option<Arc<regnmed_db::annual_accounts_filing::Rail>>,
+    /// Filing the skattemelding (docs/skattemelding.md); None while
+    /// `SKATTEMELDING_APP_URL` is unset. Also the local worker's rail.
+    pub tax_return: Option<Arc<regnmed_db::tax_return_filing::Rail>>,
 }
 
 pub struct SystemUserRail {
@@ -536,6 +539,34 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/reports/skattemelding",
             get(tax_return::tax_return),
+        )
+        .route(
+            "/companies/{company_id}/tax-return-filings",
+            get(tax_return::list).post(tax_return::create),
+        )
+        .route(
+            "/companies/{company_id}/tax-return-filings/{filing_id}",
+            get(tax_return::detail),
+        )
+        .route(
+            "/companies/{company_id}/tax-return-filings/{filing_id}/authorize",
+            axum::routing::post(tax_return::authorize),
+        )
+        .route(
+            "/companies/{company_id}/tax-return-filings/{filing_id}/approve",
+            axum::routing::post(tax_return::approve),
+        )
+        .route(
+            "/companies/{company_id}/tax-return-filings/{filing_id}/abandon",
+            axum::routing::post(tax_return::abandon),
+        )
+        .route(
+            "/companies/{company_id}/tax-return-filings/{filing_id}/close-unresolved",
+            axum::routing::post(tax_return::close_unresolved),
+        )
+        .route(
+            "/companies/{company_id}/tax-return-filings/{filing_id}/files/{name}",
+            get(tax_return::file),
         )
         .route(
             "/companies/{company_id}/reports/revisjon",

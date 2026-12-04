@@ -237,6 +237,7 @@ async fn main() -> Result<()> {
                 },
                 annual_accounts: regnmed_db::annual_accounts_filing::Rail::from_env()?
                     .map(Arc::new),
+                tax_return: regnmed_db::tax_return_filing::Rail::from_env()?.map(Arc::new),
             }))
         }
         (None, None, None, None, None) => None,

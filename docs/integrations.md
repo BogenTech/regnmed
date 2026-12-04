@@ -100,6 +100,7 @@ uansett hvilken rolle den bærer:
 | `SELSKAP_ADMIN` | Firmaopplysninger, registreringsstatus |
 | `MVA_SEND` | Godkjenne og sende inn mva-melding: den må kunne tilskrives en person (docs/mva.md) |
 | `ARSREGNSKAP_SEND` | Godkjenne og sende inn årsregnskapet: signaturen må være en persons (docs/aarsregnskap.md) |
+| `SKATTEMELDING_SEND` | Godkjenne og sende inn skattemeldingen: den må kunne tilskrives en person (docs/skattemelding.md) |
 
 Filtreringen ligger **i tilgangsoppslaget** (`access::lookup`), ikke
 ved tildelingen. Det er en avgjørelse: da gjelder den også for roller

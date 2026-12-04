@@ -4,10 +4,14 @@
 hovedboken — resultatregnskap og balanse, validert mot Skatteetatens
 XSD — som forhåndsvisning i portalen, og klienten som henter gjeldende
 skattemelding og validerer hos Skatteetaten.
-**Ikke bygget:** innsendingen. Den venter på at test-klienten i
-ID-porten får scopet `skatteetaten:formueinntekt/skattemelding` (se
-under). Ingen skattemelding er sendt til Skatteetaten fra regnmed, heller
-ikke i TT02.
+**Bygget (2026-12-04):** «Godkjenn og send» — en person godkjenner med
+ID-porten, arbeideren henter skattemeldingen, får konvolutten kontrollert
+av Skatteetaten, og sender den gjennom Altinn-appen
+`skd/formueinntekt-skattemelding-v2` (avsnittet «Innsendingen» under).
+Prøvd mot etterligninger av ID-porten, Skatteetatens API og Altinn-appen,
+**ikke mot TT02**. Ingen skattemelding er sendt til Skatteetaten fra
+regnmed, heller ikke i TT02, og innsendingen er av til
+`SKATTEMELDING_APP_URL` settes.
 
 | Del | Status | Hvor |
 | --- | --- | --- |
@@ -15,7 +19,7 @@ ikke i TT02.
 | Versjonsregister per inntektsår, med kilde | bygget; 2025 dekket, 2026 nektes | `tax_return::VERSIONS` |
 | Forhåndsvisning | bygget | `GET /companies/{id}/reports/skattemelding?year=`, Rapporter → Skattemelding |
 | Hent gjeldende skattemelding, konvolutt, validering | bygget, ikke kjørt mot Skatteetaten | `regnmed-gov::tax_return` |
-| Godkjenning med ID-porten og innsending via Altinn | ikke bygget | — |
+| Godkjenning med ID-porten og innsending via Altinn | bygget, prøvd mot etterligninger, ikke mot TT02 | `regnmed-db::tax_return_filing`, `regnmed-api::tax_return`, migrasjon 0120 |
 | ENK og selskap med deltakerfastsetting (ANS/DA) | ikke bygget, nektes | — |
 
 ## Hvorfor en person må godkjenne
@@ -142,7 +146,7 @@ Vertsnavnet i test er `idporten-api-test.sits.no` (samme som for mva),
 overstyrbart med `SKATTEMELDING_API_URL`. Konvolutten valideres mot XSD-en,
 og tolkningen av svaret testes mot Skatteetatens eget eksempelsvar
 (`docs/skattemelding/eksempel-valideringsrespons-2021.xml`). Kallene er ikke
-kjørt: de krever et ID-porten-token med scopet som mangler.
+kjørt mot Skatteetaten ennå, bare mot etterligningen i integrasjonstesten.
 
 **Valgt strategi:** Skatteetaten beskriver fire. Den regnmed kan stå inne
 for nå er «ikke-komplett innsending med valideringstjeneste kun for
@@ -152,16 +156,101 @@ fra et regnskapssystem. Komplett innsending krever at regnmed fører
 skattemeldingens egne poster (fremførbart underskudd, permanente og
 midlertidige forskjeller, formue), og det er ikke bygget.
 
+## Innsendingen
+
+Samme regel som for mva-meldingen og årsregnskapet: **det som sendes,
+lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
+Innsendingen og alle filene er innsettings-bare (migrasjon 0120), hver fil
+med en SHA-256 som databasen selv regner ut, og status regnes ut av
+hendelsene.
+
+| Steg | Hva skjer | Lagret |
+| --- | --- | --- |
+| 1. Godkjenn | Personen ser næringsspesifikasjonen og trykker «Godkjenn og send». | `grunnlag`: næringsspesifikasjonen med `partsreferanse` 0 |
+| 2. ID-porten | Personen logger inn med scopet `skatteetaten:formueinntekt/skattemelding` og `altinn:instances.*`, nivå høyt. Bare den som startet innloggingen kan fullføre den. | hendelsen `godkjent` med ID-portens parvise `sub`, aldri fødselsnummeret |
+| 3. Hent og kontroller | Arbeideren henter skattemeldingen Skatteetaten har laget, setter Skatteetatens partsnummer inn i næringsspesifikasjonen, bygger konvolutten (`ikkeKomplett`, skattemeldingen uendret) og sender den til Skatteetatens kontroll, med personens eget ID-porten-token. | `konvolutt` og `validering`, før noe finnes i Altinn |
+| 4. Avvik | `validertMedFeil` stopper innsendingen. Ingenting er sendt. | hendelsen `avvik` med årsak, avvik og veiledning |
+| 5. Altinn | Instans med `inntektsaar`, konvolutten som `skattemeldingOgNaeringsspesifikasjon` (`text/xml`, `filename=skattemelding.xml`, som Skatteetaten skriver), `Utfylling` → `Bekreftelse`. Kallene bærer Altinn-tokenet personens ID-porten-token ble vekslet til. | instans-id før første opplasting |
+| 6. Bekreft | `confirm` i `Bekreftelse` er steget som leverer. Det noteres før det sendes, og en bekreftelse uten sikkert svar sendes aldri igjen: utkastet slettes, eller innsendingen står som uavklart til en person har sjekket Altinn. | `bekrefter`, så `sendt` |
+| 7. Svar | Skatteetaten legger `tilbakemelding` på instansen etter noen minutter. Altinn-tokenet holdes forseglet så lenge det gjelder, og arbeideren henter svaret hvert tiende sekund; et svar som kommer senere, hentes ved en ny innlogging (portalen tilbyr den etter 30 minutter). Et svar som leses som en avvisning, lukker innsendingen som `avvist`, og året kan da sendes på nytt; alt annet er `kvittert`. | `tilbakemelding` og `kvittering` (instansen som JSON) |
+
+Prosessen er lest fra appen i TT02 2026-12-04 og ligger i
+`docs/skattemelding/altinn/` (`applicationmetadata.json` fra
+`…/api/v1/applicationmetadata`, `process.bpmn` fra `…/api/v1/meta/process`):
+`Task_1` Utfylling → `Task_2` Bekreftelse (`confirm`) → `Task_3`
+Tilbakemelding → slutt. `Task_2Revisor` tas bare når instansen sier
+`skalBekreftesAvRevisor`, som regnmed aldri setter.
+
+**Hva som hindrer innsendingen, og hvorfor:**
+
+- Regnskapet endres etter godkjenningen: næringsspesifikasjonen regnes ut
+  på nytt og sammenlignes med `grunnlag` før kontrollen, før opplastingen
+  og før bekreftelsen. Ulik betyr avbrutt, og utkastet slettes.
+- Én skattemelding per inntektsår fra regnmed. Etter `sendt` gjøres
+  endringer på skatteetaten.no.
+- Personen mangler rett i Altinn: 401/403 gir en melding om hvem som kan
+  godkjenne. Rollene Altinn krever for skattemeldingen er Skatteetatens.
+
+**Ikke prøvd, og må avklares i første kjøring i TT02:**
+
+- **Om kontrollen godtar `ikkeKomplett` med en uendret skattemelding.**
+  regnmed stopper på `validertMedFeil`. Gir hver ikke-komplett innsending
+  avvik i skattemeldingens egne felt, må regelen snevres inn til avvik i
+  næringsspesifikasjonen, og det bestemmes ut fra svaret, ikke på forhånd.
+- **Hvordan `tilbakemelding` ser ut.** Skatteetaten publiserer ikke
+  formatet. regnmed lagrer den hel og leser den som et valideringssvar når
+  den er det; ellers viser portalen bare at svaret har kommet.
+  Leses det som et valideringssvar med feil, står innsendingen som
+  `avvist`, ikke `kvittert`.
+- **Bekreftet utenfor regnmed.** Finner arbeideren instansen ferdig
+  bekreftet uten at regnmed sendte `confirm`, er den bekreftet direkte i
+  Altinn. `sendt` får da ikke noe navn (`utenfor_regnmed`), for regnmed vet
+  ikke hvem som gjorde det.
+- **Hvilken rolle i Altinn som kreves** for å levere skattemeldingen for et
+  AS, og om en regnskapsfører når klientens skattemelding.
+
+**Slå på:** `SKATTEMELDING_APP_URL`
+(`https://skd.apps.tt02.altinn.no/skd/formueinntekt-skattemelding-v2` i
+test) på API-et og arbeideren, i tillegg til ID-porten-oppsettet
+mva-meldingen bruker. `SKATTEMELDING_API_URL` er standard
+`https://idporten-api-test.sits.no`. Variabelen er med vilje **ikke** lagt
+inn i `deploy/`: settes den i testklyngen, kan hvem som helst med
+`SKATTEMELDING_SEND` sende til TT02.
+
+### API
+
+| Endepunkt | Rett |
+| --- | --- |
+| `GET /companies/{id}/reports/skattemelding?year=` | `RAPPORT_LES` |
+| `GET /companies/{id}/tax-return-filings?year=` | `RAPPORT_LES` |
+| `POST /companies/{id}/tax-return-filings` | `SKATTEMELDING_SEND` |
+| `GET …/tax-return-filings/{fid}` | `RAPPORT_LES` |
+| `POST …/tax-return-filings/{fid}/authorize` | `SKATTEMELDING_SEND` |
+| `POST …/tax-return-filings/{fid}/approve` | `SKATTEMELDING_SEND` |
+| `POST …/tax-return-filings/{fid}/abandon` | `SKATTEMELDING_SEND` |
+| `POST …/tax-return-filings/{fid}/close-unresolved` | `SKATTEMELDING_SEND` |
+| `GET …/tax-return-filings/{fid}/files/{navn}` | `RAPPORT_LES` |
+
+`SKATTEMELDING_SEND` ligger i rollene `bokforing` og `admin`, og den kan
+ikke gis til en maskin eller en egendefinert rolle: innsendingen må kunne
+tilskrives en person ([auth.md](auth.md)).
+
+**Testene** (`crates/regnmed-api/tests/grupper/tax_return_filing.rs`)
+kjører hele veien mot etterligninger: kontrollert konvolutt er lagret
+konvolutt er opplastet konvolutt, skattemeldingen går uendret tilbake,
+næringsspesifikasjonen skiller seg fra `grunnlag` bare i partsnummeret,
+Skatteetatens API får personens token og Altinn bare det vekslede, en
+kontroll med avvik når aldri Altinn, en bekreftelse uten svar sendes ikke
+igjen (vakten er sett feile), et sent svar hentes ved ny innlogging, og
+rettighetene holder.
+
 ## Neste steg
 
-1. Kjør sjekken over på nytt (scopet ligger på test-klienten siden
-   2026-11-30), og logg inn med scopet én gang.
-2. Innsending etter mva-mønsteret: godkjenningen ber om scopet, arbeideren
-   henter gjeldende, validerer, oppretter instans i
-   `skd/formueinntekt-skattemelding-v2` med `inntektsaar`, laster opp
-   konvolutten (`skattemeldingOgNaeringsspesifikasjon`), og flytter
-   prosessen til `Bekreftelse` og videre. **Ingen innsending, heller ikke i
-   TT02, uten uttrykkelig godkjenning fra prosjekteieren først.**
+1. Kjør innloggingssjekken over på nytt (scopet ligger på test-klienten
+   siden 2026-11-30), og logg inn med scopet én gang.
+2. Første innsending i TT02 med et Tenor-AS og en TestID-daglig leder.
+   **Ingen innsending, heller ikke i TT02, uten uttrykkelig godkjenning
+   fra prosjekteieren først.** Avklar de tre punktene under «Ikke prøvd».
 3. Bekreftet versjon for 2026 (SSV-6691).
 
 ## Ikke i målgruppen

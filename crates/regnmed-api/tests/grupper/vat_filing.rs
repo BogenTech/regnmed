@@ -389,6 +389,7 @@ async fn setup() -> Option<Setup> {
         key: SealingKey::from_hex(key).unwrap(),
         local_worker: Some(worker.clone()),
         annual_accounts: None,
+        tax_return: None,
     }));
     let orgnumber = std::iter::repeat_with(unique_orgnumber)
         .find(|n| regnmed_core::orgnumber::is_valid(n))
@@ -1272,6 +1273,7 @@ async fn a_job_that_died_is_not_shown_as_running() {
         key: current.key.clone(),
         local_worker: None,
         annual_accounts: None,
+        tax_return: None,
     }));
     let (id, login) = start(&s).await;
     let (status, body) = approve(&s, &s.token, &id, &login).await;

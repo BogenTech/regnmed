@@ -50,6 +50,7 @@ export async function api(path, options = {}) {
     path.includes("/agent/oppgaver") ||
     path.includes("/vat-filings") ||
     path.includes("/annual-accounts-filings") ||
+    path.includes("/tax-return-filings") ||
     path === "/notifications"
   ) {
     return request(path, options);

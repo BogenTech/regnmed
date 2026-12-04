@@ -329,6 +329,7 @@ async fn setup_with(note_code: Option<&str>) -> Option<Setup> {
             lock_wait: Duration::from_millis(150),
             machine_note_code: note_code.map(str::to_string),
         })),
+        tax_return: None,
     }));
     let orgnumber = std::iter::repeat_with(unique_orgnumber)
         .find(|n| regnmed_core::orgnumber::is_valid(n))
