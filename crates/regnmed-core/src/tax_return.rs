@@ -364,6 +364,16 @@ impl BusinessSpecification {
             }
         }
         spec.lines = placed.into_values().filter(|l| l.amount_ore != 0).collect();
+        for line in &spec.lines {
+            if let Some((_, why)) = TAX_DIFFERENCES.iter().find(|(code, _)| *code == line.code) {
+                spec.obstacles.push(format!(
+                    "Konto {} {} gir {why}. regnmed regner ikke ut skattemessig inntekt for slike år ennå; \
+                     lever skattemeldingen på skatteetaten.no.",
+                    line.code,
+                    code_name(line.code)
+                ));
+            }
+        }
         if spec.lines.is_empty() {
             spec.obstacles
                 .push(format!("Hovedboken har ingen saldo for {income_year}."));
@@ -412,6 +422,12 @@ impl BusinessSpecification {
             - self.sum(&["finanskostnad", "skattekostnad"])
     }
 
+    /// The year's result before tax cost: what the skattemelding's
+    /// næringsinntekt is when accounting and tax agree.
+    pub fn income_before_tax_ore(&self) -> i64 {
+        self.annual_result_ore() + self.sum(&["skattekostnad"])
+    }
+
     pub fn assets_ore(&self) -> i64 {
         self.sum(&[
             "balanseverdiForAnleggsmiddel",
@@ -424,15 +440,172 @@ impl BusinessSpecification {
     }
 }
 
+/// Codes on Skatteetaten's list whose amount is not the same in the
+/// accounts and in the tax calculation. regnmed fills the skattemelding's
+/// income as the result before tax, which is only right without them, so
+/// a year carrying one is refused rather than filed with a wrong income.
+/// The list follows the code list's own split (7350 representasjon med
+/// fradragsrett, 7370 without). Reviewed with the code list each year.
+const TAX_DIFFERENCES: &[(&str, &str)] = &[
+    (
+        "6000",
+        "forskjell mellom regnskapsmessige avskrivninger og saldoavskrivninger (sktl. § 14-40 flg.)",
+    ),
+    (
+        "6001",
+        "forskjell mellom regnskapsmessige avskrivninger og saldoavskrivninger (sktl. § 14-40 flg.)",
+    ),
+    (
+        "6002",
+        "forskjell mellom regnskapsmessige avskrivninger og saldoavskrivninger (sktl. § 14-40 flg.)",
+    ),
+    (
+        "6004",
+        "forskjell mellom regnskapsmessige avskrivninger og saldoavskrivninger (sktl. § 14-40 flg.)",
+    ),
+    ("6050", "en nedskrivning uten fradrag i skatten"),
+    ("6051", "en nedskrivning uten fradrag i skatten"),
+    ("6052", "en nedskrivning uten fradrag i skatten"),
+    ("6053", "en nedskrivning uten fradrag i skatten"),
+    ("6054", "en nedskrivning uten fradrag i skatten"),
+    ("7370", "representasjon uten fradragsrett (sktl. § 6-21)"),
+    ("7440", "gaver uten fradragsrett"),
+    ("7490", "kontingenter uten fradragsrett"),
+    (
+        "7651",
+        "tilskudd til forskning med beløpsgrense (sktl. § 6-42)",
+    ),
+    (
+        "7830",
+        "tap på fordringer, som skattemessig regnes etter sktl. § 6-2 (2)",
+    ),
+    (
+        "7860",
+        "tap på kontrakter, som skattemessig regnes annerledes",
+    ),
+    (
+        "7880",
+        "tap ved avgang av driftsmidler, som skattemessig går på gevinst- og tapskonto",
+    ),
+    (
+        "7885",
+        "tap på finansielle anleggsmidler, som kan falle inn under fritaksmetoden (sktl. § 2-38)",
+    ),
+    ("7886", "tap ved overdragelse av petroleumstillatelse"),
+    ("7890", "fradrag fra gevinst- og tapskonto"),
+    ("7897", "endring i skattemessig tap på fordringer"),
+    ("7910", "tømmerkonto"),
+    ("7911", "tømmerkonto"),
+    ("7912", "jordbrukskonto"),
+    ("7913", "jordbrukskonto"),
+    (
+        "3880",
+        "gevinst ved avgang av driftsmidler, som skattemessig går på gevinst- og tapskonto",
+    ),
+    (
+        "3885",
+        "gevinst på finansielle anleggsmidler, som kan falle inn under fritaksmetoden (sktl. § 2-38)",
+    ),
+    ("3886", "gevinst ved overdragelse av petroleumstillatelse"),
+    ("3890", "inntekt fra gevinst- og tapskonto"),
+    (
+        "8005",
+        "resultatandel etter egenkapitalmetoden, som ikke er skattepliktig",
+    ),
+    (
+        "8105",
+        "resultatandel etter egenkapitalmetoden, som ikke er fradragsberettiget",
+    ),
+    (
+        "8074",
+        "gevinst på aksjer, som kan være skattefri etter fritaksmetoden (sktl. § 2-38)",
+    ),
+    (
+        "8174",
+        "tap på aksjer, som kan være uten fradrag etter fritaksmetoden (sktl. § 2-38)",
+    ),
+    (
+        "8090",
+        "utbytte, som kan være skattefritt etter fritaksmetoden (sktl. § 2-38)",
+    ),
+    (
+        "8091",
+        "inntektsføring etter fritaksmetoden (sktl. § 2-38 sjette ledd)",
+    ),
+    (
+        "8115",
+        "nedskrivning av finansielle eiendeler uten fradrag i skatten",
+    ),
+    (
+        "8321",
+        "utsatt skatt, som betyr forskjeller mellom regnskap og skatt",
+    ),
+    (
+        "8322",
+        "utsatt skatt, som betyr forskjeller mellom regnskap og skatt",
+    ),
+];
+
+/// Skatteetaten's draft skattemelding with the income filled in from the
+/// ledger. The draft TT02 hands out holds only partsnummer and
+/// inntektsaar, and the control refuses it next to a næringsspesifikasjon
+/// (`UP_HAR_NÆRINGSSPESIFIKASJON_MANGLER_SKATTEMELDING`, 2026-12-04). The
+/// income goes in where the XSD puts it, right after `inntektsaar`, in the
+/// shape of Skatteetaten's own example for an AS.
+pub fn fill_corporate_return(draft: &str, spec: &BusinessSpecification) -> Result<String, String> {
+    let v = version(spec.income_year)?;
+    let namespace = format!(
+        "urn:no:skatteetaten:fastsetting:formueinntekt:skattemelding:upersonlig:ekstern:v{}",
+        v.corporate_return
+    );
+    if !draft.contains(&namespace) {
+        return Err(format!(
+            "Skatteetaten ga ut en skattemelding i et annet format enn versjon {} for {}.",
+            v.corporate_return, spec.income_year
+        ));
+    }
+    if draft.contains("<inntektOgUnderskudd") {
+        return Err(
+            "Skattemeldingen fra Skatteetaten har allerede inntekt. regnmed overskriver den ikke; \
+                    fullfør skattemeldingen på skatteetaten.no."
+                .into(),
+        );
+    }
+    let ore = spec.income_before_tax_ore();
+    if ore <= 0 {
+        return Err(format!(
+            "Selskapet har {} kr i resultat før skatt for {}. regnmed fyller bare ut skattemeldingen for et år \
+             med overskudd ennå; lever den på skatteetaten.no.",
+            kr(ore).replace('.', ","),
+            spec.income_year
+        ));
+    }
+    // Whole kroner, half up: the skattemelding's amounts are integers.
+    let kroner = (ore + 50) / 100;
+    let income = format!(
+        "<inntektOgUnderskudd><inntekt><naeringsinntekt><beloepSomHeltall>{kroner}</beloepSomHeltall>\
+         </naeringsinntekt></inntekt><inntektFoerFradragForEventueltAvgittKonsernbidrag>\
+         <beloepSomHeltall>{kroner}</beloepSomHeltall></inntektFoerFradragForEventueltAvgittKonsernbidrag>\
+         <samletInntekt><beloep><beloepSomHeltall>{kroner}</beloepSomHeltall></beloep></samletInntekt>\
+         </inntektOgUnderskudd>"
+    );
+    let at = draft
+        .find("</inntektsaar>")
+        .map(|i| i + "</inntektsaar>".len())
+        .ok_or("Skattemeldingen fra Skatteetaten mangler inntektsår.")?;
+    Ok(format!("{}{income}{}", &draft[..at], &draft[at..]))
+}
+
 /// What the XML needs beyond the ledger.
 pub struct Filing<'a> {
     pub spec: &'a BusinessSpecification,
     /// Skatteetaten's partsnummer for the company, from the skattemelding
     /// Skatteetaten has drafted (it is not the organisasjonsnummer).
     pub party_number: i64,
-    /// `regnskapslovensReglerForSmaaForetak` or the alminnelige regler;
-    /// left out when unknown, which the XSD allows.
-    pub small_company: Option<bool>,
+    /// `regnskapslovensReglerForSmaaForetak` or the alminnelige regler.
+    /// The XSD lets it out, Skatteetaten's control does not
+    /// (`N_REGELTYPE_AARSREGNSKAP_MANGLER`, TT02 2026-12-04).
+    pub small_company: bool,
 }
 
 fn amount(x: &mut Xml, tag: &str, ore: i64) {
@@ -614,18 +787,16 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     x.open("virksomhetstype");
     x.leaf("virksomhetstype", "oevrigSelskap");
     x.close("virksomhetstype");
-    if let Some(small) = f.small_company {
-        x.open("regeltypeForAarsregnskap");
-        x.leaf(
-            "regeltypeForAarsregnskap",
-            if small {
-                "regnskapslovensReglerForSmaaForetak"
-            } else {
-                "regnskapslovensAlminneligeRegler"
-            },
-        );
-        x.close("regeltypeForAarsregnskap");
-    }
+    x.open("regeltypeForAarsregnskap");
+    x.leaf(
+        "regeltypeForAarsregnskap",
+        if f.small_company {
+            "regnskapslovensReglerForSmaaForetak"
+        } else {
+            "regnskapslovensAlminneligeRegler"
+        },
+    );
+    x.close("regeltypeForAarsregnskap");
     x.close("virksomhet");
     // Revisor's confirmation runs through the Altinn app's own step, which
     // is not built; until it is, nothing is marked for it.
@@ -722,7 +893,7 @@ mod tests {
             render_business_specification(&Filing {
                 spec: &s,
                 party_number: 1,
-                small_company: None
+                small_company: false
             })
             .is_err()
         );
@@ -815,7 +986,7 @@ mod tests {
     #[test]
     fn validates_against_the_official_xsd() {
         let s = spec();
-        for small_company in [None, Some(true)] {
+        for small_company in [false, true] {
             let xml = render_business_specification(&Filing {
                 spec: &s,
                 party_number: 3_001_217_497,
@@ -833,7 +1004,7 @@ mod tests {
                 let path = std::env::temp_dir().join(format!(
                     "naeringsspesifikasjon-{}-{}.xml",
                     std::process::id(),
-                    small_company.is_some()
+                    small_company
                 ));
                 std::fs::write(&path, &xml).unwrap();
                 let output = std::process::Command::new("xmllint")
@@ -851,13 +1022,109 @@ mod tests {
         }
     }
 
+    const DRAFT: &str = r#"<?xml version="1.0" encoding="UTF-8"?><skattemelding xmlns="urn:no:skatteetaten:fastsetting:formueinntekt:skattemelding:upersonlig:ekstern:v5"><partsnummer>3001568475</partsnummer><inntektsaar>2025</inntektsaar></skattemelding>"#;
+
+    /// The draft TT02 handed out on 2026-12-04, with the income added in
+    /// the XSD's place. Result before tax: 62 800,89 + 17 699,61 tax cost.
+    #[test]
+    fn fills_the_income_into_the_draft() {
+        let s = spec();
+        assert_eq!(s.income_before_tax_ore(), 8_050_050);
+        let filled = fill_corporate_return(DRAFT, &s).unwrap();
+        assert!(
+            filled.contains(
+                "<inntektsaar>2025</inntektsaar><inntektOgUnderskudd><inntekt><naeringsinntekt>\
+             <beloepSomHeltall>80501</beloepSomHeltall>"
+            ),
+            "{filled}"
+        );
+        assert!(filled.contains(
+            "<samletInntekt><beloep><beloepSomHeltall>80501</beloepSomHeltall></beloep></samletInntekt>"
+        ));
+        assert!(filled.ends_with("</inntektOgUnderskudd></skattemelding>"));
+        let xsd = format!(
+            "{}/../../docs/skattemelding/skattemeldingUpersonlig_v5_ekstern.xsd",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let path = std::env::temp_dir().join(format!("skattemelding-{}.xml", std::process::id()));
+        std::fs::write(&path, &filled).unwrap();
+        let output = std::process::Command::new("xmllint")
+            .args(["--noout", "--schema", &xsd])
+            .arg(&path)
+            .output();
+        std::fs::remove_file(&path).ok();
+        match output {
+            Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+            Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+    }
+
+    #[test]
+    fn an_income_regnmed_cannot_compute_is_refused() {
+        // A loss year.
+        let loss = BusinessSpecification::from_ledger(
+            2025,
+            &[
+                bl("3000", -100_000),
+                bl("6300", 200_000),
+                bl("8800", -100_000),
+            ],
+            &[bl("1920", -100_000), bl("2050", 100_000)],
+        );
+        assert!(
+            fill_corporate_return(DRAFT, &loss)
+                .unwrap_err()
+                .contains("overskudd")
+        );
+        // A draft that already carries income is not overwritten.
+        let carried = DRAFT.replace("</inntektsaar>", "</inntektsaar><inntektOgUnderskudd/>");
+        assert!(
+            fill_corporate_return(&carried, &spec())
+                .unwrap_err()
+                .contains("allerede")
+        );
+        // Another schema version.
+        let v4 = DRAFT.replace("ekstern:v5", "ekstern:v4");
+        assert!(fill_corporate_return(&v4, &spec()).is_err());
+    }
+
+    /// Depreciation is the commonest accounting/tax difference: the year is
+    /// refused with the reason, not filed with the accounting result.
+    #[test]
+    fn a_tax_difference_is_an_obstacle() {
+        let (mut income, mut balance) = closed_year();
+        for lines in [&mut income, &mut balance] {
+            lines.push(bl("6010", 100_000));
+            lines.push(bl("7370", 50_000));
+            for l in lines.iter_mut().filter(|l| l.number == "8800") {
+                l.balance_ore -= 150_000;
+            }
+        }
+        balance.push(bl("1920", -150_000));
+        balance
+            .iter_mut()
+            .filter(|l| l.number == "2050")
+            .for_each(|l| l.balance_ore += 150_000);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let all = s.obstacles.join(" ");
+        assert!(
+            all.contains("Konto 6000") && all.contains("saldoavskrivninger"),
+            "{all}"
+        );
+        assert!(
+            all.contains("Konto 7370") && all.contains("§ 6-21"),
+            "{all}"
+        );
+        assert_eq!(s.obstacles.len(), 2, "{all}");
+    }
+
     /// The rendering is pinned: the same ledger gives the same bytes.
     #[test]
     fn golden_document() {
         let xml = render_business_specification(&Filing {
             spec: &spec(),
             party_number: 1,
-            small_company: Some(true),
+            small_company: true,
         })
         .unwrap();
         let golden = include_str!("tax_return/golden_2025.xml");

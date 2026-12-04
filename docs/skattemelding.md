@@ -138,7 +138,8 @@ uten `RAPPORT_LES` får 403 og en fremmed 404. Vakten er sett feile.
    dokumentreferansen og partsnummeret, som næringsspesifikasjonen bruker
    som `partsreferanse` (det er ikke organisasjonsnummeret).
 2. Konvolutten `skattemeldingognaeringsspesifikasjonrequest_v2` bærer
-   skattemeldingen uendret og næringsspesifikasjonen vår, begge base64.
+   skattemeldingen med næringsinntekten fylt inn (se under) og
+   næringsspesifikasjonen vår, begge base64.
 3. `POST /api/skattemelding/v2/valider/{år}/{orgnr}` svarer
    `validertOK` eller `validertMedFeil`, med årsaker, avvik og veiledning.
 
@@ -150,11 +151,43 @@ kjørt mot Skatteetaten ennå, bare mot etterligningen i integrasjonstesten.
 
 **Valgt strategi:** Skatteetaten beskriver fire. Den regnmed kan stå inne
 for nå er «ikke-komplett innsending med valideringstjeneste kun for
-næringsspesifikasjon»: skattemeldingen sendes uendret, personen fullfører
-den på skatteetaten.no, og næringsspesifikasjonen er låst der fordi den kom
-fra et regnskapssystem. Komplett innsending krever at regnmed fører
+næringsspesifikasjon»: personen fullfører skattemeldingen på
+skatteetaten.no, og næringsspesifikasjonen er låst der fordi den kom fra et
+regnskapssystem. Komplett innsending krever at regnmed fører
 skattemeldingens egne poster (fremførbart underskudd, permanente og
 midlertidige forskjeller, formue), og det er ikke bygget.
+
+**Skattemeldingen kan likevel ikke sendes tom.** Første kjøring i TT02
+(2026-12-04) viste at kontrollen nekter en næringsspesifikasjon ved siden
+av utkastet Skatteetaten gir ut, som bare har `partsnummer` og
+`inntektsaar`: `UP_HAR_NÆRINGSSPESIFIKASJON_MANGLER_SKATTEMELDING`
+(«Selskapet mangler skattemelding»). regnmed fyller derfor inn
+`inntektOgUnderskudd` slik Skatteetatens eget AS-eksempel gjør:
+`naeringsinntekt`, `inntektFoerFradragForEventueltAvgittKonsernbidrag` og
+`samletInntekt`, alle lik **resultatet før skattekostnad**, i hele kroner
+(`regnmed-core::tax_return::fill_corporate_return`, validert mot
+`docs/skattemelding/skattemeldingUpersonlig_v5_ekstern.xsd`).
+
+Det er riktig bare når regnskap og skatt er like. Derfor:
+
+- En konto i Skatteetatens kodeliste som betyr en forskjell mellom regnskap
+  og skatt, er en **hindring**, med grunnen: avskrivninger og nedskrivninger
+  (6000–6054), representasjon, gaver og kontingenter uten fradragsrett
+  (7370, 7440, 7490), tap og gevinst på fordringer, driftsmidler og aksjer,
+  gevinst- og tapskonto, fritaksmetoden (8074, 8090, 8091, 8174),
+  egenkapitalmetoden (8005, 8105) og utsatt skatt (8321, 8322). Listen er
+  `TAX_DIFFERENCES` og gjennomgås med kodelisten hvert år.
+- Et år uten overskudd før skatt nektes; underskudd er ikke bygget.
+- Har utkastet alt inntekt, overskriver regnmed den ikke.
+- Fremførbart underskudd og konsernbidrag kan ikke ses i hovedboken.
+  Godkjenningsteksten sier at personen retter det på skatteetaten.no.
+
+Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
+tillater å utelate den, kontrollen gjør det ikke
+(`N_REGELTYPE_AARSREGNSKAP_MANGLER`). Personen oppgir reglene når
+innsendingen opprettes (`smaa_foretak`, samme felt som for årsregnskapet);
+valget lagres i `opprettet`-hendelsen og er del av `grunnlag`, så et
+annet valg er en ny innsending.
 
 ## Innsendingen
 
@@ -207,10 +240,9 @@ Tilbakemelding → slutt. `Task_2Revisor` tas bare når instansen sier
 
 **Ikke prøvd, og må avklares i første kjøring i TT02:**
 
-- **Om kontrollen godtar `ikkeKomplett` med en uendret skattemelding.**
-  regnmed stopper på `validertMedFeil`. Gir hver ikke-komplett innsending
-  avvik i skattemeldingens egne felt, må regelen snevres inn til avvik i
-  næringsspesifikasjonen, og det bestemmes ut fra svaret, ikke på forhånd.
+- **Om kontrollen godtar `ikkeKomplett` med næringsinntekten fylt inn.**
+  Med en uendret skattemelding gjorde den det ikke (2026-12-04, se
+  over). regnmed stopper fortsatt på `validertMedFeil`.
 - **Hvordan `tilbakemelding` ser ut.** Skatteetaten publiserer ikke
   formatet. regnmed lagrer den hel og leser den som et valideringssvar når
   den er det; ellers viser portalen bare at svaret har kommet.
@@ -237,7 +269,7 @@ inn i `deploy/`: settes den i testklyngen, kan hvem som helst med
 | --- | --- |
 | `GET /companies/{id}/reports/skattemelding?year=` | `RAPPORT_LES` |
 | `GET /companies/{id}/tax-return-filings?year=` | `RAPPORT_LES` |
-| `POST /companies/{id}/tax-return-filings` | `SKATTEMELDING_SEND` |
+| `POST /companies/{id}/tax-return-filings` (`{year, smaa_foretak}`) | `SKATTEMELDING_SEND` |
 | `GET …/tax-return-filings/{fid}` | `RAPPORT_LES` |
 | `POST …/tax-return-filings/{fid}/authorize` | `SKATTEMELDING_SEND` |
 | `POST …/tax-return-filings/{fid}/approve` | `SKATTEMELDING_SEND` |
@@ -251,8 +283,9 @@ tilskrives en person ([auth.md](auth.md)).
 
 **Testene** (`crates/regnmed-api/tests/grupper/tax_return_filing.rs`)
 kjører hele veien mot etterligninger: kontrollert konvolutt er lagret
-konvolutt er opplastet konvolutt, skattemeldingen går uendret tilbake,
-næringsspesifikasjonen skiller seg fra `grunnlag` bare i partsnummeret,
+konvolutt er opplastet konvolutt, skattemeldingen får bare næringsinntekten
+lagt til, næringsspesifikasjonen skiller seg fra `grunnlag` bare i
+partsnummeret,
 Skatteetatens API får personens token og Altinn bare det vekslede, en
 kontroll med avvik når aldri Altinn, en bekreftelse uten svar sendes ikke
 igjen (vakten er sett feile), et sent svar hentes ved ny innlogging, og

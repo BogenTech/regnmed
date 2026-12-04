@@ -279,7 +279,7 @@ pub fn parse_current(xml: &str) -> Result<Current> {
 }
 
 /// The request envelope for validation and for the Altinn app, with the
-/// skattemelding returned unchanged and our næringsspesifikasjon beside
+/// skattemelding as given (the caller fills in what it must) and our næringsspesifikasjon beside
 /// it. `complete` = `komplett`; otherwise the person finishes the
 /// skattemelding in Skatteetaten's portal (`ikkeKomplett`).
 pub fn render_request(
