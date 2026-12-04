@@ -644,7 +644,11 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
     )
     .await;
     assert_eq!(preview["innsending_mulig"], true, "{preview}");
-    assert_eq!(preview["inntekt_for_skatt_ore"], INCOME_KR * 100, "{preview}");
+    assert_eq!(
+        preview["inntekt_for_skatt_ore"],
+        INCOME_KR * 100,
+        "{preview}"
+    );
 
     let (id, login) = start(&s).await;
     assert!(

@@ -374,6 +374,16 @@ impl BusinessSpecification {
                 ));
             }
         }
+        // The skattemelding's income is the result before tax, so a year
+        // without one cannot be filled in (fill_corporate_return refuses it
+        // too); said here so the person learns it before signing in.
+        if !spec.lines.is_empty() && spec.income_before_tax_ore() <= 0 {
+            spec.obstacles.push(format!(
+                "Selskapet har {} kr i resultat før skatt for {income_year}. regnmed fyller bare ut \
+                 skattemeldingen for et år med overskudd ennå; lever den på skatteetaten.no.",
+                kr(spec.income_before_tax_ore()).replace('.', ",")
+            ));
+        }
         if spec.lines.is_empty() {
             spec.obstacles
                 .push(format!("Hovedboken har ingen saldo for {income_year}."));
@@ -1070,6 +1080,11 @@ mod tests {
                 bl("8800", -100_000),
             ],
             &[bl("1920", -100_000), bl("2050", 100_000)],
+        );
+        assert!(
+            loss.obstacles.iter().any(|o| o.contains("overskudd")),
+            "{:?}",
+            loss.obstacles
         );
         assert!(
             fill_corporate_return(DRAFT, &loss)

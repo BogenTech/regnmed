@@ -14,9 +14,9 @@
   import { huskTermin, taRetur } from "../../lib/mvaretur.js";
 
   let { companyId, year, figuresReady, income } = $props();
-  // The årsregnskap rules the company follows; the person states it, as
-  // for the årsregnskap.
-  let small = $state(true);
+  // The årsregnskap rules the company follows. No default: it goes to
+  // Skatteetaten, so the person chooses.
+  let small = $state(null);
 
   let loaded = $state(false);
   let available = $state(false);
@@ -309,12 +309,21 @@
           næringsspesifikasjonen og fyller inn næringsinntekten i skattemeldingen, {kr(income)} kr (resultat før skatt);
           resten av skattemeldingen fullfører du på skatteetaten.no.
         </p>
-        <label class="flex gap-2 text-sm items-center">
-          <input type="checkbox" class="checkbox checkbox-sm" bind:checked={small} />
-          Årsregnskapet følger reglene for små foretak
-        </label>
+        <fieldset class="flex flex-col gap-1 text-sm">
+          <legend class="mb-1">Hvilke regler følger årsregnskapet?</legend>
+          <label class="flex gap-2 items-center">
+            <input type="radio" class="radio radio-sm" name="regeltype" value={true} bind:group={small} />
+            Regnskapslovens regler for små foretak
+          </label>
+          <label class="flex gap-2 items-center">
+            <input type="radio" class="radio radio-sm" name="regeltype" value={false} bind:group={small} />
+            Regnskapslovens alminnelige regler
+          </label>
+        </fieldset>
         <div>
-          <button class="btn btn-primary" onclick={approve} disabled={working} aria-busy={working}>Godkjenn og send</button>
+          <button class="btn btn-primary" onclick={approve} disabled={working || small === null} aria-busy={working}
+            >Godkjenn og send</button
+          >
         </div>
       {/if}
     {:else}
