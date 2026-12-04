@@ -65,6 +65,9 @@ struct Mock {
     answer_rejects: bool,
     /// Someone confirms in Altinn as soon as filling is left.
     confirmed_in_altinn: bool,
+    /// The party has no draft until `klargjoerpart` is called, as in TT02.
+    unprepared: bool,
+    prepares: usize,
 }
 
 type Shared = Arc<Mutex<Mock>>;
@@ -172,11 +175,24 @@ async fn mock_server(idp: &TestIdp) -> Shared {
             "/api/skattemelding/v2/{year}/{orgnumber}",
             get(|State(m): State<Shared>, headers: HeaderMap| async move {
                 let bearer = headers["authorization"].to_str().unwrap().to_string();
-                m.lock().unwrap().api_bearers.push(bearer);
-                format!(
+                let mut m = m.lock().unwrap();
+                m.api_bearers.push(bearer);
+                if m.unprepared {
+                    return (StatusCode::FORBIDDEN, "Skatteplikt ikke registrert".to_string());
+                }
+                (StatusCode::OK, format!(
                     r#"<skattemeldingOgNaeringsspesifikasjonforespoerselResponse xmlns="no:skatteetaten:fastsetting:formueinntekt:skattemeldingognaeringsspesifikasjon:forespoersel:response:v2"><dokumenter><skattemeldingdokument><id>{DOCUMENT_ID}</id><encoding>utf-8</encoding><content>{}</content><type>skattemeldingUpersonligUtkast</type></skattemeldingdokument></dokumenter></skattemeldingOgNaeringsspesifikasjonforespoerselResponse>"#,
                     STANDARD.encode(RETURN)
-                )
+                ))
+            }),
+        )
+        .route(
+            "/api/skattemelding/v2/klargjoerpart/{year}/{orgnumber}",
+            post(|State(m): State<Shared>| async move {
+                let mut m = m.lock().unwrap();
+                m.prepares += 1;
+                m.unprepared = false;
+                Json(json!({ "status": "OK" }))
             }),
         )
         .route(
@@ -341,9 +357,12 @@ async fn setup() -> Option<Setup> {
     let mock = mock_server(&idp).await;
     let base = mock.lock().unwrap().base.clone();
     let key = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+    // As against Skatteetaten's test environment.
+    let mut tax = TaxReturnClient::new(base.clone());
+    tax.prepares_parties = true;
     let rail = Arc::new(Rail {
         client: AppClient::new(base.clone(), format!("{base}/instances")),
-        tax: TaxReturnClient::new(base.clone()),
+        tax,
         key: SealingKey::from_hex(key).unwrap(),
         lock_wait: Duration::from_millis(150),
     });
@@ -871,6 +890,20 @@ async fn a_rejected_answer_leaves_the_year_open() {
         "a rejected year is sent again: {body}"
     );
     assert_ne!(body["filing"]["id"], id.as_str());
+}
+
+/// TT02 holds no draft for most test parties and says «Skatteplikt ikke
+/// registrert» (seen 2026-12-04): the party is prepared once, then filed.
+#[tokio::test]
+async fn a_test_party_without_a_draft_is_prepared_first() {
+    let Some(s) = setup().await else { return };
+    s.mock.lock().unwrap().unprepared = true;
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "sendt", "{filing}");
+    assert_eq!(s.mock.lock().unwrap().prepares, 1);
 }
 
 /// Confirmed in Altinn itself, not by regnmed: sent, but in nobody's name.
