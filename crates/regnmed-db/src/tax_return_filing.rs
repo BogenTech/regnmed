@@ -248,7 +248,10 @@ pub fn approved_by(events: &[Event]) -> Option<&Event> {
 /// a new sign-in collects an answer the held token ran out before.
 pub fn can_authorize(events: &[Event], job_open: bool) -> bool {
     match status(events) {
-        "opprettet" | "feilet" | "ma_godkjennes" | "sendt" => !job_open,
+        // Not yet controlled: it goes out komplett, so the statement on
+        // losses must be there. Older filings are abandoned or replaced.
+        "opprettet" | "feilet" | "ma_godkjennes" => !job_open && stated_no_losses(events),
+        "sendt" => !job_open,
         "godkjent" | "oppretter_instans" | "instans_opprettet" => !job_open,
         // Without an instance there is nothing to read back.
         "uavklart" => !job_open && instance_url(events).is_some(),

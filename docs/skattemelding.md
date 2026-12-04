@@ -211,8 +211,13 @@ verdi er formuesverdien, altså penger, fordringer og gjeld. En saldo på
 anleggsmidler (10xx–13xx), varelager (14xx), finansielle investeringer
 (18xx) eller avsetninger for forpliktelser (21xx) er en **hindring**:
 driftsmidler og aksjer har verdsettingsrabatt og egne regler, og en
-avsetning er ikke gjeld. Det samme er negative omløpsmidler eller negativ
-gjeld.
+avsetning er ikke gjeld. Forskuddsbetalte kostnader og opptjente inntekter
+(17xx) regnes som fordringer, slik Skatteetatens kodeliste fører dem (1570
+andre kortsiktige fordringer). Det samme er negative
+omløpsmidler eller negativ gjeld, også når gjelden er negativ fordi en
+gjeldskonto har debetsaldo (for eksempel mva til gode): det nektes heller
+enn å omklassifiseres. En innsending fra før bekreftelsen fantes kan ikke
+godkjennes; den avbrytes eller erstattes av en ny.
 
 **Skattekostnaden tilbakeføres.** Andre kjøring i TT02 (samme dag) viste
 at Skatteetaten regner næringsinntekten selv ut fra næringsspesifikasjonen
@@ -228,8 +233,8 @@ oppstå, fordi `TAX_DIFFERENCES` nekter året.
 
 De tre merknadene samme svar ga (`N_MANGLER_VERDI_BAK_AKSJENE`,
 `N_EGENKAPITALAVSTEMMING_MANGLER`, `N_MANGLER_OPPLYSNINGER_OM_SELSKAPET`) er
-`merknadStandard`, ikke feil. Den første svarer formuen over på; de to
-andre er ikke prøvd med komplett innsending.
+`merknadStandard`, ikke feil. Formuen over er ment å svare på den første;
+det, og de to andre, er ikke prøvd med komplett innsending.
 
 Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
 tillater å utelate den, kontrollen gjør det ikke

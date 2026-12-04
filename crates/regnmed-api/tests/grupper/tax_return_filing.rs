@@ -1066,3 +1066,68 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(answer.to_string().contains("endret"), "{answer}");
 }
+
+/// A filing from before the statement on losses and konsernbidrag existed
+/// cannot be approved: it would go out komplett unvouched. Starting anew
+/// replaces it.
+#[tokio::test]
+async fn a_filing_without_the_statement_on_losses_is_replaced() {
+    let Some(s) = setup().await else { return };
+    let (current, _) = start(&s).await;
+    let current: Uuid = current.parse().unwrap();
+    let legacy = Uuid::now_v7();
+    let pool = &s.state.pool;
+    sqlx::query(
+        "insert into tax_return_filing (id, company_id, year, requested_by_person, requested_by)
+         select $1, company_id, year, requested_by_person, requested_by
+           from tax_return_filing where id = $2",
+    )
+    .bind(legacy)
+    .bind(current)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into tax_return_filing_file (filing_id, name, sent, content_type, content, sha256)
+         select $1, name, sent, content_type, content, sha256
+           from tax_return_filing_file where filing_id = $2 and name = 'grunnlag'",
+    )
+    .bind(legacy)
+    .bind(current)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into tax_return_filing_event (id, filing_id, kind, detail)
+         values ($1, $2, 'opprettet', '{\"smaaforetak\": true}')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(legacy)
+    .execute(pool)
+    .await
+    .unwrap();
+    let id = legacy.to_string();
+
+    assert_eq!(read(&s, &id).await["kan_godkjennes"], false);
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &format!("{}/{id}/authorize", base(&s)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &base(&s),
+        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_ne!(body["filing"]["id"], id.as_str(), "not reused");
+    assert_eq!(read(&s, &id).await["status"], "avbrutt");
+}

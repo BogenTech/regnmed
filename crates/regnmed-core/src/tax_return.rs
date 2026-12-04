@@ -461,6 +461,8 @@ impl BusinessSpecification {
 
     /// The formue the skattemelding states: the omløpsmidler, which hold
     /// only money and receivables once `not_at_book_value` has passed.
+    /// 17xx is among them: Skatteetaten's code list files it as 1570 andre
+    /// kortsiktige fordringer.
     pub fn wealth_ore(&self) -> i64 {
         self.sum(&["balanseverdiForOmloepsmiddel"])
     }
