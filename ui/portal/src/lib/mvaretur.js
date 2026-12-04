@@ -19,8 +19,10 @@ export function lesRetur(search) {
 }
 
 // The address to land on, with the term the person was looking at.
+const PAGES = { arsregnskap: "/rapporter/arsregnskap", skattemelding: "/rapporter/skattemelding" };
+
 export function returAdresse(retur, termin) {
-  const page = retur.kind === "arsregnskap" ? "/rapporter/arsregnskap" : "/mva";
+  const page = PAGES[retur.kind] ?? "/mva";
   return "#/c/" + encodeURIComponent(retur.companyId) + page + (termin ? "?" + termin : "");
 }
 

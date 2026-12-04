@@ -24,5 +24,7 @@ mod payments;
 mod period_scheme;
 #[path = "grupper/reskontro.rs"]
 mod subledger;
+#[path = "grupper/tax_return_filing.rs"]
+mod tax_return_filing;
 #[path = "grupper/vat_filing.rs"]
 mod vat_filing;

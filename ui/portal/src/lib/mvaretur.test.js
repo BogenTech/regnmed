@@ -33,3 +33,9 @@ test("the annual accounts come back to their own page", () => {
   assert.equal(retur.filingId, "filing");
   assert.equal(returAdresse(retur, "year=2025"), "#/c/company/rapporter/arsregnskap?year=2025");
 });
+
+test("the skattemelding comes back to its own page", () => {
+  const retur = lesRetur("?code=abc&state=company.filing.random.skattemelding");
+  assert.equal(retur.kind, "skattemelding");
+  assert.equal(returAdresse(retur, "year=2025"), "#/c/company/rapporter/skattemelding?year=2025");
+});

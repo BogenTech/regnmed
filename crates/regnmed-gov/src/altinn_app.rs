@@ -225,13 +225,28 @@ impl AppClient {
         token: &str,
         orgnumber: &str,
     ) -> Result<Instance, FilingError> {
+        self.create_instance_with(token, orgnumber, None).await
+    }
+
+    /// With `dataValues`, which some apps read at creation, such as the
+    /// skattemelding's `inntektsaar`.
+    pub async fn create_instance_with(
+        &self,
+        token: &str,
+        orgnumber: &str,
+        data_values: Option<serde_json::Value>,
+    ) -> Result<Instance, FilingError> {
+        let mut body = serde_json::json!({
+            "instanceOwner": { "organisationNumber": orgnumber }
+        });
+        if let Some(values) = data_values {
+            body["dataValues"] = values;
+        }
         let response = self
             .http
             .post(&self.instances_url)
             .bearer_auth(token)
-            .json(&serde_json::json!({
-                "instanceOwner": { "organisationNumber": orgnumber }
-            }))
+            .json(&body)
             .send()
             .await
             .map_err(unresolved)?;

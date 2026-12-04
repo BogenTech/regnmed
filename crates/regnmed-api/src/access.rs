@@ -65,6 +65,7 @@ pub enum Right {
     VatSchemeAdmin,
     VatReturnSubmit,
     AnnualAccountsSubmit,
+    TaxReturnSubmit,
 
     // Faktura and sales
     InvoiceRead,
@@ -170,7 +171,7 @@ pub enum Right {
     MigrationAdmin,
 }
 
-static ALL_RIGHTS: [Right; 75] = [
+static ALL_RIGHTS: [Right; 76] = [
     Right::VoucherRead,
     Right::AttachmentWrite,
     Right::VoucherUpload,
@@ -180,6 +181,7 @@ static ALL_RIGHTS: [Right; 75] = [
     Right::VatSchemeAdmin,
     Right::VatReturnSubmit,
     Right::AnnualAccountsSubmit,
+    Right::TaxReturnSubmit,
     Right::InvoiceRead,
     Right::InvoiceWrite,
     Right::InvoiceSend,
@@ -263,6 +265,7 @@ impl Right {
             VatSchemeAdmin => "MVA_ORDNING_ADMIN",
             VatReturnSubmit => "MVA_SEND",
             AnnualAccountsSubmit => "ARSREGNSKAP_SEND",
+            TaxReturnSubmit => "SKATTEMELDING_SEND",
             InvoiceRead => "FAKTURA_LES",
             InvoiceWrite => "FAKTURA_SKRIV",
             InvoiceSend => "FAKTURA_SEND",
@@ -383,10 +386,10 @@ impl Right {
 
             // Everything that carries the accounts forward — blocked.
             VoucherUpload | VoucherPost | PeriodLock | VatSchemeAdmin | VatReturnSubmit
-            | AnnualAccountsSubmit | InvoiceWrite | InvoiceSend | InvoiceTemplateWrite
-            | QuoteWrite | ReminderWrite | SubledgerWrite | ContactWrite | BankReconcile
-            | OcrImport | PaymentCreate | PaymentApprove | PaymentSettle | CurrencyWrite
-            | ProductWrite | InventoryWrite | AssetWrite | TimesheetWriteOwn
+            | AnnualAccountsSubmit | TaxReturnSubmit | InvoiceWrite | InvoiceSend
+            | InvoiceTemplateWrite | QuoteWrite | ReminderWrite | SubledgerWrite | ContactWrite
+            | BankReconcile | OcrImport | PaymentCreate | PaymentApprove | PaymentSettle
+            | CurrencyWrite | ProductWrite | InventoryWrite | AssetWrite | TimesheetWriteOwn
             | TimesheetWriteAll | TimesheetBill | TimesheetRateWrite | TimesheetLock
             | ExpenseWriteOwn | ExpenseApprove | ExpensePay | PayrollWrite | PayrollRun
             | BudgetWrite | DimensionWrite | ShareRegisterWrite | ApprovalPerform
@@ -421,6 +424,7 @@ impl Right {
                 // A filing must name a person, so no machine may hold this.
                 | Right::VatReturnSubmit
                 | Right::AnnualAccountsSubmit
+                | Right::TaxReturnSubmit
         )
     }
 
@@ -439,6 +443,7 @@ impl Right {
             VatSchemeAdmin => "Rapporter",
             VatReturnSubmit => "Rapporter",
             AnnualAccountsSubmit => "Rapporter",
+            TaxReturnSubmit => "Rapporter",
             InvoiceRead => "Faktura",
             InvoiceWrite => "Faktura",
             InvoiceSend => "Faktura",
@@ -526,6 +531,7 @@ impl Right {
             VatSchemeAdmin => "Endre mva-terminordning",
             VatReturnSubmit => "Godkjenne og sende inn mva-melding",
             AnnualAccountsSubmit => "Godkjenne og sende inn årsregnskapet",
+            TaxReturnSubmit => "Godkjenne og sende inn skattemeldingen",
             InvoiceRead => "Se fakturaer",
             InvoiceWrite => "Utstede faktura og kreditnota",
             InvoiceSend => "Sende faktura på e-post",
@@ -750,6 +756,7 @@ const BOOKKEEPING_BUNDLE: &[Right] = &[
     Right::PayrollRun,
     Right::VatReturnSubmit,
     Right::AnnualAccountsSubmit,
+    Right::TaxReturnSubmit,
     Right::BudgetWrite,
     Right::DimensionWrite,
     Right::ShareRegisterWrite,
@@ -1071,6 +1078,21 @@ mod tests {
         assert!(Role::Admin.has(Right::AnnualAccountsSubmit));
         assert!(!Role::Auditor.has(Right::AnnualAccountsSubmit));
         assert!(!Role::Read.has(Right::AnnualAccountsSubmit));
+    }
+
+    #[test]
+    fn no_machine_can_file_the_tax_return() {
+        let machine = Access {
+            roles: vec![Role::Admin],
+            egendefinerte: vec![Right::TaxReturnSubmit],
+            machine: true,
+        };
+        assert!(!machine.has(Right::TaxReturnSubmit));
+        assert!(!machine.right_slugs().contains(&"SKATTEMELDING_SEND"));
+        assert!(Role::Bookkeeping.has(Right::TaxReturnSubmit));
+        assert!(Role::Admin.has(Right::TaxReturnSubmit));
+        assert!(!Role::Auditor.has(Right::TaxReturnSubmit));
+        assert!(!Role::Read.has(Right::TaxReturnSubmit));
     }
 
     #[test]

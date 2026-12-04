@@ -30,7 +30,8 @@ fn right_to_change(kind: Kind) -> Option<Right> {
         | Kind::PeppolSenderSetup
         | Kind::PeppolReceiverSetup
         | Kind::VatFilingSubmit
-        | Kind::AnnualAccountsSubmit => None,
+        | Kind::AnnualAccountsSubmit
+        | Kind::TaxReturnSubmit => None,
     }
 }
 

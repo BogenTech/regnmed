@@ -1,12 +1,15 @@
 //! Skatteetaten's skattemelding API for an AS (#11, docs/skattemelding.md):
 //! fetch the skattemelding Skatteetaten has drafted, wrap it with our
-//! næringsspesifikasjon in the request envelope, and validate.
+//! næringsspesifikasjon in the request envelope, and validate. Filing goes
+//! through the Altinn app `skd/formueinntekt-skattemelding-v2` on the
+//! shared [`crate::altinn_app::AppClient`]; this file names what is that
+//! app's own.
 //!
 //! Every call wants a person's ID-porten token carrying
-//! `skatteetaten:formueinntekt/skattemelding`. The test client does not
-//! have that scope yet (docs/skattemelding.md), so nothing calls this
-//! module: the envelope and the parsers are tested against the vendored
-//! XSDs and Skatteetaten's own example response, the HTTP calls are not.
+//! `skatteetaten:formueinntekt/skattemelding`. The envelope and the parsers
+//! are tested against the vendored XSDs and Skatteetaten's own example
+//! response; the HTTP calls are tested against mocks only, until the first
+//! filing in TT02.
 
 use anyhow::{Context, Result, bail};
 use base64::Engine;
@@ -14,6 +17,36 @@ use base64::engine::general_purpose::STANDARD;
 use std::time::Duration;
 
 pub const SCOPE: &str = "skatteetaten:formueinntekt/skattemelding";
+
+/// The app's metadata and process, as read from TT02 on 2026-12-04 and
+/// vendored in docs/skattemelding/altinn/: the envelope goes in as
+/// `skattemeldingOgNaeringsspesifikasjon` during `Utfylling`, `Bekreftelse`
+/// is left with `confirm`, and Skatteetaten puts its answer in
+/// `tilbakemelding` during `Tilbakemelding`, after which the process ends.
+/// The revisor's confirmation (`Task_2Revisor`) is taken only when the
+/// instance says `skalBekreftesAvRevisor`, which regnmed never sets.
+pub const APP: &str = "skd/formueinntekt-skattemelding-v2";
+pub const DATA_TYPE_ENVELOPE: &str = "skattemeldingOgNaeringsspesifikasjon";
+pub const DATA_TYPE_FEEDBACK: &str = "tilbakemelding";
+pub const TASK_FILLING: &str = "Task_1";
+pub const TASK_CONFIRM: &str = "Task_2";
+pub const TASK_FEEDBACK: &str = "Task_3";
+pub const ACTION_CONFIRM: &str = "confirm";
+/// Skatteetaten's text: no double quotes around the name.
+pub const ENVELOPE_FILENAME: &str = "skattemelding.xml";
+/// Skatteetaten's text: `text/xml`, not the `application/xml` Altinn's own
+/// documentation names.
+pub const ENVELOPE_CONTENT_TYPE: &str = "text/xml";
+
+/// Where the app's instances live, from `SKATTEMELDING_APP_URL`, e.g.
+/// `https://skd.apps.tt02.altinn.no/skd/formueinntekt-skattemelding-v2`.
+/// Unset, filing from regnmed is off: production is opted into, never
+/// fallen into.
+pub fn instances_url_from_env() -> Option<String> {
+    std::env::var("SKATTEMELDING_APP_URL")
+        .ok()
+        .map(|url| format!("{}/instances", url.trim().trim_end_matches('/')))
+}
 
 pub struct TaxReturnClient {
     base_url: String,

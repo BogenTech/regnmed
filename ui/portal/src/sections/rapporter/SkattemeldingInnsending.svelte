@@ -1,0 +1,320 @@
+<script>
+  // «Godkjenn og send» for the skattemelding (docs/skattemelding.md): the
+  // person approves the næringsspesifikasjon above and signs in with
+  // ID-porten; a worker has Skatteetaten control it and files it in Altinn
+  // with that login. The person then finishes the skattemelding itself on
+  // skatteetaten.no. The server decides everything; this shows where the
+  // filing stands.
+  import { api, post } from "../../lib/api.js";
+  import { formatTime } from "../../lib/format.js";
+  import { download } from "../../lib/download.js";
+  import { harRett } from "../../lib/me.svelte.js";
+  import { toast } from "../../lib/toast.svelte.js";
+  import { bekreft, skjema } from "../../lib/dialog.svelte.js";
+  import { huskTermin, taRetur } from "../../lib/mvaretur.js";
+
+  let { companyId, year, figuresReady } = $props();
+
+  let loaded = $state(false);
+  let available = $state(false);
+  let obstacle = $state(null);
+  let filing = $state(null);
+  let working = $state(false);
+  let loadError = $state(null);
+
+  const base = $derived("/companies/" + companyId + "/tax-return-filings");
+  const canSend = $derived(harRett(companyId, "SKATTEMELDING_SEND"));
+
+  const FINISH = "Logg inn på skatteetaten.no og fullfør skattemeldingen. Næringsspesifikasjonen ligger der, låst.";
+  const STATUS = {
+    opprettet: ["Klar til godkjenning.", "info"],
+    godkjent: ["Skatteetaten kontrollerer næringsspesifikasjonen …", "info"],
+    oppretter_instans: ["Sender til Skatteetaten …", "info"],
+    instans_opprettet: ["Sender til Skatteetaten …", "info"],
+    sendt: ["Sendt til Skatteetaten. Venter på svar …", "info"],
+    kvittert: ["Skatteetaten har tatt imot næringsspesifikasjonen.", "success"],
+    avvik: ["Skatteetatens kontroll fant feil, så ingenting er sendt. Rett feilene og godkjenn på nytt.", "warning"],
+    uavklart: ["Vi vet ikke sikkert om skattemeldingen ble sendt. Sjekk Altinn før du gjør noe annet.", "warning"],
+    feilet: ["Innsendingen stoppet.", "error"],
+    ma_godkjennes: ["Godkjenningen er utløpt. Logg inn på nytt for å sende.", "warning"],
+    avbrutt: ["Innsendingen er avbrutt. Ingenting ble sendt inn.", "info"],
+  };
+  const FILES = {
+    grunnlag: "Næringsspesifikasjonen du godkjente",
+    konvolutt: "Skattemelding og næringsspesifikasjon",
+    validering: "Skatteetatens kontroll",
+    kvittering: "Kvittering fra Altinn",
+    tilbakemelding: "Svar fra Skatteetaten",
+  };
+  const ext = (type) => (type === "application/json" ? ".json" : ".xml");
+  const WORKING = ["godkjent", "oppretter_instans", "instans_opprettet"];
+  const NEW_FROM_START = ["avvik", "avbrutt"];
+
+  // What the person can do next. The server's flags decide.
+  const step = $derived.by(() => {
+    if (!filing) return { action: "godkjenn", poll: null };
+    if (filing.jobb_aktiv) return { action: null, poll: 2_000 };
+    // The worker collects the answer on its own; a new sign-in fetches one
+    // that came after the held login ran out.
+    if (filing.status === "sendt") return { action: "hent", poll: 10_000 };
+    if (filing.status === "kvittert" || filing.lukking?.funn === "levert") return { action: null, poll: null };
+    if (NEW_FROM_START.includes(filing.status) || filing.lukking) return { action: "godkjenn", poll: null };
+    if (!filing.kan_godkjennes) return { action: null, poll: null };
+    return { action: filing.status === "opprettet" ? "godkjenn" : "fortsett", poll: null };
+  });
+  const stopped = $derived(filing && !filing.jobb_aktiv && WORKING.includes(filing.status));
+  const shown = $derived(
+    !filing
+      ? null
+      : stopped
+        ? [
+            filing.kan_vaere_sendt
+              ? "Innsendingen stoppet, og vi vet ikke hvor langt den kom. Sjekk Altinn før du gjør noe annet."
+              : "Innsendingen stoppet før den var ferdig. Logg inn, så fortsetter vi der den stoppet.",
+            "warning",
+          ]
+        : filing.lukking
+          ? [
+              filing.lukking.funn === "levert"
+                ? "Levert ifølge kontroll i Altinn. regnmed har ikke svaret for denne innsendingen."
+                : "Ikke levert ifølge kontroll i Altinn. Du kan starte en ny innsending.",
+              "info",
+            ]
+          : (STATUS[filing.status] ?? [filing.status, "info"]),
+  );
+  const sent = $derived(filing && (filing.status === "sendt" || filing.status === "kvittert"));
+
+  async function load(id, y) {
+    const answer = await api(base + "?year=" + y);
+    if (id !== companyId || y !== year) return;
+    available = answer.tilgjengelig;
+    obstacle = answer.hindring;
+    filing = answer.filings[0] ?? null;
+    loaded = true;
+  }
+
+  $effect(() => {
+    const [id, y] = [companyId, year];
+    loaded = false;
+    filing = null;
+    loadError = null;
+    const retur = taRetur(id, "skattemelding");
+    (retur ? finish(retur) : Promise.resolve()).then(() => load(id, y)).catch((e) => (loadError = e.message));
+  });
+
+  async function finish(retur) {
+    if (retur.error) {
+      toast("Innloggingen ble avbrutt. Ingenting er sendt.", false);
+      return;
+    }
+    try {
+      await post("/companies/" + retur.companyId + "/tax-return-filings/" + retur.filingId + "/approve", {
+        code: retur.code,
+        state: retur.state,
+      });
+      toast("Godkjent. Skatteetaten kontrollerer næringsspesifikasjonen.", true);
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
+  // Follows the worker while it runs, and the answer while it is awaited.
+  $effect(() => {
+    const wait = step.poll;
+    if (!wait) return;
+    void filing;
+    const [id, y] = [companyId, year];
+    const timer = setTimeout(() => load(id, y).catch(() => {}), wait);
+    return () => clearTimeout(timer);
+  });
+
+  function toIdporten(url) {
+    huskTermin(year);
+    location.assign(url);
+  }
+
+  async function approve() {
+    working = true;
+    try {
+      const answer = await post(base, { year });
+      const ok = await bekreft(
+        "Du logger inn med ID-porten, og innloggingen din godkjenner næringsspesifikasjonen for " +
+          year +
+          ". regnmed henter skattemeldingen Skatteetaten har laget, lar Skatteetaten kontrollere den, og sender " +
+          "næringsspesifikasjonen med skattemeldingen uendret. Etterpå fullfører du skattemeldingen på skatteetaten.no.",
+        { tittel: "Godkjenne og sende næringsspesifikasjonen?", ok: "Gå til ID-porten" },
+      );
+      if (ok) toIdporten(answer.authorize_url);
+      else await load(companyId, year);
+    } catch (e) {
+      toast(e.message, false);
+      // The filing may be stored even when the sign-in could not start.
+      load(companyId, year).catch(() => {});
+    } finally {
+      working = false;
+    }
+  }
+
+  async function signInAgain() {
+    working = true;
+    try {
+      const answer = await post(base + "/" + filing.id + "/authorize", {});
+      toIdporten(answer.authorize_url);
+    } catch (e) {
+      toast(e.message, false);
+      working = false;
+    }
+  }
+
+  async function abandon() {
+    const ok = await bekreft("Avbryter du, kan du starte en ny innsending for året.", {
+      tittel: "Avbryte innsendingen?",
+      ok: "Avbryt innsendingen",
+      avbryt: "Behold",
+      farlig: true,
+    });
+    if (!ok) return;
+    working = true;
+    try {
+      filing = await post(base + "/" + filing.id + "/abandon", {});
+    } catch (e) {
+      toast(e.message, false);
+    } finally {
+      working = false;
+    }
+  }
+
+  async function closeAfterCheck() {
+    const answer = await skjema(
+      "Lukk uavklart innsending",
+      [
+        {
+          navn: "funn",
+          etikett: "Hva viser Altinn?",
+          type: "select",
+          valg: [
+            ["", "Velg"],
+            ["levert", "Skattemeldingen er sendt"],
+            ["ikke_levert", "Skattemeldingen er ikke sendt"],
+          ],
+        },
+        { navn: "notat", etikett: "Hva fant du i Altinn?", type: "textarea" },
+        { navn: "sjekket", etikett: "Jeg har sjekket skattemeldingen i Altinn", type: "checkbox" },
+      ],
+      {
+        melding:
+          "Dette endrer ingenting i Altinn. Navnet ditt, tidspunktet, funnet og notatet lagres. Er den ikke sendt, kan du starte en ny innsending.",
+        ok: "Lukk innsendingen",
+        farlig: true,
+      },
+    );
+    if (!answer) return;
+    if (!answer.funn || !answer.sjekket) {
+      toast("Velg hva Altinn viser, og bekreft at du har sjekket.", false);
+      return;
+    }
+    working = true;
+    try {
+      filing = await post(base + "/" + filing.id + "/close-unresolved", {
+        funn: answer.funn,
+        notat: answer.notat,
+        sjekket_altinn: true,
+      });
+    } catch (e) {
+      toast(e.message, false);
+    } finally {
+      working = false;
+    }
+  }
+</script>
+
+<section class="mt-6 grid gap-3" aria-labelledby="skattemelding-innsending">
+  <h3 id="skattemelding-innsending" class="font-semibold">Send til Skatteetaten</h3>
+  {#if loadError}
+    <p class="text-error" role="alert">Status for innsendingen kunne ikke hentes: {loadError}</p>
+  {:else if !loaded}
+    <span class="loading loading-dots loading-sm" aria-label="Henter status"></span>
+  {:else}
+    {#if filing}
+      <div class="alert alert-soft alert-{shown[1]}" role="status" aria-live="polite">
+        <div>
+          <p class="font-medium">{shown[0]}</p>
+          {#if sent}<p class="text-sm">{FINISH}</p>{/if}
+          {#if filing.melding}<p class="text-sm">{filing.melding}</p>{/if}
+          {#if filing.lukking}
+            <p class="text-sm">Kontrollert av {filing.lukking.av}, {formatTime(filing.lukking.tidspunkt)}: {filing.lukking.notat}</p>
+          {/if}
+          {#if filing.godkjent_av}
+            <p class="text-sm opacity-80">
+              {sent ? "Sendt" : "Godkjent"} av {filing.godkjent_av},
+              {formatTime(filing.sendt_at ?? filing.godkjent_at)}.
+            </p>
+          {/if}
+        </div>
+      </div>
+      {#if filing.avvik?.length}
+        <div>
+          <h4 class="font-medium">{filing.status === "kvittert" ? "Skatteetaten sier" : "Dette må rettes"}</h4>
+          <ul class="list-disc pl-5 text-sm">
+            {#each filing.avvik as finding, i (i)}<li>{finding}</li>{/each}
+          </ul>
+        </div>
+      {/if}
+      {#if filing.filer?.length}
+        <div class="flex flex-wrap gap-2">
+          {#each filing.filer as f (f.navn)}
+            <button
+              class="btn btn-sm"
+              title={"SHA-256 " + f.sha256}
+              onclick={() =>
+                download(base + "/" + filing.id + "/files/" + f.navn, "skattemelding-" + year + "-" + f.navn + ext(f.content_type))}
+            >
+              {FILES[f.navn] ?? f.navn}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+
+    {#if !available}
+      <p class="text-sm">{obstacle}</p>
+    {:else if !canSend}
+      {#if step.action}
+        <p class="text-sm opacity-80">
+          Du kan se næringsspesifikasjonen, men ikke sende den. Det krever rettigheten «Godkjenne og sende inn
+          skattemeldingen».
+        </p>
+      {/if}
+    {:else if step.action === "godkjenn"}
+      {#if !figuresReady}
+        <p class="text-sm opacity-80">Næringsspesifikasjonen kan sendes når hindringene over er borte.</p>
+      {:else}
+        <p class="text-sm opacity-70 max-w-xl">
+          Du logger inn med ID-porten og må ha rett til å levere skattemeldingen for selskapet. regnmed sender
+          næringsspesifikasjonen over; resten av skattemeldingen fullfører du på skatteetaten.no.
+        </p>
+        <div>
+          <button class="btn btn-primary" onclick={approve} disabled={working} aria-busy={working}>Godkjenn og send</button>
+        </div>
+      {/if}
+    {:else}
+      <div class="flex flex-wrap gap-2">
+        {#if step.action === "fortsett"}
+          <button class="btn btn-primary" onclick={signInAgain} disabled={working} aria-busy={working}>
+            Logg inn og fortsett
+          </button>
+        {:else if step.action === "hent"}
+          <button class="btn btn-sm" onclick={signInAgain} disabled={working} aria-busy={working}>
+            Logg inn og hent svaret
+          </button>
+        {/if}
+        {#if filing?.kan_lukkes}
+          <button class="btn" onclick={closeAfterCheck} disabled={working}>Lukk etter kontroll i Altinn</button>
+        {/if}
+        {#if filing?.kan_avbrytes && filing.status !== "opprettet"}
+          <button class="btn" onclick={abandon} disabled={working}>Avbryt innsendingen</button>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+</section>

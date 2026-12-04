@@ -213,6 +213,7 @@ sitert i en revisjon, og ingen leser koden for å kontrollere den.
 | `MVA_ORDNING_ADMIN` | Endre mva-terminordning | — | — | — | — | ✅ |
 | `MVA_SEND` | Godkjenne og sende inn mva-melding | — | — | — | ✅ | ✅ |
 | `ARSREGNSKAP_SEND` | Godkjenne og sende inn årsregnskapet | — | — | — | ✅ | ✅ |
+| `SKATTEMELDING_SEND` | Godkjenne og sende inn skattemeldingen | — | — | — | ✅ | ✅ |
 | `BUDSJETT_LES` | Se budsjett og avviksrapport | — | ✅ | ✅ | ✅ | ✅ |
 | `BUDSJETT_SKRIV` | Lage og fastsette budsjett | — | — | — | ✅ | ✅ |
 | `FORANKRING_LES` | Se forankringen av hovedboken | — | ✅ | ✅ | ✅ | ✅ |
@@ -320,10 +321,11 @@ ekte.
 er utenfor rekkevidde for en egendefinert rolle
 ([`Right::can_be_delegated`]) — en rolle som kan endre tilganger kan gi seg
 selv alt annet, og da er resten av avgrensningen bare pynt. Avvist når
-rollen lages, ikke bare ignorert ved oppslag. `MVA_SEND` og
-`ARSREGNSKAP_SEND` står på samme liste av en annen grunn: en mva-melding og
-et årsregnskap må kunne tilskrives en person, så ingen maskin kan ha dem
-(docs/mva.md, docs/aarsregnskap.md).
+rollen lages, ikke bare ignorert ved oppslag. `MVA_SEND`,
+`ARSREGNSKAP_SEND` og `SKATTEMELDING_SEND` står på samme liste av en annen
+grunn: en mva-melding, et årsregnskap og en skattemelding må kunne
+tilskrives en person, så ingen maskin kan ha dem (docs/mva.md,
+docs/aarsregnskap.md, docs/skattemelding.md).
 
 **Ukjente rettighetsnavn oppfører seg forskjellig i de to retningene**,
 og det er med vilje: når et *menneske* skriver en rolle, avvises et
@@ -693,7 +695,8 @@ knapper som kommer til å feile.
 forespørselsveien).
 
 `kan_delegeres` nekter `MEDLEM_ADMIN`, `OPPDRAG_ADMIN`,
-`INTEGRASJON_ADMIN`, `SELSKAP_ADMIN`, `MVA_SEND` og `ARSREGNSKAP_SEND`. Taket er ingen egen
+`INTEGRASJON_ADMIN`, `SELSKAP_ADMIN`, `MVA_SEND`, `ARSREGNSKAP_SEND` og
+`SKATTEMELDING_SEND`. Taket er ingen egen
 rettighet, det ligger oppå dem som finnes.
 
 Festet i `tests/grupper/integrasjon.rs`

@@ -75,6 +75,7 @@ pub mod subledger;
 pub mod subscription;
 pub mod subscription_follow_up;
 pub mod tax_card;
+pub mod tax_return_filing;
 pub mod tenancy;
 pub mod terms;
 pub mod timesheet;

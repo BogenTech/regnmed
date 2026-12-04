@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<bpmn:definitions id="Altinn_SingleDataTask_SingleConfirmationTask_Process_Definition" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:altinn="http://altinn.no/process" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="DataTask_ConfirmTask_FeedbackTask" isExecutable="false">
+    <bpmn:sequenceFlow id="SequenceFlow_Start" sourceRef="StartEvent_1" targetRef="Task_1" />
+    <bpmn:sequenceFlow id="SequenceFlow_Confirm" sourceRef="Task_1" targetRef="Task_2" />
+    <bpmn:sequenceFlow id="SequenceFlow_Gateway" sourceRef="Task_2" targetRef="Gateway_1" />
+    <bpmn:sequenceFlow id="SequenceFlow_Gateway_ConfirmRevisor" sourceRef="Gateway_1" targetRef="Task_2Revisor" />
+    <bpmn:sequenceFlow id="SequenceFlow_Gateway_Feedback" sourceRef="Gateway_1" targetRef="Task_3" />
+    <bpmn:sequenceFlow id="SequenceFlow_Feedback" sourceRef="Task_2Revisor" targetRef="Task_3" />
+    <bpmn:sequenceFlow id="SequenceFlow_End" sourceRef="Task_3" targetRef="EndEvent_1" />
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>SequenceFlow_Start</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:task id="Task_1" name="Utfylling">
+      <bpmn:incoming>SequenceFlow_Start</bpmn:incoming>
+      <bpmn:outgoing>SequenceFlow_Confirm</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>data</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:task id="Task_2" name="Bekreftelse">
+      <bpmn:incoming>SequenceFlow_Confirm</bpmn:incoming>
+      <bpmn:outgoing>SequenceFlow_Gateway</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>confirmation</altinn:taskType>
+          <altinn:actions>
+            <altinn:action>confirm</altinn:action>
+          </altinn:actions>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_1">
+      <bpmn:incoming>SequenceFlow_Gateway</bpmn:incoming>
+      <bpmn:outgoing>SequenceFlow_Gateway_ConfirmRevisor</bpmn:outgoing>
+      <bpmn:outgoing>SequenceFlow_Gateway_Feedback</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_2Revisor" name="BekreftelseRevisor">
+      <bpmn:incoming>SequenceFlow_Gateway_ConfirmRevisor</bpmn:incoming>
+      <bpmn:outgoing>SequenceFlow_Feedback</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>confirmation</altinn:taskType>
+          <altinn:actions>
+            <altinn:action>confirm</altinn:action>
+          </altinn:actions>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:task id="Task_3" name="Tilbakemelding">
+      <bpmn:incoming>SequenceFlow_Feedback</bpmn:incoming>
+      <bpmn:incoming>SequenceFlow_Gateway_Feedback</bpmn:incoming>
+      <bpmn:outgoing>SequenceFlow_End</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>feedback</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>SequenceFlow_End</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram>
+    <bpmndi:BPMNPlane bpmnElement="process">
+      <bpmndi:BPMNShape id="shape_EndEvent_1" bpmnElement="EndEvent_1">
+        <dc:Bounds height="56" width="56" x="1159" y="312" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_Task_3" bpmnElement="Task_3">
+        <dc:Bounds height="80" width="100" x="942" y="300" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_Task_2Revisor" bpmnElement="Task_2Revisor">
+        <dc:Bounds height="80" width="100" x="753" y="119" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_Gateway_1" bpmnElement="Gateway_1">
+        <dc:Bounds height="56" width="56" x="661" y="312" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_Task_2" bpmnElement="Task_2">
+        <dc:Bounds height="80" width="100" x="454" y="300" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_Task_1" bpmnElement="Task_1">
+        <dc:Bounds height="80" width="100" x="247" y="300" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_StartEvent_1" bpmnElement="StartEvent_1">
+        <dc:Bounds height="56" width="56" x="93" y="312" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge_shape_Task_3_to_shape_EndEvent_1" bpmnElement="SequenceFlow_End">
+        <di:waypoint x="1042" y="340" />
+        <di:waypoint x="979" y="330" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_shape_Task_2Revisor_to_shape_Task_3" bpmnElement="SequenceFlow_Feedback">
+        <di:waypoint x="853" y="159" />
+        <di:waypoint x="942" y="160" />
+        <di:waypoint x="914" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_shape_Gateway_1_to_shape_Task_3" bpmnElement="SequenceFlow_Gateway_Feedback">
+        <di:waypoint x="717" y="340" />
+        <di:waypoint x="942" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_shape_Task_2Revisor_to_shape_Task_3" bpmnElement="SequenceFlow_Feedback">
+        <di:waypoint x="853" y="159" />
+        <di:waypoint x="992" y="159" />
+        <di:waypoint x="992" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_shape_Gateway_1_to_shape_Task_2Revisor" bpmnElement="SequenceFlow_Gateway_ConfirmRevisor">
+        <di:waypoint x="689" y="312" />
+        <di:waypoint x="689" y="159" />
+        <di:waypoint x="753" y="159" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_shape_Task_2_to_shape_Gateway_1" bpmnElement="SequenceFlow_Gateway">
+        <di:waypoint x="554" y="340" />
+        <di:waypoint x="661" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_shape_Task_1_to_shape_Task_2" bpmnElement="SequenceFlow_Confirm">
+        <di:waypoint x="347" y="340" />
+        <di:waypoint x="454" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge_shape_StartEvent_1_to_shape_Task_1" bpmnElement="SequenceFlow_Start">
+        <di:waypoint x="129" y="330" />
+        <di:waypoint x="247" y="340" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

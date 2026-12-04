@@ -13,6 +13,9 @@ use serde::Deserialize;
 /// The mva-melding: Skatteetaten's validation and the Altinn app.
 pub const SCOPES: &str =
     "openid skatteetaten:mvameldingvalidering altinn:instances.read altinn:instances.write";
+/// The skattemelding: Skatteetaten's fetch and validation, and the Altinn app.
+pub const TAX_RETURN_SCOPES: &str = "openid skatteetaten:formueinntekt/skattemelding \
+    altinn:instances.read altinn:instances.write";
 /// A form filed only through an Altinn app, such as the årsregnskap.
 pub const ALTINN_APP_SCOPES: &str = "openid altinn:instances.read altinn:instances.write";
 pub const REQUIRED_ACR: &str = "idporten-loa-high";

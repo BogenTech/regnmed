@@ -55,6 +55,7 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
         directory_answer: None,
         vat_filing: regnmed_db::vat_filing::Rail::from_env()?.map(Arc::new),
         annual_accounts: regnmed_db::annual_accounts_filing::Rail::from_env()?.map(Arc::new),
+        tax_return: regnmed_db::tax_return_filing::Rail::from_env()?.map(Arc::new),
         // Trekkpålegg from Skatteetaten (docs/trekkpalegg.md): the
         // Maskinporten client the API uses. None: the daily fetch fails
         // with a message saying the worker is not set up for it.
@@ -128,6 +129,20 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
             }
         })
     });
+    // Skatteetaten answers the skattemelding minutes after it is filed.
+    let tax_return_feedback = runtime.tax_return.clone().map(|rail| {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(VAT_FEEDBACK_EVERY);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                if let Err(e) = regnmed_db::tax_return_filing::reconcile(&pool, &rail).await {
+                    eprintln!("tax return filing reconciliation failed: {e:#}");
+                }
+            }
+        })
+    });
     let events = js.clone().map(|js| {
         let (pool, provider) = (pool.clone(), runtime.peppol.clone());
         tokio::spawn(async move {
@@ -153,7 +168,10 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
     if let Some(l) = listener {
         l.abort();
     }
-    for task in [reconciler, vat_feedback, events].into_iter().flatten() {
+    for task in [reconciler, vat_feedback, tax_return_feedback, events]
+        .into_iter()
+        .flatten()
+    {
         task.abort();
     }
     match tokio::time::timeout(DRAIN, slots.acquire_many(concurrency.max(1) as u32)).await {
