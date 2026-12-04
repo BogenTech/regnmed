@@ -149,13 +149,25 @@ og tolkningen av svaret testes mot Skatteetatens eget eksempelsvar
 (`docs/skattemelding/eksempel-valideringsrespons-2021.xml`). Kallene er ikke
 kjørt mot Skatteetaten ennå, bare mot etterligningen i integrasjonstesten.
 
-**Valgt strategi:** Skatteetaten beskriver fire. Den regnmed kan stå inne
-for nå er «ikke-komplett innsending med valideringstjeneste kun for
-næringsspesifikasjon»: personen fullfører skattemeldingen på
-skatteetaten.no, og næringsspesifikasjonen er låst der fordi den kom fra et
-regnskapssystem. Komplett innsending krever at regnmed fører
-skattemeldingens egne poster (fremførbart underskudd, permanente og
-midlertidige forskjeller, formue), og det er ikke bygget.
+**Valgt strategi: komplett innsending.** Den første planen var
+«ikke-komplett innsending med valideringstjeneste kun for
+næringsspesifikasjon», der personen fullfører skattemeldingen på
+skatteetaten.no. Den finnes ikke for et AS. Fjerde kjøring i TT02
+(2026-12-04, innsending `01a2413c`) gikk gjennom kontrollen
+(`validertOK`) og ble sendt i Altinn, og svaret var `validertMedFeil` med
+`kunKomplettTillatt` (kodelisten `avvikskodeVedValidertMedFeil`): Altinn
+tar bare `komplett` for et AS. Skatteetatens egne AS-eksempler sender
+`komplett`; `ikkeKomplett` står bare i eksemplene for personer og ENK.
+Visningen `til-midlertidig-lagret-skattemelding-for-visning-upersonlig`
+lagrer bare en visning i 24 timer, den kan ikke fullføres.
+
+Konvolutten er derfor alltid `komplett`
+(`regnmed-gov::tax_return::render_request`), og skattemeldingen regnmed
+sender er den Skatteetaten fastsetter skatten fra. Det regnmed ikke kan stå
+inne for, nektes i stedet for å utelates: forskjellene og
+underskuddsårene under, formuesposter som ikke er bokført til
+formuesverdi, og fremførbart underskudd og konsernbidrag, som personen
+bekrefter at selskapet ikke har.
 
 **Skattemeldingen kan likevel ikke sendes tom.** Første kjøring i TT02
 (2026-12-04) viste at kontrollen nekter en næringsspesifikasjon ved siden
@@ -178,9 +190,29 @@ Det er riktig bare når regnskap og skatt er like. Derfor:
   egenkapitalmetoden (8005, 8105) og utsatt skatt (8321, 8322). Listen er
   `TAX_DIFFERENCES` og gjennomgås med kodelisten hvert år.
 - Et år uten overskudd før skatt nektes; underskudd er ikke bygget.
-- Har utkastet alt inntekt, overskriver regnmed den ikke.
+- Har utkastet alt `inntektOgUnderskudd`, `formueOgGjeld` eller
+  `spesifikasjonAvForholdRelevanteForBeskatning`, overskriver regnmed det
+  ikke.
 - Fremførbart underskudd og konsernbidrag kan ikke ses i hovedboken.
-  Godkjenningsteksten sier at personen retter det på skatteetaten.no.
+  Personen **bekrefter** at selskapet ikke har noen av delene når
+  innsendingen opprettes (`uten_underskudd_og_konsernbidrag`, påkrevd);
+  bekreftelsen lagres i `opprettet`-hendelsen, og arbeideren sender ikke
+  en innsending som mangler den. Har selskapet det, leveres skattemeldingen
+  på skatteetaten.no.
+
+**Formue og gjeld.** Et AS betaler ikke formuesskatt, men Skatteetaten
+verdsetter aksjene i selskapet ut fra formuen i skattemeldingen (sktl.
+§ 4-12). regnmed fyller inn `formueOgGjeld` per 31.12 fra balansen: ett
+`formuesobjekt` av typen `formuesobjektIkkeOmfattetAvVerdsettingsrabatt`
+(fra `2025_formuesobjekttypeUpersonligSkattepliktig`) lik omløpsmidlene, og
+`gjeld/annenGjeld` lik langsiktig og kortsiktig gjeld, i hele kroner. De
+avledede summene regner Skatteetaten selv. Det stemmer bare der bokført
+verdi er formuesverdien, altså penger, fordringer og gjeld. En saldo på
+anleggsmidler (10xx–13xx), varelager (14xx), finansielle investeringer
+(18xx) eller avsetninger for forpliktelser (21xx) er en **hindring**:
+driftsmidler og aksjer har verdsettingsrabatt og egne regler, og en
+avsetning er ikke gjeld. Det samme er negative omløpsmidler eller negativ
+gjeld.
 
 **Skattekostnaden tilbakeføres.** Andre kjøring i TT02 (samme dag) viste
 at Skatteetaten regner næringsinntekten selv ut fra næringsspesifikasjonen
@@ -196,7 +228,8 @@ oppstå, fordi `TAX_DIFFERENCES` nekter året.
 
 De tre merknadene samme svar ga (`N_MANGLER_VERDI_BAK_AKSJENE`,
 `N_EGENKAPITALAVSTEMMING_MANGLER`, `N_MANGLER_OPPLYSNINGER_OM_SELSKAPET`) er
-`merknadStandard`, ikke feil: personen fyller dem ut på skatteetaten.no.
+`merknadStandard`, ikke feil. Den første svarer formuen over på; de to
+andre er ikke prøvd med komplett innsending.
 
 Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
 tillater å utelate den, kontrollen gjør det ikke
@@ -215,9 +248,9 @@ hendelsene.
 
 | Steg | Hva skjer | Lagret |
 | --- | --- | --- |
-| 1. Godkjenn | Personen ser næringsspesifikasjonen og trykker «Godkjenn og send». | `grunnlag`: næringsspesifikasjonen med `partsreferanse` 0 |
+| 1. Godkjenn | Personen ser næringsspesifikasjonen og inntekten, formuen og gjelden som fylles inn, oppgir reglene for årsregnskapet, bekrefter at selskapet ikke har underskudd fra tidligere år eller konsernbidrag, og trykker «Godkjenn og send». | `grunnlag`: næringsspesifikasjonen med `partsreferanse` 0; `opprettet` med `smaaforetak` og `uten_underskudd_og_konsernbidrag`. Inntekt, formue og gjeld regnes fra samme hovedbok, som må være uendret ved kontrollen. |
 | 2. ID-porten | Personen logger inn med scopet `skatteetaten:formueinntekt/skattemelding` og `altinn:instances.*`, nivå høyt. Bare den som startet innloggingen kan fullføre den. | hendelsen `godkjent` med ID-portens parvise `sub`, aldri fødselsnummeret |
-| 3. Hent og kontroller | Arbeideren henter skattemeldingen Skatteetaten har laget, setter Skatteetatens partsnummer inn i næringsspesifikasjonen, bygger konvolutten (`ikkeKomplett`, skattemeldingen uendret) og sender den til Skatteetatens kontroll, med personens eget ID-porten-token. | `konvolutt` og `validering`, før noe finnes i Altinn |
+| 3. Hent og kontroller | Arbeideren henter skattemeldingen Skatteetaten har laget, setter Skatteetatens partsnummer inn i næringsspesifikasjonen, fyller inn inntekt, formue og gjeld i skattemeldingen, bygger konvolutten (`komplett`) og sender den til Skatteetatens kontroll, med personens eget ID-porten-token. | `konvolutt` og `validering`, før noe finnes i Altinn |
 | 4. Avvik | `validertMedFeil` stopper innsendingen. Ingenting er sendt. | hendelsen `avvik` med årsak, avvik og veiledning |
 | 5. Altinn | Instans med `inntektsaar`, konvolutten som `skattemeldingOgNaeringsspesifikasjon` (`text/xml`, `filename=skattemelding.xml`, som Skatteetaten skriver), `Utfylling` → `Bekreftelse`. Kallene bærer Altinn-tokenet personens ID-porten-token ble vekslet til. | instans-id før første opplasting |
 | 6. Bekreft | `confirm` i `Bekreftelse` er steget som leverer. Det noteres før det sendes, og en bekreftelse uten sikkert svar sendes aldri igjen: utkastet slettes, eller innsendingen står som uavklart til en person har sjekket Altinn. | `bekrefter`, så `sendt` |
@@ -256,14 +289,12 @@ Tilbakemelding → slutt. `Task_2Revisor` tas bare når instansen sier
 
 **Ikke prøvd, og må avklares i første kjøring i TT02:**
 
-- **Om kontrollen godtar `ikkeKomplett` med næringsinntekten fylt inn.**
-  Med en uendret skattemelding gjorde den det ikke (2026-12-04, se
-  over). regnmed stopper fortsatt på `validertMedFeil`.
-- **Hvordan `tilbakemelding` ser ut.** Skatteetaten publiserer ikke
-  formatet. regnmed lagrer den hel og leser den som et valideringssvar når
-  den er det; ellers viser portalen bare at svaret har kommet.
-  Leses det som et valideringssvar med feil, står innsendingen som
-  `avvist`, ikke `kvittert`.
+- **Om kontrollen godtar en komplett skattemelding med bare inntekt,
+  formue og gjeld.** Skatteetatens eget AS-eksempel for 2024 har bare
+  inntekten.
+- **Hvordan `tilbakemelding` ser ut ved godkjent innsending.** Ved avvisning
+  er den et valideringssvar (`validertMedFeil`, 2026-12-04), og
+  innsendingen står da som `avvist`.
 - **Bekreftet utenfor regnmed.** Finner arbeideren instansen ferdig
   bekreftet uten at regnmed sendte `confirm`, er den bekreftet direkte i
   Altinn. `sendt` får da ikke noe navn (`utenfor_regnmed`), for regnmed vet
@@ -285,7 +316,7 @@ inn i `deploy/`: settes den i testklyngen, kan hvem som helst med
 | --- | --- |
 | `GET /companies/{id}/reports/skattemelding?year=` | `RAPPORT_LES` |
 | `GET /companies/{id}/tax-return-filings?year=` | `RAPPORT_LES` |
-| `POST /companies/{id}/tax-return-filings` (`{year, smaa_foretak}`) | `SKATTEMELDING_SEND` |
+| `POST /companies/{id}/tax-return-filings` (`{year, smaa_foretak, uten_underskudd_og_konsernbidrag}`) | `SKATTEMELDING_SEND` |
 | `GET …/tax-return-filings/{fid}` | `RAPPORT_LES` |
 | `POST …/tax-return-filings/{fid}/authorize` | `SKATTEMELDING_SEND` |
 | `POST …/tax-return-filings/{fid}/approve` | `SKATTEMELDING_SEND` |
@@ -299,8 +330,9 @@ tilskrives en person ([auth.md](auth.md)).
 
 **Testene** (`crates/regnmed-api/tests/grupper/tax_return_filing.rs`)
 kjører hele veien mot etterligninger: kontrollert konvolutt er lagret
-konvolutt er opplastet konvolutt, skattemeldingen får bare næringsinntekten
-lagt til, næringsspesifikasjonen skiller seg fra `grunnlag` bare i
+konvolutt er opplastet konvolutt, skattemeldingen får bare inntekten og
+formuen lagt til, konvolutten er `komplett`, en innsending uten
+bekreftelsen om underskudd og konsernbidrag nektes, næringsspesifikasjonen skiller seg fra `grunnlag` bare i
 partsnummeret,
 Skatteetatens API får personens token og Altinn bare det vekslede, en
 kontroll med avvik når aldri Altinn, en bekreftelse uten svar sendes ikke

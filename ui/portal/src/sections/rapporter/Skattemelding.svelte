@@ -84,5 +84,7 @@
     {year}
     figuresReady={data.hindringer.length === 0}
     income={data.inntekt_for_skatt_ore}
+    wealth={data.formue_ore}
+    debt={data.gjeld_ore}
   />
 {/if}

@@ -2,9 +2,8 @@
   // «Godkjenn og send» for the skattemelding (docs/skattemelding.md): the
   // person approves the næringsspesifikasjon above and signs in with
   // ID-porten; a worker has Skatteetaten control it and files it in Altinn
-  // with that login. The person then finishes the skattemelding itself on
-  // skatteetaten.no. The server decides everything; this shows where the
-  // filing stands.
+  // with that login, komplett: what is sent is what Skatteetaten assesses.
+  // The server decides everything; this shows where the filing stands.
   import { api, post } from "../../lib/api.js";
   import { formatTime, kr } from "../../lib/format.js";
   import { download } from "../../lib/download.js";
@@ -13,10 +12,13 @@
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
   import { huskTermin, taRetur } from "../../lib/mvaretur.js";
 
-  let { companyId, year, figuresReady, income } = $props();
+  let { companyId, year, figuresReady, income, wealth, debt } = $props();
   // The årsregnskap rules the company follows. No default: it goes to
   // Skatteetaten, so the person chooses.
   let small = $state(null);
+  // The ledger cannot show a carried-forward loss or konsernbidrag, so the
+  // person states there is none.
+  let noLosses = $state(false);
 
   let loaded = $state(false);
   let available = $state(false);
@@ -28,14 +30,14 @@
   const base = $derived("/companies/" + companyId + "/tax-return-filings");
   const canSend = $derived(harRett(companyId, "SKATTEMELDING_SEND"));
 
-  const FINISH = "Logg inn på skatteetaten.no og fullfør skattemeldingen. Næringsspesifikasjonen ligger der, låst.";
+  const FINISH = "Skatteetaten fastsetter skatten ut fra skattemeldingen. Endringer gjør du på skatteetaten.no.";
   const STATUS = {
     opprettet: ["Klar til godkjenning.", "info"],
-    godkjent: ["Skatteetaten kontrollerer næringsspesifikasjonen …", "info"],
+    godkjent: ["Skatteetaten kontrollerer skattemeldingen …", "info"],
     oppretter_instans: ["Sender til Skatteetaten …", "info"],
     instans_opprettet: ["Sender til Skatteetaten …", "info"],
     sendt: ["Sendt til Skatteetaten. Venter på svar …", "info"],
-    kvittert: ["Skatteetaten har tatt imot næringsspesifikasjonen.", "success"],
+    kvittert: ["Skatteetaten har tatt imot skattemeldingen.", "success"],
     avvist: ["Skatteetaten avviste skattemeldingen. Rett feilene og send på nytt.", "error"],
     avvik: ["Skatteetatens kontroll fant feil, så ingenting er sendt. Rett feilene og godkjenn på nytt.", "warning"],
     uavklart: ["Vi vet ikke sikkert om skattemeldingen ble sendt. Sjekk Altinn før du gjør noe annet.", "warning"],
@@ -122,7 +124,7 @@
         code: retur.code,
         state: retur.state,
       });
-      toast("Godkjent. Skatteetaten kontrollerer næringsspesifikasjonen.", true);
+      toast("Godkjent. Skatteetaten kontrollerer skattemeldingen.", true);
     } catch (e) {
       toast(e.message, false);
     }
@@ -146,16 +148,19 @@
   async function approve() {
     working = true;
     try {
-      const answer = await post(base, { year, smaa_foretak: small });
+      const answer = await post(base, { year, smaa_foretak: small, uten_underskudd_og_konsernbidrag: noLosses });
       const ok = await bekreft(
-        "Du logger inn med ID-porten, og innloggingen din godkjenner næringsspesifikasjonen for " +
+        "Du logger inn med ID-porten, og innloggingen din godkjenner skattemeldingen for " +
           year +
           ". regnmed henter skattemeldingen Skatteetaten har laget, fyller inn næringsinntekten (" +
           kr(income) +
-          " kr), lar Skatteetaten kontrollere den og sender den med næringsspesifikasjonen. Har selskapet " +
-          "underskudd fra tidligere år eller konsernbidrag, retter du det når du fullfører skattemeldingen på " +
-          "skatteetaten.no.",
-        { tittel: "Godkjenne og sende næringsspesifikasjonen?", ok: "Gå til ID-porten" },
+          " kr), formuen (" +
+          kr(wealth) +
+          " kr) og gjelden (" +
+          kr(debt) +
+          " kr), lar Skatteetaten kontrollere den og sender den komplett med næringsspesifikasjonen. " +
+          "Skatteetaten fastsetter skatten ut fra den.",
+        { tittel: "Godkjenne og sende skattemeldingen?", ok: "Gå til ID-porten" },
       );
       if (ok) toIdporten(answer.authorize_url);
       else await load(companyId, year);
@@ -296,18 +301,18 @@
     {:else if !canSend}
       {#if step.action === "godkjenn" || step.action === "fortsett"}
         <p class="text-sm opacity-80">
-          Du kan se næringsspesifikasjonen, men ikke sende den. Det krever rettigheten «Godkjenne og sende inn
+          Du kan se skattemeldingen, men ikke sende den. Det krever rettigheten «Godkjenne og sende inn
           skattemeldingen».
         </p>
       {/if}
     {:else if step.action === "godkjenn"}
       {#if !figuresReady}
-        <p class="text-sm opacity-80">Næringsspesifikasjonen kan sendes når hindringene over er borte.</p>
+        <p class="text-sm opacity-80">Skattemeldingen kan sendes når hindringene over er borte.</p>
       {:else}
         <p class="text-sm opacity-70 max-w-xl">
           Du logger inn med ID-porten og må ha rett til å levere skattemeldingen for selskapet. regnmed sender
-          næringsspesifikasjonen og fyller inn næringsinntekten i skattemeldingen, {kr(income)} kr (resultat før skatt);
-          resten av skattemeldingen fullfører du på skatteetaten.no.
+          skattemeldingen komplett med næringsspesifikasjonen: næringsinntekt {kr(income)} kr (resultat før skatt),
+          formue {kr(wealth)} kr og gjeld {kr(debt)} kr per 31.12. Skatteetaten fastsetter skatten ut fra den.
         </p>
         <fieldset class="flex flex-col gap-1 text-sm">
           <legend class="mb-1">Hvilke regler følger årsregnskapet?</legend>
@@ -320,8 +325,17 @@
             Regnskapslovens alminnelige regler
           </label>
         </fieldset>
+        <label class="flex gap-2 items-start text-sm max-w-xl">
+          <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noLosses} />
+          Selskapet har ikke underskudd fra tidligere år å trekke fra, og har verken gitt eller mottatt
+          konsernbidrag. Har det det, leverer du skattemeldingen på skatteetaten.no.
+        </label>
         <div>
-          <button class="btn btn-primary" onclick={approve} disabled={working || small === null} aria-busy={working}
+          <button
+            class="btn btn-primary"
+            onclick={approve}
+            disabled={working || small === null || !noLosses}
+            aria-busy={working}
             >Godkjenn og send</button
           >
         </div>

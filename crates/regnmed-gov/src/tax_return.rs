@@ -279,14 +279,14 @@ pub fn parse_current(xml: &str) -> Result<Current> {
 }
 
 /// The request envelope for validation and for the Altinn app, with the
-/// skattemelding as given (the caller fills in what it must) and our næringsspesifikasjon beside
-/// it. `complete` = `komplett`; otherwise the person finishes the
-/// skattemelding in Skatteetaten's portal (`ikkeKomplett`).
+/// skattemelding as given (the caller fills in what it must) and our
+/// næringsspesifikasjon beside it. Always `komplett`: for an AS Altinn
+/// takes nothing else (`kunKomplettTillatt`, TT02 2026-12-04), so the
+/// skattemelding sent is the one Skatteetaten assesses.
 pub fn render_request(
     year: i32,
     current: &Current,
     business_specification_xml: &str,
-    complete: bool,
     created_by: &str,
 ) -> String {
     let doc = |kind: &str, xml: &str| {
@@ -310,7 +310,7 @@ pub fn render_request(
          \x20 </dokumentreferanseTilGjeldendeDokument>\n\
          \x20 <inntektsaar>{year}</inntektsaar>\n\
          \x20 <innsendingsinformasjon>\n\
-         \x20   <innsendingstype>{}</innsendingstype>\n\
+         \x20   <innsendingstype>komplett</innsendingstype>\n\
          \x20   <opprettetAv>{}</opprettetAv>\n\
          \x20   <innsendingsformaal>egenfastsetting</innsendingsformaal>\n\
          \x20 </innsendingsinformasjon>\n\
@@ -318,7 +318,6 @@ pub fn render_request(
         doc("skattemeldingUpersonlig", &current.return_xml),
         doc("naeringsspesifikasjon", business_specification_xml),
         escape(&current.document_id),
-        if complete { "komplett" } else { "ikkeKomplett" },
         escape(created_by),
     )
 }
@@ -431,19 +430,13 @@ mod tests {
     #[test]
     fn the_envelope_validates_against_the_official_xsd() {
         let current = parse_current(&current_answer()).unwrap();
-        let envelope = render_request(
-            2025,
-            &current,
-            "<naeringsspesifikasjon/>",
-            false,
-            "regnmed <&>",
-        );
+        let envelope = render_request(2025, &current, "<naeringsspesifikasjon/>", "regnmed <&>");
         xmllint(
             &envelope,
             "skattemeldingognaeringsspesifikasjonrequest_v2.xsd",
             "envelope",
         );
-        assert!(envelope.contains("<innsendingstype>ikkeKomplett</innsendingstype>"));
+        assert!(envelope.contains("<innsendingstype>komplett</innsendingstype>"));
         assert!(envelope.contains("<opprettetAv>regnmed &lt;&amp;&gt;</opprettetAv>"));
         assert!(
             envelope.contains(&STANDARD.encode(RETURN)),

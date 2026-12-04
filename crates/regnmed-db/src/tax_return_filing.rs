@@ -117,6 +117,20 @@ fn small_company(events: &[Event]) -> Option<bool> {
         .and_then(|e| e.detail["smaaforetak"].as_bool())
 }
 
+/// Whether the person stated, when the filing was created, that the
+/// company has no loss carried forward and no konsernbidrag: what the
+/// ledger cannot show and a komplett skattemelding would otherwise leave
+/// out. False for a filing from before the question was asked.
+fn stated_no_losses(events: &[Event]) -> bool {
+    events
+        .iter()
+        .find(|e| e.kind == "opprettet")
+        .and_then(|e| e.detail[NO_LOSSES].as_bool())
+        .unwrap_or(false)
+}
+
+const NO_LOSSES: &str = "uten_underskudd_og_konsernbidrag";
+
 #[derive(Debug, Clone)]
 pub struct Filing {
     pub id: Uuid,
@@ -451,12 +465,14 @@ pub enum Prepared {
 /// The filing to approve for a year: the open one if its næringsspesifikasjon
 /// is unchanged, otherwise a new one. A year that is filed, or whose last
 /// attempt may have been, is refused.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare(
     pool: &PgPool,
     company_id: Uuid,
     year: i32,
     basis: &str,
     small_company: bool,
+    no_losses: bool,
     person_id: Uuid,
     requested_by: &str,
 ) -> Result<Prepared> {
@@ -486,7 +502,9 @@ pub async fn prepare(
             }
             "opprettet" | "feilet" | "ma_godkjennes" => {
                 let stored = file(&mut *tx, latest.id, "grunnlag").await?;
-                if stored.is_some_and(|(bytes, _)| bytes == basis.as_bytes()) {
+                if stored.is_some_and(|(bytes, _)| bytes == basis.as_bytes())
+                    && stated_no_losses(&past) == no_losses
+                {
                     tx.commit().await?;
                     return Ok(Prepared::Ready(latest.clone()));
                 }
@@ -544,6 +562,7 @@ pub async fn prepare(
     )
     .await?;
     replaces["smaaforetak"] = json!(small_company);
+    replaces[NO_LOSSES] = json!(no_losses);
     record(&mut *tx, id, "opprettet", replaces).await?;
     tx.commit().await?;
     Ok(Prepared::Ready(
@@ -947,6 +966,9 @@ const CONFIRMED_NOT_MOVED: &str = "Altinn godtok bekreftelsen, men innsendingen 
     sendt. Sjekk skattemeldingen i Altinn før du gjør noe annet.";
 const REFUSED_DRAFT: &str = "Altinn avviste et steg i innsendingen, så utkastet er slettet og \
     ingenting ble sendt inn. Rett det som er feil og start en ny innsending.";
+const NO_LOSSES_UNSTATED: &str = "Skattemeldingen sendes nå som komplett, så ingenting ble sendt. \
+     Start innsendingen på nytt og bekreft at selskapet ikke har underskudd fra tidligere år eller \
+     konsernbidrag.";
 const LEDGER_CHANGED: &str = "Regnskapet er endret, så skattemeldingen ble ikke sendt inn. \
     Godkjenn den på nytt.";
 /// The skattemelding Skatteetaten holds now. Where the client prepares
@@ -1175,6 +1197,12 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
             .map(Some);
     }
     let small = small_company(&run.past).context("an unchanged filing states its rules")?;
+    if !stated_no_losses(&run.past) {
+        return run
+            .close("avbrutt", json!({ "melding": NO_LOSSES_UNSTATED }))
+            .await
+            .map(Some);
+    }
     let specification = render(&spec, current.party_number, small).map_err(anyhow::Error::msg)?;
     // Skatteetaten's draft with the income from the ledger.
     let filled = match regnmed_core::tax_return::fill_corporate_return(&current.return_xml, &spec) {
@@ -1190,13 +1218,8 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
         return_xml: filled,
         ..current
     };
-    let envelope = regnmed_gov::tax_return::render_request(
-        filing.year,
-        &current,
-        &specification,
-        false,
-        SYSTEM_NAME,
-    );
+    let envelope =
+        regnmed_gov::tax_return::render_request(filing.year, &current, &specification, SYSTEM_NAME);
     let validation = match rail
         .tax
         .validate(token, filing.year, &orgnumber, &envelope)

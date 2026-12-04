@@ -543,7 +543,7 @@ async fn start(s: &Setup) -> (String, String) {
         &s.token,
         "POST",
         &base(s),
-        json!({ "year": 2025, "smaa_foretak": true }),
+        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -649,6 +649,8 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
         INCOME_KR * 100,
         "{preview}"
     );
+    assert_eq!(preview["formue_ore"], 40_000_00, "{preview}");
+    assert_eq!(preview["gjeld_ore"], 0, "{preview}");
 
     let (id, login) = start(&s).await;
     assert!(
@@ -705,7 +707,7 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
         assert_eq!(m.deletes, 0);
     }
     let envelope = String::from_utf8(envelope).unwrap();
-    assert!(envelope.contains("<innsendingstype>ikkeKomplett</innsendingstype>"));
+    assert!(envelope.contains("<innsendingstype>komplett</innsendingstype>"));
     assert!(envelope.contains(&format!(
         "<dokumentidentifikator>{DOCUMENT_ID}</dokumentidentifikator>"
     )));
@@ -723,6 +725,14 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
         "{corporate_return}"
     );
     assert!(corporate_return.contains(&income), "{corporate_return}");
+    // The bank balance is the formue; there is no debt.
+    assert!(
+        corporate_return.contains(
+            "<verdiFoerEventuellVerdsettingsrabatt><beloepSomHeltall>40000</beloepSomHeltall>"
+        ),
+        "{corporate_return}"
+    );
+    assert!(!corporate_return.contains("<gjeld>"), "{corporate_return}");
     assert!(
         corporate_return.starts_with(RETURN.split("</inntektsaar>").next().unwrap()),
         "{corporate_return}"
@@ -788,7 +798,7 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
         &s.token,
         "POST",
         &base(&s),
-        json!({ "year": 2025, "smaa_foretak": true }),
+        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -918,7 +928,7 @@ async fn a_rejected_answer_leaves_the_year_open() {
         &s.token,
         "POST",
         &base(&s),
-        json!({ "year": 2025, "smaa_foretak": true }),
+        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
     )
     .await;
     assert_eq!(
@@ -998,7 +1008,8 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     let Some(s) = setup().await else { return };
     let reader = member(&s.state, &s.idp, s.company, "les").await;
     let stranger = member(&s.state, &s.idp, s.company, "").await;
-    let body = json!({ "year": 2025, "smaa_foretak": true });
+    let body =
+        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true });
     let (status, answer) = call(&s.state, &reader, "POST", &base(&s), body.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     let (status, _) = call(&s.state, &stranger, "POST", &base(&s), body).await;
@@ -1025,11 +1036,23 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
         &s.token,
         "POST",
         &base(&s),
-        json!({ "year": 2026, "smaa_foretak": true }),
+        json!({ "year": 2026, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(answer.to_string().contains("ikke over"), "{answer}");
+
+    // Without the statement on losses and konsernbidrag nothing starts.
+    let (status, answer) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &base(&s),
+        json!({ "year": 2025, "smaa_foretak": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(answer.to_string().contains("konsernbidrag"), "{answer}");
 
     // The books changed after the person started: the approval is refused.
     post_voucher(

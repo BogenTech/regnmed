@@ -374,6 +374,27 @@ impl BusinessSpecification {
                 ));
             }
         }
+        // The skattemelding's formue og gjeld is read off the balance per
+        // 31.12, which only holds where book value is the formuesverdi:
+        // money, receivables and debt.
+        for line in &spec.lines {
+            if let Some(why) = not_at_book_value(line) {
+                spec.obstacles.push(format!(
+                    "Konto {} {} er {why}. regnmed fyller ikke ut formuen i skattemeldingen for slike poster \
+                     ennå; lever skattemeldingen på skatteetaten.no.",
+                    line.code,
+                    code_name(line.code)
+                ));
+            }
+        }
+        if spec.wealth_ore() < 0 || spec.debt_ore() < 0 {
+            spec.obstacles.push(format!(
+                "Omløpsmidlene ({} kr) eller gjelden ({} kr) er negativ per 31.12.{income_year}, og kan ikke \
+                 føres som formue og gjeld i skattemeldingen.",
+                kr(spec.wealth_ore()).replace('.', ","),
+                kr(spec.debt_ore()).replace('.', ",")
+            ));
+        }
         // The skattemelding's income is the result before tax, so a year
         // without one cannot be filled in (fill_corporate_return refuses it
         // too); said here so the person learns it before signing in.
@@ -438,6 +459,17 @@ impl BusinessSpecification {
         self.annual_result_ore() + self.sum(&["skattekostnad"])
     }
 
+    /// The formue the skattemelding states: the omløpsmidler, which hold
+    /// only money and receivables once `not_at_book_value` has passed.
+    pub fn wealth_ore(&self) -> i64 {
+        self.sum(&["balanseverdiForOmloepsmiddel"])
+    }
+
+    /// The gjeld the skattemelding states, credit shown positive.
+    pub fn debt_ore(&self) -> i64 {
+        self.sum(&["langsiktigGjeld", "kortsiktigGjeld"])
+    }
+
     pub fn assets_ore(&self) -> i64 {
         self.sum(&[
             "balanseverdiForAnleggsmiddel",
@@ -447,6 +479,27 @@ impl BusinessSpecification {
 
     pub fn equity_and_liabilities_ore(&self) -> i64 {
         self.sum(&["langsiktigGjeld", "kortsiktigGjeld", "egenkapital"])
+    }
+}
+
+/// Why a balance line's book value is not its formuesverdi, or None when
+/// it is. Driftsmidler and aksjer carry a verdsettingsrabatt and their own
+/// valuation rules (sktl. kap. 4), and an avsetning is no debt.
+fn not_at_book_value(line: &Line) -> Option<&'static str> {
+    match (line.category, &line.code[..2]) {
+        ("balanseverdiForAnleggsmiddel", _) => {
+            Some("et anleggsmiddel, som verdsettes etter egne regler i formuen")
+        }
+        ("balanseverdiForOmloepsmiddel", "14") => {
+            Some("varelager, som verdsettes etter egne regler i formuen")
+        }
+        ("balanseverdiForOmloepsmiddel", "18") => {
+            Some("en finansiell investering, som verdsettes etter egne regler i formuen")
+        }
+        ("langsiktigGjeld" | "kortsiktigGjeld", "21") => {
+            Some("en avsetning for forpliktelser, som ikke er gjeld i formuen")
+        }
+        _ => None,
     }
 }
 
@@ -556,8 +609,9 @@ const TAX_DIFFERENCES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Skatteetaten's draft skattemelding with the income filled in from the
-/// ledger. The draft TT02 hands out holds only partsnummer and
+/// Skatteetaten's draft skattemelding with the income and the formue og
+/// gjeld filled in from the ledger, complete for an AS the obstacles let
+/// through. The draft TT02 hands out holds only partsnummer and
 /// inntektsaar, and the control refuses it next to a næringsspesifikasjon
 /// (`UP_HAR_NÆRINGSSPESIFIKASJON_MANGLER_SKATTEMELDING`, 2026-12-04). The
 /// income goes in where the XSD puts it, right after `inntektsaar`, in the
@@ -574,12 +628,19 @@ pub fn fill_corporate_return(draft: &str, spec: &BusinessSpecification) -> Resul
             v.corporate_return, spec.income_year
         ));
     }
-    if draft.contains("<inntektOgUnderskudd") {
-        return Err(
-            "Skattemeldingen fra Skatteetaten har allerede inntekt. regnmed overskriver den ikke; \
-                    fullfør skattemeldingen på skatteetaten.no."
-                .into(),
-        );
+    // What goes in sits between inntektsaar and the rest, so a draft that
+    // already holds any of it is not ours to fill.
+    for tag in [
+        "inntektOgUnderskudd",
+        "spesifikasjonAvForholdRelevanteForBeskatning",
+        "formueOgGjeld",
+    ] {
+        if draft.contains(&format!("<{tag}")) {
+            return Err(format!(
+                "Skattemeldingen fra Skatteetaten har allerede opplysninger ({tag}). regnmed overskriver \
+                 dem ikke; lever skattemeldingen på skatteetaten.no."
+            ));
+        }
     }
     let ore = spec.income_before_tax_ore();
     if ore <= 0 {
@@ -590,8 +651,13 @@ pub fn fill_corporate_return(draft: &str, spec: &BusinessSpecification) -> Resul
             spec.income_year
         ));
     }
+    let (wealth, debt) = (spec.wealth_ore(), spec.debt_ore());
+    if wealth < 0 || debt < 0 {
+        return Err("Negative omløpsmidler eller gjeld kan ikke føres som formue og gjeld.".into());
+    }
     // Whole kroner, half up: the skattemelding's amounts are integers.
-    let kroner = (ore + 50) / 100;
+    let whole = |ore: i64| (ore + 50) / 100;
+    let kroner = whole(ore);
     let income = format!(
         "<inntektOgUnderskudd><inntekt><naeringsinntekt><beloepSomHeltall>{kroner}</beloepSomHeltall>\
          </naeringsinntekt></inntekt><inntektFoerFradragForEventueltAvgittKonsernbidrag>\
@@ -599,11 +665,38 @@ pub fn fill_corporate_return(draft: &str, spec: &BusinessSpecification) -> Resul
          <samletInntekt><beloep><beloepSomHeltall>{kroner}</beloepSomHeltall></beloep></samletInntekt>\
          </inntektOgUnderskudd>"
     );
+    // Formue per 31.12, the base Skatteetaten values the shares from. Only
+    // money and receivables reach here, which carry no verdsettingsrabatt.
+    let mut wealth_xml = String::new();
+    if whole(wealth) != 0 {
+        wealth_xml += &format!(
+            "<formuesobjekt><id>1</id><formuesobjekttype><formuesobjekttype>\
+             formuesobjektIkkeOmfattetAvVerdsettingsrabatt</formuesobjekttype></formuesobjekttype>\
+             <verdiFoerEventuellVerdsettingsrabatt><beloepSomHeltall>{}</beloepSomHeltall>\
+             </verdiFoerEventuellVerdsettingsrabatt></formuesobjekt>",
+            whole(wealth)
+        );
+    }
+    if whole(debt) != 0 {
+        wealth_xml += &format!(
+            "<gjeld><annenGjeld><beloepSomHeltall>{}</beloepSomHeltall></annenGjeld></gjeld>",
+            whole(debt)
+        );
+    }
+    let wealth_xml = if wealth_xml.is_empty() {
+        wealth_xml
+    } else {
+        format!("<formueOgGjeld>{wealth_xml}</formueOgGjeld>")
+    };
     let at = draft
         .find("</inntektsaar>")
         .map(|i| i + "</inntektsaar>".len())
         .ok_or("Skattemeldingen fra Skatteetaten mangler inntektsår.")?;
-    Ok(format!("{}{income}{}", &draft[..at], &draft[at..]))
+    Ok(format!(
+        "{}{income}{wealth_xml}{}",
+        &draft[..at],
+        &draft[at..]
+    ))
 }
 
 /// What the XML needs beyond the ledger.
@@ -1092,7 +1185,18 @@ mod tests {
         assert!(filled.contains(
             "<samletInntekt><beloep><beloepSomHeltall>80501</beloepSomHeltall></beloep></samletInntekt>"
         ));
-        assert!(filled.ends_with("</inntektOgUnderskudd></skattemelding>"));
+        // Bank 130 500,50; tax payable 17 699,61 + other debt 20 000.
+        assert!(
+            filled.ends_with(
+                "</inntektOgUnderskudd><formueOgGjeld><formuesobjekt><id>1</id><formuesobjekttype>\
+                 <formuesobjekttype>formuesobjektIkkeOmfattetAvVerdsettingsrabatt</formuesobjekttype>\
+                 </formuesobjekttype><verdiFoerEventuellVerdsettingsrabatt><beloepSomHeltall>130501\
+                 </beloepSomHeltall></verdiFoerEventuellVerdsettingsrabatt></formuesobjekt><gjeld>\
+                 <annenGjeld><beloepSomHeltall>37700</beloepSomHeltall></annenGjeld></gjeld>\
+                 </formueOgGjeld></skattemelding>"
+            ),
+            "{filled}"
+        );
         let xsd = format!(
             "{}/../../docs/skattemelding/skattemeldingUpersonlig_v5_ekstern.xsd",
             env!("CARGO_MANIFEST_DIR")
@@ -1139,9 +1243,44 @@ mod tests {
                 .unwrap_err()
                 .contains("allerede")
         );
+        let valued = DRAFT.replace("</inntektsaar>", "</inntektsaar><formueOgGjeld/>");
+        assert!(
+            fill_corporate_return(&valued, &spec())
+                .unwrap_err()
+                .contains("formueOgGjeld")
+        );
         // Another schema version.
         let v4 = DRAFT.replace("ekstern:v5", "ekstern:v4");
         assert!(fill_corporate_return(&v4, &spec()).is_err());
+    }
+
+    /// The formue is the book value only for money, receivables and debt;
+    /// anything valued by its own rules stops the filing.
+    #[test]
+    fn a_balance_not_at_formuesverdi_is_an_obstacle() {
+        let (income, mut balance) = closed_year();
+        balance.retain(|l| l.number != "1920");
+        balance.extend([
+            bl("1250", 2_000_000),
+            bl("1460", 1_000_000),
+            bl("1810", 3_000_000),
+            bl("1500", 7_050_050),
+            bl("2120", -500_000),
+            bl("2990", 500_000),
+        ]);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let all = s.obstacles.join(" ");
+        assert_eq!(s.obstacles.len(), 4, "{all}");
+        for why in [
+            "anleggsmiddel",
+            "varelager",
+            "finansiell investering",
+            "avsetning",
+        ] {
+            assert!(all.contains(why), "{why}: {all}");
+        }
+        // Receivables pass.
+        assert!(!all.contains("Konto 1500"), "{all}");
     }
 
     /// Depreciation is the commonest accounting/tax difference: the year is

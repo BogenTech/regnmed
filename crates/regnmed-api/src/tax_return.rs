@@ -128,8 +128,11 @@ pub async fn tax_return(
         "arsresultat_ore": spec.annual_result_ore(),
         "eiendeler_ore": spec.assets_ore(),
         "egenkapital_og_gjeld_ore": spec.equity_and_liabilities_ore(),
-        // What regnmed puts in the skattemelding as næringsinntekt.
+        // What regnmed puts in the skattemelding as næringsinntekt, formue
+        // and gjeld.
         "inntekt_for_skatt_ore": spec.income_before_tax_ore(),
+        "formue_ore": spec.wealth_ore(),
+        "gjeld_ore": spec.debt_ore(),
         "advarsler": spec.warnings,
         // The deadline for upersonlige skattepliktige (sktfvf. § 8-2).
         "frist": format!("{}-05-31", year + 1),
@@ -276,6 +279,11 @@ pub struct CreateRequest {
     /// a small company may choose the general rules.
     #[serde(rename = "smaa_foretak")]
     small_company: bool,
+    /// The person's statement that the company has no loss carried forward
+    /// and has neither given nor received konsernbidrag. The ledger cannot
+    /// show either, and the skattemelding is sent komplett.
+    #[serde(rename = "uten_underskudd_og_konsernbidrag", default)]
+    no_losses: bool,
 }
 
 pub async fn create(
@@ -289,6 +297,13 @@ pub async fn create(
     let idporten = rail(&state)?;
     regnmed_core::fiscal_year::period(request.year)
         .ok_or_else(|| ApiError::BadRequest("invalid year".into()))?;
+    if !request.no_losses {
+        return Err(ApiError::BadRequest(
+            "regnmed sender skattemeldingen bare for et selskap uten underskudd fra tidligere år og uten \
+             konsernbidrag. Har selskapet det, leverer du skattemeldingen på skatteetaten.no."
+                .into(),
+        ));
+    }
     let spec = filings::business_specification(&state.pool, company_id, request.year).await?;
     let obstacles = obstacles(&state, company_id, request.year, &spec).await?;
     if !obstacles.is_empty() {
@@ -302,6 +317,7 @@ pub async fn create(
         request.year,
         &basis,
         request.small_company,
+        request.no_losses,
         person.person_id,
         name(&person),
     )
