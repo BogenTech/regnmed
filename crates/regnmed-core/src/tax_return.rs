@@ -782,6 +782,47 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
         x.close("balanseregnskap");
     }
 
+    // The tax result: the result before tax, which is what the
+    // skattemelding's næringsinntekt says (fill_corporate_return). Skatteetaten
+    // derives it from the forskjeller below and compares (TT02 2026-12-04:
+    // `avvikSkattemelding` 117 000 against 150 000 without them).
+    let taxable = spec.income_before_tax_ore();
+    x.open("beregnetNaeringsinntekt");
+    x.open("fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig");
+    x.leaf("id", "1");
+    amount(&mut x, "fordeltSkattemessigResultat", taxable);
+    amount(
+        &mut x,
+        "fordeltSkattemessigResultatEtterKorreksjon",
+        taxable,
+    );
+    x.close("fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig");
+    amount(&mut x, "skattemessigResultat", taxable);
+    x.close("beregnetNaeringsinntekt");
+
+    // The tax cost is booked but is no cost in the tax calculation: it
+    // goes back in as a permanent difference (2025_permanentForskjellstype,
+    // `N_AVVIK_TILBAKEFØRT_SKATTEKOSTNAD` when it is missing). TAX_DIFFERENCES
+    // refuses every other difference, so this is the only one.
+    let tax = spec.sum(&["skattekostnad"]);
+    if tax != 0 {
+        let (kind, sum) = if tax > 0 {
+            ("positivSkattekostnad", "sumTilleggINaeringsinntekt")
+        } else {
+            ("negativSkattekostnad", "sumFradragINaeringsinntekt")
+        };
+        x.open("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
+        x.open("permanentForskjell");
+        x.leaf("id", kind);
+        x.open("permanentForskjellstype");
+        x.leaf("permanentForskjellstype", kind);
+        x.close("permanentForskjellstype");
+        amount(&mut x, "beloep", tax.abs());
+        x.close("permanentForskjell");
+        amount(&mut x, sum, tax.abs());
+        x.close("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
+    }
+
     x.open("virksomhet");
     // An AS is always fully regnskapspliktig (rskl. § 1-2 første ledd nr. 1).
     x.open("regnskapspliktstype");
