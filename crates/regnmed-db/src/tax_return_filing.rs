@@ -947,10 +947,26 @@ async fn fetch_current(
         Err(e) if tax.prepares_parties && refused(e) => {}
         _ => return first,
     }
-    let status = tax.prepare_party(token, year, orgnumber).await?;
+    // The fetch's own refusal stays the answer when preparing does not help.
+    let status = match tax.prepare_party(token, year, orgnumber).await {
+        Ok(status) => status,
+        Err(e) => {
+            eprintln!("skattemelding {year} {orgnumber}: klargjoerpart failed: {e:#}");
+            return first;
+        }
+    };
     if status != "OK" {
         eprintln!("skattemelding {year} {orgnumber}: klargjoerpart answered {status:?}");
-        return first;
+        // Skatteetaten's verdict (an unsupported year or company type) is
+        // the useful half of the answer, so the person sees it too.
+        return first.map_err(|e| match e.downcast::<regnmed_gov::tax_return::Refused>() {
+            Ok(refused) => regnmed_gov::tax_return::Refused {
+                body: format!("{} (klargjoerpart: {status})", refused.body.trim()),
+                ..refused
+            }
+            .into(),
+            Err(e) => e,
+        });
     }
     // The draft follows the OK by some seconds (about 20 seen elsewhere).
     for _ in 0..PREPARE_POLLS {

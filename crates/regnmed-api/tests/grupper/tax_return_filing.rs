@@ -68,6 +68,8 @@ struct Mock {
     /// The party has no draft until `klargjoerpart` is called, as in TT02.
     unprepared: bool,
     prepares: usize,
+    /// klargjoerpart's verdict when it is not OK.
+    prepare_refusal: Option<&'static str>,
 }
 
 type Shared = Arc<Mutex<Mock>>;
@@ -191,6 +193,9 @@ async fn mock_server(idp: &TestIdp) -> Shared {
             post(|State(m): State<Shared>| async move {
                 let mut m = m.lock().unwrap();
                 m.prepares += 1;
+                if let Some(status) = m.prepare_refusal {
+                    return Json(json!({ "status": status }));
+                }
                 m.unprepared = false;
                 Json(json!({ "status": "OK" }))
             }),
@@ -904,6 +909,30 @@ async fn a_test_party_without_a_draft_is_prepared_first() {
     let filing = settled(&s, &id).await;
     assert_eq!(filing["status"], "sendt", "{filing}");
     assert_eq!(s.mock.lock().unwrap().prepares, 1);
+}
+
+/// A party TT02 will not prepare: the person sees both of Skatteetaten's
+/// answers, and nothing is sent.
+#[tokio::test]
+async fn a_party_test_cannot_prepare_says_why() {
+    let Some(s) = setup().await else { return };
+    {
+        let mut m = s.mock.lock().unwrap();
+        m.unprepared = true;
+        m.prepare_refusal = Some("KLARGJOER_PART_ER_IKKE_STOETTET_FOR_INNTEKTSAAR");
+    }
+    let (id, login) = start(&s).await;
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "feilet", "{filing}");
+    let said = filing["melding"].as_str().unwrap();
+    assert!(said.contains("Skatteplikt ikke registrert"), "{said}");
+    assert!(
+        said.contains("KLARGJOER_PART_ER_IKKE_STOETTET_FOR_INNTEKTSAAR"),
+        "{said}"
+    );
+    assert_eq!(s.mock.lock().unwrap().creates, 0);
 }
 
 /// Confirmed in Altinn itself, not by regnmed: sent, but in nobody's name.
