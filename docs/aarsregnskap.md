@@ -193,6 +193,18 @@ instans er opprettet, ingenting er sendt.
 Det antatte prøves først i TT02, og bare når brukeren har sagt ja til
 det.
 
+**Første kjøring i TT02** (2026-12-05, innsending `01a2462e`, 311032240,
+regnskapsår 2025, `noteMaskinellBehandling` 20 som prøveverdi): innlogging
+med selskapets syntetiske daglige leder, instans opprettet
+(`51615996/0e1ea921…`), skjemaene og notene lastet opp. Appens
+`/validate` svarte da `DataElementFileScanPending`: Altinn virusskanner
+et opplastet vedlegg, og til skanningen er ferdig, står den som en feil.
+regnmed leste den som et avvik, slettet utkastet og stoppet. Siden venter
+valideringen på skanningen (inntil 30 sekunder, så stopper innsendingen
+som en feil som kan prøves igjen) i stedet for å melde avvik
+(`regnmed-gov::altinn_app::AppClient::validate`). Resten av flyten,
+`confirm` og `sign`, er ikke prøvd ennå.
+
 ## Formatet
 
 Begge dokumentene er XML i Altinns orid-dialekt: `<felt
