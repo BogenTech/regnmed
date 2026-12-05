@@ -163,9 +163,12 @@ const SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 const SCAN_WAIT_ROUNDS: usize = 15;
 
 /// True when the only thing stopping the instance is a file scan that has
-/// not finished yet. Any other error is real and is reported at once.
-fn only_scan_pending(errors: &[String]) -> bool {
-    !errors.is_empty() && errors.iter().all(|e| e == SCAN_PENDING)
+/// not finished yet, read from each error's `code` (its description may be
+/// any text). Any other error is real and is reported at once.
+fn only_scan_pending(body: &str) -> bool {
+    let issues: Vec<serde_json::Value> = serde_json::from_str(body).unwrap_or_default();
+    let errors: Vec<_> = issues.iter().filter(|i| i["severity"] == 1).collect();
+    !errors.is_empty() && errors.iter().all(|i| i["code"] == SCAN_PENDING)
 }
 
 /// One Altinn app, reached with the person's exchanged token.
@@ -342,7 +345,7 @@ impl AppClient {
         token: &str,
         instance_url: &str,
     ) -> Result<Vec<String>, FilingError> {
-        for _ in 0..SCAN_WAIT_ROUNDS {
+        for round in 1..=SCAN_WAIT_ROUNDS {
             let response = self
                 .http
                 .get(format!("{instance_url}/validate"))
@@ -351,11 +354,13 @@ impl AppClient {
                 .send()
                 .await
                 .map_err(unresolved)?;
-            let errors = validation_errors(&read(response).await?)?;
-            if !only_scan_pending(&errors) {
-                return Ok(errors);
+            let body = read(response).await?;
+            if !only_scan_pending(&body) {
+                return validation_errors(&body);
             }
-            tokio::time::sleep(SCAN_WAIT).await;
+            if round < SCAN_WAIT_ROUNDS {
+                tokio::time::sleep(SCAN_WAIT).await;
+            }
         }
         Err(FilingError::Unresolved(
             "Altinn is still virus-scanning an uploaded file".into(),
@@ -569,16 +574,16 @@ mod tests {
         );
         assert!(validation_errors("[]").unwrap().is_empty());
         // A file still being scanned is waited out; anything beside it is not.
-        let pending = validation_errors(
-            r#"[{"severity": 1, "code": "DataElementFileScanPending", "description": "DataElementFileScanPending"}]"#,
-        )
-        .unwrap();
-        assert!(only_scan_pending(&pending));
-        assert!(!only_scan_pending(&[]));
-        assert!(!only_scan_pending(&[
-            SCAN_PENDING.to_string(),
-            "Feltet må fylles ut".to_string()
-        ]));
+        assert!(only_scan_pending(
+            r#"[{"severity": 1, "code": "DataElementFileScanPending", "description": "Filen skannes"},
+                {"severity": 2, "description": "Bare en advarsel"}]"#
+        ));
+        assert!(!only_scan_pending("[]"));
+        assert!(!only_scan_pending(
+            r#"[{"severity": 1, "code": "DataElementFileScanPending"},
+                {"severity": 1, "code": "required", "description": "Feltet må fylles ut"}]"#
+        ));
+        assert!(!only_scan_pending("<html/>"));
         assert!(
             validation_errors("<html/>").is_err(),
             "unreadable is not clean"
