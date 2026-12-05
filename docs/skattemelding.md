@@ -166,8 +166,10 @@ Konvolutten er derfor alltid `komplett`
 sender er den Skatteetaten fastsetter skatten fra. Det regnmed ikke kan stå
 inne for, nektes i stedet for å utelates: forskjellene og
 underskuddsårene under, formuesposter som ikke er bokført til
-formuesverdi, og fremførbart underskudd og konsernbidrag, som personen
-bekrefter at selskapet ikke har.
+formuesverdi, endringer i egenkapitalen regnmed ikke kan navngi, og det
+personen må bekrefte: at selskapet ikke har fremførbart underskudd eller
+konsernbidrag, ikke er børsnotert og ikke har ytelser mellom selskapet og
+en personlig aksjonær.
 
 **Skattemeldingen kan likevel ikke sendes tom.** Første kjøring i TT02
 (2026-12-04) viste at kontrollen nekter en næringsspesifikasjon ved siden
@@ -190,23 +192,41 @@ Det er riktig bare når regnskap og skatt er like. Derfor:
   egenkapitalmetoden (8005, 8105) og utsatt skatt (8321, 8322). Listen er
   `TAX_DIFFERENCES` og gjennomgås med kodelisten hvert år.
 - Et år uten overskudd før skatt nektes; underskudd er ikke bygget.
-- Har utkastet alt `inntektOgUnderskudd`, `formueOgGjeld` eller
-  `spesifikasjonAvForholdRelevanteForBeskatning`, overskriver regnmed det
-  ikke.
-- Fremførbart underskudd og konsernbidrag kan ikke ses i hovedboken.
-  Personen **bekrefter** at selskapet ikke har noen av delene når
-  innsendingen opprettes (`uten_underskudd_og_konsernbidrag`, påkrevd);
-  bekreftelsen lagres i `opprettet`-hendelsen, og arbeideren sender ikke
-  en innsending som mangler den. Har selskapet det, leveres skattemeldingen
-  på skatteetaten.no.
+- Har utkastet noe annet enn `partsnummer`, `inntektsaar` og Skatteetatens
+  eget `skattemeldingOpprettet`, overskriver regnmed det ikke.
+- Tre ting kan ikke ses i hovedboken, og personen **bekrefter** dem når
+  innsendingen opprettes, alle påkrevd
+  (`regnmed-db::tax_return_filing::STATEMENTS`):
+  - `uten_underskudd_og_konsernbidrag`: ikke fremførbart underskudd, og
+    verken gitt eller mottatt konsernbidrag;
+  - `ikke_boersnotert`: ikke børsnotert eller heleid av et børsnotert
+    selskap;
+  - `uten_ytelser_mellom_aksjonaer_og_selskap`: ingen ytelser mellom
+    selskapet og en personlig aksjonær eller nærstående som skal
+    rapporteres. Skatteetatens hjelpetekst er «Skal selskapet rapportere
+    opplysninger om ytelser mellom selskap og personlig aksjonær …», og
+    næringsspesifikasjonens `andreForhold` lister hva det er: lån,
+    sikkerhetsstillelse, realisasjon og utleie, og utdelt utbytte.
+
+  Bekreftelsene lagres i `opprettet`-hendelsen, og arbeideren sender ikke
+  en innsending som mangler én av dem. De to siste blir svarene i
+  `opplysningOmSkattesubjekt` (`erBoersnotert` og
+  `harYtelseMellomAksjonaerEllerNaerstaaendeOgSelskapEllerSelskapetsDatterselskap`,
+  begge `false`). Stemmer ikke alle tre, leveres skattemeldingen på
+  skatteetaten.no.
 
 **Formue og gjeld.** Et AS betaler ikke formuesskatt, men Skatteetaten
 verdsetter aksjene i selskapet ut fra formuen i skattemeldingen (sktl.
 § 4-12). regnmed fyller inn `formueOgGjeld` per 31.12 fra balansen: ett
 `formuesobjekt` av typen `formuesobjektIkkeOmfattetAvVerdsettingsrabatt`
 (fra `2025_formuesobjekttypeUpersonligSkattepliktig`) lik omløpsmidlene, og
-`gjeld/annenGjeld` lik langsiktig og kortsiktig gjeld, i hele kroner. De
-avledede summene regner Skatteetaten selv. Det stemmer bare der bokført
+`gjeld/annenGjeld` lik langsiktig og kortsiktig gjeld, i hele kroner, og
+summene Skatteetaten avleder og sammenligner:
+`samletVerdiFoerEventuellVerdsettingsrabatt`, `samletGjeld` og
+`verdsettingAvAksje/samletVerdiBakAksjeneISelskapet` (formue minus gjeld;
+utelatt når den ikke er positiv, fordi regelen for en negativ verdi ikke er
+sett). Uten dem svarte Skatteetaten `manglerSkattemelding` på alle tre
+(femte kjøring, under). Det stemmer bare der bokført
 verdi er formuesverdien, altså penger, fordringer og gjeld. En saldo på
 anleggsmidler (10xx–13xx), varelager (14xx), finansielle investeringer
 (18xx) eller avsetninger for forpliktelser (21xx) er en **hindring**:
@@ -231,10 +251,28 @@ fra `2025_permanentForskjellstype`) med `sumTilleggINaeringsinntekt`, og
 resultatet, alle lik resultatet før skatt. Andre forskjeller kan ikke
 oppstå, fordi `TAX_DIFFERENCES` nekter året.
 
-De tre merknadene samme svar ga (`N_MANGLER_VERDI_BAK_AKSJENE`,
-`N_EGENKAPITALAVSTEMMING_MANGLER`, `N_MANGLER_OPPLYSNINGER_OM_SELSKAPET`) er
-`merknadStandard`, ikke feil. Formuen over er ment å svare på den første;
-det, og de to andre, er ikke prøvd med komplett innsending.
+**Egenkapitalavstemmingen** (`N_EGENKAPITALAVSTEMMING_MANGLER`): inngående
+egenkapital, endringene i året og utgående egenkapital. regnmed regner
+endringen fra bevegelsen på 20xx i året og kan navngi to typer fra
+`2025_egenkapitalendringstype`: `aaretsOverskudd` (eller
+`aaretsUnderskudd`), som årsavslutningen disponerer til 2050, og
+`kontantinnskudd`, økning på 2000 aksjekapital og 2020 overkurs (stiftelse
+og kapitalforhøyelse). Inngående egenkapital er utgående minus årets
+bevegelse. Er egenkapitalen endret på noen annen måte, for eksempel ved
+utbytte, er det en **hindring**: typen står ikke på noen konto. Et
+tinginnskudd føres som kontantinnskudd, men eiendelene som kommer inn som
+tinginnskudd (driftsmidler, varer, aksjer) nektes allerede av
+formuesregelen over. Summene avleder Skatteetaten selv.
+
+**Femte kjøring i TT02** (2026-12-05, innsending `01a2435e`, 314048679,
+inntektsår 2025) var den første som ble godtatt: komplett, kontrollert,
+sendt i Altinn og kvittert `validertOK` etter 49 sekunder. Svaret hadde
+ingen feil, bare `avvikEtterBeregning` av typen `manglerSkattemelding` for
+de tre avledede summene over (Skatteetatens tall var like regnmeds) og
+merknadene `N_EGENKAPITALAVSTEMMING_MANGLER` og
+`N_MANGLER_OPPLYSNINGER_OM_SELSKAPET` (`merknadStandard`). Summene,
+egenkapitalavstemmingen og svarene om selskapet er fylt inn siden; det er
+ikke kjørt i TT02 ennå.
 
 Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
 tillater å utelate den, kontrollen gjør det ikke
@@ -253,7 +291,7 @@ hendelsene.
 
 | Steg | Hva skjer | Lagret |
 | --- | --- | --- |
-| 1. Godkjenn | Personen ser næringsspesifikasjonen og inntekten, formuen og gjelden som fylles inn, oppgir reglene for årsregnskapet, bekrefter at selskapet ikke har underskudd fra tidligere år eller konsernbidrag, og trykker «Godkjenn og send». | `grunnlag`: næringsspesifikasjonen med `partsreferanse` 0; `opprettet` med `smaaforetak` og `uten_underskudd_og_konsernbidrag`. Inntekt, formue og gjeld regnes fra samme hovedbok, som må være uendret ved kontrollen. |
+| 1. Godkjenn | Personen ser næringsspesifikasjonen og inntekten, formuen og gjelden som fylles inn, oppgir reglene for årsregnskapet, bekrefter at selskapet ikke har underskudd fra tidligere år eller konsernbidrag, ikke er børsnotert og ikke har ytelser mellom selskapet og en personlig aksjonær, og trykker «Godkjenn og send». | `grunnlag`: næringsspesifikasjonen med `partsreferanse` 0; `opprettet` med `smaaforetak` og de tre bekreftelsene. Inntekt, formue og gjeld regnes fra samme hovedbok, som må være uendret ved kontrollen. |
 | 2. ID-porten | Personen logger inn med scopet `skatteetaten:formueinntekt/skattemelding` og `altinn:instances.*`, nivå høyt. Bare den som startet innloggingen kan fullføre den. | hendelsen `godkjent` med ID-portens parvise `sub`, aldri fødselsnummeret |
 | 3. Hent og kontroller | Arbeideren henter skattemeldingen Skatteetaten har laget, setter Skatteetatens partsnummer inn i næringsspesifikasjonen, fyller inn inntekt, formue og gjeld i skattemeldingen, bygger konvolutten (`komplett`) og sender den til Skatteetatens kontroll, med personens eget ID-porten-token. | `konvolutt` og `validering`, før noe finnes i Altinn |
 | 4. Avvik | `validertMedFeil` stopper innsendingen. Ingenting er sendt. | hendelsen `avvik` med årsak, avvik og veiledning |
@@ -292,14 +330,14 @@ Tilbakemelding → slutt. `Task_2Revisor` tas bare når instansen sier
   testvert. I produksjon endrer regnmed aldri noe hos Skatteetaten uten at
   en person har bedt om det, så der står 403-en som den er.
 
-**Ikke prøvd, og må avklares i første kjøring i TT02:**
+**Avklart i TT02:** kontrollen godtar en komplett skattemelding med bare
+inntekt, formue og gjeld, og `tilbakemelding` ved godkjent innsending er et
+valideringssvar med `validertOK`, eventuelle `avvikEtterBeregning` og
+merknader (femte kjøring, 2026-12-05). Ved avvisning er det samme svar med
+`validertMedFeil`, og innsendingen står da som `avvist`.
 
-- **Om kontrollen godtar en komplett skattemelding med bare inntekt,
-  formue og gjeld.** Skatteetatens eget AS-eksempel for 2024 har bare
-  inntekten.
-- **Hvordan `tilbakemelding` ser ut ved godkjent innsending.** Ved avvisning
-  er den et valideringssvar (`validertMedFeil`, 2026-12-04), og
-  innsendingen står da som `avvist`.
+**Ikke prøvd:**
+
 - **Bekreftet utenfor regnmed.** Finner arbeideren instansen ferdig
   bekreftet uten at regnmed sendte `confirm`, er den bekreftet direkte i
   Altinn. `sendt` får da ikke noe navn (`utenfor_regnmed`), for regnmed vet
@@ -321,7 +359,7 @@ inn i `deploy/`: settes den i testklyngen, kan hvem som helst med
 | --- | --- |
 | `GET /companies/{id}/reports/skattemelding?year=` | `RAPPORT_LES` |
 | `GET /companies/{id}/tax-return-filings?year=` | `RAPPORT_LES` |
-| `POST /companies/{id}/tax-return-filings` (`{year, smaa_foretak, uten_underskudd_og_konsernbidrag}`) | `SKATTEMELDING_SEND` |
+| `POST /companies/{id}/tax-return-filings` (`{year, smaa_foretak, uten_underskudd_og_konsernbidrag, ikke_boersnotert, uten_ytelser_mellom_aksjonaer_og_selskap}`) | `SKATTEMELDING_SEND` |
 | `GET …/tax-return-filings/{fid}` | `RAPPORT_LES` |
 | `POST …/tax-return-filings/{fid}/authorize` | `SKATTEMELDING_SEND` |
 | `POST …/tax-return-filings/{fid}/approve` | `SKATTEMELDING_SEND` |
@@ -335,9 +373,10 @@ tilskrives en person ([auth.md](auth.md)).
 
 **Testene** (`crates/regnmed-api/tests/grupper/tax_return_filing.rs`)
 kjører hele veien mot etterligninger: kontrollert konvolutt er lagret
-konvolutt er opplastet konvolutt, skattemeldingen får bare inntekten og
-formuen lagt til, konvolutten er `komplett`, en innsending uten
-bekreftelsen om underskudd og konsernbidrag nektes, næringsspesifikasjonen skiller seg fra `grunnlag` bare i
+konvolutt er opplastet konvolutt, skattemeldingen får bare inntekten,
+formuen og svarene om selskapet lagt til, konvolutten er `komplett`, en
+innsending uten én av de tre bekreftelsene nektes, og en innsending fra før
+de fantes kan ikke godkjennes, næringsspesifikasjonen skiller seg fra `grunnlag` bare i
 partsnummeret,
 Skatteetatens API får personens token og Altinn bare det vekslede, en
 kontroll med avvik når aldri Altinn, en bekreftelse uten svar sendes ikke
@@ -348,9 +387,10 @@ rettighetene holder.
 
 1. Kjør innloggingssjekken over på nytt (scopet ligger på test-klienten
    siden 2026-11-30), og logg inn med scopet én gang.
-2. Første innsending i TT02 med et Tenor-AS og en TestID-daglig leder.
-   **Ingen innsending, heller ikke i TT02, uten uttrykkelig godkjenning
-   fra prosjekteieren først.** Avklar de tre punktene under «Ikke prøvd».
+2. ~~Første innsending i TT02~~ godtatt 2026-12-05. Neste: kjør på nytt
+   med summene, egenkapitalavstemmingen og svarene om selskapet, og se at
+   merknadene er borte. **Ingen innsending, heller ikke i TT02, uten
+   uttrykkelig godkjenning fra prosjekteieren først.**
 3. Bekreftet versjon for 2026 (SSV-6691).
 
 ## Ikke i målgruppen

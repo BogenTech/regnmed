@@ -117,19 +117,30 @@ fn small_company(events: &[Event]) -> Option<bool> {
         .and_then(|e| e.detail["smaaforetak"].as_bool())
 }
 
-/// Whether the person stated, when the filing was created, that the
-/// company has no loss carried forward and no konsernbidrag: what the
-/// ledger cannot show and a komplett skattemelding would otherwise leave
-/// out. False for a filing from before the question was asked.
-fn stated_no_losses(events: &[Event]) -> bool {
+/// Whether the person made every statement in [`STATEMENTS`] when the
+/// filing was created: what the ledger cannot show and a komplett
+/// skattemelding would otherwise leave out or answer wrong. False for a
+/// filing from before a statement was asked for.
+fn stated(events: &[Event]) -> bool {
     events
         .iter()
         .find(|e| e.kind == "opprettet")
-        .and_then(|e| e.detail[NO_LOSSES].as_bool())
-        .unwrap_or(false)
+        .is_some_and(|e| {
+            STATEMENTS
+                .iter()
+                .all(|s| e.detail[*s].as_bool() == Some(true))
+        })
 }
 
-const NO_LOSSES: &str = "uten_underskudd_og_konsernbidrag";
+/// No loss carried forward and no konsernbidrag; not børsnotert (or wholly
+/// owned by a listed company); no ytelser between the company and a
+/// personal shareholder or related party to report.
+/// `fill_corporate_return` answers the last two in the skattemelding.
+pub const STATEMENTS: [&str; 3] = [
+    "uten_underskudd_og_konsernbidrag",
+    "ikke_boersnotert",
+    "uten_ytelser_mellom_aksjonaer_og_selskap",
+];
 
 #[derive(Debug, Clone)]
 pub struct Filing {
@@ -250,7 +261,7 @@ pub fn can_authorize(events: &[Event], job_open: bool) -> bool {
     match status(events) {
         // Not yet controlled: it goes out komplett, so the statement on
         // losses must be there. Older filings are abandoned or replaced.
-        "opprettet" | "feilet" | "ma_godkjennes" => !job_open && stated_no_losses(events),
+        "opprettet" | "feilet" | "ma_godkjennes" => !job_open && stated(events),
         "sendt" => !job_open,
         "godkjent" | "oppretter_instans" | "instans_opprettet" => !job_open,
         // Without an instance there is nothing to read back.
@@ -475,7 +486,7 @@ pub async fn prepare(
     year: i32,
     basis: &str,
     small_company: bool,
-    no_losses: bool,
+    stated_all: bool,
     person_id: Uuid,
     requested_by: &str,
 ) -> Result<Prepared> {
@@ -506,7 +517,7 @@ pub async fn prepare(
             "opprettet" | "feilet" | "ma_godkjennes" => {
                 let stored = file(&mut *tx, latest.id, "grunnlag").await?;
                 if stored.is_some_and(|(bytes, _)| bytes == basis.as_bytes())
-                    && stated_no_losses(&past) == no_losses
+                    && stated(&past) == stated_all
                 {
                     tx.commit().await?;
                     return Ok(Prepared::Ready(latest.clone()));
@@ -565,7 +576,9 @@ pub async fn prepare(
     )
     .await?;
     replaces["smaaforetak"] = json!(small_company);
-    replaces[NO_LOSSES] = json!(no_losses);
+    for statement in STATEMENTS {
+        replaces[statement] = json!(stated_all);
+    }
     record(&mut *tx, id, "opprettet", replaces).await?;
     tx.commit().await?;
     Ok(Prepared::Ready(
@@ -969,9 +982,8 @@ const CONFIRMED_NOT_MOVED: &str = "Altinn godtok bekreftelsen, men innsendingen 
     sendt. Sjekk skattemeldingen i Altinn før du gjør noe annet.";
 const REFUSED_DRAFT: &str = "Altinn avviste et steg i innsendingen, så utkastet er slettet og \
     ingenting ble sendt inn. Rett det som er feil og start en ny innsending.";
-const NO_LOSSES_UNSTATED: &str = "Skattemeldingen sendes nå som komplett, så ingenting ble sendt. \
-     Start innsendingen på nytt og bekreft at selskapet ikke har underskudd fra tidligere år eller \
-     konsernbidrag.";
+const UNSTATED: &str = "Skattemeldingen sendes nå som komplett, så ingenting ble sendt. Start \
+     innsendingen på nytt og bekreft opplysningene om selskapet.";
 const LEDGER_CHANGED: &str = "Regnskapet er endret, så skattemeldingen ble ikke sendt inn. \
     Godkjenn den på nytt.";
 /// The skattemelding Skatteetaten holds now. Where the client prepares
@@ -1200,9 +1212,9 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
             .map(Some);
     }
     let small = small_company(&run.past).context("an unchanged filing states its rules")?;
-    if !stated_no_losses(&run.past) {
+    if !stated(&run.past) {
         return run
-            .close("avbrutt", json!({ "melding": NO_LOSSES_UNSTATED }))
+            .close("avbrutt", json!({ "melding": UNSTATED }))
             .await
             .map(Some);
     }

@@ -16,9 +16,12 @@
   // The årsregnskap rules the company follows. No default: it goes to
   // Skatteetaten, so the person chooses.
   let small = $state(null);
-  // The ledger cannot show a carried-forward loss or konsernbidrag, so the
-  // person states there is none.
+  // What the ledger cannot show and the skattemelding must answer: the
+  // person states each (regnmed_db::tax_return_filing::STATEMENTS).
   let noLosses = $state(false);
+  let notListed = $state(false);
+  let noShareholderTransactions = $state(false);
+  let allStated = $derived(noLosses && notListed && noShareholderTransactions);
 
   let loaded = $state(false);
   let available = $state(false);
@@ -148,7 +151,13 @@
   async function approve() {
     working = true;
     try {
-      const answer = await post(base, { year, smaa_foretak: small, uten_underskudd_og_konsernbidrag: noLosses });
+      const answer = await post(base, {
+        year,
+        smaa_foretak: small,
+        uten_underskudd_og_konsernbidrag: noLosses,
+        ikke_boersnotert: notListed,
+        uten_ytelser_mellom_aksjonaer_og_selskap: noShareholderTransactions,
+      });
       const ok = await bekreft(
         "Du logger inn med ID-porten, og innloggingen din godkjenner skattemeldingen for " +
           year +
@@ -156,9 +165,9 @@
           kr(income) +
           " kr), formuen (" +
           kr(wealth) +
-          " kr) og gjelden (" +
+          " kr), gjelden (" +
           kr(debt) +
-          " kr), lar Skatteetaten kontrollere den og sender den komplett med næringsspesifikasjonen. " +
+          " kr) og svarene dine om selskapet, lar Skatteetaten kontrollere den og sender den komplett med næringsspesifikasjonen. " +
           "Skatteetaten fastsetter skatten ut fra den.",
         { tittel: "Godkjenne og sende skattemeldingen?", ok: "Gå til ID-porten" },
       );
@@ -328,13 +337,23 @@
         <label class="flex gap-2 items-start text-sm max-w-xl">
           <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noLosses} />
           Selskapet har ikke underskudd fra tidligere år å trekke fra, og har verken gitt eller mottatt
-          konsernbidrag. Har det det, leverer du skattemeldingen på skatteetaten.no.
+          konsernbidrag.
         </label>
+        <label class="flex gap-2 items-start text-sm max-w-xl">
+          <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={notListed} />
+          Selskapet er ikke børsnotert, og er ikke heleid av et børsnotert selskap.
+        </label>
+        <label class="flex gap-2 items-start text-sm max-w-xl">
+          <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noShareholderTransactions} />
+          Det har ikke vært ytelser mellom selskapet og en personlig aksjonær eller noen som står aksjonæren nær:
+          ikke lån, sikkerhetsstillelse, kjøp, salg eller utleie, og ikke utbytte.
+        </label>
+        <p class="text-sm opacity-70 max-w-xl">Stemmer ikke alt dette, leverer du skattemeldingen på skatteetaten.no.</p>
         <div>
           <button
             class="btn btn-primary"
             onclick={approve}
-            disabled={working || small === null || !noLosses}
+            disabled={working || small === null || !allStated}
             aria-busy={working}
             >Godkjenn og send</button
           >

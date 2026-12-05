@@ -265,6 +265,11 @@ pub struct Line {
 pub struct BusinessSpecification {
     pub income_year: i32,
     pub lines: Vec<Line>,
+    /// Equity per 1.1, reader's sign: the closing equity less the year's
+    /// change in the 20xx accounts.
+    pub opening_equity_ore: i64,
+    /// Aksjekapital and overkurs paid in during the year (2000, 2020).
+    pub paid_in_ore: i64,
     /// Why this cannot be filed as it stands (Norwegian, shown).
     pub obstacles: Vec<String>,
     /// Worth a look, not blocking (Norwegian, shown).
@@ -409,7 +414,6 @@ impl BusinessSpecification {
             spec.obstacles
                 .push(format!("Hovedboken har ingen saldo for {income_year}."));
         }
-
         let undisposed: i64 = -balance
             .iter()
             .filter(|l| matches!(class_of(&l.number), Some(3..=8)))
@@ -428,6 +432,32 @@ impl BusinessSpecification {
                 kr(spec.equity_and_liabilities_ore()).replace('.', ",")
             ));
         }
+        // The egenkapitalavstemming names each change by its type, and the
+        // ledger tells two apart: the year's result, which the closing
+        // disposes to 2050, and aksjekapital or overkurs paid in (stiftelse,
+        // kapitalforhøyelse). Paid in kind is tinginnskudd, but the assets
+        // that come in kind are the ones `not_at_book_value` refuses.
+        // Utbytte and the rest would need a type no account carries.
+        let moved_in = |numbers: &[&str]| -> i64 {
+            -income
+                .iter()
+                .filter(|l| numbers.iter().any(|n| l.number.starts_with(n)))
+                .map(|l| l.balance_ore)
+                .sum::<i64>()
+        };
+        let moved = moved_in(&["20"]);
+        spec.paid_in_ore = moved_in(&["2000", "2020"]).max(0);
+        spec.opening_equity_ore = spec.sum(&["egenkapital"]) - moved;
+        let other = moved - spec.annual_result_ore() - spec.paid_in_ore;
+        if other != 0 && undisposed == 0 && !spec.lines.is_empty() {
+            spec.obstacles.push(format!(
+                "Egenkapitalen endret seg med {} kr i {income_year} utover årets resultat og innbetalt \
+                 aksjekapital (for eksempel utbytte). regnmed fyller ikke ut egenkapitalavstemmingen for \
+                 slike endringer ennå; lever skattemeldingen på skatteetaten.no.",
+                kr(other).replace('.', ",")
+            ));
+        }
+
         spec
     }
 
@@ -465,6 +495,10 @@ impl BusinessSpecification {
     /// kortsiktige fordringer.
     pub fn wealth_ore(&self) -> i64 {
         self.sum(&["balanseverdiForOmloepsmiddel"])
+    }
+
+    pub fn closing_equity_ore(&self) -> i64 {
+        self.sum(&["egenkapital"])
     }
 
     /// The gjeld the skattemelding states, credit shown positive.
@@ -618,6 +652,11 @@ const TAX_DIFFERENCES: &[(&str, &str)] = &[
 /// (`UP_HAR_NÆRINGSSPESIFIKASJON_MANGLER_SKATTEMELDING`, 2026-12-04). The
 /// income goes in where the XSD puts it, right after `inntektsaar`, in the
 /// shape of Skatteetaten's own example for an AS.
+///
+/// It also answers that the company is not børsnotert and has no ytelser
+/// to report between it and a personal shareholder, so it is called only
+/// for a filing where the person stated both
+/// (`regnmed-db::tax_return_filing`, `N_MANGLER_OPPLYSNINGER_OM_SELSKAPET`).
 pub fn fill_corporate_return(draft: &str, spec: &BusinessSpecification) -> Result<String, String> {
     let v = version(spec.income_year)?;
     let namespace = format!(
@@ -630,19 +669,27 @@ pub fn fill_corporate_return(draft: &str, spec: &BusinessSpecification) -> Resul
             v.corporate_return, spec.income_year
         ));
     }
-    // What goes in sits between inntektsaar and the rest, so a draft that
-    // already holds any of it is not ours to fill.
-    for tag in [
-        "inntektOgUnderskudd",
-        "spesifikasjonAvForholdRelevanteForBeskatning",
-        "formueOgGjeld",
-    ] {
-        if draft.contains(&format!("<{tag}")) {
-            return Err(format!(
-                "Skattemeldingen fra Skatteetaten har allerede opplysninger ({tag}). regnmed overskriver \
-                 dem ikke; lever skattemeldingen på skatteetaten.no."
-            ));
-        }
+    // regnmed writes everything after inntektsaar except Skatteetaten's
+    // own skattemeldingOpprettet, so a draft holding anything else is not
+    // ours to fill.
+    let at = draft
+        .find("</inntektsaar>")
+        .map(|i| i + "</inntektsaar>".len())
+        .ok_or("Skattemeldingen fra Skatteetaten mangler inntektsår.")?;
+    let end = draft
+        .rfind("</skattemelding>")
+        .filter(|&end| end >= at)
+        .ok_or("Skattemeldingen fra Skatteetaten er ikke hel.")?;
+    let rest = draft[at..end].trim();
+    let only_created = rest.starts_with("<skattemeldingOpprettet")
+        && rest.ends_with("</skattemeldingOpprettet>")
+        && rest.matches("</skattemeldingOpprettet>").count() == 1;
+    if !rest.is_empty() && !only_created {
+        return Err(
+            "Skattemeldingen fra Skatteetaten har allerede opplysninger. regnmed overskriver dem ikke; \
+             lever skattemeldingen på skatteetaten.no."
+                .into(),
+        );
     }
     let ore = spec.income_before_tax_ore();
     if ore <= 0 {
@@ -685,19 +732,41 @@ pub fn fill_corporate_return(draft: &str, spec: &BusinessSpecification) -> Resul
             whole(debt)
         );
     }
+    // The totals Skatteetaten derives and compares (`manglerSkattemelding`,
+    // TT02 2026-12-05), same rounding as the parts they sum.
+    let total = |tag: &str, kroner: i64| {
+        format!("<{tag}><beloep><beloepSomHeltall>{kroner}</beloepSomHeltall></beloep></{tag}>")
+    };
+    if whole(wealth) != 0 {
+        wealth_xml += &total("samletVerdiFoerEventuellVerdsettingsrabatt", whole(wealth));
+    }
+    if whole(debt) != 0 {
+        wealth_xml += &total("samletGjeld", whole(debt));
+    }
     let wealth_xml = if wealth_xml.is_empty() {
         wealth_xml
     } else {
         format!("<formueOgGjeld>{wealth_xml}</formueOgGjeld>")
     };
-    let at = draft
-        .find("</inntektsaar>")
-        .map(|i| i + "</inntektsaar>".len())
-        .ok_or("Skattemeldingen fra Skatteetaten mangler inntektsår.")?;
+    let about = "<opplysningOmSkattesubjekt><erBoersnotert>false</erBoersnotert>\
+         <harYtelseMellomAksjonaerEllerNaerstaaendeOgSelskapEllerSelskapetsDatterselskap>false\
+         </harYtelseMellomAksjonaerEllerNaerstaaendeOgSelskapEllerSelskapetsDatterselskap>\
+         </opplysningOmSkattesubjekt>";
+    // The value behind the shares is the company's net formue. Below zero
+    // is left to Skatteetaten, whose rule for it regnmed has not seen.
+    let net = whole(wealth) - whole(debt);
+    let shares = if net > 0 {
+        format!(
+            "<verdsettingAvAksje>{}</verdsettingAvAksje>",
+            total("samletVerdiBakAksjeneISelskapet", net)
+        )
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "{}{income}{wealth_xml}{}",
+        "{}{income}{wealth_xml}{rest}{about}{shares}{}",
         &draft[..at],
-        &draft[at..]
+        &draft[end..]
     ))
 }
 
@@ -944,6 +1013,33 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     );
     x.close("regeltypeForAarsregnskap");
     x.close("virksomhet");
+    // From 1.1 to 31.12 through the year's result, the one change
+    // from_ledger lets through (`N_EGENKAPITALAVSTEMMING_MANGLER`, TT02
+    // 2026-12-05). The sums are Skatteetaten's to derive.
+    x.open("egenkapitalavstemming");
+    amount(&mut x, "inngaaendeEgenkapital", spec.opening_equity_ore);
+    let result = spec.annual_result_ore();
+    let result_kind = if result > 0 {
+        "aaretsOverskudd"
+    } else {
+        "aaretsUnderskudd"
+    };
+    for (kind, ore) in [
+        ("kontantinnskudd", spec.paid_in_ore),
+        (result_kind, result.abs()),
+    ] {
+        if ore != 0 {
+            x.open("egenkapitalendring");
+            x.leaf("id", kind);
+            x.open("egenkapitalendringstype");
+            x.leaf("egenkapitalendringstype", kind);
+            x.close("egenkapitalendringstype");
+            amount(&mut x, "beloep", ore);
+            x.close("egenkapitalendring");
+        }
+    }
+    amount(&mut x, "utgaaendeEgenkapital", spec.closing_equity_ore());
+    x.close("egenkapitalavstemming");
     // Revisor's confirmation runs through the Altinn app's own step, which
     // is not built; until it is, nothing is marked for it.
     x.leaf("skalBekreftesAvRevisor", "false");
@@ -980,6 +1076,15 @@ mod tests {
             bl("8800", 6_280_089),
         ];
         let mut balance = income.clone();
+        // The year's balance movements; the 30 000 aksjekapital and its
+        // money were paid in the year before.
+        let mut income = income;
+        income.extend([
+            bl("1920", 10_050_050),
+            bl("2050", -6_280_089),
+            bl("2500", -1_769_961),
+            bl("2400", -2_000_000),
+        ]);
         balance.extend([
             bl("1920", 13_050_050),
             bl("2000", -3_000_000),
@@ -1195,24 +1300,46 @@ mod tests {
                  </formuesobjekttype><verdiFoerEventuellVerdsettingsrabatt><beloepSomHeltall>130501\
                  </beloepSomHeltall></verdiFoerEventuellVerdsettingsrabatt></formuesobjekt><gjeld>\
                  <annenGjeld><beloepSomHeltall>37700</beloepSomHeltall></annenGjeld></gjeld>\
-                 </formueOgGjeld></skattemelding>"
+                 <samletVerdiFoerEventuellVerdsettingsrabatt><beloep><beloepSomHeltall>130501\
+                 </beloepSomHeltall></beloep></samletVerdiFoerEventuellVerdsettingsrabatt><samletGjeld>\
+                 <beloep><beloepSomHeltall>37700</beloepSomHeltall></beloep></samletGjeld></formueOgGjeld>\
+                 <opplysningOmSkattesubjekt><erBoersnotert>false</erBoersnotert>\
+                 <harYtelseMellomAksjonaerEllerNaerstaaendeOgSelskapEllerSelskapetsDatterselskap>false\
+                 </harYtelseMellomAksjonaerEllerNaerstaaendeOgSelskapEllerSelskapetsDatterselskap>\
+                 </opplysningOmSkattesubjekt><verdsettingAvAksje><samletVerdiBakAksjeneISelskapet><beloep>\
+                 <beloepSomHeltall>92801</beloepSomHeltall></beloep></samletVerdiBakAksjeneISelskapet>\
+                 </verdsettingAvAksje></skattemelding>"
             ),
             "{filled}"
+        );
+        // Skatteetaten's own stamp stays, in its place before the answers.
+        let stamped = DRAFT.replace(
+            "</skattemelding>",
+            "<skattemeldingOpprettet><opprettetDato>2026-12-05T10:00:00Z</opprettetDato>\
+             </skattemeldingOpprettet></skattemelding>",
+        );
+        let stamped = fill_corporate_return(&stamped, &s).unwrap();
+        assert!(
+            stamped.contains("</formueOgGjeld><skattemeldingOpprettet>"),
+            "{stamped}"
         );
         let xsd = format!(
             "{}/../../docs/skattemelding/skattemeldingUpersonlig_v5_ekstern.xsd",
             env!("CARGO_MANIFEST_DIR")
         );
-        let path = std::env::temp_dir().join(format!("skattemelding-{}.xml", std::process::id()));
-        std::fs::write(&path, &filled).unwrap();
-        let output = std::process::Command::new("xmllint")
-            .args(["--noout", "--schema", &xsd])
-            .arg(&path)
-            .output();
-        std::fs::remove_file(&path).ok();
-        match output {
-            Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
-            Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        for xml in [filled, stamped] {
+            let path =
+                std::env::temp_dir().join(format!("skattemelding-{}.xml", std::process::id()));
+            std::fs::write(&path, &xml).unwrap();
+            let output = std::process::Command::new("xmllint")
+                .args(["--noout", "--schema", &xsd])
+                .arg(&path)
+                .output();
+            std::fs::remove_file(&path).ok();
+            match output {
+                Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+                Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+            }
         }
     }
 
@@ -1245,15 +1372,53 @@ mod tests {
                 .unwrap_err()
                 .contains("allerede")
         );
-        let valued = DRAFT.replace("</inntektsaar>", "</inntektsaar><formueOgGjeld/>");
-        assert!(
-            fill_corporate_return(&valued, &spec())
-                .unwrap_err()
-                .contains("formueOgGjeld")
-        );
+        for held in [
+            "<formueOgGjeld/>",
+            "<opplysningOmSkattesubjekt/>",
+            "<verdsettingAvAksje/>",
+        ] {
+            let held = DRAFT.replace("</skattemelding>", &format!("{held}</skattemelding>"));
+            assert!(
+                fill_corporate_return(&held, &spec())
+                    .unwrap_err()
+                    .contains("allerede"),
+                "{held}"
+            );
+        }
         // Another schema version.
         let v4 = DRAFT.replace("ekstern:v5", "ekstern:v4");
         assert!(fill_corporate_return(&v4, &spec()).is_err());
+    }
+
+    /// A dividend moves equity by something other than the year's result,
+    /// which the egenkapitalavstemming would have to name: refused.
+    #[test]
+    fn an_equity_change_beyond_the_result_is_an_obstacle() {
+        let (mut income, mut balance) = closed_year();
+        for lines in [&mut income, &mut balance] {
+            lines.push(bl("2800", -2_000_000));
+            for l in lines.iter_mut().filter(|l| l.number == "2050") {
+                l.balance_ore += 2_000_000;
+            }
+        }
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
+        assert!(s.obstacles[0].contains("20000,00 kr"), "{:?}", s.obstacles);
+        assert_eq!(spec().opening_equity_ore, 3_000_000);
+        // Aksjekapital paid in during the year is kontantinnskudd, and the
+        // 1.1 equity is what was there before it.
+        let (mut income, balance) = closed_year();
+        income.extend([bl("1920", 3_000_000), bl("2000", -3_000_000)]);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        assert_eq!(s.obstacles, Vec::<String>::new());
+        assert_eq!((s.opening_equity_ore, s.paid_in_ore), (0, 3_000_000));
+        let xml = render_business_specification(&Filing {
+            spec: &s,
+            party_number: 1,
+            small_company: true,
+        })
+        .unwrap();
+        assert!(xml.contains("<id>kontantinnskudd</id>"), "{xml}");
     }
 
     /// The formue is the book value only for money, receivables and debt;
@@ -1298,10 +1463,12 @@ mod tests {
             }
         }
         balance.push(bl("1920", -150_000));
-        balance
-            .iter_mut()
-            .filter(|l| l.number == "2050")
-            .for_each(|l| l.balance_ore += 150_000);
+        for lines in [&mut income, &mut balance] {
+            lines
+                .iter_mut()
+                .filter(|l| l.number == "2050")
+                .for_each(|l| l.balance_ore += 150_000);
+        }
         let s = BusinessSpecification::from_ledger(2025, &income, &balance);
         let all = s.obstacles.join(" ");
         assert!(

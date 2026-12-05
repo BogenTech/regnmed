@@ -537,15 +537,19 @@ fn sign_in(s: &Setup, authorize_url: &str) -> String {
     param("state")
 }
 
+/// A create body with every statement the filing needs.
+fn stated(year: i32) -> Value {
+    json!({
+        "year": year,
+        "smaa_foretak": true,
+        "uten_underskudd_og_konsernbidrag": true,
+        "ikke_boersnotert": true,
+        "uten_ytelser_mellom_aksjonaer_og_selskap": true,
+    })
+}
+
 async fn start(s: &Setup) -> (String, String) {
-    let (status, body) = call(
-        &s.state,
-        &s.token,
-        "POST",
-        &base(s),
-        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
-    )
-    .await;
+    let (status, body) = call(&s.state, &s.token, "POST", &base(s), stated(2025)).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let login = sign_in(s, body["authorize_url"].as_str().unwrap());
     (body["filing"]["id"].as_str().unwrap().to_string(), login)
@@ -733,6 +737,17 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
         "{corporate_return}"
     );
     assert!(!corporate_return.contains("<gjeld>"), "{corporate_return}");
+    // The stated answers, and the totals Skatteetaten derives.
+    assert!(
+        corporate_return.contains("<erBoersnotert>false</erBoersnotert>"),
+        "{corporate_return}"
+    );
+    assert!(
+        corporate_return.contains(
+            "<samletVerdiBakAksjeneISelskapet><beloep><beloepSomHeltall>40000</beloepSomHeltall>"
+        ),
+        "{corporate_return}"
+    );
     assert!(
         corporate_return.starts_with(RETURN.split("</inntektsaar>").next().unwrap()),
         "{corporate_return}"
@@ -793,14 +808,7 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
     }
 
     // One skattemelding a year from regnmed: the next is refused with why.
-    let (status, body) = call(
-        &s.state,
-        &s.token,
-        "POST",
-        &base(&s),
-        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
-    )
-    .await;
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), stated(2025)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(body.to_string().contains("er sendt fra regnmed"), "{body}");
 }
@@ -923,14 +931,7 @@ async fn a_rejected_answer_leaves_the_year_open() {
     );
     assert!(filing["kvittert_at"].is_string(), "{filing}");
 
-    let (status, body) = call(
-        &s.state,
-        &s.token,
-        "POST",
-        &base(&s),
-        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
-    )
-    .await;
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), stated(2025)).await;
     assert_eq!(
         status,
         StatusCode::CREATED,
@@ -1008,8 +1009,7 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     let Some(s) = setup().await else { return };
     let reader = member(&s.state, &s.idp, s.company, "les").await;
     let stranger = member(&s.state, &s.idp, s.company, "").await;
-    let body =
-        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true });
+    let body = stated(2025);
     let (status, answer) = call(&s.state, &reader, "POST", &base(&s), body.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     let (status, _) = call(&s.state, &stranger, "POST", &base(&s), body).await;
@@ -1031,28 +1031,22 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
 
     // A year that is not over, or not a confirmed schema year, is refused.
-    let (status, answer) = call(
-        &s.state,
-        &s.token,
-        "POST",
-        &base(&s),
-        json!({ "year": 2026, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
-    )
-    .await;
+    let (status, answer) = call(&s.state, &s.token, "POST", &base(&s), stated(2026)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(answer.to_string().contains("ikke over"), "{answer}");
 
-    // Without the statement on losses and konsernbidrag nothing starts.
-    let (status, answer) = call(
-        &s.state,
-        &s.token,
-        "POST",
-        &base(&s),
-        json!({ "year": 2025, "smaa_foretak": true }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
-    assert!(answer.to_string().contains("konsernbidrag"), "{answer}");
+    // Without each statement nothing starts.
+    for (statement, why) in [
+        ("uten_underskudd_og_konsernbidrag", "konsernbidrag"),
+        ("ikke_boersnotert", "børsnotert"),
+        ("uten_ytelser_mellom_aksjonaer_og_selskap", "aksjonærer"),
+    ] {
+        let mut body = stated(2025);
+        body[statement] = json!(false);
+        let (status, answer) = call(&s.state, &s.token, "POST", &base(&s), body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert!(answer.to_string().contains(why), "{statement}: {answer}");
+    }
 
     // The books changed after the person started: the approval is refused.
     post_voucher(
@@ -1067,11 +1061,11 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     assert!(answer.to_string().contains("endret"), "{answer}");
 }
 
-/// A filing from before the statement on losses and konsernbidrag existed
-/// cannot be approved: it would go out komplett unvouched. Starting anew
-/// replaces it.
+/// A filing from before every statement was asked for (here one from
+/// #404, which asked only about losses) cannot be approved: it would go
+/// out komplett with answers nobody gave. Starting anew replaces it.
 #[tokio::test]
-async fn a_filing_without_the_statement_on_losses_is_replaced() {
+async fn a_filing_without_every_statement_is_replaced() {
     let Some(s) = setup().await else { return };
     let (current, _) = start(&s).await;
     let current: Uuid = current.parse().unwrap();
@@ -1099,7 +1093,8 @@ async fn a_filing_without_the_statement_on_losses_is_replaced() {
     .unwrap();
     sqlx::query(
         "insert into tax_return_filing_event (id, filing_id, kind, detail)
-         values ($1, $2, 'opprettet', '{\"smaaforetak\": true}')",
+         values ($1, $2, 'opprettet',
+                 '{\"smaaforetak\": true, \"uten_underskudd_og_konsernbidrag\": true}')",
     )
     .bind(Uuid::now_v7())
     .bind(legacy)
@@ -1119,14 +1114,7 @@ async fn a_filing_without_the_statement_on_losses_is_replaced() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
-    let (status, body) = call(
-        &s.state,
-        &s.token,
-        "POST",
-        &base(&s),
-        json!({ "year": 2025, "smaa_foretak": true, "uten_underskudd_og_konsernbidrag": true }),
-    )
-    .await;
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), stated(2025)).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_ne!(body["filing"]["id"], id.as_str(), "not reused");
     assert_eq!(read(&s, &id).await["status"], "avbrutt");
