@@ -291,7 +291,17 @@ merknader**: de fem fra femte kjøring var borte, og innskuddet var den
 første kjøringen med `kontantinnskudd`. Eneste avvik var
 `manglerNaeringsopplysninger` på `sumTilleggIEgenkapital`, der
 Skatteetatens tall (108 000 kr, innskudd pluss resultat) var likt
-regnmeds. Summen fylles nå inn; dette er ikke kjørt i TT02 ennå.
+regnmeds. Summen fylles inn siden.
+
+**Sjuende kjøring i TT02** (2026-12-05, innsending `01a2460f`, 311032240,
+inntektsår 2025, image sha-65c30fbf) gjentok sjette kjøring med
+`sumTilleggIEgenkapital` utfylt, for et tredje selskap med samme lille år
+(innskudd 30 000 kr, inntekt 120 000 kr, husleie 20 000 kr, skatt
+22 000 kr). Innloggingen ble gjort med selskapets syntetiske daglige
+leder. Kvittert `validertOK` etter 58 sekunder **uten avvik og uten
+merknader**, og Skatteetatens beregnede skatt (22 000 kr) var lik
+skattekostnaden i årsavslutningen. Dette er den første innsendingen der
+svaret ikke har noe å utsette.
 
 Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
 tillater å utelate den, kontrollen gjør det ikke
@@ -406,11 +416,9 @@ rettighetene holder.
 
 1. Kjør innloggingssjekken over på nytt (scopet ligger på test-klienten
    siden 2026-11-30), og logg inn med scopet én gang.
-2. Første innsending i TT02 godtatt 2026-12-05, og godtatt uten merknader
-   samme dag (sjette kjøring). Neste: kjør på nytt med
-   `sumTilleggIEgenkapital` og se at avviket er borte. **Ingen innsending,
-   heller ikke i TT02, uten uttrykkelig godkjenning fra prosjekteieren
-   først.**
+2. Innsending i TT02: godtatt uten avvik og uten merknader 2026-12-05
+   (sjuende kjøring). **Ingen innsending, heller ikke i TT02, uten
+   uttrykkelig godkjenning fra prosjekteieren først.**
 3. Bekreftet versjon for 2026 (SSV-6691).
 
 ## Ikke i målgruppen
