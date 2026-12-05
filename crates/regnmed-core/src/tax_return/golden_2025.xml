@@ -284,6 +284,11 @@
         <beloep>30000.00</beloep>
       </beloep>
     </inngaaendeEgenkapital>
+    <sumTilleggIEgenkapital>
+      <beloep>
+        <beloep>62800.89</beloep>
+      </beloep>
+    </sumTilleggIEgenkapital>
     <egenkapitalendring>
       <id>aaretsOverskudd</id>
       <egenkapitalendringstype>

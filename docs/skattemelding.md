@@ -265,8 +265,10 @@ en **hindring**: typen står ikke på noen konto. Det samme gjelder
 aksjekapital eller overkurs ført i et bilag uten bankkonto (19xx): det er
 konvertert gjeld, tinginnskudd eller fondsemisjon, ikke kontantinnskudd
 (`regnmed-db::tax_return_filing::business_specification`). regnmed skriver
-`utgaaendeEgenkapital` som kontroll; `sumTilleggIEgenkapital` og
-`sumFradragIEgenkapital` avleder Skatteetaten selv.
+`utgaaendeEgenkapital` som kontroll, og `sumTilleggIEgenkapital`
+(kontantinnskudd og overskudd) og `sumFradragIEgenkapital` (underskudd)
+som de andre avledede summene: Skatteetaten regner dem ut selv, men
+markerer dem som manglende når de står tomme.
 
 **Femte kjøring i TT02** (2026-12-05, innsending `01a2435e`, 314048679,
 inntektsår 2025) var den første som ble godtatt: komplett, kontrollert,
@@ -275,8 +277,20 @@ ingen feil, bare `avvikEtterBeregning` av typen `manglerSkattemelding` for
 de tre avledede summene over (Skatteetatens tall var like regnmeds) og
 merknadene `N_EGENKAPITALAVSTEMMING_MANGLER` og
 `N_MANGLER_OPPLYSNINGER_OM_SELSKAPET` (`merknadStandard`). Summene,
-egenkapitalavstemmingen og svarene om selskapet er fylt inn siden; det er
-ikke kjørt i TT02 ennå.
+egenkapitalavstemmingen og svarene om selskapet er fylt inn siden.
+
+**Sjette kjøring i TT02** (2026-12-05, innsending `01a2457e`, 310857734,
+inntektsår 2025) var en ny innsending for et annet selskap. 2025 for
+314048679 var allerede levert, og regnmed sender ikke samme år to ganger.
+Selskapet fikk et lite, lukket år: aksjekapital 30 000 kr innbetalt til
+bank, 120 000 kr i inntekt, 20 000 kr i husleie og årsavslutning med
+22 000 kr i skatt. Innloggingen ble gjort med selskapets syntetiske
+daglige leder (TestID). Kvittert `validertOK` etter 68 sekunder **uten
+merknader**: de fem fra femte kjøring var borte, og innskuddet var den
+første kjøringen med `kontantinnskudd`. Eneste avvik var
+`manglerNaeringsopplysninger` på `sumTilleggIEgenkapital`, der
+Skatteetatens tall (108 000 kr, innskudd pluss resultat) var likt
+regnmeds. Summen fylles nå inn; dette er ikke kjørt i TT02 ennå.
 
 Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
 tillater å utelate den, kontrollen gjør det ikke
@@ -391,9 +405,9 @@ rettighetene holder.
 
 1. Kjør innloggingssjekken over på nytt (scopet ligger på test-klienten
    siden 2026-11-30), og logg inn med scopet én gang.
-2. ~~Første innsending i TT02~~ godtatt 2026-12-05. Neste: kjør på nytt
-   med summene, egenkapitalavstemmingen og svarene om selskapet, og se at
-   merknadene er borte. **Ingen innsending, heller ikke i TT02, uten
+2. ~~Første innsending i TT02~~ godtatt 2026-12-05, ~~uten merknader~~
+   2026-12-05 (sjette kjøring). Neste: kjør på nytt med
+   `sumTilleggIEgenkapital` og se at avviket er borte. **Ingen innsending, heller ikke i TT02, uten
    uttrykkelig godkjenning fra prosjekteieren først.**
 3. Bekreftet versjon for 2026 (SSV-6691).
 
