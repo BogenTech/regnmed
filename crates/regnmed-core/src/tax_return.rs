@@ -1441,16 +1441,19 @@ mod tests {
             "{}/../../docs/skattemelding/naeringsspesifikasjon_v6_ekstern.xsd",
             env!("CARGO_MANIFEST_DIR")
         );
-        let path = std::env::temp_dir().join(format!("innskudd-{}.xml", std::process::id()));
-        std::fs::write(&path, &xml).unwrap();
-        let output = std::process::Command::new("xmllint")
-            .args(["--noout", "--schema", &xsd])
-            .arg(&path)
-            .output();
-        std::fs::remove_file(&path).ok();
-        if let Ok(o) = output {
-            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        }
+        let valid = |name: &str, xml: &str| {
+            let path = std::env::temp_dir().join(format!("{name}-{}.xml", std::process::id()));
+            std::fs::write(&path, xml).unwrap();
+            let output = std::process::Command::new("xmllint")
+                .args(["--noout", "--schema", &xsd])
+                .arg(&path)
+                .output();
+            std::fs::remove_file(&path).ok();
+            if let Ok(o) = output {
+                assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            }
+        };
+        valid("innskudd", &xml);
         // A tax cost above the profit leaves a deficit after tax: a
         // deduction, and nothing is added.
         let income = vec![
@@ -1487,6 +1490,7 @@ mod tests {
         );
         assert!(!xml.contains("sumTilleggIEgenkapital"), "{xml}");
         assert!(xml.contains("<id>aaretsUnderskudd</id>"), "{xml}");
+        valid("underskudd", &xml);
     }
 
     /// The formue is the book value only for money, receivables and debt;

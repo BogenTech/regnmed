@@ -267,8 +267,9 @@ konvertert gjeld, tinginnskudd eller fondsemisjon, ikke kontantinnskudd
 (`regnmed-db::tax_return_filing::business_specification`). regnmed skriver
 `utgaaendeEgenkapital` som kontroll, og `sumTilleggIEgenkapital`
 (kontantinnskudd og overskudd) og `sumFradragIEgenkapital` (underskudd)
-som de andre avledede summene: Skatteetaten regner dem ut selv, men
-markerer dem som manglende når de står tomme.
+som de andre avledede summene. Skatteetaten regner dem ut selv, men sjette
+kjøring viste at en tom `sumTilleggIEgenkapital` gir et avvik;
+`sumFradragIEgenkapital` skrives likt, men er ikke prøvd i TT02.
 
 **Femte kjøring i TT02** (2026-12-05, innsending `01a2435e`, 314048679,
 inntektsår 2025) var den første som ble godtatt: komplett, kontrollert,
@@ -405,10 +406,11 @@ rettighetene holder.
 
 1. Kjør innloggingssjekken over på nytt (scopet ligger på test-klienten
    siden 2026-11-30), og logg inn med scopet én gang.
-2. ~~Første innsending i TT02~~ godtatt 2026-12-05, ~~uten merknader~~
-   2026-12-05 (sjette kjøring). Neste: kjør på nytt med
-   `sumTilleggIEgenkapital` og se at avviket er borte. **Ingen innsending, heller ikke i TT02, uten
-   uttrykkelig godkjenning fra prosjekteieren først.**
+2. Første innsending i TT02 godtatt 2026-12-05, og godtatt uten merknader
+   samme dag (sjette kjøring). Neste: kjør på nytt med
+   `sumTilleggIEgenkapital` og se at avviket er borte. **Ingen innsending,
+   heller ikke i TT02, uten uttrykkelig godkjenning fra prosjekteieren
+   først.**
 3. Bekreftet versjon for 2026 (SSV-6691).
 
 ## Ikke i målgruppen
