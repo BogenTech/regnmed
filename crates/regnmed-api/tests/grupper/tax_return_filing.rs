@@ -413,13 +413,16 @@ async fn setup() -> Option<Setup> {
             .await
             .unwrap();
     }
-    post_voucher(
-        &state,
+    // An åpningsbalanse inside the year: where equity stood, not a change.
+    regnmed_db::post_opening_balance(
+        &state.pool,
         company,
-        date(2025, 3, 1),
-        &[("1920", 30_000_00), ("2000", -30_000_00)],
+        date(2025, 1, 1),
+        &[("1920".into(), 30_000_00), ("2000".into(), -30_000_00)],
+        "test",
     )
-    .await;
+    .await
+    .unwrap();
     post_voucher(
         &state,
         company,
@@ -756,6 +759,13 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
         basis.contains("regnskapslovensReglerForSmaaForetak"),
         "{basis}"
     );
+    // The opening balance is the 1.1 equity; the year's only change is the result.
+    assert!(
+        basis
+            .contains("<inngaaendeEgenkapital>\n      <beloep>\n        <beloep>30000.00</beloep>"),
+        "{basis}"
+    );
+    assert!(!basis.contains("kontantinnskudd"), "{basis}");
     // The approved figures, with Skatteetaten's partsnummer and nothing else.
     let sent_spec = document(&envelope, "naeringsspesifikasjon");
     assert_eq!(
@@ -1059,6 +1069,24 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     let (status, answer) = approve(&s, &s.token, &id, &login).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(answer.to_string().contains("endret"), "{answer}");
+
+    // Aksjekapital that came in without money (here a fondsemisjon) is no
+    // kontantinnskudd: refused, not misfiled.
+    post_voucher(
+        &s.state,
+        s.company,
+        date(2025, 12, 31),
+        &[("2050", 5_000_00), ("2000", -5_000_00)],
+    )
+    .await;
+    let (status, answer) = call(&s.state, &s.token, "POST", &base(&s), stated(2025)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(
+        answer
+            .to_string()
+            .contains("5000 kr i 2025 uten innbetaling"),
+        "{answer}"
+    );
 }
 
 /// A filing from before every statement was asked for (here one from

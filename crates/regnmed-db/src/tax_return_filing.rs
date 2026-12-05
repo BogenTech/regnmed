@@ -83,9 +83,65 @@ pub async fn business_specification(
     year: i32,
 ) -> Result<BusinessSpecification> {
     let (start, end) = regnmed_core::fiscal_year::period(year).context("invalid year")?;
-    let income = crate::balance_lines(pool, company_id, Some(start), end, None, None).await?;
+    let mut income = crate::balance_lines(pool, company_id, Some(start), end, None, None).await?;
+    // An åpningsbalanse dated inside the year (manual, or a SAF-T history
+    // starting after 1.1) is where the balance sheet stood, not a change
+    // in it: without this the egenkapitalavstemming reads opening equity
+    // as kontantinnskudd or an unexplained change. Only classes 1–2 move;
+    // from_ledger reads the year's result from 3–8 untouched.
+    let opening: Vec<(String, i64)> = sqlx::query_as(
+        "select a.number, sum(e.amount_ore)::bigint
+           from entry e
+           join voucher v on v.id = e.voucher_id
+           join account a on a.id = e.account_id
+          where v.company_id = $1 and v.voucher_date between $2 and $3
+            and v.description like 'Åpningsbalanse%'
+            and left(a.number, 1) in ('1', '2')
+          group by a.number",
+    )
+    .bind(company_id)
+    .bind(start)
+    .bind(end)
+    .fetch_all(pool)
+    .await?;
+    for (number, ore) in opening {
+        if let Some(line) = income.iter_mut().find(|l| l.number == number) {
+            line.balance_ore -= ore;
+        }
+    }
     let balance = crate::balance_lines(pool, company_id, None, end, None, None).await?;
-    Ok(BusinessSpecification::from_ledger(year, &income, &balance))
+    let mut spec = BusinessSpecification::from_ledger(year, &income, &balance);
+    // from_ledger files aksjekapital and overkurs paid in as
+    // kontantinnskudd. That holds only for money: capital credited in a
+    // voucher with no 19xx line is converted debt, a tinginnskudd or a
+    // fondsemisjon, each its own egenkapitalendringstype.
+    let not_money: i64 = sqlx::query_scalar(
+        "select coalesce(sum(e.amount_ore), 0)::bigint
+           from entry e
+           join voucher v on v.id = e.voucher_id
+           join account a on a.id = e.account_id
+          where v.company_id = $1 and v.voucher_date between $2 and $3
+            and v.description not like 'Åpningsbalanse%'
+            and left(a.number, 4) in ('2000', '2020')
+            and not exists (
+                select 1 from entry m join account b on b.id = m.account_id
+                 where m.voucher_id = v.id and b.number like '19%')",
+    )
+    .bind(company_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(pool)
+    .await?;
+    if not_money != 0 {
+        spec.obstacles.push(format!(
+            "Aksjekapital eller overkurs endret seg med {} kr i {year} uten innbetaling til bank \
+             (for eksempel gjeld konvertert til egenkapital, tinginnskudd eller fondsemisjon). regnmed \
+             fyller ikke ut egenkapitalavstemmingen for slike endringer ennå; lever skattemeldingen på \
+             skatteetaten.no.",
+            -not_money / 100
+        ));
+    }
+    Ok(spec)
 }
 
 fn render(
@@ -479,6 +535,11 @@ pub enum Prepared {
 /// The filing to approve for a year: the open one if its næringsspesifikasjon
 /// is unchanged, otherwise a new one. A year that is filed, or whose last
 /// attempt may have been, is refused.
+///
+/// `stated_all` is whether the person made every statement in
+/// [`STATEMENTS`]; it is recorded as given. The API refuses to create a
+/// filing without them, so a `false` here would store a filing that can
+/// never be authorized.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare(
     pool: &PgPool,

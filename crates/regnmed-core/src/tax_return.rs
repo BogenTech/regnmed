@@ -1419,6 +1419,20 @@ mod tests {
         })
         .unwrap();
         assert!(xml.contains("<id>kontantinnskudd</id>"), "{xml}");
+        let xsd = format!(
+            "{}/../../docs/skattemelding/naeringsspesifikasjon_v6_ekstern.xsd",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let path = std::env::temp_dir().join(format!("innskudd-{}.xml", std::process::id()));
+        std::fs::write(&path, &xml).unwrap();
+        let output = std::process::Command::new("xmllint")
+            .args(["--noout", "--schema", &xsd])
+            .arg(&path)
+            .output();
+        std::fs::remove_file(&path).ok();
+        if let Ok(o) = output {
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        }
     }
 
     /// The formue is the book value only for money, receivables and debt;

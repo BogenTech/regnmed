@@ -258,11 +258,15 @@ endringen fra bevegelsen på 20xx i året og kan navngi to typer fra
 `aaretsUnderskudd`), som årsavslutningen disponerer til 2050, og
 `kontantinnskudd`, økning på 2000 aksjekapital og 2020 overkurs (stiftelse
 og kapitalforhøyelse). Inngående egenkapital er utgående minus årets
-bevegelse. Er egenkapitalen endret på noen annen måte, for eksempel ved
-utbytte, er det en **hindring**: typen står ikke på noen konto. Et
-tinginnskudd føres som kontantinnskudd, men eiendelene som kommer inn som
-tinginnskudd (driftsmidler, varer, aksjer) nektes allerede av
-formuesregelen over. Summene avleder Skatteetaten selv.
+bevegelse; en åpningsbalanse datert i året (manuell, eller SAF-T-historikk
+som starter etter 1.1) regnes som utgangspunktet, ikke som en endring. Er
+egenkapitalen endret på noen annen måte, for eksempel ved utbytte, er det
+en **hindring**: typen står ikke på noen konto. Det samme gjelder
+aksjekapital eller overkurs ført i et bilag uten bankkonto (19xx): det er
+konvertert gjeld, tinginnskudd eller fondsemisjon, ikke kontantinnskudd
+(`regnmed-db::tax_return_filing::business_specification`). regnmed skriver
+`utgaaendeEgenkapital` som kontroll; `sumTilleggIEgenkapital` og
+`sumFradragIEgenkapital` avleder Skatteetaten selv.
 
 **Femte kjøring i TT02** (2026-12-05, innsending `01a2435e`, 314048679,
 inntektsår 2025) var den første som ble godtatt: komplett, kontrollert,
