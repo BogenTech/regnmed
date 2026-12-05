@@ -1013,9 +1013,11 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     );
     x.close("regeltypeForAarsregnskap");
     x.close("virksomhet");
-    // From 1.1 to 31.12 through the year's result, the one change
-    // from_ledger lets through (`N_EGENKAPITALAVSTEMMING_MANGLER`, TT02
-    // 2026-12-05). The sums are Skatteetaten's to derive.
+    // From 1.1 to 31.12 through the paid-in capital and the year's result,
+    // the only changes from_ledger lets through
+    // (`N_EGENKAPITALAVSTEMMING_MANGLER`, TT02 2026-12-05). The sums are
+    // written like the other derived totals: TT02 run 6 marked
+    // sumTilleggIEgenkapital `manglerNaeringsopplysninger` when it was left out.
     x.open("egenkapitalavstemming");
     amount(&mut x, "inngaaendeEgenkapital", spec.opening_equity_ore);
     let result = spec.annual_result_ore();
@@ -1024,6 +1026,14 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     } else {
         "aaretsUnderskudd"
     };
+    let additions = spec.paid_in_ore + result.max(0);
+    let deductions = (-result).max(0);
+    if additions != 0 {
+        amount(&mut x, "sumTilleggIEgenkapital", additions);
+    }
+    if deductions != 0 {
+        amount(&mut x, "sumFradragIEgenkapital", deductions);
+    }
     for (kind, ore) in [
         ("kontantinnskudd", spec.paid_in_ore),
         (result_kind, result.abs()),
@@ -1419,20 +1429,68 @@ mod tests {
         })
         .unwrap();
         assert!(xml.contains("<id>kontantinnskudd</id>"), "{xml}");
+        // The sums are the paid-in capital and the result together.
+        assert!(
+            xml.contains(
+                "<sumTilleggIEgenkapital>\n      <beloep>\n        <beloep>92800.89</beloep>"
+            ),
+            "{xml}"
+        );
+        assert!(!xml.contains("sumFradragIEgenkapital"), "{xml}");
         let xsd = format!(
             "{}/../../docs/skattemelding/naeringsspesifikasjon_v6_ekstern.xsd",
             env!("CARGO_MANIFEST_DIR")
         );
-        let path = std::env::temp_dir().join(format!("innskudd-{}.xml", std::process::id()));
-        std::fs::write(&path, &xml).unwrap();
-        let output = std::process::Command::new("xmllint")
-            .args(["--noout", "--schema", &xsd])
-            .arg(&path)
-            .output();
-        std::fs::remove_file(&path).ok();
-        if let Ok(o) = output {
-            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        }
+        let valid = |name: &str, xml: &str| {
+            let path = std::env::temp_dir().join(format!("{name}-{}.xml", std::process::id()));
+            std::fs::write(&path, xml).unwrap();
+            let output = std::process::Command::new("xmllint")
+                .args(["--noout", "--schema", &xsd])
+                .arg(&path)
+                .output();
+            std::fs::remove_file(&path).ok();
+            if let Ok(o) = output {
+                assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            }
+        };
+        valid("innskudd", &xml);
+        // A tax cost above the profit leaves a deficit after tax: a
+        // deduction, and nothing is added.
+        let income = vec![
+            bl("3000", -1_000_000),
+            bl("8300", 1_200_000),
+            bl("8800", -200_000),
+        ];
+        let mut balance = income.clone();
+        balance.extend([
+            bl("1920", 4_000_000),
+            bl("2000", -3_000_000),
+            bl("2050", 200_000),
+            bl("2500", -1_200_000),
+        ]);
+        let mut moved = income;
+        moved.extend([
+            bl("1920", 1_000_000),
+            bl("2050", 200_000),
+            bl("2500", -1_200_000),
+        ]);
+        let s = BusinessSpecification::from_ledger(2025, &moved, &balance);
+        assert_eq!(s.obstacles, Vec::<String>::new());
+        let xml = render_business_specification(&Filing {
+            spec: &s,
+            party_number: 1,
+            small_company: true,
+        })
+        .unwrap();
+        assert!(
+            xml.contains(
+                "<sumFradragIEgenkapital>\n      <beloep>\n        <beloep>2000.00</beloep>"
+            ),
+            "{xml}"
+        );
+        assert!(!xml.contains("sumTilleggIEgenkapital"), "{xml}");
+        assert!(xml.contains("<id>aaretsUnderskudd</id>"), "{xml}");
+        valid("underskudd", &xml);
     }
 
     /// The formue is the book value only for money, receivables and debt;
