@@ -279,11 +279,17 @@ pub struct CreateRequest {
     /// a small company may choose the general rules.
     #[serde(rename = "smaa_foretak")]
     small_company: bool,
-    /// The person's statement that the company has no loss carried forward
-    /// and has neither given nor received konsernbidrag. The ledger cannot
-    /// show either, and the skattemelding is sent komplett.
+    /// The person's statements about what the ledger cannot show, and
+    /// the skattemelding, sent komplett, must answer
+    /// (`regnmed_db::tax_return_filing::STATEMENTS`): no loss carried
+    /// forward or konsernbidrag, not børsnotert, no ytelser between the
+    /// company and a personal shareholder.
     #[serde(rename = "uten_underskudd_og_konsernbidrag", default)]
     no_losses: bool,
+    #[serde(rename = "ikke_boersnotert", default)]
+    not_listed: bool,
+    #[serde(rename = "uten_ytelser_mellom_aksjonaer_og_selskap", default)]
+    no_shareholder_transactions: bool,
 }
 
 pub async fn create(
@@ -297,12 +303,27 @@ pub async fn create(
     let idporten = rail(&state)?;
     regnmed_core::fiscal_year::period(request.year)
         .ok_or_else(|| ApiError::BadRequest("invalid year".into()))?;
-    if !request.no_losses {
-        return Err(ApiError::BadRequest(
-            "regnmed sender skattemeldingen bare for et selskap uten underskudd fra tidligere år og uten \
-             konsernbidrag. Har selskapet det, leverer du skattemeldingen på skatteetaten.no."
-                .into(),
-        ));
+    for (stated, what) in [
+        (
+            request.no_losses,
+            "uten underskudd fra tidligere år og uten konsernbidrag",
+        ),
+        (
+            request.not_listed,
+            "som ikke er børsnotert eller heleid av et børsnotert selskap",
+        ),
+        (
+            request.no_shareholder_transactions,
+            "uten ytelser mellom selskapet og personlige aksjonærer eller deres nærstående (lån, \
+             sikkerhetsstillelse, kjøp, salg eller utleie, utbytte)",
+        ),
+    ] {
+        if !stated {
+            return Err(ApiError::BadRequest(format!(
+                "regnmed sender skattemeldingen bare for et selskap {what}. Gjelder det ikke selskapet, \
+                 leverer du skattemeldingen på skatteetaten.no."
+            )));
+        }
     }
     let spec = filings::business_specification(&state.pool, company_id, request.year).await?;
     let obstacles = obstacles(&state, company_id, request.year, &spec).await?;
@@ -317,7 +338,7 @@ pub async fn create(
         request.year,
         &basis,
         request.small_company,
-        request.no_losses,
+        true,
         person.person_id,
         name(&person),
     )

@@ -278,5 +278,28 @@
       <regeltypeForAarsregnskap>regnskapslovensReglerForSmaaForetak</regeltypeForAarsregnskap>
     </regeltypeForAarsregnskap>
   </virksomhet>
+  <egenkapitalavstemming>
+    <inngaaendeEgenkapital>
+      <beloep>
+        <beloep>30000.00</beloep>
+      </beloep>
+    </inngaaendeEgenkapital>
+    <egenkapitalendring>
+      <id>aaretsOverskudd</id>
+      <egenkapitalendringstype>
+        <egenkapitalendringstype>aaretsOverskudd</egenkapitalendringstype>
+      </egenkapitalendringstype>
+      <beloep>
+        <beloep>
+          <beloep>62800.89</beloep>
+        </beloep>
+      </beloep>
+    </egenkapitalendring>
+    <utgaaendeEgenkapital>
+      <beloep>
+        <beloep>92800.89</beloep>
+      </beloep>
+    </utgaaendeEgenkapital>
+  </egenkapitalavstemming>
   <skalBekreftesAvRevisor>false</skalBekreftesAvRevisor>
 </naeringsspesifikasjon>
