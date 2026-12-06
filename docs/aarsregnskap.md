@@ -177,7 +177,7 @@ instans er opprettet, ingenting er sendt.
   utfyllingssider. Appen setter det altså selv når en person fyller ut i
   Altinn.
 
-**Antatt** (Altinns generelle app-API, ikke prøvd mot denne appen):
+**Antatt, og bekreftet i TT02 2026-12-06** (Altinns generelle app-API; se andre kjøring under):
 
 - Prosessen flyttes med `PUT …/process/next` og body
   `{"action": "confirm"}` og så `{"action": "sign"}`, slik appens egne
@@ -190,8 +190,9 @@ instans er opprettet, ingenting er sendt.
 - Kvitteringen er Altinns egen oppføring av den avsluttede instansen.
   Appen har ingen tilbakemeldingsoppgave slik mva-meldingen har.
 
-Det antatte prøves først i TT02, og bare når brukeren har sagt ja til
-det.
+Det antatte ble prøvd i TT02 etter at brukeren sa ja, og alle fire
+punktene holdt. Ett funn kom i tillegg: `/validate` melder et vedlegg som
+fortsatt virusskannes som en feil (første kjøring under).
 
 **Første kjøring i TT02** (2026-12-05, innsending `01a2462e`, 311032240,
 regnskapsår 2025, `noteMaskinellBehandling` 20 som prøveverdi): innlogging
@@ -202,8 +203,19 @@ et opplastet vedlegg, og til skanningen er ferdig, står den som en feil.
 regnmed leste den som et avvik, slettet utkastet og stoppet. Siden venter
 valideringen på skanningen (inntil 30 sekunder, så stopper innsendingen
 som en feil som kan prøves igjen) i stedet for å melde avvik
-(`regnmed-gov::altinn_app::AppClient::validate`). Resten av flyten,
-`confirm` og `sign`, er ikke prøvd ennå.
+(`regnmed-gov::altinn_app::AppClient::validate`).
+
+**Andre kjøring i TT02** (2026-12-06, innsending `01a24adb`, samme selskap,
+år og prøveverdi, image `sha-cf555911`): **hele flyten gikk gjennom.**
+Instans `51615996/f1390e3f…` opprettet 10:18:10, validert, bekreftet og
+signert 10:18:16, og Altinn avsluttet prosessen (`EndEvent_1`) og arkiverte
+instansen. Notene ble skannet `Clean`. regnmed lagret kvitteringen og
+appens PDF av skjemaet (fem sider, «Årsregnskap RR-0002»), og tallene i
+PDF-en stemmer med hovedboken: salgsinntekt 120 000, annen driftskostnad
+20 000, skattekostnad 22 000, årsresultat 78 000 overført til annen
+egenkapital, bankinnskudd 130 000. Fastsettelsesdato og navnet på den som
+bekrefter (selskapets syntetiske daglige leder) står som sendt. ID-porten
+ba om nytt samtykke for Altinn-scopene, som varer i to timer.
 
 ## Formatet
 
@@ -668,7 +680,10 @@ veiledningen. Ingenting er sendt ennå.
    `altinn:instances.read` og `altinn:instances.write`. Sett
    `AARSREGNSKAP_APP_URL` og, for prøven, en verdi i
    `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` på API-et og arbeideren i
-   test. Det antatte over blir verifisert eller rettet der.
+   test. Det antatte over blir verifisert eller rettet der. **Gjort
+   2026-12-06** (andre kjøring over): innsendingen er signert og arkivert
+   i TT02. Verdien av `noteMaskinellBehandling` er fortsatt en prøveverdi
+   til Brønnøysund har svart.
 3. **Produksjon** følger samme port som de andre skjemaene (#186):
    - Altinns
      [bruksvilkår for sluttbrukersystemleverandører](https://samarbeid.digdir.no/altinn/bruksvilkar-sluttbrukersystemleverandorer-i-altinn/3002)
