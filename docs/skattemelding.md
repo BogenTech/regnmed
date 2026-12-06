@@ -8,18 +8,18 @@ skattemelding og validerer hos Skatteetaten.
 ID-porten, arbeideren henter skattemeldingen, får konvolutten kontrollert
 av Skatteetaten, og sender den gjennom Altinn-appen
 `skd/formueinntekt-skattemelding-v2` (avsnittet «Innsendingen» under).
-Prøvd mot etterligninger av ID-porten, Skatteetatens API og Altinn-appen,
-**ikke mot TT02**. Ingen skattemelding er sendt til Skatteetaten fra
-regnmed, heller ikke i TT02, og innsendingen er av til
-`SKATTEMELDING_APP_URL` settes.
+**Godtatt i TT02 (2026-12-05):** tre syntetiske aksjeselskap sendt fra
+test.regnmed.no og kvittert `validertOK`, den sjuende kjøringen uten avvik
+og uten merknader (kjøringene står under). Innsendingen er av til
+`SKATTEMELDING_APP_URL` settes, og den er ikke satt i produksjon.
 
 | Del | Status | Hvor |
 | --- | --- | --- |
 | Næringsspesifikasjon (resultat + balanse) fra hovedboken | bygget, XSD-validert | `regnmed-core::tax_return` |
 | Versjonsregister per inntektsår, med kilde | bygget; 2025 dekket, 2026 nektes | `tax_return::VERSIONS` |
 | Forhåndsvisning | bygget | `GET /companies/{id}/reports/skattemelding?year=`, Rapporter → Skattemelding |
-| Hent gjeldende skattemelding, konvolutt, validering | bygget, ikke kjørt mot Skatteetaten | `regnmed-gov::tax_return` |
-| Godkjenning med ID-porten og innsending via Altinn | bygget, prøvd mot etterligninger, ikke mot TT02 | `regnmed-db::tax_return_filing`, `regnmed-api::tax_return`, migrasjon 0120 |
+| Hent gjeldende skattemelding, konvolutt, validering | bygget, kjørt mot TT02 | `regnmed-gov::tax_return` |
+| Godkjenning med ID-porten og innsending via Altinn | bygget, godtatt i TT02 2026-12-05 | `regnmed-db::tax_return_filing`, `regnmed-api::tax_return`, migrasjon 0120 |
 | ENK og selskap med deltakerfastsetting (ANS/DA) | ikke bygget, nektes | — |
 
 ## Hvorfor en person må godkjenne
@@ -128,7 +128,7 @@ Integrasjonstesten i `tests/grupper/statements.rs` bokfører et år, ser
 hindringen før årsavslutningen, ser tallene etter, og sjekker at et medlem
 uten `RAPPORT_LES` får 403 og en fremmed 404. Vakten er sett feile.
 
-## Valideringen (bygget, ikke kjørt)
+## Valideringen (bygget, kjørt i TT02)
 
 `regnmed-gov::tax_return` følger Skatteetatens dokumentasjon
 (api-dokumentasjon, «Innrapportering skattemelding», lest 2026-11-29):
@@ -414,8 +414,7 @@ rettighetene holder.
 
 ## Neste steg
 
-1. Kjør innloggingssjekken over på nytt (scopet ligger på test-klienten
-   siden 2026-11-30), og logg inn med scopet én gang.
+1. Innlogging med scopet: gjort i TT02-kjøringene.
 2. Innsending i TT02: godtatt uten avvik og uten merknader 2026-12-05
    (sjuende kjøring). **Ingen innsending, heller ikke i TT02, uten
    uttrykkelig godkjenning fra prosjekteieren først.**
