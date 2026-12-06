@@ -606,12 +606,12 @@ async fn the_annual_accounts_are_signed_with_the_persons_own_token() {
     }
     let main = String::from_utf8(main).unwrap();
     assert!(main.contains(r#"<noteMaskinellBehandling orid="37499">10</noteMaskinellBehandling>"#));
-    assert!(main.contains(r#"<systemNavn orid="39007">regnmed</systemNavn>"#));
+    assert!(main.contains(r#"<systemNavn orid="39007">regnmed, versjon "#));
     assert!(main.contains(r#"<fastsettelsedato orid="17105">2026-05-10</fastsettelsedato>"#));
     assert!(
         String::from_utf8(sub)
             .unwrap()
-            .contains(r#"<antallAarsverk orid="37467">1,5</antallAarsverk>"#)
+            .contains(r#"<antallAarsverk orid="37467">1.5</antallAarsverk>"#)
     );
 
     // Every file carries the hash of its own bytes.

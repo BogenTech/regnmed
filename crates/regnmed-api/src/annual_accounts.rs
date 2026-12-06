@@ -391,7 +391,13 @@ async fn build_files(
         audit_opted_out: r.audit_opted_out,
         prepared_by_authorized_accountant: r.prepared_by_authorized_accountant,
         machine_note_code: machine_note_code.into(),
-        system_name: filings::SYSTEM_NAME.into(),
+        // Brønnøysund's template: «Systemnavn, versjon x», so a problem
+        // they see can be traced to a release (images.yml sets the env).
+        system_name: format!(
+            "{}, versjon {}",
+            filings::SYSTEM_NAME,
+            option_env!("REGNMED_VERSION").unwrap_or("dev")
+        ),
     })
     .map_err(ApiError::BadRequest)?;
     let mut files = vec![

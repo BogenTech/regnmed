@@ -218,6 +218,47 @@ egenkapital, bankinnskudd 130 000. Fastsettelsesdato og navnet på den som
 bekrefter (selskapets syntetiske daglige leder) står som sendt. ID-porten
 ba om nytt samtykke for Altinn-scopene, som varer i to timer.
 
+### Brønnøysunds egen dokumentasjon
+
+Lest 2026-12-06 fra
+[brreg.github.io/docs](https://brreg.github.io/docs/apidokumentasjon/regnskapsregisteret/maskinell-innrapportering/hvordan-sende-inn/)
+og kildefilene i [brreg/docs](https://github.com/brreg/docs):
+veiledningen, «Test og produksjon», designmalene (`.xlsx`) og
+Postman-samlingen.
+
+- **Flyten** er den regnmed bruker: instans, fyll ut, lås (`confirm`),
+  signer (`sign`). Signering krever ID-porten, og å signere sender inn.
+  Scopene er `altinn:instances.read` og `altinn:instances.write`.
+- **Før produksjon** skal leverandøren **oppsummere testen**: hva som er
+  testet, status etter testen og en oversikt over feil og mangler.
+  Brønnøysund kan be om dokumentasjon på hvordan integrasjonen er testet.
+  Bare syntetiske data fra Tenor i test.
+- **Hjelpekanal:** Slack-kanalen
+  [C08HF9DEALT](https://digdir-samarbeid.slack.com/archives/C08HF9DEALT) i
+  Digdirs samarbeidsslack.
+- **`noteMaskinellBehandling`:** Brønnøysunds egen Postman-mal for et
+  sluttbrukersystem (`systemNavn` «SBS-brreg») sender **20**. Den malen
+  fyller også notene i skjemaet. Designmalen sier bare «Her gjelder
+  reglene som er definert nedenfor», og reglene står ikke der. Hva 10
+  betyr, og om 20 også gjelder når notene er en PDF, er fortsatt ikke
+  publisert.
+- **Antall årsverk** er `Integer` i designmalen, men XSD-en og appen tar
+  desimaler (`decimalScale: 2`). Januar 2027-modellen gjør feltet til
+  `xs:decimal` med høyst to desimaler.
+- **Summene:** appens kontroller av sum overføringer mot årsresultat og
+  sum eiendeler mot sum egenkapital og gjeld er **myke** og godtar et
+  avvik på 2. regnmeds tall går opp på kronen, så de slår ikke ut.
+- **Kvitteringsteksten:** et AS uten revisjonsplikt som følger reglene for
+  små foretak og har kalenderår som regnskapsår, får årsregnskapet
+  **godkjent maskinelt**. regnmed sender bare AS som følger reglene for
+  små foretak og har kalenderår, så det gjelder alle som også har valgt
+  bort revisjon.
+- **Januar 2027-modellen** endrer, for det regnmed sender, bare
+  desimalfeltene i notene (nå `xs:decimal`) og valutakoden (nå en
+  kodeliste der NOK står). Ja/nei-typen bytter navn, verdiene er de
+  samme. Hverken TT02 eller produksjon kjører den ennå (sjekket mot appens
+  JSON-skjema 2026-12-06).
+
 ## Formatet
 
 Begge dokumentene er XML i Altinns orid-dialekt: `<felt
@@ -229,13 +270,16 @@ orid="1340">verdi</felt>`.
   `http://schema.brreg.no/regnsys/aarsregnskap_vanlig/underskjema`.
 - Rotelementet er `melding` i begge.
 
-**XSD-ene er ikke offentlige.** De ligger ikke på GitHub (brreg har bare
-regnskapsregister-API-et der), ikke på brreg.no og ikke i
-Altinn Studio-repoet uten innlogging. Brønnøysund deler leverandørpakken
-med XSD-er, Postman-samling og PDF-veiledning i en Slack-kanal. Man får
-tilgang ved å skrive til lab@brreg.no.
+**XSD-ene er offentlige**, i Brønnøysunds utviklerdokumentasjon
+([brreg.github.io/docs](https://brreg.github.io/docs/apidokumentasjon/regnskapsregisteret/),
+kilden i [brreg/docs](https://github.com/brreg/docs/tree/master/content/apidokumentasjon/regnskapsregisteret)).
+Der ligger de siden februar 2026, sammen med designmaler, en
+Postman-samling og veiledningen for systeminnsending. Denne
+dokumentasjonen sa tidligere at XSD-ene ikke var offentlige. Det var feil,
+og det ble funnet 2026-12-06 ved å lese Brønnøysunds egne sider på nytt
+(se [Brønnøysunds egen dokumentasjon](#brønnøysunds-egen-dokumentasjon)).
 
-Det som er vendored i stedet er **JSON-skjemaene appen selv serverer**, i
+Det som også er vendored er **JSON-skjemaene appen selv serverer**, i
 `aarsregnskap/Hovedskjema.schema.json` og
 `aarsregnskap/Underskjema.schema.json`, hentet fra
 `…/api/jsonschema/{datatype}`. Altinn Studio genererer dem fra XSD-ene, og
@@ -247,9 +291,11 @@ de beholder XSD-ens metadata:
 - `minOccurs`/`maxOccurs`
 - elementrekkefølgen
 
-Testene validerer mot dem. Når XSD-pakken er hentet, skal den vendores
-her og testene få en xmllint-validering ved siden av, slik
-aksjonærregisteroppgaven har.
+Testene validerer mot dem og i tillegg med xmllint mot Brønnøysunds
+XSD-er, både dagens og modellen for januar 2027. Ett avvik mellom dem:
+appens modell krever `versjon="1.1"` på underskjemaets rotelement, og
+TT02 tok det imot, men ingen av de publiserte XSD-ene deklarerer det.
+Testen fjerner det attributtet før xmllint, og bare det.
 
 **Rekkefølgen betyr noe.** Appen leser XML-en inn i en .NET-modell.
 Elementer i feil rekkefølge kan bli forkastet uten feilmelding. Skjemaet
@@ -261,7 +307,8 @@ rekkefølge.
 Appens egne regler som ikke står i skjemaet:
 
 - `noteMaskinellBehandling` er påkrevd og «må enten være 10 eller 20».
-  Hva verdiene betyr, er ikke publisert.
+  Hva verdiene betyr, er ikke publisert. Brønnøysunds egen Postman-mal
+  sender 20.
 - `systemNavn` er påkrevd. Det skal være en konstant fra den som drifter
   programvaren og kan ikke være «altinn».
 - Valør `H` betyr hele kroner. Med `T` eller `M` ganger
@@ -287,6 +334,8 @@ Filene ble hentet uten innlogging 2026-11-29 og ligger uendret i
 | `applicationmetadata.json` | `…/api/v1/applicationmetadata` |
 | `process.bpmn` | `…/api/v1/meta/process` |
 | `resourceregistry.policy-subjects.json` | `https://platform.altinn.no/resourceregistry/api/v1/resource/app_brg_aarsregnskap-vanlig-202406/policy/subjects` |
+| `RR-0002_1266-51820.xsd`, `RR-0002-U_758-51980.xsd` | [brreg/docs, RR-0002-Vanlig](https://github.com/brreg/docs/tree/master/content/apidokumentasjon/regnskapsregisteret/dokumentasjon-datamodeller-og-designmaler/RR-0002-Vanlig), hentet 2026-12-06 |
+| `…_januar_2027.xsd` (begge) | samme sted, modellen for januar 2027 |
 
 Hent dem på nytt når Brønnøysund publiserer en ny app (appnavnet bærer
 årstallet), og sjekk dem ved den årlige regelverksrevisjonen.
@@ -427,8 +476,11 @@ samme forskjellen havner i annen egenkapital gjennom avrundingen over.
   gjør dette anslaget unøyaktig.
 - Et AS med 30 000 kr i aksjekapital som taper 20 000 kr første år, får
   udekket tap −20 000 både i balansen og i disponeringen.
-- Fortegnet på disponeringens «Udekket tap» er ikke bekreftet av
-  Brønnøysund. Det er lagt til spørsmålene nedenfor.
+- Fortegnet på disponeringens «Udekket tap» følger av Brønnøysunds egen
+  sumformel: «Sum overføringer og disponeringer» legger sammen alle
+  postene (designmalen, endret 2022, bare konsernbidrag trekkes fra), og
+  summen skal være lik årsresultatet. Ved underskudd er altså udekket tap
+  negativt, slik regnmed skriver det.
 
 **Hindringer.** Filen lages ikke før alle disse er borte:
 
@@ -458,7 +510,13 @@ morselskap.
   `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` (10 eller 20), når
   Brønnøysundregistrene har svart. Uten verdien lages hovedskjemaet ikke,
   og innsendingen sier hvorfor.
-- **`systemNavn`** er «regnmed».
+- **`systemNavn`** er «regnmed, versjon vX.Y.Z», formatet designmalen
+  ber om («Systemnavn, versjon x») så Brønnøysund kan spore et problem til
+  en release.
+- **`antallAarsverk`** skrives med desimalpunktum og høyst to desimaler,
+  selv om brukeren skriver komma. Dagens modell tar begge, men
+  januar 2027-modellen gjør feltet til `xs:decimal`, som bare tar punktum
+  (testen er sett feile på komma).
 - **Bare aksjeselskap (AS) og små foretak.** Andre organisasjonsformer og
   foretak som ikke følger reglene for små foretak, nektes med en
   forklaring. De skal sende i Altinn.
@@ -597,6 +655,10 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
   - årsresultatet avviker fra det bokførte med høyst en halv krone per
     linje
   - et avsluttet år går opp og validerer mot skjemaet
+  - hver fil som validerer mot appens skjema, validerer også med xmllint
+    mot Brønnøysunds XSD-er, dagens og januar 2027-modellen
+  - antall årsverk skrives med punktum og høyst to desimaler; januar
+    2027-XSD-en avviser komma (sett feile)
   - årsresultatet stemmer med resultatregnskapet
   - fjorårstallene er med og validerer
   - alle linjene samtidig validerer, så hver sti og orid er prøvd
@@ -652,29 +714,30 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
 
 ### Spørsmål til Brønnøysundregistrene
 
-Skal sendes til lab@brreg.no, som også gir tilgang til Slack-kanalen
-`brg-sbs-årsregnskap-med-systembruker` med XSD-pakken, Postman-samlingen og
-veiledningen. Ingenting er sendt ennå.
+Etter at Brønnøysunds egen dokumentasjon ble lest (2026-12-06) gjenstår
+bare dette. Ingenting er sendt ennå.
 
-- **Hva betyr `noteMaskinellBehandling` 10 og 20?** Innsendingen fra
-  regnmed er av til dette er besvart.
-- Skal `antallAarsverk` skrives med komma eller punktum?
-- Krever appen at summene går opp, og hvordan behandles avrunding?
-- Hvilket fortegn skal disponeringens «Udekket tap» (orid 185) ha ved
-  underskudd?
-- Krever testmiljøet virksomhetssertifikat på syntetiske
-  organisasjonsnumre? Webinaret 13. mars 2025 sier det.
-- Bekreft at signering med et personlig ID-porten-token gjennom app-API-et
-  er støttet («Systeminnsending med signering ID-porten»), og at
-  `confirm` og `sign` gjennom `process/next` er riktig vei.
-- Noter (#84): godtar Regnskapsregisteret notene som PDF-vedlegg fra et
-  sluttbrukersystem, eller forventes de i underskjemaets notefelt?
-- Utbytte: hvordan skal et foreslått utbytte stå i disponeringen når det
-  er avsatt som kortsiktig gjeld?
+- **Hva betyr `noteMaskinellBehandling` 10 og 20,** og hvilken skal et
+  sluttbrukersystem sende når bare antall årsverk står i skjemaet og
+  resten av notene er en PDF? Postman-malen sender 20 med notene i
+  skjemaet. Innsendingen i produksjon venter på svaret.
+- **Når tas januar 2027-modellen i bruk,** og får den et nytt appnavn
+  enn `aarsregnskap-vanlig-202406`?
+- **`versjon="1.1"`** kreves av appens modell på underskjemaet, men står
+  ikke i de publiserte XSD-ene. Hvilken er riktig?
+
+Besvart av dokumentasjonen og TT02, og derfor strøket: komma eller
+punktum (punktum, 2027-XSD-en), avrunding (myke kontroller med avvik på
+2), fortegnet på udekket tap (sumformelen), virksomhetssertifikat (TT02
+krevde det ikke), signering med personens token (veiledningen og andre
+kjøring), noter som PDF (appens egen tekst). Utbytte i disponeringen er
+regnmeds eget spørsmål og står under neste overskrift: skjemaet har egne
+utbyttelinjer i disponeringen.
 
 ### Det brukeren må gjøre
 
-1. **Sende spørsmålene over** til lab@brreg.no.
+1. **Sende spørsmålene over** til lab@brreg.no, eller stille dem i
+   Slack-kanalen over.
 2. **Prøve i TT02**, med et syntetisk aksjeselskap fra
    [Tenor](https://www.skatteetaten.no/testnorge/) og en TestID-person som
    daglig leder eller styreleder. ID-porten-klienten har allerede
@@ -692,7 +755,10 @@ veiledningen. Ingenting er sendt ennå.
    - produksjonsklienter
    - [registreringsskjemaet for sluttbrukersystemleverandører](https://forms.office.com/Pages/ResponsePage.aspx?id=D1aOAK8I7EygVrNUR1A5kcdP2Xp78HZOttvolvmHfSJUOFFBMThaOTI1UlVEVU9VM0FaTVZLMzg0Vi4u)
 
-   Brønnøysund har ikke noe eget `brreg:`-scope og ingen egen avtale.
+   Brønnøysund har ikke noe eget `brreg:`-scope og ingen egen avtale,
+   men krever en **skriftlig testoppsummering** før produksjon: hva som er
+   testet, status og kjente feil og mangler («Test og produksjon» i
+   Brønnøysunds dokumentasjon). Kjøringene i TT02 over er grunnlaget.
 
 ### Det som må avgjøres før det bygges videre
 
@@ -728,7 +794,6 @@ veiledningen. Ingenting er sendt ennå.
 
 ### Ikke bygget
 
-- **Validering mot den offisielle XSD-en.** Den venter på XSD-pakken.
 - **Årsberetning og bærekraftsvedlegg.** Bare små foretak sendes, og de
   har ingen av delene.
 - **Revisjonsrapportens kontroll** av innsendte årsregnskap (hash per fil
