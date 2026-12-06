@@ -63,6 +63,7 @@ CLAUDE.md).
 | [kundevilkar-gjennomgang.md](kundevilkar-gjennomgang.md) | Grunnlaget for juridisk gjennomgang av kundevilkårene: sporingstabell krav for krav og spørsmålene til advokaten |
 | [vilkar-teknisk.md](vilkar-teknisk.md) | Hvordan koden håndhever kundevilkårene: aksept, arkiverte versjoner, registeret over kall til myndighetene (§7.1) — dokumentasjon, ikke vilkårstekst |
 | [gov.md](gov.md) | The government rail: Maskinporten, Skatteetaten APIs, operational setup |
+| [produksjon.md](produksjon.md) | Sjekklisten for å slå på integrasjonene i produksjon: bestillinger, hemmeligheter, adresser i `deploy/prod` og rekkefølgen |
 | [frugality.md](frugality.md) | The resource budget and the CI gate that enforces it |
 | [deploy.md](deploy.md) | Base + overlays, production checklist, bootstrap of the first login, verified backups, TLS |
 | [regelverk.md](regelverk.md) | Rules as data: dated satser, per-year authority artifacts, the yearly regelverksrevisjon |

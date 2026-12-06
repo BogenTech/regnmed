@@ -1,0 +1,205 @@
+# Produksjonssetting av integrasjonene
+
+Sjekklisten for å slå på integrasjonene mot myndighetene og Peppol i
+produksjon. Én liste i stedet for én per skjema, fordi de fleste skrittene
+er felles: samme Maskinporten-klient, samme ID-porten-klient, samme
+Altinn-system.
+
+**Status 2026-12-06.** Produksjon kjører v0.31.0 (2026-12-04), med alle
+skinnene **av**. Hver skinne slår seg på når hemmelighetene den leser, finnes i
+navnerommet `regnmed`, og ikke før. Rettelsene som fikk skattemeldingen og
+årsregnskapet gjennom i TT02 (#404–#410), kom etter v0.31.0 og krever en ny
+release først. Hva som er prøvd i testmiljøene, og unntakene, står i #186.
+Det eneste selskapet i produksjonsdatabasen er BogenTech AS, så ingen kunde
+venter ennå.
+
+**Hvem gjør hva.**
+
+- *Operatøren* er den som representerer BogenTech: avtaler, bestillinger og
+  klienter i Samarbeidsportalen.
+- *Kode* er endringer i repoet: `deploy/prod`, skript og dokumentasjon.
+
+Ingen hemmelighet skrives i repoet (docs/secrets.md).
+
+## 1. Før noe annet
+
+| # | Hva | Hvem | Status |
+| --- | --- | --- | --- |
+| 1.1 | Juridisk gjennomgang av kundevilkårene (#359). Altinns bruksvilkår §1.2 krever at hver kunde har en avtale som viderefører dem, og aksepten er bygget (#185) | operatøren | åpen |
+| 1.2 | Altinns bruksvilkår for sluttbrukersystemleverandører | operatøren | signert 2026-11-11 (gjelder organisasjonen) |
+| 1.3 | Maskinportens bruksvilkår for private virksomheter | operatøren | sjekkes i Samarbeidsportalen (prod) |
+
+## 2. Bestillinger
+
+Bestill test og produksjon hver for seg, og oppgi alltid
+organisasjonsnummer, miljø og klient-id (docs/gov.md). Én sak per
+**kategori** hos Skatteetaten, ikke per tilgang. Før en bestilling:
+Samarbeidsportalen → klient → Scopes → «Tildelt meg» viser hva som alt er
+gitt.
+
+### 2.1 Maskinporten-klient (prod)
+
+Opprettes i Samarbeidsportalen for produksjon, med en egen nøkkel generert
+i klyngen (avsnitt 4). Scopene:
+
+| Scope | Til | Tildeles av |
+| --- | --- | --- |
+| `skatteetaten:innrapporteringamelding` | a-melding | Skatteetaten, Innrapportering |
+| `skatteetaten:skattekorttilarbeidsgiver` | skattekort | Skatteetaten, Innrapportering |
+| `skatteetaten:innrapporteringaksjonaerregisteroppgave` | RF-1086 | Skatteetaten, Innrapportering |
+| `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende, frist 15. februar | Skatteetaten, Innrapportering |
+| `skatteetaten:innleveringkontroll` | SAF-T ved kontroll (#183, levering ikke bygget) | Skatteetaten, Innrapportering |
+| `skatteetaten:frister` | frister på Oversikt | Skatteetaten, Hente data. **Allerede gitt for produksjon** (SSV-6690) |
+| `skatteetaten:trekkpaalegg` | trekkpålegg | Skatteetaten, Hente data; ikke gitt i test ennå |
+| `altinn:authentication/systemregister.write`, `altinn:authentication/systemuser.request.read` og `.write` | registrere systemet, og be kundene om systembruker | Digdir, registreringsskjemaet (2.3) |
+| `altinn:accessmanagement/authorizedparties` | klientdelegering for byråer (ikke prøvd i test ennå) | Digdir |
+| `altinn:events.subscribe`, `digdir:dialogporten` | svar fra Skatteetaten som hendelser og dialoger | Digdir |
+
+`skatteetaten:kravogbetalinger` er gitt i test, men ikke bygget, og
+bestilles ikke før noe leser det.
+
+### 2.2 ID-porten-klient (prod)
+
+For skjemaene en person godkjenner: mva-melding, skattemelding og
+årsregnskap.
+
+- Scopes:
+  - `openid`;
+  - `skatteetaten:mvameldingvalidering`;
+  - `skatteetaten:formueinntekt/skattemelding`;
+  - `altinn:instances.read` og `altinn:instances.write`.
+- Redirect-URI: `https://regnmed.no/mva-godkjenning`. I test er den
+  `https://test.regnmed.no/mva-godkjenning`, og den samme adressen brukes
+  av alle tre skjemaene.
+
+Tildelingene hos Skatteetaten (mva-validering og skattemelding) bestilles
+i Innrapportering-saken over. Årsregnskap trenger ikke noe eget scope
+(docs/aarsregnskap.md).
+
+### 2.3 Altinn: system og systemregister (prod)
+
+1. Digdirs registreringsskjema «Sluttbrukersystem i Altinn 3» for
+   **produksjon**, med samme funksjonsområder som i test:
+   - innsending av skjema/data;
+   - overvåke/hente fra innboks;
+   - systembruker;
+   - klientdelegering.
+2. Systemet registreres med `scripts/altinn-system.py`, samme definisjon som
+   i TT02. Skriptet peker bare på TT02 i dag (kode, avsnitt 4).
+3. Etter registreringen: kontroller at godkjenningssiden viser BogenTechs
+   navn. TT02 viste «levert av N/A» (docs/gov.md).
+
+### 2.4 Peppol-leverandør (prod)
+
+Recommand er valgt (docs/efaktura.md §2.3). Leverandøren drives av BRBX BV
+i Belgia, med drift og sikkerhetskopier i EU/EØS. Databehandleravtalen er
+en del av vilkårene deres.
+
+| # | Hva | Hvem |
+| --- | --- | --- |
+| 2.4.1 | **Avklare Recommands underdatabehandlere i USA** (Postmark og Apollo.io står på listen deres). Våre vilkår §11 lover ingen overføring ut av EØS uten kundens skriftlige samtykke. Finn ut hva Postmark og Apollo.io behandler, før avtalen signeres | operatøren |
+| 2.4.2 | Lese og akseptere vilkårene og databehandleravtalen deres, og opprette produksjonskontoen | operatøren |
+| 2.4.3 | Fullføre identitetssjekken for BogenTech AS. En representant med signaturrett i Enhetsregisteret må gjøre det | operatøren |
+| 2.4.4 | Legge Recommand til som underdatabehandler i docs/kundevilkar.md §8. Det gir en ny vilkårsversjon, og den må aksepteres på nytt før innsending (`regnmed-db::terms`) | kode, etter operatørens ja |
+| 2.4.5 | Avgjøre hvem som betaler for dokumentene (docs/efaktura.md §6 punkt 2) | operatøren |
+
+## 3. Hemmeligheter i produksjon
+
+Opprettes for hånd i navnerommet `regnmed`, som i test. Alle er valgfrie i
+manifestene: mangler hemmeligheten, er skinnen av og sier fra.
+
+| Hemmelighet | Nøkler | Brukes av | Slår på |
+| --- | --- | --- | --- |
+| `maskinporten-credentials` | `key.pem`, `client-id`, `kid` | API, arbeideren | a-melding, skattekort, RF-1086, selvstendige, frister, trekkpålegg, systembruker |
+| `idporten-filing` | `IDPORTEN_CLIENT_ID`, `IDPORTEN_CLIENT_SECRET`, `IDPORTEN_ISSUER`, `IDPORTEN_REDIRECT_URI`, `IDPORTEN_SEALING_KEY`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | API | godkjenning med ID-porten for mva-melding, skattemelding og årsregnskap |
+| `vat-filing-worker` | `IDPORTEN_SEALING_KEY` (samme som over), `MVA_INSTANCES_URL`, `MVA_VALIDATION_URL`, `ALTINN_PLATFORM_URL`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | arbeideren | innsendingen av de tre skjemaene |
+| `peppol-provider` | `RECOMMAND_API_KEY`, `RECOMMAND_API_SECRET`, `RECOMMAND_TEAM_ID` (ikke `PEPPOL_SML_ZONE`, standarden er produksjonsnettet) | arbeideren | EHF ut og inn |
+| `peppol-webhook` | `secret` | API | Recommands hendelser |
+
+`stripe-credentials` står bevisst ikke her: kortskinnen er av i produksjon
+(CLAUDE.md punkt 56).
+
+## 4. Kode som må på plass før hemmelighetene
+
+**Viktigst: produksjon må ikke falle tilbake til testadresser.** Mangler en
+adresse, bruker koden testmiljøets adresse. En produksjonsnøkkel ville da
+blitt sendt til TT02 eller `skatteetaten-test.no`, og skinnen hadde sett ut
+til å virke. Alle adressene settes derfor uttrykkelig i `deploy/prod`
+**før** første hemmelighet opprettes.
+
+| Innstilling | Test (standard i koden) | Produksjon |
+| --- | --- | --- |
+| `MASKINPORTEN_TOKEN_ENDPOINT` | `https://test.maskinporten.no/token` | `https://maskinporten.no/token` |
+| `MASKINPORTEN_AUDIENCE` | `https://test.maskinporten.no/` | `https://maskinporten.no/` |
+| `IDPORTEN_ISSUER` (hemmelighet) | `https://test.idporten.no` | `https://idporten.no` |
+| `ALTINN_PLATFORM_URL` | `https://platform.tt02.altinn.no` | `https://platform.altinn.no` |
+| `DIALOGPORTEN_URL` | `https://platform.tt02.altinn.no/dialogporten/api/v1` | `https://platform.altinn.no/dialogporten/api/v1` |
+| `AMELDING_URL` | `https://innrapporteringamelding.api.skatteetaten-test.no` | `https://innrapporteringamelding.api.skatteetaten.no` |
+| `CONTRACTOR_PAYMENTS_URL` | `https://innrapporteringbetalingernaeringsdrivende.api.skatteetaten-test.no/v1` | `https://innrapporteringbetalingernaeringsdrivende.api.skatteetaten.no/v1` |
+| `AKSJONAERREGISTER_URL` | `https://api-test.sits.no/api/aksjonaerregister/v1` | `https://api.skatteetaten.no/api/aksjonaerregister/v1` |
+| `SKATTEKORT_URL` | `https://api-test.sits.no/api/forskudd` | `https://api.skatteetaten.no/api/forskudd` |
+| `TREKKPALEGG_URL` | `https://api-test.sits.no/api/trekkpaalegg/v1` | `https://api.skatteetaten.no/api/trekkpaalegg/v1` |
+| `FRISTER_URL` | `https://frister.api.skatteetaten-test.no/v1` | `https://frister.api.skatteetaten.no/v1` |
+| `MVA_VALIDATION_URL` (hemmelighet) | `https://idporten-api-test.sits.no/api/mva/grensesnittstoette/mva-melding/valider` | `https://idporten.api.skatteetaten.no/api/mva/grensesnittstoette/mva-melding/valider` |
+| `MVA_INSTANCES_URL` (hemmelighet, ingen standard) | `https://skd.apps.tt02.altinn.no/skd/mva-melding-innsending-test/instances` | `https://skd.apps.altinn.no/skd/mva-melding-innsending-v1/instances`. **Appnavnet er et annet i produksjon** (`-v1`, ikke `-test`) |
+| `SKATTEMELDING_API_URL` | `https://idporten-api-test.sits.no` | `https://idporten.api.skatteetaten.no` |
+| `SKATTEMELDING_APP_URL` (hemmelighet, ingen standard) | `https://skd.apps.tt02.altinn.no/skd/formueinntekt-skattemelding-v2` | `https://skd.apps.altinn.no/skd/formueinntekt-skattemelding-v2` |
+| `AARSREGNSKAP_APP_URL` (hemmelighet, ingen standard) | `https://brg.apps.tt02.altinn.no/brg/aarsregnskap-vanlig-202406` | `https://brg.apps.altinn.no/brg/aarsregnskap-vanlig-202406` |
+| `RECOMMAND_API_URL` | `https://app.recommand.eu/api/v1` | samme. Produksjon er et eget team med egen nøkkel |
+| `PEPPOL_SML_ZONE` | standarden er produksjonsnettet; test setter testnettet i hemmeligheten | utelates |
+
+Kildene er etatenes egne, lest 2026-12-06:
+
+- Skatteetatens API-spesifikasjoner på SwaggerHub og
+  [api-dokumentasjon](https://github.com/Skatteetaten/api-dokumentasjon)
+  (mva-innsending i `docs/api/mvameldinginnsending.md`, skattemelding i
+  `docs/api/innrapportering-skattemelding-innsending.md`);
+- [skattemeldingen](https://github.com/Skatteetaten/skattemeldingen)
+  (`docs/api-v2/README.md`);
+- Digdirs well-known-dokumentasjon for Maskinporten og ID-porten, og
+  docs.altinn.studio for Dialogporten.
+
+De tre Altinn-appene i produksjon svarte på `applicationmetadata` samme
+dag. Skatteetatens produksjonsverter er ikke prøvd med kall, siden de
+krever tilganger vi ikke har ennå. Kontrollen er avsnitt 5 punkt 2.
+
+I tillegg:
+
+- **Maskinporten i `deploy/prod`.** Test kobler nøkkelen inn i
+  `deploy/test/patches/regnmed-api.yaml` og `regnmed-worker.yaml`
+  (miljøvariabler og volum). Produksjon trenger det samme, med
+  `optional: true` på volumet og nøklene, så podden starter før
+  hemmeligheten finnes.
+- **`ALTINN_EVENTS_ENDPOINT`** = `https://api.regnmed.no/webhooks/altinn`
+  (tilbakemeldingen på a-meldingen).
+- **`scripts/altinn-system.py`** må kunne peke på produksjon (i dag er TT02
+  hardkodet).
+- **`scripts/maskinporten-cluster-key.sh`** kjører `sudo kubectl` på en
+  node i hjemmelaben. Produksjon er Hetzner-klyngen (`KUBECONFIG`), så
+  skriptet må kunne kjøre derfra. Nøkkelen skal fortsatt aldri forlate
+  klyngen.
+
+## 5. Rekkefølgen og første kontroll
+
+1. En release med avsnitt 4 (kode) og rettelsene etter v0.31.0 rulles ut.
+   Ingenting endrer seg, siden alle skinnene fortsatt er av.
+2. Maskinporten-hemmeligheten opprettes. Kontroller med
+   `scripts/maskinporten-scope-test.py <scope>` at hvert scope svarer
+   GRANTED, uten å sende noe.
+3. Systemet registreres (2.3). BogenTech AS godkjenner sin egen
+   systembruker fra portalen.
+4. **Første kontroll er en henting, ikke en innsending:** frister for
+   BogenTech AS på Oversikt. Den bare leser.
+5. ID-porten-hemmelighetene opprettes. Første innsending i produksjon er
+   en **ekte** innlevering for et ekte selskap og gjøres bare etter
+   uttrykkelig godkjenning fra operatøren, skjema for skjema.
+6. Peppol til slutt, etter 2.4.1–2.4.4. Kontroller at BogenTech AS er
+   opprettet med `isSmpRecipient: false` og **ikke** står i SMP-en, før
+   noen kunde kobles på (docs/efaktura.md §3.6).
+
+## 6. Ikke med
+
+- **Inntektsmelding (#184):** innsending er ikke bygget.
+- **Skattemelding for inntektsår 2026:** skjemaversjonen er ikke
+  bekreftet (SSV-6691). 2026 nektes til da.
+- **Krav og betalinger:** gitt i test, men ikke bygget.
