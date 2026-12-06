@@ -804,7 +804,6 @@ pub fn render_sub_form(form: &SubForm) -> Result<String, String> {
     Ok(x.out)
 }
 
-/// «1», «2,5», «0.8» — at most 12 characters (NoteDesimalverdiTolvTegn).
 /// The employee count as Brønnøysund's January 2027 XSD types it:
 /// `xs:decimal` with at most 9 digits, 2 of them after a decimal POINT.
 /// Today's model is a 12-character string that takes either, so writing
@@ -1237,7 +1236,8 @@ mod tests {
     /// authority and catch what JSON cannot type, such as the 2027
     /// `xs:decimal` notes. Skips when xmllint is absent (CI has it).
     fn official_xsd(xml: &str, main: bool) -> Result<(), String> {
-        use sha2::Digest;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let docs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/aarsregnskap");
         let base = if main {
             "RR-0002_1266-51820"
@@ -1246,7 +1246,9 @@ mod tests {
         };
         let dir = std::env::temp_dir().join("regnmed-aarsregnskap-test");
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join(format!("{:x}.xml", sha2::Sha256::digest(xml)));
+        // One file per call: parallel tests may validate identical XML.
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let file = dir.join(format!("{}-{n}.xml", std::process::id()));
         // The running app's model requires `versjon="1.1"` on the
         // underskjema root, and TT02 took it; neither published XSD
         // declares it, so its strict anyAttribute would refuse it.

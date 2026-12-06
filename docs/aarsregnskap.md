@@ -250,7 +250,9 @@ Postman-samlingen.
   avvik på 2. regnmeds tall går opp på kronen, så de slår ikke ut.
 - **Kvitteringsteksten:** et AS uten revisjonsplikt som følger reglene for
   små foretak og har kalenderår som regnskapsår, får årsregnskapet
-  **godkjent maskinelt**. Det er akkurat de selskapene regnmed sender for.
+  **godkjent maskinelt**. regnmed sender bare AS som følger reglene for
+  små foretak og har kalenderår, så det gjelder alle som også har valgt
+  bort revisjon.
 - **Januar 2027-modellen** endrer, for det regnmed sender, bare
   desimalfeltene i notene (nå `xs:decimal`) og valutakoden (nå en
   kodeliste der NOK står). Ja/nei-typen bytter navn, verdiene er de
