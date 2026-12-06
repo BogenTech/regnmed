@@ -9,8 +9,9 @@ portalen og kan lastes ned som underskjemaet i Brønnøysundregistrenes eget
 XML-format. **Innsendingen er bygget** etter mva-meldingens mønster: en
 person godkjenner med ID-porten, og regnmed fyller ut og signerer skjemaet i
 Altinn med personens innlogging ([Innsending fra regnmed](#innsending-fra-regnmed)).
-Den er **av** til Brønnøysundregistrene har forklart feltet
-`noteMaskinellBehandling`, som skjemaet krever og regnmed ikke gjetter på.
+Den er **av** til den som drifter regnmed, har satt `AARSREGNSKAP_APP_URL`
+og `noteMaskinellBehandling` (`AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING`,
+10 for maskinell saksbehandling, se under).
 Til da laster kunden ned tallene og sender i Altinn selv, og den veien
 virker uten noen godkjenning.
 
@@ -218,6 +219,16 @@ egenkapital, bankinnskudd 130 000. Fastsettelsesdato og navnet på den som
 bekrefter (selskapets syntetiske daglige leder) står som sendt. ID-porten
 ba om nytt samtykke for Altinn-scopene, som varer i to timer.
 
+**Tredje kjøring i TT02** (2026-12-06, innsending `01a24d11`, 310857734,
+regnskapsår 2025, image `sha-a403c2b8`): første kjøring med
+`noteMaskinellBehandling` **10**, og første med desimaler i antall årsverk
+(0,5 i portalen, sendt som `0.5`). Innlogging med selskapets syntetiske
+daglige leder, instans `51600592/b9dc4392…` opprettet 20:36:12, validert,
+bekreftet og signert 20:36:19, og Altinn avsluttet prosessen
+(`EndEvent_1`) og arkiverte instansen. Notene ble skannet `Clean`. Appen
+godtar altså 10. Om Brønnøysund faktisk behandler innsendingen maskinelt,
+vises ikke i TT02.
+
 ### Brønnøysunds egen dokumentasjon
 
 Lest 2026-12-06 fra
@@ -236,12 +247,19 @@ Postman-samlingen.
 - **Hjelpekanal:** Slack-kanalen
   [C08HF9DEALT](https://digdir-samarbeid.slack.com/archives/C08HF9DEALT) i
   Digdirs samarbeidsslack.
-- **`noteMaskinellBehandling`:** Brønnøysunds egen Postman-mal for et
-  sluttbrukersystem (`systemNavn` «SBS-brreg») sender **20**. Den malen
-  fyller også notene i skjemaet. Designmalen sier bare «Her gjelder
-  reglene som er definert nedenfor», og reglene står ikke der. Hva 10
-  betyr, og om 20 også gjelder når notene er en PDF, er fortsatt ikke
-  publisert.
+- **`noteMaskinellBehandling`: 10 gir maskinell saksbehandling, 20 gir
+  det ikke.** Brønnøysund har ikke publisert det. Designmalen sier bare
+  «Her gjelder reglene som er definert nedenfor», og reglene står ikke
+  der. Svaret kom fra et annet sluttbrukersystem: Wenche skrev i commit
+  [96c7855e](https://github.com/olefredrik/Wenche/commit/96c7855e)
+  (2026-05-04) at Brønnøysund hadde bekreftet at 10 gir automatisk
+  saksbehandling og 20 ikke, og byttet fra 20 til 10 etter Brønnøysunds
+  anbefaling. Det stemmer med kvitteringsteksten i designmalen: et AS uten
+  revisjonsplikt som følger reglene for små foretak og har kalenderår som
+  regnskapsår, «får årsregnskapet godkjent maskinelt». Brønnøysunds egen
+  Postman-mal sender 20, og de to første kjøringene over gjorde det samme.
+  regnmed sender 10 i test fra tredje kjøring. Kilden er annenhånds, så
+  verdien er fortsatt en driftsinnstilling og ikke kode.
 - **Antall årsverk** er `Integer` i designmalen, men XSD-en og appen tar
   desimaler (`decimalScale: 2`). Januar 2027-modellen gjør feltet til
   `xs:decimal` med høyst to desimaler.
@@ -507,9 +525,9 @@ morselskap.
   organisasjonsnummeret må ha ni sifre, og systemnavnet kan ikke være
   «altinn».
 - **`noteMaskinellBehandling`** settes av den som drifter regnmed, i
-  `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` (10 eller 20), når
-  Brønnøysundregistrene har svart. Uten verdien lages hovedskjemaet ikke,
-  og innsendingen sier hvorfor.
+  `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` (10 eller 20). 10 gir maskinell
+  saksbehandling (se «Brønnøysunds egen dokumentasjon»), og test bruker
+  10. Uten verdien lages hovedskjemaet ikke, og innsendingen sier hvorfor.
 - **`systemNavn`** er «regnmed, versjon vX.Y.Z», formatet designmalen
   ber om («Systemnavn, versjon x») så Brønnøysund kan spore et problem til
   en release.
@@ -721,12 +739,13 @@ for hjelp, og til nyhetsarkivet og RSS for endringer. Ingen henvendelse
 er nødvendig for å komme i produksjon. Etter at dokumentasjonen ble lest
 på nytt (2026-12-06), gjenstår ett spørsmål:
 
-- **Hva betyr `noteMaskinellBehandling` 10 og 20,** og hvilken skal et
-  sluttbrukersystem sende når bare antall årsverk står i skjemaet og
-  resten av notene er en PDF? Postman-malen sender 20 med notene i
-  skjemaet. Designmalen sier «Her gjelder reglene som er definert
-  nedenfor», men ingen regler følger, og appens tekster sier bare at
-  verdien må være 10 eller 20. Spørsmålet stilles i Slack-kanalen.
+- **Gjelder `noteMaskinellBehandling` 10 også når notene er en PDF, og
+  når årsregnskapet er revidert?** At 10 betyr maskinell saksbehandling,
+  vet vi annenhånds (over). Kvitteringsteksten tyder på at Brønnøysund selv
+  avgjør hvem som godkjennes maskinelt, og appen godtok 10 med notene som
+  PDF i tredje kjøring. Men om saksbehandlingen faktisk blir maskinell,
+  vises ikke i TT02. Spørsmålet er valgfritt og kan stilles i
+  Slack-kanalen.
 
 Strøket som spørsmål:
 
@@ -747,9 +766,8 @@ utbyttelinjer i disponeringen.
 
 ### Det brukeren må gjøre
 
-1. **Stille spørsmålet over** om `noteMaskinellBehandling` i
-   Slack-kanalen. Ingen e-post: lab@brreg.no står ingen steder i
-   Brønnøysunds dokumentasjon.
+1. **Valgfritt: stille spørsmålet over** i Slack-kanalen. Ingen e-post:
+   lab@brreg.no står ingen steder i Brønnøysunds dokumentasjon.
 2. **Prøve i TT02**, med et syntetisk aksjeselskap fra
    [Tenor](https://www.skatteetaten.no/testnorge/) og en TestID-person som
    daglig leder eller styreleder. ID-porten-klienten har allerede
@@ -758,8 +776,8 @@ utbyttelinjer i disponeringen.
    `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` på API-et og arbeideren i
    test. Det antatte over blir verifisert eller rettet der. **Gjort
    2026-12-06** (andre kjøring over): innsendingen er signert og arkivert
-   i TT02. Verdien av `noteMaskinellBehandling` er fortsatt en prøveverdi
-   til Brønnøysund har svart.
+   i TT02. Tredje kjøring samme kveld brukte `noteMaskinellBehandling` 10
+   og gikk også gjennom.
 3. **Produksjon** følger samme port som de andre skjemaene (#186):
    - Altinns
      [bruksvilkår for sluttbrukersystemleverandører](https://samarbeid.digdir.no/altinn/bruksvilkar-sluttbrukersystemleverandorer-i-altinn/3002)
