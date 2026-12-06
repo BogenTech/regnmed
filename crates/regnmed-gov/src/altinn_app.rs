@@ -158,6 +158,19 @@ fn validation_errors(body: &str) -> Result<Vec<String>, FilingError> {
         .collect())
 }
 
+const SCAN_PENDING: &str = "DataElementFileScanPending";
+const SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+const SCAN_WAIT_ROUNDS: usize = 15;
+
+/// True when the only thing stopping the instance is a file scan that has
+/// not finished yet, read from each error's `code` (its description may be
+/// any text). Any other error is real and is reported at once.
+fn only_scan_pending(body: &str) -> bool {
+    let issues: Vec<serde_json::Value> = serde_json::from_str(body).unwrap_or_default();
+    let errors: Vec<_> = issues.iter().filter(|i| i["severity"] == 1).collect();
+    !errors.is_empty() && errors.iter().all(|i| i["code"] == SCAN_PENDING)
+}
+
 /// One Altinn app, reached with the person's exchanged token.
 pub struct AppClient {
     /// `https://platform.tt02.altinn.no` in test.
@@ -324,20 +337,34 @@ impl AppClient {
     }
 
     /// The app's own validation of the instance as it stands, read-only.
+    /// An attachment Altinn is still virus-scanning shows up as an error
+    /// (`DataElementFileScanPending`, TT02 2026-12-05) that clears by
+    /// itself, so it is waited out rather than reported as an avvik.
     pub async fn validate(
         &self,
         token: &str,
         instance_url: &str,
     ) -> Result<Vec<String>, FilingError> {
-        let response = self
-            .http
-            .get(format!("{instance_url}/validate"))
-            .bearer_auth(token)
-            .header("accept", "application/json")
-            .send()
-            .await
-            .map_err(unresolved)?;
-        validation_errors(&read(response).await?)
+        for round in 1..=SCAN_WAIT_ROUNDS {
+            let response = self
+                .http
+                .get(format!("{instance_url}/validate"))
+                .bearer_auth(token)
+                .header("accept", "application/json")
+                .send()
+                .await
+                .map_err(unresolved)?;
+            let body = read(response).await?;
+            if !only_scan_pending(&body) {
+                return validation_errors(&body);
+            }
+            if round < SCAN_WAIT_ROUNDS {
+                tokio::time::sleep(SCAN_WAIT).await;
+            }
+        }
+        Err(FilingError::Unresolved(
+            "Altinn is still virus-scanning an uploaded file".into(),
+        ))
     }
 
     pub async fn process_next(&self, token: &str, instance_url: &str) -> Result<(), FilingError> {
@@ -546,6 +573,17 @@ mod tests {
             ]
         );
         assert!(validation_errors("[]").unwrap().is_empty());
+        // A file still being scanned is waited out; anything beside it is not.
+        assert!(only_scan_pending(
+            r#"[{"severity": 1, "code": "DataElementFileScanPending", "description": "Filen skannes"},
+                {"severity": 2, "description": "Bare en advarsel"}]"#
+        ));
+        assert!(!only_scan_pending("[]"));
+        assert!(!only_scan_pending(
+            r#"[{"severity": 1, "code": "DataElementFileScanPending"},
+                {"severity": 1, "code": "required", "description": "Feltet må fylles ut"}]"#
+        ));
+        assert!(!only_scan_pending("<html/>"));
         assert!(
             validation_errors("<html/>").is_err(),
             "unreadable is not clean"
