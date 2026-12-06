@@ -15,7 +15,7 @@ Den tekniske beskrivelsen står i [aarsregnskap.md](aarsregnskap.md).
 | System | regnmed (`systemNavn` «regnmed, versjon …») |
 | Skjema | RR-0002 Årsregnskap, appen `brg/aarsregnskap-vanlig-202406` |
 | Miljø | TT02 (`brg.apps.tt02.altinn.no`) |
-| Testdata | Syntetisk aksjeselskap fra Tenor (311032240) og dets syntetiske daglige leder, innlogget med TestID |
+| Testdata | Syntetiske aksjeselskap fra Tenor (311032240 og 310857734) og deres syntetiske daglige ledere, innlogget med TestID |
 | Oppdatert | 2026-12-06 |
 
 ## Hva som er testet
@@ -31,6 +31,7 @@ signerer (`sign`) med personens token.
 | --- | --- | --- |
 | 1 | 2026-12-05 | Stoppet etter validering. Appen meldte `DataElementFileScanPending` mens notene ble virusskannet, og regnmed leste det som en feil. Rettet: regnmed venter nå på skanningen. |
 | 2 | 2026-12-06 | **Hele flyten gikk gjennom.** Instansen ble validert, låst og signert, og Altinn avsluttet prosessen og arkiverte den. Notene ble skannet `Clean`. |
+| 3 | 2026-12-06 | **Hele flyten gikk gjennom** for et annet selskap (310857734), med `noteMaskinellBehandling` 10 og 0,5 årsverk (sendt som `0.5`). Signert og arkivert. |
 
 Tallene i appens PDF av den signerte innsendingen stemmer med hovedboken:
 salgsinntekt 120 000, annen driftskostnad 20 000, skattekostnad 22 000,
@@ -78,16 +79,21 @@ Funksjonen står av til `AARSREGNSKAP_APP_URL` er satt.
 
 - Et vedlegg som virusskannes, ble lest som en valideringsfeil (kjøring
   1). regnmed venter nå på skanningen.
+- Kjøring 1 og 2 sendte `noteMaskinellBehandling` 20, verdien fra
+  Brønnøysunds Postman-mal. Den gir ikke maskinell saksbehandling, så
+  kjøring 3 sendte 10.
 - Antall årsverk ble skrevet med komma. Det avvises av januar
   2027-modellen, så det skrives nå med punktum.
 
 **Kjent og åpent**
 
-- **`noteMaskinellBehandling`** må være 10 eller 20. Ingen publisert kilde
-  sier hva verdiene betyr. Testen brukte 20, som Brønnøysunds egen
-  Postman-mal for sluttbrukersystemer sender. Verdien er en
-  driftsinnstilling (`AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING`), ikke
-  hardkodet, og regnmed sender ingenting uten den.
+- **`noteMaskinellBehandling`** må være 10 eller 20. Brønnøysund har ikke
+  publisert hva verdiene betyr. Etter det Brønnøysund har bekreftet overfor
+  et annet sluttbrukersystem, gir 10 maskinell saksbehandling og 20 ikke.
+  Kjøring 3 brukte 10 og gikk gjennom. Om saksbehandlingen faktisk blir
+  maskinell, vises ikke i TT02. Verdien er en driftsinnstilling
+  (`AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING`), ikke hardkodet, og regnmed
+  sender ingenting uten den.
 - **`versjon="1.1"`** på underskjemaet: appens modell krever attributtet,
   men det står ikke i de publiserte XSD-ene. regnmed sender det, og appen
   godtok det i kjøring 2.
