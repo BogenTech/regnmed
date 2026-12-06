@@ -177,7 +177,8 @@ instans er opprettet, ingenting er sendt.
   utfyllingssider. Appen setter det altså selv når en person fyller ut i
   Altinn.
 
-**Antatt, og bekreftet i TT02 2026-12-06** (Altinns generelle app-API; se andre kjøring under):
+**Antatt, bekreftet i TT02 2026-12-06** (Altinns generelle app-API, se
+andre kjøring under):
 
 - Prosessen flyttes med `PUT …/process/next` og body
   `{"action": "confirm"}` og så `{"action": "sign"}`, slik appens egne
