@@ -714,17 +714,28 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
 
 ### Spørsmål til Brønnøysundregistrene
 
-Etter at Brønnøysunds egen dokumentasjon ble lest (2026-12-06) gjenstår
-bare dette. Ingenting er sendt ennå.
+Brønnøysund publiserer ingen e-postadresse for systemleverandører. Deres
+egen dokumentasjon viser til Slack-kanalen
+[C08HF9DEALT](https://digdir-samarbeid.slack.com/archives/C08HF9DEALT)
+for hjelp, og til nyhetsarkivet og RSS for endringer. Ingen henvendelse
+er nødvendig for å komme i produksjon. Etter at dokumentasjonen ble lest
+på nytt (2026-12-06), gjenstår ett spørsmål:
 
 - **Hva betyr `noteMaskinellBehandling` 10 og 20,** og hvilken skal et
   sluttbrukersystem sende når bare antall årsverk står i skjemaet og
   resten av notene er en PDF? Postman-malen sender 20 med notene i
-  skjemaet. Innsendingen i produksjon venter på svaret.
-- **Når tas januar 2027-modellen i bruk,** og får den et nytt appnavn
-  enn `aarsregnskap-vanlig-202406`?
-- **`versjon="1.1"`** kreves av appens modell på underskjemaet, men står
-  ikke i de publiserte XSD-ene. Hvilken er riktig?
+  skjemaet. Designmalen sier «Her gjelder reglene som er definert
+  nedenfor», men ingen regler følger, og appens tekster sier bare at
+  verdien må være 10 eller 20. Spørsmålet stilles i Slack-kanalen.
+
+Strøket som spørsmål:
+
+- **Januar 2027-modellen:** når den tas i bruk, kunngjøres det i
+  nyhetsarkivet og i dokumentasjonen
+  ([brreg/docs](https://github.com/brreg/docs)). Dette følges med ved
+  regelverksrevisjonen. Filene validerer allerede mot den.
+- **`versjon="1.1"`:** appen er det som tar imot, og den godtok
+  attributtet i andre kjøring.
 
 Besvart av dokumentasjonen og TT02, og derfor strøket: komma eller
 punktum (punktum, 2027-XSD-en), avrunding (myke kontroller med avvik på
@@ -736,8 +747,9 @@ utbyttelinjer i disponeringen.
 
 ### Det brukeren må gjøre
 
-1. **Sende spørsmålene over** til lab@brreg.no, eller stille dem i
-   Slack-kanalen over.
+1. **Stille spørsmålet over** om `noteMaskinellBehandling` i
+   Slack-kanalen. Ingen e-post: lab@brreg.no står ingen steder i
+   Brønnøysunds dokumentasjon.
 2. **Prøve i TT02**, med et syntetisk aksjeselskap fra
    [Tenor](https://www.skatteetaten.no/testnorge/) og en TestID-person som
    daglig leder eller styreleder. ID-porten-klienten har allerede
@@ -758,7 +770,17 @@ utbyttelinjer i disponeringen.
    Brønnøysund har ikke noe eget `brreg:`-scope og ingen egen avtale,
    men krever en **skriftlig testoppsummering** før produksjon: hva som er
    testet, status og kjente feil og mangler («Test og produksjon» i
-   Brønnøysunds dokumentasjon). Kjøringene i TT02 over er grunnlaget.
+   Brønnøysunds dokumentasjon). Den sendes ikke inn, men legges fram når
+   Brønnøysund ber om det. Den står i
+   [aarsregnskap-testoppsummering.md](aarsregnskap-testoppsummering.md)
+   og oppdateres ved hver ny kjøring.
+
+   Brønnøysund fjernet sine egne Altinn-roller for årsregnskapstjenester
+   3. november 2026
+   ([nyhet](https://www.brreg.no/nyhet/altinn-rollene-fases-ut/)). Det
+   gjelder ikke rollene fra Enhetsregisteret. Dokumentasjonen lister
+   fortsatt blant andre daglig leder og styreleder som roller som kan
+   sende inn, og daglig leder signerte i TT02 6. desember.
 
 ### Det som må avgjøres før det bygges videre
 

@@ -30,6 +30,7 @@ CLAUDE.md).
 | [kontantsalg.md](kontantsalg.md) | Kontantsalg: kontantfaktura (§5-3) og kassaoppgjør fra et kassasystem (§5-4) — kassadifferansen alltid som eget bilag |
 | [arsavslutning.md](arsavslutning.md) | Årsavslutning: resultatdisponering til egenkapital og skattekostnad som ett ordinært bilag (rskl. §6-1, §6-2) |
 | [aarsregnskap.md](aarsregnskap.md) | Årsregnskap til Regnskapsregisteret (RR-0002, #12): tallene fra hovedboken per kontoserie, validert mot skjemaet Brreg-appen serverer og Brønnøysunds XSD-er (dagens og januar 2027), forhåndsvisning og nedlasting, og «Godkjenn og send»: en person signerer i Altinn med sin ID-porten-innlogging. Av til Brønnøysundregistrene har forklart `noteMaskinellBehandling` |
+| [aarsregnskap-testoppsummering.md](aarsregnskap-testoppsummering.md) | Testoppsummeringen Brønnøysundregistrene krever før produksjon: hva som er prøvd i TT02, status og kjente feil og mangler. Legges fram når Brønnøysund ber om det |
 | [anlegg.md](anlegg.md) | Anleggsregister: lineære avskrivninger som ordinære bilag, skattemessig saldo per gruppe, avhending m/ gevinst/tap |
 | [utlegg.md](utlegg.md) | Utlegg og kjøregodtgjørelse: uforanderlige krav, enveis beslutninger, statens satser fra satsregisteret |
 | [valuta.md](valuta.md) | Flervaluta: hash format v4, daterte kurser fra Norges Bank, realisert agio i samme transaksjon som matchen |
