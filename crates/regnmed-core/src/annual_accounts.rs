@@ -765,11 +765,12 @@ pub fn render_sub_form(form: &SubForm) -> Result<String, String> {
     if !obstacles.is_empty() {
         return Err(obstacles.join(" "));
     }
-    if let Some(fte) = &form.employees_fte
-        && !is_decimal(fte)
-    {
-        return Err(format!("Antall årsverk «{fte}» er ikke et tall."));
-    }
+    let fte = match &form.employees_fte {
+        Some(text) => Some(fte_decimal(text).ok_or_else(|| {
+            format!("Antall årsverk «{text}» er ikke et tall med høyst to desimaler.")
+        })?),
+        None => None,
+    };
     let mut tree = Node::default();
     for line in form.rows() {
         let segments: Vec<&'static str> = line.path.split('/').collect();
@@ -791,10 +792,10 @@ pub fn render_sub_form(form: &SubForm) -> Result<String, String> {
     for (name, node) in &tree.children {
         write_node(&mut x, name, node, form);
     }
-    if let Some(fte) = &form.employees_fte {
+    if let Some(fte) = &fte {
         x.open("noter");
         x.open("noteAarsverkTjenestePensjon");
-        orid_leaf(&mut x, "antallAarsverk", 37467, fte.trim());
+        orid_leaf(&mut x, "antallAarsverk", 37467, fte);
         x.close("noteAarsverkTjenestePensjon");
         x.close("noter");
     }
@@ -804,15 +805,21 @@ pub fn render_sub_form(form: &SubForm) -> Result<String, String> {
 }
 
 /// «1», «2,5», «0.8» — at most 12 characters (NoteDesimalverdiTolvTegn).
-fn is_decimal(text: &str) -> bool {
-    let t = text.trim();
-    let mut parts = t.splitn(2, [',', '.']);
-    let whole = parts.next().unwrap_or("");
-    let frac = parts.next();
-    t.len() <= 12
-        && !whole.is_empty()
-        && whole.chars().all(|c| c.is_ascii_digit())
-        && frac.is_none_or(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit()))
+/// The employee count as Brønnøysund's January 2027 XSD types it:
+/// `xs:decimal` with at most 9 digits, 2 of them after a decimal POINT.
+/// Today's model is a 12-character string that takes either, so writing
+/// the point satisfies both; the user may still type the Norwegian comma.
+fn fte_decimal(text: &str) -> Option<String> {
+    let t = text.trim().replacen(',', ".", 1);
+    let (whole, frac) = t.split_once('.').unwrap_or((&t, ""));
+    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    (!whole.is_empty()
+        && whole.len() <= 7
+        && digits(whole)
+        && digits(frac)
+        && frac.len() <= 2
+        && (!frac.is_empty() || !t.contains('.')))
+    .then_some(t)
 }
 
 /// What the hovedskjema says beyond the figures. Everything here is a
@@ -1220,7 +1227,53 @@ mod tests {
         let id = compiler
             .compile("https://regnmed.invalid/schema.json", &mut schemas)
             .unwrap();
-        schemas.validate(&json, id).map_err(|e| format!("{e:#}"))
+        schemas.validate(&json, id).map_err(|e| format!("{e:#}"))?;
+        official_xsd(xml, schema_text == MAIN_SCHEMA)
+    }
+
+    /// Brønnøysund's own XSDs (docs/aarsregnskap/, from brreg/docs): the
+    /// current model and the one published for January 2027. The JSON
+    /// schema above is what the app runs today; the XSDs are the
+    /// authority and catch what JSON cannot type, such as the 2027
+    /// `xs:decimal` notes. Skips when xmllint is absent (CI has it).
+    fn official_xsd(xml: &str, main: bool) -> Result<(), String> {
+        use sha2::Digest;
+        let docs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/aarsregnskap");
+        let base = if main {
+            "RR-0002_1266-51820"
+        } else {
+            "RR-0002-U_758-51980"
+        };
+        let dir = std::env::temp_dir().join("regnmed-aarsregnskap-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(format!("{:x}.xml", sha2::Sha256::digest(xml)));
+        // The running app's model requires `versjon="1.1"` on the
+        // underskjema root, and TT02 took it; neither published XSD
+        // declares it, so its strict anyAttribute would refuse it.
+        std::fs::write(&file, xml.replacen(r#" versjon="1.1""#, "", 1)).unwrap();
+        for xsd in [
+            format!("{docs}/{base}.xsd"),
+            format!("{docs}/{base}_januar_2027.xsd"),
+        ] {
+            let output = match std::process::Command::new("xmllint")
+                .args(["--noout", "--schema", &xsd])
+                .arg(&file)
+                .output()
+            {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("xmllint not installed -- skipping XSD validation");
+                    return Ok(());
+                }
+            };
+            if !output.status.success() {
+                return Err(format!(
+                    "{xsd}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+        }
+        Ok(())
     }
 
     // ------------------------------------------------------- fixtures
@@ -1344,7 +1397,7 @@ mod tests {
         let xml = render_sub_form(&form).unwrap();
         validate(&xml, SUB_SCHEMA).unwrap_or_else(|e| panic!("{e}\n{xml}"));
         assert!(xml.contains(r#"<aarets orid="1340">200000</aarets>"#));
-        assert!(xml.contains(r#"<antallAarsverk orid="37467">1,5</antallAarsverk>"#));
+        assert!(xml.contains(r#"<antallAarsverk orid="37467">1.5</antallAarsverk>"#));
         assert!(
             !xml.contains("fjoraarets"),
             "ingen fjorårstall uten fjoråret"
@@ -1727,8 +1780,12 @@ mod tests {
         let mut form = sub_form();
         form.employees_fte = Some("to".into());
         assert!(render_sub_form(&form).is_err());
-        for ok in ["0", "2,5", "12.75"] {
-            assert!(is_decimal(ok), "{ok}");
+        for (typed, written) in [("0", "0"), ("2,5", "2.5"), (" 12.75 ", "12.75")] {
+            assert_eq!(fte_decimal(typed).as_deref(), Some(written), "{typed}");
+        }
+        // xs:decimal with fractionDigits 2 and totalDigits 9 (2027 XSD).
+        for bad in ["1,255", "12345678", "1.", ",5", "-1", "1,5,0", ""] {
+            assert_eq!(fte_decimal(bad), None, "{bad}");
         }
     }
 
