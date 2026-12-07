@@ -193,6 +193,7 @@ mod tests {
         use crate::saft_import::{ImportAccount, ImportLine, ImportTransaction, SaftFile};
         let mut file = SaftFile {
             selection_start: None,
+            company_orgnumber: None,
             accounts: vec![
                 ImportAccount {
                     account_id: "15000".into(),

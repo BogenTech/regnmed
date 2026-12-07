@@ -22,6 +22,7 @@
     kontoer = [],
     standard = [],
     suppliers = [],
+    vatRegistered = true,
     forslag = null,
     onBooked,
   } = $props();
@@ -37,7 +38,12 @@
   let gross = $state(f?.brutto_ore ? kr(f.brutto_ore) : "");
   // A VAT figure that is not part of the total was misread; ignore it.
   const vatOk = f && f.mva_ore > 0 && f.brutto_ore > f.mva_ore;
-  let vatCode = $state(f ? (vatOk ? guessVatCode(f.brutto_ore - f.mva_ore, f.mva_ore) : "1") : "1");
+  // An unregistered company deducts no input VAT (mval. §8-1).
+  // shortcut: registration as of today, not the voucher date.
+  const registered = untrack(() => vatRegistered);
+  let vatCode = $state(
+    !registered ? "" : f ? (vatOk ? guessVatCode(f.brutto_ore - f.mva_ore, f.mva_ore) : "1") : "1",
+  );
   let costAccount = $state(f?.konto || "");
   let avdeling = $state("");
   let prosjekt = $state("");
@@ -73,7 +79,7 @@
     rows = (computed.length ? computed : [{ account: "", amount_ore: 0, vat_code: null, party_no: null }]).map((l) => ({
       account: l.account,
       amount: l.amount_ore ? kr(l.amount_ore).replace("−", "-") : "",
-      vat: l.vat_code || "",
+      vat: registered ? l.vat_code || "" : "",
       party_no: l.party_no || "",
       avdeling: l.avdeling || "",
       prosjekt: l.prosjekt || "",
@@ -222,7 +228,7 @@
       <label class="fieldset">
         <span class="fieldset-legend">Mva</span>
         <select class="select w-full" bind:value={vatCode}>
-          {#each Object.entries(INPUT_VAT) as [code, v] (code)}
+          {#each Object.entries(INPUT_VAT).filter(([code]) => registered || code === "") as [code, v] (code)}
             <option value={code}>{v.label}</option>
           {/each}
         </select>

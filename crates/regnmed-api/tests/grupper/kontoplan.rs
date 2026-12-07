@@ -22,7 +22,7 @@ fn date(y: i32, m: u32, d: u32) -> NaiveDate {
 
 /// A foreign system with a 5-digit chart: 19200 bank, 30000 salg, and
 /// two receivable accounts (15000/15001) that should merge onto 1500.
-fn foreign_saft_5digit() -> String {
+fn foreign_saft_5digit(orgnumber: &str) -> String {
     let account = |number: &str, name: &str, opening: i64, closing: i64| SaftAccount {
         number: number.into(),
         name: name.into(),
@@ -46,7 +46,7 @@ fn foreign_saft_5digit() -> String {
         rate_micro: None,
     };
     let input = SaftInput {
-        orgnumber: "923609016".into(),
+        orgnumber: orgnumber.into(),
         company_name: "Femsifret AS".into(),
         contact_first_name: "Kari".into(),
         contact_last_name: "Nordmann".into(),
@@ -139,7 +139,8 @@ async fn foreign_chart_maps_through_the_wizard() {
     let admin = regnmed_db::ensure_person(&state.pool, &sub, Some("Mona Mapper"), None)
         .await
         .unwrap();
-    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Mappet AS")
+    let orgnumber = unique_orgnumber();
+    let company = regnmed_db::create_company(&state.pool, &orgnumber, "Mappet AS")
         .await
         .unwrap();
     make_invoiceable(&state.pool, company).await;
@@ -147,7 +148,7 @@ async fn foreign_chart_maps_through_the_wizard() {
         .await
         .unwrap();
     let token = idp.token(&sub, "Mona Mapper");
-    let xml = foreign_saft_5digit();
+    let xml = foreign_saft_5digit(&orgnumber);
 
     // Raw import of a 5-digit chart is refused, as before.
     let (status, body) = request(

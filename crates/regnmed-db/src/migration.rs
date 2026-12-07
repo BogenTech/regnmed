@@ -215,6 +215,9 @@ pub struct OpenItemsPlan {
     pub nye_parter: Vec<String>,
     /// The account's balance right now; must be zero to import.
     pub account_balance_ore: i64,
+    /// The part of that balance already carried by a party. Equal to the
+    /// balance means the reskontro is in place (a SAF-T with customers).
+    pub party_balance_ore: i64,
     pub warnings: Vec<String>,
 }
 
@@ -236,16 +239,18 @@ pub async fn plan_open_items(
     account: &str,
     rader: &[OpenItemRow],
 ) -> Result<OpenItemsPlan> {
-    let balance: Option<i64> = sqlx::query_scalar(
-        "select coalesce(sum(e.amount_ore), 0)::bigint
-         from entry e join account a on a.id = e.account_id
-         where a.company_id = $1 and a.number = $2",
+    let (account_balance_ore, party_balance_ore): (i64, i64) = sqlx::query_as(
+        "select coalesce(sum(e.amount_ore), 0)::bigint,
+                coalesce(sum(e.amount_ore) filter (where e.party_id is not null), 0)::bigint
+         from account a left join entry e on e.account_id = a.id
+         where a.company_id = $1 and a.number = $2
+         group by a.id",
     )
     .bind(company_id)
     .bind(account)
     .fetch_optional(pool)
-    .await?;
-    let account_balance_ore = balance.context("no such account")?;
+    .await?
+    .context("no such account")?;
 
     let index = PartyIndex::load(pool, company_id, kind.as_str()).await?;
     let mut nye_parter = Vec::new();
@@ -275,6 +280,7 @@ pub async fn plan_open_items(
         sum_ore: rader.iter().map(|r| line_amount(kind, r.amount_ore)).sum(),
         nye_parter,
         account_balance_ore,
+        party_balance_ore,
         warnings,
     })
 }

@@ -112,10 +112,11 @@
     if (open?.id === line.bank_transaction_id && open.mode === mode) return (open = null);
     open = { id: line.bank_transaction_id, mode };
     if (mode === "post") {
-      // Money out without a voucher is most often a bank fee, money in
-      // interest — the standard chart's 7700 "Andre kostnader" and 8050
-      // "Annen renteinntekt". Suggestions only; the field is the user's.
-      postAccount = line.amount_ore < 0 ? "7700" : "8050";
+      // Money out without a voucher is most often a bank fee (7700 "Andre
+      // kostnader"). Money in is most often a customer paying, which belongs
+      // on the invoice, so no account is guessed — 8050 here once booked a
+      // customer's payment as interest income.
+      postAccount = line.amount_ore < 0 ? "7700" : "";
       postText = line.description || "";
     } else {
       query = kr(Math.abs(line.amount_ore));
@@ -359,7 +360,12 @@
                       <p class="text-sm opacity-70 sm:col-span-3">
                         Bokføres {formatDate(line.booking_date)}: {kr(Math.abs(line.amount_ore))} kr {line.amount_ore < 0 ? "ut av" : "inn på"}
                         {account} mot {postAccount.trim() || "…"}{accountName(postAccount) ? " " + accountName(postAccount) : ""}, uten mva.
-                        Har utgiften mva eller en kvittering, legg kvitteringen i Bilag i stedet.
+                        {#if line.amount_ore < 0}
+                          Har utgiften mva eller en kvittering, legg kvitteringen i Bilag i stedet.
+                        {:else}
+                          Er det en kunde som betaler, registrer innbetalingen på
+                          <a class="link" href={"#/c/" + companyId + "/faktura"}>fakturaen</a> i stedet, så kobles den her.
+                        {/if}
                       </p>
                     </form>
                   {:else if isOpen && open.mode === "search"}

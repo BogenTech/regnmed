@@ -28,6 +28,8 @@ pub enum SaftImportError {
 #[derive(Debug, Default)]
 pub struct SaftFile {
     pub selection_start: Option<NaiveDate>,
+    /// Header/Company/RegistrationNumber: whose ledger this is.
+    pub company_orgnumber: Option<String>,
     pub accounts: Vec<ImportAccount>,
     pub customers: Vec<ImportParty>,
     pub suppliers: Vec<ImportParty>,
@@ -195,6 +197,9 @@ pub fn parse(xml: &str) -> Result<SaftFile, SaftImportError> {
                     .into_owned();
                 let p: Vec<&str> = path.iter().map(String::as_str).collect();
                 match p.as_slice() {
+                    [.., "Header", "Company", "RegistrationNumber"] => {
+                        file.company_orgnumber = Some(value);
+                    }
                     [.., "SelectionCriteria", "SelectionStartDate"] => {
                         file.selection_start = value.parse().ok();
                     }

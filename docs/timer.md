@@ -26,7 +26,11 @@ path.
   carried onto the revenue line** (docs/dimensjoner.md) — issued via
   the normal atomic invoice transaction (gap-free number, KID, posting,
   stored PDF), with every entry marked fakturert in that same
-  transaction. Nothing is ever billed twice.
+  transaction. Nothing is ever billed twice. Without a VAT code from the
+  caller, an hour line gets code 3 (25 %) when the company is
+  mva-registrert on the invoice date and code 7 (no VAT) when it is not —
+  the same rule as rebilled expenses, since an unregistered seller may not
+  charge VAT (mval. §15-11).
 - Prosjekt references must be active dimensions (avsluttet rejects, as
   everywhere).
 - **The project owns the billing rules (migration 0052).**

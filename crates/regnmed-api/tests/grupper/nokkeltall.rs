@@ -286,4 +286,21 @@ async fn key_figures_result_liquidity_and_deadlines() {
     let (_, figures) = request(&state, &uri, &token).await;
     assert_eq!(figures["frister"][0], second, "{figures}");
     assert_eq!(figures["frister"].as_array().unwrap().len(), 2);
+
+    // A company that is not mva-registered files no mva-melding, so it
+    // has no mva deadlines to show.
+    let unregistered = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Uten mva AS")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, unregistered, person, "admin")
+        .await
+        .unwrap();
+    let (code, figures) = request(
+        &state,
+        &format!("/companies/{unregistered}/reports/nokkeltall"),
+        &token,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{figures}");
+    assert_eq!(figures["frister"], serde_json::json!([]), "{figures}");
 }

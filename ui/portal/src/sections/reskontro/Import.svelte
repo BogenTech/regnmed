@@ -143,7 +143,15 @@
           </div>
         </div>
       {:else if preview}
-        {#if !preview.p.kan_importeres}
+        {#if !preview.p.kan_importeres && preview.p.parter_saldo_ore === preview.p.konto_saldo_ore}
+          <div class="alert alert-info alert-soft" role="status">
+            <span>
+              Reskontroen er allerede på plass: hele saldoen på {preview.p.konto} ({kr(preview.p.konto_saldo_ore)} kr) er fordelt på
+              {WORD[preview.kind]}, trolig fra SAF-T-importen. Du trenger ikke importere åpne poster.
+              <a class="link" href={"#/c/" + companyId + "/reskontro"}>Se reskontroen</a>
+            </span>
+          </div>
+        {:else if !preview.p.kan_importeres}
           <div class="alert alert-warning" role="alert">
             <span>
               Åpne poster kan bare importeres til en konto som står på null, og {preview.p.konto} har saldo

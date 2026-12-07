@@ -4,7 +4,7 @@
   // is an ordinary form — no confirmation, the customer has seen nothing
   // until it is sent.
   import { tick, untrack } from "svelte";
-  import { post, send } from "../../lib/api.js";
+  import { api, post, send } from "../../lib/api.js";
   import { kr, parseKr, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { VAT_CODES, lineNetOre, vatOfBase } from "./invoiceMath.js";
@@ -19,7 +19,18 @@
   let buyerReference = $state(untrack(() => quote?.buyer_reference || ""));
 
   let nextKey = 1;
-  const blank = () => ({ key: nextKey++, product: "", description: "", quantity: "1", price: "", vat: "3", account: null });
+  // An unregistered seller charges no VAT: code 7 only (as NewInvoice).
+  let vatRegistered = $state(true);
+  let defaultVat = $derived(vatRegistered ? "3" : "7");
+  $effect(() => {
+    api("/companies/" + companyId + "/settings")
+      .then((r) => {
+        vatRegistered = !!r.mva_registrert;
+        if (!vatRegistered) for (const l of lines) if (l.vat === "3") l.vat = "7";
+      })
+      .catch(() => {});
+  });
+  const blank = () => ({ key: nextKey++, product: "", description: "", quantity: "1", price: "", vat: defaultVat, account: null });
   const fromServer = (l) => ({
     key: nextKey++,
     product: l.produkt || "",
@@ -37,7 +48,7 @@
     if (!p) return;
     line.description = p.navn;
     line.price = kr(p.salgspris_ore);
-    line.vat = p.vat_code || "3";
+    line.vat = vatRegistered ? p.vat_code || "3" : "7";
     line.account = null;
   }
 
@@ -176,7 +187,7 @@
         Mva
         <select class="select select-sm" bind:value={line.vat}>
           {#if line.product}<option value="">Fra produktet</option>{/if}
-          {#each Object.entries(VAT_CODES) as [code, v] (code)}
+          {#each Object.entries(VAT_CODES).filter(([code]) => (vatRegistered ? code !== "7" : code === "6" || code === "7")) as [code, v] (code)}
             <option value={code}>{v.label}</option>
           {/each}
         </select>

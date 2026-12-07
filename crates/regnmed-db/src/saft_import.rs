@@ -79,6 +79,30 @@ pub fn parse_import_body(is_json: bool, body: String) -> Result<(SaftFile, Strin
     Ok((file, envelope.file))
 }
 
+/// Realitet (bokføringsloven §4 nr. 3): another company's ledger must not
+/// land here. A file without `Header/Company/RegistrationNumber` is let
+/// through; most exporters write it, and the mapping step shows the content.
+pub async fn require_same_company<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    company_id: Uuid,
+    file: &SaftFile,
+) -> Result<()> {
+    let Some(theirs) = &file.company_orgnumber else {
+        return Ok(());
+    };
+    let ours: String = sqlx::query_scalar("select orgnr from company where id = $1")
+        .bind(company_id)
+        .fetch_one(executor)
+        .await?;
+    let theirs_digits: String = theirs.chars().filter(char::is_ascii_digit).collect();
+    ensure!(
+        theirs_digits == ours,
+        "SAF-T-filen gjelder organisasjonsnummer {theirs}, men dette selskapet har {ours} — \
+         filen hører til et annet selskap"
+    );
+    Ok(())
+}
+
 pub async fn import_saft(
     pool: &PgPool,
     company_id: Uuid,
@@ -99,6 +123,7 @@ pub async fn import_saft(
         .fetch_optional(&mut *tx)
         .await?
         .context("company has no chain head")?;
+    require_same_company(&mut *tx, company_id, file).await?;
     let follow_up = last_seq > 0;
     if follow_up {
         let ordinary: i64 = sqlx::query_scalar(

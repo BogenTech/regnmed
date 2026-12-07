@@ -161,7 +161,14 @@ pub fn parse_contacts(
             "number",
             "nr",
         ],
-        &["orgnr", "organisasjonsnummer", "kontonr", "kontonummer"],
+        &[
+            "orgnr",
+            "organisasjonsnummer",
+            "kontonr",
+            "kontonummer",
+            "postnr",
+            "postnummer",
+        ],
     );
     let orgnumber_col = find_column_ranked(
         h,
@@ -174,6 +181,13 @@ pub fn parse_contacts(
         &["adresse", "gateadresse", "postadresse", "address"],
         &["epost", "e post", "email"],
     );
+    // Most exports split the address; an invoice needs all of it (§5-1-2).
+    let postal_code_col = find_column_ranked(
+        h,
+        &["postnr", "postnummer", "postal code", "postcode", "zip"],
+        &["levering"],
+    );
+    let city_col = find_column_ranked(h, &["poststed", "sted", "city"], &["levering"]);
     let account_col = find_column_ranked(
         h,
         &[
@@ -212,7 +226,23 @@ pub fn parse_contacts(
                     .collect(),
             ),
             email: some_nonempty(cell(&fields, email_col)),
-            address: some_nonempty(cell(&fields, address_col)),
+            address: {
+                let place = [cell(&fields, postal_code_col), cell(&fields, city_col)]
+                    .into_iter()
+                    .filter(|p| !p.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let street = cell(&fields, address_col);
+                // Some exports carry the full address AND the split columns.
+                let has_place = !place.is_empty() && street.contains(&place);
+                some_nonempty(
+                    match (street.trim().is_empty(), place.is_empty() || has_place) {
+                        (false, false) => format!("{}, {place}", street.trim()),
+                        (true, _) => place,
+                        (false, true) => street,
+                    },
+                )
+            },
             bank_account: some_nonempty(cell(&fields, account_col)),
         });
         let _ = i;
@@ -363,6 +393,32 @@ mod tests {
         assert_eq!(
             rader[1].orgnumber, None,
             "empty fields become None, not empty strings"
+        );
+    }
+
+    #[test]
+    fn a_split_address_is_joined_into_one() {
+        let csv = "Kundenummer;Navn;Adresse;Postnummer;Poststed\n\
+                   10001;Fjordkafé AS;Bryggen 1;5003;Bergen\n\
+                   10002;Bare Sted AS;;0150;Oslo\n\
+                   10003;Uten AS;;;\n";
+        let rader = parse_contacts(csv, PartyKind::Customer).unwrap();
+        assert_eq!(rader[0].address.as_deref(), Some("Bryggen 1, 5003 Bergen"));
+        assert_eq!(
+            rader[0].number.as_deref(),
+            Some("10001"),
+            "not the postnummer"
+        );
+        assert_eq!(rader[1].address.as_deref(), Some("0150 Oslo"));
+        assert_eq!(rader[2].address, None);
+
+        let full = "Navn;Adresse;Postnummer;Poststed;Leveringspostnr\n\
+                    A AS;Bryggen 1, 5003 Bergen;5003;Bergen;0150\n";
+        let rader = parse_contacts(full, PartyKind::Customer).unwrap();
+        assert_eq!(
+            rader[0].address.as_deref(),
+            Some("Bryggen 1, 5003 Bergen"),
+            "no duplicate, and not the delivery postnr"
         );
     }
 
