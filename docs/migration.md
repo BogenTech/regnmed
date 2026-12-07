@@ -190,6 +190,15 @@ kontaktlisten og/eller de åpne postene; åpne poster vises rad for rad
 (`rader` i forhåndsvisningen, inntil 200) før noe bokføres, og
 bokføringen bekreftes med antall og sum.
 
+## Fakturanummerserien (#419 F12)
+
+SAF-T flytter bilagene, ikke fakturatelleren: uten mer ville første
+faktura i regnmed fått nummer 1 selv om det gamle systemet var på 2044.
+Før første faktura settes neste nummer under Ny faktura («Fortsett
+nummerserien fra et annet system») eller `PUT
+/companies/{id}/invoices/series`; når én faktura finnes, står serien
+fast. Regelen og låsingen står i docs/faktura.md.
+
 ## Where it is tested
 
 - `regnmed-core/src/saft_import.rs` — the **round-trip test**: a file

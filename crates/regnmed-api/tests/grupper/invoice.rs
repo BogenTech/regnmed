@@ -692,7 +692,8 @@ async fn a_migrated_company_continues_its_invoice_series() {
     let (status, series) = put(&token, 1).await;
     assert_eq!(status, StatusCode::OK, "{series}");
     assert_eq!(series["next_number"], 1);
-    let (_, _) = put(&token, 2044).await;
+    let (status, _) = put(&token, 2044).await;
+    assert_eq!(status, StatusCode::OK);
     let (status, series) = put(&token, 2045).await;
     assert_eq!(status, StatusCode::OK, "{series}");
     assert_eq!(series["next_number"], 2045);
