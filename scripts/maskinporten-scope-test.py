@@ -3,6 +3,7 @@
 
     scripts/maskinporten-scope-test.py skatteetaten:innrapporteringamelding
     scripts/maskinporten-scope-test.py <scope> --systemuser <orgnr>
+    scripts/maskinporten-scope-test.py --env prod <scope>
 
 Med --systemuser bes det om et systembruker-token for kunden <orgnr>
 (authorization_details, urn:altinn:systemuser) — det regnmed-gov sender
@@ -24,15 +25,28 @@ Skillet mellom «ikke tildelt» og «ikke på klienten» er hele grunnen til
 at skriptet finnes: det ene løses i portalen, det andre bare av
 Skatteetaten.
 
-Leser ~/.config/regnmed/maskinporten-test.env (docs/secrets.md). Ingen
+Leser ~/.config/regnmed/maskinporten-<env>.env, test som standard
+(docs/secrets.md, docs/produksjon.md §5). Ingen
 avhengigheter utover openssl.
 """
 import base64, json, subprocess, sys, time, urllib.request, urllib.parse, uuid, os
 
 def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
+environment = "test"
+if sys.argv[1:2] == ["--env"]:
+    environment = sys.argv[2] if len(sys.argv) > 2 else ""
+    del sys.argv[1:3]
+if "--env" in sys.argv:
+    sys.exit("--env goes first, before the command")
+if environment not in ("test", "prod"):
+    sys.exit("--env must be test or prod")
+env_file = os.path.expanduser(f"~/.config/regnmed/maskinporten-{environment}.env")
+if not os.path.exists(env_file):
+    sys.exit(f"{env_file} is missing: run scripts/maskinporten-key.sh --env {environment} first")
+
 env = {}
-for line in open(os.path.expanduser("~/.config/regnmed/maskinporten-test.env")):
+for line in open(env_file):
     line = line.strip()
     if line and not line.startswith("#") and "=" in line:
         k, v = line.split("=", 1); env[k] = v

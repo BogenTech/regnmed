@@ -61,12 +61,33 @@ images:
     # releases with v0.1.0, and the number an operator reads here should
     # be the one whose notes say what it contains.
     newTag: sha-5cda8e9
+# Every government address defaults to TEST in the code; this is where
+# production says otherwise (docs/produksjon.md §4). The hash suffix rolls
+# both Deployments when an address changes.
+configMapGenerator:
+  - name: gov-addresses
+    namespace: regnmed
+    envs:
+      - gov-addresses.env
 patches:
   - path: patches/postgres.yaml
   - path: patches/storage.yaml
   - path: patches/regnid.yaml
   - path: patches/regnid-mail-worker.yaml
   - path: patches/regnmed-api.yaml
+  - path: patches/regnmed-worker.yaml
+  # Production addresses (gov-addresses.env) on the two processes that call
+  # the agencies. Appended LAST to envFrom, so they win over any address in
+  # the idporten-filing or vat-filing-worker secrets.
+  - target:
+      kind: Deployment
+      name: regnmed-api|regnmed-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/envFrom/-
+        value:
+          configMapRef:
+            name: gov-addresses
   - path: patches/anchor-cronjob.yaml
   - path: patches/generate-invoices-cronjob.yaml
   - path: patches/depreciate-cronjob.yaml

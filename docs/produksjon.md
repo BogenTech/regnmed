@@ -110,11 +110,15 @@ manifestene: mangler hemmeligheten, er skinnen av og sier fra.
 
 | Hemmelighet | Nøkler | Brukes av | Slår på |
 | --- | --- | --- | --- |
-| `maskinporten-credentials` | `key.pem`, `client-id`, `kid` | API, arbeideren | a-melding, skattekort, RF-1086, selvstendige, frister, trekkpålegg, systembruker |
-| `idporten-filing` | `IDPORTEN_CLIENT_ID`, `IDPORTEN_CLIENT_SECRET`, `IDPORTEN_ISSUER`, `IDPORTEN_REDIRECT_URI`, `IDPORTEN_SEALING_KEY`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | API | godkjenning med ID-porten for mva-melding, skattemelding og årsregnskap |
-| `vat-filing-worker` | `IDPORTEN_SEALING_KEY` (samme som over), `MVA_INSTANCES_URL`, `MVA_VALIDATION_URL`, `ALTINN_PLATFORM_URL`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | arbeideren | innsendingen av de tre skjemaene |
+| `maskinporten-credentials` (lages av `scripts/maskinporten-cluster-key.sh`, avsnitt 4) | `key.pem`, `client-id`, `kid` | API, arbeideren | a-melding, skattekort, RF-1086, selvstendige, frister, trekkpålegg, systembruker |
+| `idporten-filing` | `IDPORTEN_CLIENT_ID`, `IDPORTEN_CLIENT_SECRET`, `IDPORTEN_REDIRECT_URI`, `IDPORTEN_SEALING_KEY`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | API | godkjenning med ID-porten for mva-melding, skattemelding og årsregnskap |
+| `vat-filing-worker` | `IDPORTEN_SEALING_KEY` (samme som over), `MVA_INSTANCES_URL`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | arbeideren | innsendingen av de tre skjemaene |
 | `peppol-provider` | `RECOMMAND_API_KEY`, `RECOMMAND_API_SECRET`, `RECOMMAND_TEAM_ID` (ikke `PEPPOL_SML_ZONE`, standarden er produksjonsnettet) | arbeideren | EHF ut og inn |
 | `peppol-webhook` | `secret` | API | Recommands hendelser |
+
+De øvrige adressene (`IDPORTEN_ISSUER`, `MVA_VALIDATION_URL`,
+`ALTINN_PLATFORM_URL` og resten) står i `deploy/prod/gov-addresses.env`,
+ikke i hemmelighetene (avsnitt 4).
 
 `stripe-credentials` står bevisst ikke her: kortskinnen er av i produksjon
 (CLAUDE.md punkt 56).
@@ -124,14 +128,21 @@ manifestene: mangler hemmeligheten, er skinnen av og sier fra.
 **Viktigst: produksjon må ikke falle tilbake til testadresser.** Mangler en
 adresse, bruker koden testmiljøets adresse. En produksjonsnøkkel ville da
 blitt sendt til TT02 eller `skatteetaten-test.no`, og skinnen hadde sett ut
-til å virke. Alle adressene settes derfor uttrykkelig i `deploy/prod`
-**før** første hemmelighet opprettes.
+til å virke.
+
+**På plass (#414):** adressene står i `deploy/prod/gov-addresses.env`, som
+blir ConfigMap-en `gov-addresses` på `regnmed-api` og `regnmed-worker`. Den
+legges sist i `envFrom`, så en testadresse limt inn i en
+produksjonshemmelighet taper. CI rendrer `deploy/prod` og feiler på enhver
+testvert (`scripts/check-prod-addresses.sh`). De tre app-adressene merket
+«ingen standard» står med vilje **ikke** i fila: hver av dem slår på sitt
+skjema, så de hører hjemme i hemmeligheten som slår det på (avsnitt 3).
 
 | Innstilling | Test (standard i koden) | Produksjon |
 | --- | --- | --- |
 | `MASKINPORTEN_TOKEN_ENDPOINT` | `https://test.maskinporten.no/token` | `https://maskinporten.no/token` |
 | `MASKINPORTEN_AUDIENCE` | `https://test.maskinporten.no/` | `https://maskinporten.no/` |
-| `IDPORTEN_ISSUER` (hemmelighet) | `https://test.idporten.no` | `https://idporten.no` |
+| `IDPORTEN_ISSUER` | `https://test.idporten.no` | `https://idporten.no` |
 | `ALTINN_PLATFORM_URL` | `https://platform.tt02.altinn.no` | `https://platform.altinn.no` |
 | `DIALOGPORTEN_URL` | `https://platform.tt02.altinn.no/dialogporten/api/v1` | `https://platform.altinn.no/dialogporten/api/v1` |
 | `AMELDING_URL` | `https://innrapporteringamelding.api.skatteetaten-test.no` | `https://innrapporteringamelding.api.skatteetaten.no` |
@@ -140,7 +151,7 @@ til å virke. Alle adressene settes derfor uttrykkelig i `deploy/prod`
 | `SKATTEKORT_URL` | `https://api-test.sits.no/api/forskudd` | `https://api.skatteetaten.no/api/forskudd` |
 | `TREKKPALEGG_URL` | `https://api-test.sits.no/api/trekkpaalegg/v1` | `https://api.skatteetaten.no/api/trekkpaalegg/v1` |
 | `FRISTER_URL` | `https://frister.api.skatteetaten-test.no/v1` | `https://frister.api.skatteetaten.no/v1` |
-| `MVA_VALIDATION_URL` (hemmelighet) | `https://idporten-api-test.sits.no/api/mva/grensesnittstoette/mva-melding/valider` | `https://idporten.api.skatteetaten.no/api/mva/grensesnittstoette/mva-melding/valider` |
+| `MVA_VALIDATION_URL` | `https://idporten-api-test.sits.no/api/mva/grensesnittstoette/mva-melding/valider` | `https://idporten.api.skatteetaten.no/api/mva/grensesnittstoette/mva-melding/valider` |
 | `MVA_INSTANCES_URL` (hemmelighet, ingen standard) | `https://skd.apps.tt02.altinn.no/skd/mva-melding-innsending-test/instances` | `https://skd.apps.altinn.no/skd/mva-melding-innsending-v1/instances`. **Appnavnet er et annet i produksjon** (`-v1`, ikke `-test`) |
 | `SKATTEMELDING_API_URL` | `https://idporten-api-test.sits.no` | `https://idporten.api.skatteetaten.no` |
 | `SKATTEMELDING_APP_URL` (hemmelighet, ingen standard) | `https://skd.apps.tt02.altinn.no/skd/formueinntekt-skattemelding-v2` | `https://skd.apps.altinn.no/skd/formueinntekt-skattemelding-v2` |
@@ -163,29 +174,36 @@ De tre Altinn-appene i produksjon svarte på `applicationmetadata` samme
 dag. Skatteetatens produksjonsverter er ikke prøvd med kall, siden de
 krever tilganger vi ikke har ennå. Kontrollen er avsnitt 5 punkt 2.
 
-I tillegg:
+I tillegg, også på plass (#414):
 
-- **Maskinporten i `deploy/prod`.** Test kobler nøkkelen inn i
-  `deploy/test/patches/regnmed-api.yaml` og `regnmed-worker.yaml`
-  (miljøvariabler og volum). Produksjon trenger det samme, med
-  `optional: true` på volumet og nøklene, så podden starter før
-  hemmeligheten finnes.
-- **`ALTINN_EVENTS_ENDPOINT`** = `https://api.regnmed.no/webhooks/altinn`
-  (tilbakemeldingen på a-meldingen).
-- **`scripts/altinn-system.py`** må kunne peke på produksjon (i dag er TT02
-  hardkodet).
-- **`scripts/maskinporten-cluster-key.sh`** kjører `sudo kubectl` på en
-  node i hjemmelaben. Produksjon er Hetzner-klyngen (`KUBECONFIG`), så
-  skriptet må kunne kjøre derfra. Nøkkelen skal fortsatt aldri forlate
-  klyngen.
+- **Maskinporten i `deploy/prod`:** `patches/regnmed-api.yaml` og
+  `patches/regnmed-worker.yaml` kobler inn `maskinporten-credentials` med
+  `optional: true` på nøklene og volumet. Uten hemmeligheten er
+  `MASKINPORTEN_CLIENT_ID` tom, alle Maskinporten-skinnene står av og sier
+  fra, og podden starter. Når hemmeligheten opprettes, slås **alle** på
+  samtidig (a-melding, skattekort, RF-1086, systembruker, frister,
+  trekkpålegg, betalinger til selvstendige).
+- **`ALTINN_EVENTS_ENDPOINT`** = `https://api.regnmed.no/webhooks/altinn`,
+  i samme fil.
+- **`scripts/altinn-system.py --env prod <kommando>`** går mot
+  `platform.altinn.no` og leser `~/.config/regnmed/maskinporten-prod.env`
+  (laget av `scripts/maskinporten-key.sh --env prod`). Uten `--env` er det
+  TT02 som før.
+- **`scripts/maskinporten-cluster-key.sh`** kjører fra Mac-en mot Hetzner:
+  `KUBECTL=kubectl KUBECONFIG=~/.kube/glugg.yaml
+  scripts/maskinporten-cluster-key.sh regnmed <prod-klient-id>`. Den
+  private nøkkelen skrives ikke lenger til disk, verken på noden eller på
+  Mac-en: den finnes bare i skallets minne og i hemmeligheten.
 
 ## 5. Rekkefølgen og første kontroll
 
 1. En release med avsnitt 4 (kode) og rettelsene etter v0.31.0 rulles ut.
    Ingenting endrer seg, siden alle skinnene fortsatt er av.
-2. Maskinporten-hemmeligheten opprettes. Kontroller med
-   `scripts/maskinporten-scope-test.py <scope>` at hvert scope svarer
-   GRANTED, uten å sende noe.
+2. Maskinporten-hemmeligheten opprettes med
+   `scripts/maskinporten-cluster-key.sh` (avsnitt 4). Kontroller med
+   `scripts/maskinporten-scope-test.py --env prod <scope>` at hvert scope
+   svarer GRANTED, uten å sende noe. Skriptet bruker en egen nøkkel på Mac-en
+   (`scripts/maskinporten-key.sh --env prod`) på samme klient.
 3. Systemet registreres (2.3). BogenTech AS godkjenner sin egen
    systembruker fra portalen.
 4. **Første kontroll er en henting, ikke en innsending:** frister for
