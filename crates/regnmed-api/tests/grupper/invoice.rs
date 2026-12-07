@@ -614,3 +614,127 @@ async fn a_payment_recorded_by_hand_settles_the_invoice() {
 fn rand_7() -> u32 {
     u32::from_be_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap()) % 10_000_000
 }
+
+/// A migrated company continues its old invoice series (#419 F12): the
+/// start can be set — and corrected — until the first invoice, which
+/// then carries it (KID included), and is refused from then on.
+#[tokio::test]
+async fn a_migrated_company_continues_its_invoice_series() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let reader_sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Kari Bokfører"), None)
+        .await
+        .unwrap();
+    let reader = regnmed_db::ensure_person(&state.pool, &reader_sub, Some("Lese Leif"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Flyttet AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "bokforing")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, company, reader, "les")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Kunde & Co AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Kari Bokfører");
+    let reader_token = idp.token(&reader_sub, "Lese Leif");
+    let uri = format!("/companies/{company}/invoices/series");
+    let put = |token: &str, n: i64| {
+        let (state, uri, token) = (state.clone(), uri.clone(), token.to_string());
+        async move {
+            let body = serde_json::json!({ "first_number": n }).to_string();
+            request(&state, "PUT", &uri, &token, Some(body), true).await
+        }
+    };
+
+    let (status, series) = request(&state, "GET", &uri, &reader_token, None, false).await;
+    assert_eq!(status, StatusCode::OK, "{series}");
+    assert_eq!(series["next_number"], 1);
+    assert_eq!(series["started"], false);
+    assert!(series["first_number"].is_null());
+
+    let (status, _) = put(&reader_token, 2045).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "reading invoices is not issuing them"
+    );
+    let (status, refused) = put(&token, 0).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    // Starting at 1 is the counter at zero, and a typo is corrected freely.
+    let (status, series) = put(&token, 1).await;
+    assert_eq!(status, StatusCode::OK, "{series}");
+    assert_eq!(series["next_number"], 1);
+    let (_, _) = put(&token, 2044).await;
+    let (status, series) = put(&token, 2045).await;
+    assert_eq!(status, StatusCode::OK, "{series}");
+    assert_eq!(series["next_number"], 2045);
+    assert_eq!(series["first_number"], 2045);
+    assert_eq!(series["first_number_set_by"], "Kari Bokfører");
+    assert!(series["first_number_set_at"].is_string());
+
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "invoice_date": "2026-02-01",
+                "due_date": "2026-02-15",
+                "lines": [{
+                    "description": "Første faktura i regnmed",
+                    "quantity_milli": 1000,
+                    "unit_price_ore": 1_000_00,
+                    "vat_code": "3",
+                }],
+            })
+            .to_string(),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    assert_eq!(issued["invoice_no"], 2045);
+    assert_eq!(
+        issued["kid"],
+        regnmed_core::invoice::invoice_kid(2045).as_str()
+    );
+
+    // The series is running: the start cannot move, not even back.
+    let (status, refused) = put(&token, 1).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(refused.to_string().contains("allerede i gang"), "{refused}");
+    let (_, series) = request(&state, "GET", &uri, &token, None, false).await;
+    assert_eq!(series["started"], true);
+    assert_eq!(series["next_number"], 2046);
+    assert_eq!(series["first_number"], 2045);
+}

@@ -10,6 +10,7 @@
   import { bekreft } from "../../lib/dialog.svelte.js";
   import { vaktUlagret } from "../../lib/ulagret.js";
   import DimSelect from "../../components/DimSelect.svelte";
+  import SeriesStart from "./SeriesStart.svelte";
   import { VAT_CODES, lineNetOre, vatOfBase, milliHours } from "./invoiceMath.js";
 
   // `?kunde=<party number>` (from a customer's page) preselects that
@@ -344,6 +345,7 @@
     <a class="btn btn-sm" href={"#/c/" + companyId + "/kunder/ny"}>Opprett kunde</a>
   </div>
 {:else}
+  <SeriesStart {companyId} />
   <form
     novalidate
     onkeydown={formKey}

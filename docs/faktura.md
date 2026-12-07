@@ -13,6 +13,18 @@ reversing-voucher rule.
   (`post_voucher_in`), so a failed issue rolls back both — no gaps in
   invoice numbers or voucher numbers, ever. Tested: a rejected invoice
   attempt does not burn a number.
+- **Videreført nummerserie (#419 F12, migrasjon 0122)**: et selskap som
+  kommer fra et annet system fortsetter serien derfra — siste faktura
+  der var 2044, så første i regnmed blir 2045. Startnummeret settes på
+  telleren (`last_number = start − 1`) og kan rettes fritt FØR den
+  første fakturaen; når én faktura finnes, er serien i gang og nektes
+  flyttet, også bakover — ellers ville den ene sammenhengende serien
+  §5-1-1 krever fått et hopp eller et duplikat. Tellerraden opprettes og
+  låses før sjekken, så en faktura som utstedes i samme øyeblikk alltid
+  blir sett (`set_invoice_series_start`). Hvem som satte startnummeret
+  og når står på telleren (`first_number_set_by`/`_at`), så en serie
+  som starter på 2045 kan forklares for revisor. KID-en følger nummeret
+  som før; høyeste tillatte start er 999 999 999 (KID på ti sifre).
 - **KID**: derived from the invoice number (8 digits + MOD10 check,
   `regnmed-core::invoice::invoice_kid`), unique per company. OCR
   innbetalinger resolve their invoice by KID at import and the payment
@@ -279,6 +291,7 @@ Purring, forsinkelsesrente og inkassovarsel: shipped — docs/purring.md.
 | `GET /companies/{id}/quotes/{qid}` | a tilbud's or ordre's lines as stored (product by number), for editing |
 | `POST /companies/{id}/invoices/{iid}/credit-note` | full kreditnota |
 | `GET /companies/{id}/invoices/{iid}/pdf` | the stored salgsdokument (hash-checked) |
+| `GET/PUT /companies/{id}/invoices/series` | nummerserien: `next_number`, `first_number` (+ `first_number_set_by`/`_at`), `started`. PUT `{first_number}` setter neste fakturanummer før første faktura (`FAKTURA_SKRIV`; nektes når serien er i gang) |
 | `GET/PUT /companies/{id}/settings` | firmaopplysninger for the PDF (PUT admin-only) |
 | `PUT /companies/{id}/parties/{pid}/contact` | party address/e-mail |
 
@@ -289,7 +302,9 @@ per faktura, søk og filter i adressen, hver rad åpner fakturaen
 (#/c/{id}/faktura/{iid}) der alle handlingene bor og det naturlige neste
 steget er primærknappen — send en usendt faktura, purre en forfalt.
 **Ny faktura** (#/c/{id}/faktura/ny) tar så mange linjer som trengs og
-viser summen mens man skriver. Summen speiler `regnmed-core`s
+viser summen mens man skriver. Før første faktura viser den hvilket
+nummer fakturaen får, med «Fortsett nummerserien fra et annet system»
+(`SeriesStart.svelte`); etter første faktura er kortet borte. Summen speiler `regnmed-core`s
 avrunding (`invoiceMath.js`, testet mot de samme tilfellene), men med
 dagens satser — serveren regner på nytt med satsen på fakturadatoen når
 fakturaen utstedes, og det er dens tall som står på fakturaen. Forfall
@@ -329,6 +344,10 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
   loop over HTTP: issue (12 500 kr, valid KID), failed attempt burns no
   number, chain verifies, OCR payment resolves the invoice by KID,
   kreditnota auto-settles, double-credit rejected.
+  `a_migrated_company_continues_its_invoice_series`: en leser kan se
+  serien men ikke sette den, 0 nektes, start på 1 (telleren på null) og
+  retting før første faktura, første faktura bærer 2045 med KID-en fra
+  2045, og etterpå nektes enhver flytting — sett feile.
   `a_payment_recorded_by_hand_settles_the_invoice`: a part payment in
   cash leaves the rest open and shows on the invoice with its voucher;
   overpaying, a non-19xx account, a future date and zero are refused

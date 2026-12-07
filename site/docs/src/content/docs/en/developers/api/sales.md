@@ -24,6 +24,8 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/invoices` | `FAKTURA_LES` |
 | POST | `/companies/{company_id}/invoices` | `FAKTURA_SKRIV`, `TIMER_FAKTURER`, `UTLEGG_LES_ALLE` |
 | GET | `/companies/{company_id}/invoices/overdue` | `PURRING_LES` |
+| GET | `/companies/{company_id}/invoices/series` | `FAKTURA_LES` |
+| PUT | `/companies/{company_id}/invoices/series` | `FAKTURA_SKRIV` |
 | GET | `/companies/{company_id}/invoices/{invoice_id}` | `FAKTURA_LES` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/credit-note` | `FAKTURA_SKRIV` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/delivery-check` | `FAKTURA_SEND` |

@@ -420,3 +420,48 @@ pub async fn invoice_ehf(
         xml,
     ))
 }
+
+fn series_json(s: &regnmed_db::InvoiceSeries) -> serde_json::Value {
+    json!({
+        "next_number": s.next_number,
+        "first_number": s.first_number,
+        "first_number_set_by": s.first_number_set_by,
+        "first_number_set_at": s.first_number_set_at.map(|t| t.to_rfc3339()),
+        "started": s.started,
+    })
+}
+
+/// Where the invoice number series stands (#419 F12).
+pub async fn get_series(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::InvoiceRead).await?;
+    let series = regnmed_db::invoice_series(&state.pool, company_id).await?;
+    Ok(Json(series_json(&series)))
+}
+
+#[derive(Deserialize)]
+pub struct SeriesRequest {
+    first_number: i64,
+}
+
+/// Continue the numbering from another system, before the first invoice.
+/// Whoever issues invoices may set it: it decides nothing but where the
+/// series starts, it is refused once an invoice exists, and who set it
+/// is kept on the counter.
+pub async fn set_series(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    Json(request): Json<SeriesRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
+    let set_by = person.name.as_deref().unwrap_or(&person.sub);
+    let series =
+        regnmed_db::set_invoice_series_start(&state.pool, company_id, request.first_number, set_by)
+            .await
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    Ok(Json(series_json(&series)))
+}

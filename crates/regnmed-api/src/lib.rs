@@ -1353,6 +1353,10 @@ pub fn router(state: AppState) -> Router {
             get(reminders::overdue),
         )
         .route(
+            "/companies/{company_id}/invoices/series",
+            get(invoice::get_series).put(invoice::set_series),
+        )
+        .route(
             "/companies/{company_id}/invoices/{invoice_id}/reminders",
             get(reminders::list_reminders).post(reminders::create_reminder),
         )

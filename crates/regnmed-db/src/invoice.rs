@@ -1022,6 +1022,103 @@ pub async fn get_invoice(
     }))
 }
 
+/// Where the company's invoice number series stands (#419 F12).
+#[derive(Debug, Clone)]
+pub struct InvoiceSeries {
+    /// The number the next invoice or credit note gets.
+    pub next_number: i64,
+    /// Set when the company continued a series from another system.
+    pub first_number: Option<i64>,
+    pub first_number_set_by: Option<String>,
+    pub first_number_set_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// An invoice exists, so the start can no longer move.
+    pub started: bool,
+}
+
+pub async fn invoice_series(pool: &PgPool, company_id: Uuid) -> Result<InvoiceSeries> {
+    let row = sqlx::query(
+        "select coalesce(c.last_number, 0) + 1 as next_number, c.first_number,
+                c.first_number_set_by, c.first_number_set_at,
+                exists (select 1 from invoice i where i.company_id = $1) as started
+         from (select $1::uuid as company_id) k
+         left join invoice_counter c on c.company_id = k.company_id",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(InvoiceSeries {
+        next_number: row.get("next_number"),
+        first_number: row.get("first_number"),
+        first_number_set_by: row.get("first_number_set_by"),
+        first_number_set_at: row.get("first_number_set_at"),
+        started: row.get("started"),
+    })
+}
+
+/// The highest first number accepted: far beyond any real series, and it
+/// keeps the KID (invoice number + check digit) at ten digits or fewer.
+const MAX_FIRST_NUMBER: i64 = 999_999_999;
+
+/// Continue a series from another system: the next invoice gets
+/// `first_number` (#419 F12). Only before the first invoice — once one
+/// exists the series is running, and moving it would leave a gap or a
+/// duplicate in what bokføringsforskriften §5-1-1 requires to be one
+/// continuous series. Can be corrected freely until then.
+///
+/// Race-safe against an invoice being issued at the same moment: the
+/// counter row is created if missing and locked, and the check for an
+/// existing invoice runs AFTER the lock, so an invoice committed by a
+/// transaction that held the row is always seen.
+pub async fn set_invoice_series_start(
+    pool: &PgPool,
+    company_id: Uuid,
+    first_number: i64,
+    set_by: &str,
+) -> Result<InvoiceSeries> {
+    ensure!(
+        (1..=MAX_FIRST_NUMBER).contains(&first_number),
+        "fakturanummeret må være mellom 1 og {MAX_FIRST_NUMBER}"
+    );
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "insert into invoice_counter (company_id, last_number) values ($1, 0)
+         on conflict (company_id) do nothing",
+    )
+    .bind(company_id)
+    .execute(&mut *tx)
+    .await?;
+    let last: i64 = sqlx::query_scalar(
+        "select last_number from invoice_counter where company_id = $1 for update",
+    )
+    .bind(company_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let started: bool =
+        sqlx::query_scalar("select exists (select 1 from invoice where company_id = $1)")
+            .bind(company_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    ensure!(
+        !started,
+        "fakturanummerserien er allerede i gang (siste nummer er {last}) — \
+         startnummeret kan bare settes før den første fakturaen"
+    );
+    sqlx::query(
+        "update invoice_counter
+         set last_number = $2, first_number = $3,
+             first_number_set_by = $4, first_number_set_at = now()
+         where company_id = $1",
+    )
+    .bind(company_id)
+    .bind(first_number - 1)
+    .bind(first_number)
+    .bind(set_by)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    invoice_series(pool, company_id).await
+}
+
 /// A payment the user records by hand on an issued invoice: cash, Vipps,
 /// or a bank payment they would rather not match line by line in Bank.
 ///
