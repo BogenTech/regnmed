@@ -265,6 +265,10 @@ den av typen.
   ansatt er ikke et oppdrag. API-et nekter med valgene listet, og
   tabellen har samme sperre (`engagement_role_not_governing`). Revisjon
   er bundet til `revisor` i begge lag.
+- **En egen rolle som omfang følger rollen.** Deaktiverer selskapet
+  rollen, gir oppdraget ingen tilgang lenger — fail-closed, som for et
+  medlem (docs/auth.md §7) — selv om oppdraget fortsatt står aktivt.
+  Endre omfanget før rollen deaktiveres.
 - **Endre omfanget** (`PUT /companies/{id}/engagements/{eid}/role`
   `{role}`, `OPPDRAG_ADMIN`): selskapet kan utvide eller snevre inn uten
   at byrået må godta på nytt — byrået har sagt ja til forholdet, og det
