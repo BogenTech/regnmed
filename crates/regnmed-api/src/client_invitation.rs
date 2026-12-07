@@ -195,9 +195,19 @@ pub async fn accept(
             (onboarded.company_id, true)
         }
     };
-    db::accept(&state.pool, invitation_id, person.person_id, company_id)
-        .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if let Err(e) = db::accept(&state.pool, invitation_id, person.person_id, company_id).await {
+        // The firm revoked it, or another tab answered, after onboarding
+        // began. The company stays (the person chose to create it and is
+        // its admin), but they must not be told that nothing happened.
+        return Err(ApiError::BadRequest(if onboarded {
+            "Selskapet er opprettet med deg som administrator, men invitasjonen ble \
+             trukket tilbake eller besvart i mellomtiden — byrået har ikke fått \
+             oppdrag. Du finner selskapet under Mine selskaper."
+                .into()
+        } else {
+            e.to_string()
+        }));
+    }
     Ok(Json(json!({
         "company_id": company_id,
         "firm_id": invitation.firm_id,

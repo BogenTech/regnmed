@@ -76,6 +76,11 @@ pub async fn invite(
         email.contains('@') && !email.starts_with('@') && !email.ends_with('@'),
         "«{email}» ser ikke ut som en e-postadresse"
     );
+    let message = message.map(str::trim).filter(|m| !m.is_empty());
+    ensure!(
+        message.is_none_or(|m| m.chars().count() <= 500),
+        "meldingen kan være høyst 500 tegn"
+    );
     let verified: Option<bool> =
         sqlx::query_scalar("select autorisasjon_verified_at is not null from firm where id = $1")
             .bind(firm_id)
@@ -101,7 +106,7 @@ pub async fn invite(
     let id = Uuid::now_v7();
     let inserted = sqlx::query(
         "insert into client_invitation
-            (id, firm_id, orgnr, company_name, epost, message, invited_by)
+            (id, firm_id, orgnr, company_name, email, message, invited_by)
          values ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
@@ -109,7 +114,7 @@ pub async fn invite(
     .bind(orgnumber)
     .bind(company_name)
     .bind(&email)
-    .bind(message.map(str::trim).filter(|m| !m.is_empty()))
+    .bind(message)
     .bind(invited_by)
     .execute(pool)
     .await;
@@ -126,7 +131,7 @@ pub async fn invite(
 /// the rest, so a declined one does not just vanish.
 pub async fn list_for_firm(pool: &PgPool, firm_id: Uuid) -> Result<Vec<ClientInvitationRow>> {
     let rows = sqlx::query(
-        "select i.id, i.orgnr, i.company_name, i.epost, i.message, i.created_at,
+        "select i.id, i.orgnr, i.company_name, i.email, i.message, i.created_at,
                 i.outcome, i.revoked_at is not null as revoked,
                 coalesce(p.name, p.oidc_sub) as invited_by,
                 (select max(u.created_at) from utsendelse u
@@ -154,7 +159,7 @@ pub async fn list_for_firm(pool: &PgPool, firm_id: Uuid) -> Result<Vec<ClientInv
                 id: r.get("id"),
                 orgnumber: r.get("orgnr"),
                 company_name: r.get("company_name"),
-                email: r.get("epost"),
+                email: r.get("email"),
                 message: r.get("message"),
                 invited_by: r.get("invited_by"),
                 created_at: r.get("created_at"),
@@ -190,7 +195,7 @@ pub async fn incoming(pool: &PgPool, person_id: Uuid) -> Result<Vec<IncomingClie
                 i.message, exists (select 1 from company c where c.orgnr = i.orgnr) as company_exists
          from client_invitation i
          join firm f on f.id = i.firm_id
-         where i.epost = $1 and i.decided_at is null and i.revoked_at is null
+         where i.email = $1 and i.decided_at is null and i.revoked_at is null
          order by i.created_at",
     )
     .bind(&email)
@@ -220,7 +225,7 @@ pub async fn open_for(
     };
     let row = sqlx::query(
         "select firm_id, orgnr from client_invitation
-         where id = $1 and epost = $2 and decided_at is null and revoked_at is null",
+         where id = $1 and email = $2 and decided_at is null and revoked_at is null",
     )
     .bind(invitation_id)
     .bind(&email)
@@ -250,7 +255,7 @@ pub async fn accept(
         "update client_invitation i
          set decided_at = now(), decided_by = $3, outcome = 'accepted', company_id = $4
          from firm f, company c
-         where i.id = $1 and i.epost = $2 and i.decided_at is null and i.revoked_at is null
+         where i.id = $1 and i.email = $2 and i.decided_at is null and i.revoked_at is null
            and f.id = i.firm_id and c.id = $4 and c.orgnr = i.orgnr
          returning i.firm_id, f.kind",
     )
@@ -282,7 +287,7 @@ pub async fn decline(pool: &PgPool, invitation_id: Uuid, person_id: Uuid) -> Res
     let n = sqlx::query(
         "update client_invitation
          set decided_at = now(), decided_by = $3, outcome = 'declined'
-         where id = $1 and epost = $2 and decided_at is null and revoked_at is null",
+         where id = $1 and email = $2 and decided_at is null and revoked_at is null",
     )
     .bind(invitation_id)
     .bind(&email)
@@ -294,6 +299,15 @@ pub async fn decline(pool: &PgPool, invitation_id: Uuid, person_id: Uuid) -> Res
     Ok(())
 }
 
+/// What the firm offers, as the recipient reads it.
+fn service_phrase(firm_kind: &str) -> &'static str {
+    if firm_kind == "revisjon" {
+        "revidere regnskapet"
+    } else {
+        "føre regnskapet"
+    }
+}
+
 pub async fn email_payload(
     pool: &PgPool,
     firm_id: Uuid,
@@ -301,7 +315,7 @@ pub async fn email_payload(
     portal_base: Option<&str>,
 ) -> Result<crate::EmailPayload> {
     let row = sqlx::query(
-        "select i.epost, i.company_name, i.orgnr, i.message, f.name as firm_name,
+        "select i.email, i.company_name, i.orgnr, i.message, f.name as firm_name, f.kind,
                 coalesce(p.name, p.oidc_sub) as invited_by
          from client_invitation i
          join firm f on f.id = i.firm_id
@@ -319,9 +333,10 @@ pub async fn email_payload(
     let orgnumber: String = row.get("orgnr");
     let invited_by: String = row.get("invited_by");
     let message: Option<String> = row.get("message");
+    let service = service_phrase(row.get::<String, _>("kind").as_str());
 
     let mut text = format!(
-        "Hei,\n\n{invited_by} i {firm_name} ønsker å føre regnskapet for \
+        "Hei,\n\n{invited_by} i {firm_name} ønsker å {service} for \
          {company_name} (org.nr. {orgnumber}) i regnmed.\n\n"
     );
     if let Some(message) = message {
@@ -342,8 +357,8 @@ pub async fn email_payload(
     );
 
     Ok(crate::EmailPayload {
-        to: row.get("epost"),
-        subject: format!("{firm_name} vil føre regnskapet for {company_name} i regnmed"),
+        to: row.get("email"),
+        subject: format!("{firm_name} vil {service} for {company_name} i regnmed"),
         text,
         reply_to: None,
         attachment: None,

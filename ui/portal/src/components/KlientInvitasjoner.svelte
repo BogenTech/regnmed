@@ -1,8 +1,8 @@
 <script>
-  // Et byrå vil føre regnskapet for et selskap, og har invitert denne
-  // e-postadressen (#419 F1). Invitasjonen løses IKKE inn av seg selv
-  // slik medlemsinvitasjoner gjør: å godta oppretter selskapet (med deg
-  // som administrator) og gir byrået et oppdrag — det skal være et valg.
+  // A firm wants an oppdrag for a company and invited this address
+  // (#419 F1). Unlike member invitations it is NOT redeemed by itself:
+  // accepting creates the company (with this person as admin) and gives
+  // the firm an oppdrag, so it has to be a choice.
   import { post } from "../lib/api.js";
   import { toast } from "../lib/toast.svelte.js";
   import { bekreft } from "../lib/dialog.svelte.js";
@@ -14,7 +14,7 @@
     opptatt = true;
     try {
       const svar = await post("/client-invitations/" + i.id + "/accept", {});
-      toast(i.byra + " fører nå regnskapet for " + i.navn, true);
+      toast(i.byra + " har nå oppdrag for " + i.navn, true);
       await loadMe(true);
       location.hash = "#/c/" + svar.company_id + "/oversikt";
     } catch (error) {
@@ -48,7 +48,9 @@
 {#each me.klientinvitasjoner as i (i.id)}
   <div class="card border border-primary bg-base-100 mb-4">
     <div class="card-body">
-      <h2 class="card-title">{i.byra} vil føre regnskapet for {i.navn}</h2>
+      <h2 class="card-title">
+        {i.byra} vil {i.byra_kind === "revisjon" ? "revidere" : "føre"} regnskapet for {i.navn}
+      </h2>
       <p class="text-sm opacity-70">Org.nr. {i.orgnr}</p>
       {#if i.melding}<blockquote class="border-l-4 border-base-300 pl-3 text-sm whitespace-pre-line">{i.melding}</blockquote>{/if}
       <p class="text-sm">
@@ -58,7 +60,7 @@
           Godtar du, opprettes {i.navn} i regnmed med opplysninger fra Enhetsregisteret, du blir
           administrator, og byrået får et oppdrag.
         {/if}
-        Du kan avslutte oppdraget når som helst under Administrasjon → Oppdrag.
+        Du kan avslutte oppdraget når som helst under Administrasjon → Oppdrag og integrasjoner.
       </p>
       <div class="card-actions justify-end">
         <button class="btn btn-sm btn-outline" disabled={opptatt} onclick={() => avsla(i)}>Avslå</button>

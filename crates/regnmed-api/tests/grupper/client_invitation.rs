@@ -155,6 +155,14 @@ async fn a_firm_invites_a_client_and_only_the_client_can_say_yes() {
     let (status, _) = request(&state, "GET", &invitations, &stranger.token, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "a stranger cannot list");
 
+    let long = serde_json::json!({ "orgnr": orgnumber, "epost": client.email, "melding": "x".repeat(501) });
+    let (status, _) = request(&state, "POST", &invitations, &accountant.token, Some(long)).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the message is capped server-side"
+    );
+
     let (status, invited) = request(
         &state,
         "POST",

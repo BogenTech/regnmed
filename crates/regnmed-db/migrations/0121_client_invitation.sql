@@ -23,7 +23,7 @@ create table client_invitation (
     -- is read again from the register on acceptance).
     company_name text not null,
     -- Normalized (trimmed, lower case) by the application.
-    epost        text not null check (epost <> ''),
+    email        text not null check (email <> ''),
     message      text,
     invited_by   uuid not null references person (id),
     created_at   timestamptz not null default now(),
@@ -44,8 +44,8 @@ create unique index client_invitation_open_uq
     on client_invitation (firm_id, orgnr)
     where decided_at is null and revoked_at is null;
 
-create index client_invitation_epost_idx
-    on client_invitation (epost)
+create index client_invitation_email_idx
+    on client_invitation (email)
     where decided_at is null and revoked_at is null;
 
 -- The invitation mail rides the same rail and log as every other

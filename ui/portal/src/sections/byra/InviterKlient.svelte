@@ -1,8 +1,8 @@
 <script>
-  // Byrået inviterer sine egne klienter (#419 F1). Byrået starter, men
-  // bare den som eier e-postadressen kan fullføre: ingenting opprettes
-  // før vedkommende logger inn og godtar, og da blir HAN/HUN selskapets
-  // administrator — byrået får bare et oppdrag selskapet kan avslutte.
+  // The firm invites its own clients (#419 F1). The firm starts it, but
+  // only the owner of the address can finish it: nothing is created until
+  // they log in and accept, and then THEY administer the company — the
+  // firm only gets an oppdrag the company can end.
   import { api, post } from "../../lib/api.js";
   import { formatTime } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
@@ -24,8 +24,9 @@
   let enhet = $state(null);
   let opptatt = $state(false);
 
-  // Navnet fra Enhetsregisteret før man sender, så et feiltastet orgnr
-  // ikke inviterer feil selskap.
+  // Enhetsregisteret's name before sending, so a mistyped orgnr does
+  // not invite the wrong company. A failed lookup is only a hint: the
+  // server checks the register again on send.
   $effect(() => {
     const nr = orgnr.replace(/\s/g, "");
     enhet = null;
@@ -110,7 +111,7 @@
         />
         <span class="text-xs min-h-4" aria-live="polite">
           {#if enhet?.feil}
-            <span class="text-error">Fant ikke enheten i Enhetsregisteret</span>
+            <span class="text-warning">Fant ikke enheten i Enhetsregisteret, eller oppslaget feilet</span>
           {:else if enhet}
             {enhet.navn}{enhet.slettet ? " — slettet" : enhet.konkurs ? " — konkurs" : ""}
           {/if}
@@ -132,7 +133,7 @@
         <input class="input input-sm w-full" maxlength="500" bind:value={melding} />
       </label>
       <div class="sm:col-span-2">
-        <button class="btn btn-sm btn-primary" disabled={opptatt || enhet?.feil}>
+        <button class="btn btn-sm btn-primary" disabled={opptatt}>
           {#if opptatt}<span class="loading loading-spinner loading-xs"></span>{/if}
           Send invitasjon
         </button>
