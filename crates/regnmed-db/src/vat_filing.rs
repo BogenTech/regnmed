@@ -1872,3 +1872,71 @@ mod tests {
         );
     }
 }
+
+/// An mva-melding still to deliver, nearest first.
+#[derive(Debug, Clone, Serialize)]
+pub struct OpenVatDeadline {
+    pub year: i32,
+    pub period: u8,
+    pub label: String,
+    pub deadline: NaiveDate,
+    /// Sent through regnmed and still unanswered: not a «lever».
+    pub sent: bool,
+}
+
+/// The next `max` mva deadlines the company still has to meet under its
+/// ordning: terms it was registered for, not already delivered through
+/// regnmed. One rule for Nøkkeltall and the firm's work queue (#419 F17).
+pub async fn open_vat_deadlines(
+    pool: &PgPool,
+    company_id: Uuid,
+    today: NaiveDate,
+    max: usize,
+) -> Result<Vec<OpenVatDeadline>> {
+    let scheme = crate::period_scheme_on(pool, company_id, today).await?;
+    // From last year: its last term (or a yearly one) is due early this
+    // year. Three years ahead keeps two deadlines in a yearly scheme after
+    // the current term is delivered.
+    let this_year = chrono::Datelike::year(&today);
+    let mut open = Vec::new();
+    'years: for y in this_year - 1..=this_year + 2 {
+        for n in 1..=scheme.period_count() {
+            if open.len() == max {
+                break 'years;
+            }
+            let Some(period) = scheme.new_period(y, n) else {
+                continue;
+            };
+            let deadline = scheme.deadline(period);
+            if deadline < today {
+                continue;
+            }
+            // An unregistered company files no mva-melding (mval. §15-1).
+            // shortcut: registered at the term's start or end; a stint
+            // strictly inside one term is not seen — revisit if that occurs.
+            let mut registered = false;
+            for d in [scheme.start(period), scheme.end(period)] {
+                registered |= crate::registrering_on(pool, company_id, d)
+                    .await?
+                    .vat_registered;
+            }
+            if !registered {
+                continue;
+            }
+            // A term delivered through regnmed is not a to-do; one sent and
+            // still unanswered is shown as such, not as «lever».
+            let state = term_state(pool, company_id, y, n.into()).await?;
+            if state == TermState::Delivered {
+                continue;
+            }
+            open.push(OpenVatDeadline {
+                year: y,
+                period: n,
+                label: scheme.label(period),
+                deadline,
+                sent: state == TermState::AwaitingAnswer,
+            });
+        }
+    }
+    Ok(open)
+}

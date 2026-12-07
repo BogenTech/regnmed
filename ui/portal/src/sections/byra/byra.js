@@ -21,3 +21,57 @@ export function delKlienter(clients, idag) {
     avsluttede: clients.filter((e) => !aktiv(e)).sort(etterNavn),
   };
 }
+
+const flertall = (n, en, flere) => n + " " + (n === 1 ? en : flere);
+const dagerTil = (iso, idag) => Math.round((Date.parse(iso + "T00:00") - Date.parse(idag + "T00:00")) / 864e5);
+
+// What waits in one client, as lines that link to where it is done
+// (#419 F17). A null figure is one the caller may not see in that client
+// and is left out — never shown as zero. `kr` formats whole kroner.
+export function arbeid(w, idag, kr) {
+  if (!w) return [];
+  const linjer = [];
+  if (w.next_deadline) {
+    const d = w.next_deadline;
+    const dager = dagerTil(d.date, idag);
+    linjer.push({
+      til: "mva",
+      tekst: d.sent ? "Mva " + d.label.toLowerCase() + " sendt, venter på svar" : "Mva " + d.label.toLowerCase(),
+      detalj: d.sent ? "" : "frist " + (dager === 0 ? "i dag" : "om " + flertall(dager, "dag", "dager")),
+      haster: !d.sent && dager <= 7,
+    });
+  }
+  if (w.overdue_count) {
+    linjer.push({
+      til: "faktura?status=overdue",
+      tekst: flertall(w.overdue_count, "forfalt faktura", "forfalte fakturaer"),
+      detalj: kr(w.overdue_ore) + " kr",
+      haster: true,
+    });
+  }
+  if (w.inbox_waiting) {
+    linjer.push({ til: "bilag", tekst: flertall(w.inbox_waiting, "bilag i innboksen", "bilag i innboksen") });
+  }
+  if (w.bank_unmatched) {
+    linjer.push({ til: "bank", tekst: flertall(w.bank_unmatched, "bankpost å avstemme", "bankposter å avstemme") });
+  }
+  return linjer;
+}
+
+// The work queue's order: the nearest unsent mva deadline first, then the
+// client with the most waiting, then the name. Clients without figures
+// (not loaded, or no access) sink to the bottom in name order.
+export function etterArbeid(klienter, arbeidPer) {
+  const frist = (e) => {
+    const d = arbeidPer[e.company_id]?.next_deadline;
+    return d && !d.sent ? d.date : "9999-12-31";
+  };
+  const mengde = (e) => {
+    const w = arbeidPer[e.company_id] || {};
+    return (w.overdue_count || 0) + (w.inbox_waiting || 0) + (w.bank_unmatched || 0);
+  };
+  return [...klienter].sort(
+    (a, b) =>
+      frist(a).localeCompare(frist(b)) || mengde(b) - mengde(a) || a.company.localeCompare(b.company, "nb"),
+  );
+}

@@ -27,3 +27,47 @@ test("delKlienter splits active from ended, by name, valid_to exclusive", () => 
     ["Alfa AS"],
   );
 });
+
+import { arbeid, etterArbeid } from "./byra.js";
+
+test("arbeid lists what waits, leaves out what the caller cannot see", () => {
+  const kr = (ore) => String(ore / 100);
+  const linjer = arbeid(
+    {
+      next_deadline: { label: "2. termin 2026", date: "2026-06-10", sent: false },
+      overdue_count: 2,
+      overdue_ore: 1250000,
+      inbox_waiting: 1,
+      bank_unmatched: null,
+    },
+    "2026-06-05",
+    kr,
+  );
+  assert.deepEqual(
+    linjer.map((l) => [l.til, l.tekst, l.detalj ?? "", !!l.haster]),
+    [
+      ["mva", "Mva 2. termin 2026", "frist om 5 dager", true],
+      ["faktura?status=overdue", "2 forfalte fakturaer", "12500 kr", true],
+      ["bilag", "1 bilag i innboksen", "", false],
+    ],
+  );
+  assert.deepEqual(arbeid({ inbox_waiting: 0, bank_unmatched: 0, overdue_count: 0 }, "2026-06-05", kr), []);
+  assert.equal(
+    arbeid({ next_deadline: { label: "1. termin", date: "2026-04-10", sent: true } }, "2026-04-01", kr)[0].haster,
+    false,
+  );
+});
+
+test("etterArbeid: nearest deadline, then most waiting, then name", () => {
+  const k = (id, company) => ({ company_id: id, company });
+  const arbeidPer = {
+    a: { next_deadline: { date: "2026-06-10", sent: false }, inbox_waiting: 1 },
+    b: { next_deadline: { date: "2026-06-10", sent: false }, inbox_waiting: 5 },
+    c: { next_deadline: { date: "2026-04-10", sent: true }, bank_unmatched: 9 },
+    d: { next_deadline: { date: "2026-08-31", sent: false } },
+  };
+  const navn = etterArbeid([k("c", "Cæsar"), k("e", "Eple"), k("a", "Alfa"), k("d", "Delta"), k("b", "Beta")], arbeidPer).map(
+    (x) => x.company,
+  );
+  assert.deepEqual(navn, ["Beta", "Alfa", "Delta", "Cæsar", "Eple"]);
+});

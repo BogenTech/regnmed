@@ -260,8 +260,51 @@ norske, siden de vises til brukeren.
   invitasjonen øverst på «Mine selskaper» med Godta/Avslå. Godta åpner
   det nye selskapet.
 
+### Arbeidskøen per klient (#419 F17)
+
+Med ti eller flere klienter holder ikke en navneliste: regnskapsføreren
+må se hvor det haster. `GET /firms/{fid}/clients/work` gir per AKTIV
+klient (avsluttede oppdrag er historikk og er ikke med):
+
+- `next_deadline` — neste mva-melding å levere under selskapets
+  terminordning (`vat_filing::open_vat_deadlines`, SAMME regel som
+  Nøkkeltall på Oversikt: bare terminer selskapet var registrert for,
+  ikke de som er levert gjennom regnmed; en sendt termin som venter på
+  svar vises bare når ingen annen er åpen), med `sent`.
+- `inbox_waiting` — dokumenter i innboksen som verken er bokført eller
+  avvist.
+- `bank_unmatched` — bankposter uten kobling.
+- `overdue_count`/`overdue_ore` — fakturaer med restbeløp etter forfall
+  (samme utledning som fakturalistens `overdue`; kreditnotaer og
+  krediterte fakturaer skylder ingenting).
+
+Tallene telles i ÉN spørring over alle klientene (`regnmed-db::work_queue`),
+ikke én per klient og tall — siden åpnes av den med flest klienter.
+
+**Tilgangen er per klient, ikke per byrå.** Byråmedlemskap gir adgang
+til køen, men hvert tall vises bare der den som spør selv har den
+rettigheten klientens egen side ville krevd (`BILAG_LES`, `BANK_LES`,
+`FAKTURA_LES`, `RAPPORT_LES`), slått opp gjennom den vanlige
+tilgangsvakten. Ellers er tallet `null` — aldri en null som ser ut som
+«ingenting å gjøre». Et oppdrag som ikke har startet gir `access: false`
+og bare `null`.
+
+I portalen står køen i Klienter-kortet i byråvisningen: under hver
+klient lenker hver linje rett dit arbeidet gjøres (mva, innboksen,
+banken, forfalte fakturaer), det som haster er merket, og listen
+sorteres «Hva som haster» (nærmeste ulevert mva-frist, så flest ting som
+venter, så navn) eller «Navn». Tallene hentes for seg, så listen vises
+straks.
+
 ## Where it is tested
 
+- `regnmed-api/tests/grupper/engagement.rs`
+  `the_work_queue_shows_what_waits_in_each_client`: et innboksdokument,
+  to bankposter og en forfalt faktura telles i riktig klient, en rolig
+  klient viser nuller, et avsluttet oppdrag er borte, et oppdrag som
+  ikke har startet gir bare `null` (sett feile med tilgangssjekken
+  fjernet), og en utenforstående får 404. Sorteringen og linjene er
+  enhetstestet i `ui/portal/src/sections/byra/byra.test.js`.
 - `regnmed-core/src/orgnumber.rs` — MOD11 checksum on real orgnrs.
 - `regnmed-gov` — registry response parsing (tolerant to extra fields),
   license matching incl. inactive licenses not counting.

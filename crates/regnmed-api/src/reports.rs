@@ -941,53 +941,22 @@ pub async fn key_figures(
         )
     };
 
-    // From last year: its last term (or a yearly one) is due early this
-    // year. Three years ahead keeps two deadlines in a yearly scheme after
-    // the current term is delivered.
-    let this_year = chrono::Datelike::year(&today);
-    let mut frister = Vec::new();
-    'years: for y in this_year - 1..=this_year + 2 {
-        for n in 1..=scheme.period_count() {
-            if frister.len() == 2 {
-                break 'years;
-            }
-            let Some(period) = scheme.new_period(y, n) else {
-                continue;
-            };
-            let deadline = scheme.deadline(period);
-            if deadline < today {
-                continue;
-            }
-            // An unregistered company files no mva-melding (mval. §15-1).
-            // shortcut: registered at the term's start or end; a stint
-            // strictly inside one term is not seen — revisit if that occurs.
-            let mut registered = false;
-            for d in [scheme.start(period), scheme.end(period)] {
-                registered |= regnmed_db::registrering_on(&state.pool, company_id, d)
-                    .await?
-                    .vat_registered;
-            }
-            if !registered {
-                continue;
-            }
-            // A term delivered through regnmed is not a to-do; one sent and
-            // still unanswered is shown as such, not as «lever».
-            let state =
-                regnmed_db::vat_filing::term_state(&state.pool, company_id, y, n.into()).await?;
-            if state == regnmed_db::vat_filing::TermState::Delivered {
-                continue;
-            }
-            frister.push(serde_json::json!({
-                "type": "mva",
-                "ar": y,
-                "termin": n,
-                "label": scheme.label(period),
-                "frist": deadline.to_string(),
-                "sendt": state == regnmed_db::vat_filing::TermState::AwaitingAnswer,
-                "skatteetaten": confirmed(deadline),
-            }));
-        }
-    }
+    let frister: Vec<_> =
+        regnmed_db::vat_filing::open_vat_deadlines(&state.pool, company_id, today, 2)
+            .await?
+            .into_iter()
+            .map(|d| {
+                serde_json::json!({
+                    "type": "mva",
+                    "ar": d.year,
+                    "termin": d.period,
+                    "label": d.label,
+                    "frist": d.deadline.to_string(),
+                    "sendt": d.sent,
+                    "skatteetaten": confirmed(d.deadline),
+                })
+            })
+            .collect();
 
     let disponibelt = figures.bank_ore + figures.kundefordringer_ore
         - figures.leverandorgjeld_ore

@@ -398,3 +398,206 @@ async fn me_lists_a_company_once_when_reached_two_ways() {
     let rights = rows[0]["rettigheter"].as_array().unwrap();
     assert!(rights.iter().any(|r| r == "MEDLEM_ADMIN"));
 }
+
+/// POST a raw body (a bank CSV, an inbox document).
+async fn post_raw(
+    state: &AppState,
+    uri: &str,
+    bearer: &str,
+    content_type: &str,
+    body: &'static [u8],
+) -> (StatusCode, serde_json::Value) {
+    let response = router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", content_type)
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+/// The firm's work queue (#419 F17): per active client, what waits —
+/// counted from the client's own facts — and nothing for a client the
+/// member has no access to yet, nor for an ended engagement, nor for
+/// someone outside the firm.
+#[tokio::test]
+async fn the_work_queue_shows_what_waits_in_each_client() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let accountant_sub = format!("test|{}", Uuid::new_v4());
+    let stranger_sub = format!("test|{}", Uuid::new_v4());
+    let accountant = regnmed_db::ensure_person(pool, &accountant_sub, Some("Kari Bokfører"), None)
+        .await
+        .unwrap();
+    regnmed_db::ensure_person(pool, &stranger_sub, Some("Frank Fremmed"), None)
+        .await
+        .unwrap();
+    let firm = regnmed_db::ensure_firm(pool, &unique_orgnumber(), "Kø & Co AS", "regnskap")
+        .await
+        .unwrap();
+    regnmed_db::ensure_firm_member(pool, firm, accountant, "ansatt")
+        .await
+        .unwrap();
+    let client = |name: &'static str| async move {
+        let company = regnmed_db::create_company(pool, &unique_orgnumber(), name)
+            .await
+            .unwrap();
+        make_invoiceable(pool, company).await;
+        regnmed_db::ensure_engagement(pool, firm, company, "regnskap")
+            .await
+            .unwrap();
+        company
+    };
+    let busy = client("Travel AS").await;
+    let quiet = client("Rolig AS").await;
+    let future = client("Neste Måned AS").await;
+    let ended = client("Sluttet AS").await;
+    sqlx::query("update engagement set valid_from = current_date + 30 where company_id = $1")
+        .bind(future)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "update engagement set valid_from = current_date - 60, valid_to = current_date
+         where company_id = $1",
+    )
+    .bind(ended)
+    .execute(pool)
+    .await
+    .unwrap();
+    let token = idp.token(&accountant_sub, "Kari Bokfører");
+
+    // In the busy client: a document in the inbox, two bank lines, and an
+    // invoice past its due date with nothing paid.
+    regnmed_db::ensure_journal(pool, busy, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("1920", "Bankinnskudd"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(pool, busy, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(pool, busy, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(pool, busy, "kunde", "Treg Betaler AS", None, None)
+            .await
+            .unwrap();
+    crate::common::give_parties_address(pool, busy).await;
+    let (status, body) = post_raw(
+        &state,
+        &format!("/companies/{busy}/inbox?filename=kvittering.pdf"),
+        &token,
+        "application/pdf",
+        b"%PDF-1.4\n%%EOF\n",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = post_raw(
+        &state,
+        &format!("/companies/{busy}/bank/statements?account=1920"),
+        &token,
+        "text/csv",
+        "Dato;Forklaring;Ut fra konto;Inn på konto\n\
+         02.01.2026;Gebyr;45,00;\n\
+         03.01.2026;Ukjent innbetaling;;300,00\n"
+            .as_bytes(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!("/companies/{busy}/invoices"),
+        &token,
+        Some(serde_json::json!({
+            "party_no": party_no,
+            "invoice_date": "2026-01-01",
+            "due_date": "2026-01-15",
+            "lines": [{
+                "description": "Rådgivning",
+                "quantity_milli": 1000,
+                "unit_price_ore": 1_000_00,
+                "vat_code": "3",
+            }],
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let uri = format!("/firms/{firm}/clients/work");
+    let (status, work) = request(&state, "GET", &uri, &token, None).await;
+    assert_eq!(status, StatusCode::OK, "{work}");
+    let rows = work["clients"].as_array().unwrap();
+    let row = |company: Uuid| {
+        rows.iter()
+            .find(|r| r["company_id"] == company.to_string())
+            .cloned()
+    };
+    assert!(
+        row(ended).is_none(),
+        "an ended engagement is not work: {work}"
+    );
+
+    let b = row(busy).unwrap();
+    assert_eq!(b["access"], true);
+    assert_eq!(b["inbox_waiting"], 1, "{b}");
+    assert_eq!(b["bank_unmatched"], 2, "{b}");
+    assert_eq!(b["overdue_count"], 1, "{b}");
+    assert_eq!(b["overdue_ore"], 1_250_00, "{b}");
+    assert!(
+        b["next_deadline"]["date"].is_string(),
+        "VAT-registered: {b}"
+    );
+
+    let q = row(quiet).unwrap();
+    assert_eq!(q["inbox_waiting"], 0);
+    assert_eq!(q["bank_unmatched"], 0);
+    assert_eq!(q["overdue_count"], 0);
+
+    // Membership of the firm alone opens nothing: before the engagement
+    // starts, every figure is null, not a reassuring zero.
+    let f = row(future).unwrap();
+    assert_eq!(f["access"], false, "{f}");
+    for key in [
+        "inbox_waiting",
+        "bank_unmatched",
+        "overdue_count",
+        "overdue_ore",
+        "next_deadline",
+    ] {
+        assert!(f[key].is_null(), "{key}: {f}");
+    }
+
+    let (status, _) = request(
+        &state,
+        "GET",
+        &uri,
+        &idp.token(&stranger_sub, "Frank Fremmed"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

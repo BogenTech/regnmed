@@ -384,6 +384,7 @@ endepunktene når noe selskaps hovedbok.
 | `/firms/{firm_id}/client-invitations/{invitation_id}/resend` | POST |
 | `/firms/{firm_id}/client-invitations/{invitation_id}/revoke` | POST |
 | `/firms/{firm_id}/clients` | GET |
+| `/firms/{firm_id}/clients/work` | GET |
 | `/firms/{firm_id}/invitations` | GET POST |
 | `/firms/{firm_id}/invitations/{invitasjon_id}` | DELETE |
 | `/firms/{firm_id}/invitations/{invitasjon_id}/resend` | POST |

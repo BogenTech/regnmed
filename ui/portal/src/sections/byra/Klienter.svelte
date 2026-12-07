@@ -6,15 +6,29 @@
   // Each client also has the byrå's CONTACT: who the client's people can
   // write to in Meldinger (docs/meldinger.md). Until an admin chooses,
   // it is the byrå's admins.
-  import { formatDate, today } from "../../lib/format.js";
-  import { send } from "../../lib/api.js";
+  import { formatDate, today, krWhole } from "../../lib/format.js";
+  import { api, send } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
-  import { oppdragstype, delKlienter } from "./byra.js";
+  import { oppdragstype, delKlienter, arbeid, etterArbeid } from "./byra.js";
 
   let { firmId, clients, contacts = {}, admin = false, medlemmer = [], onDone } = $props();
 
   let delt = $derived(delKlienter(clients, today()));
+
+  // The work queue (#419 F17): what waits in each client, fetched apart so
+  // the list shows at once and the figures arrive after.
+  let arbeidPer = $state(null);
+  let sortering = $state("arbeid");
+  $effect(() => {
+    const id = firmId;
+    api("/firms/" + id + "/clients/work")
+      .then((r) => id === firmId && (arbeidPer = Object.fromEntries(r.clients.map((c) => [c.company_id, c]))))
+      .catch(() => id === firmId && (arbeidPer = {}));
+  });
+  let aktiveListe = $derived(
+    sortering === "arbeid" && arbeidPer ? etterArbeid(delt.aktive, arbeidPer) : delt.aktive,
+  );
   const aktive = $derived(medlemmer.filter((m) => m.aktiv));
 
   function kontakt(e) {
@@ -40,9 +54,26 @@
 </script>
 
 <Card title="Klienter">
+  {#if delt.aktive.length > 1}
+    <div class="flex items-center gap-2 mb-2 text-sm">
+      <span class="opacity-70" id="klient-sortering">Sorter etter</span>
+      <div class="join" role="group" aria-labelledby="klient-sortering">
+        <button
+          class="btn btn-xs join-item {sortering === 'arbeid' ? 'btn-active' : ''}"
+          aria-pressed={sortering === "arbeid"}
+          onclick={() => (sortering = "arbeid")}>Hva som haster</button
+        >
+        <button
+          class="btn btn-xs join-item {sortering === 'navn' ? 'btn-active' : ''}"
+          aria-pressed={sortering === "navn"}
+          onclick={() => (sortering = "navn")}>Navn</button
+        >
+      </div>
+    </div>
+  {/if}
   {#if delt.aktive.length}
     <ul class="divide-y divide-base-200" aria-label="Aktive klienter">
-      {#each delt.aktive as e (e.engagement_id)}
+      {#each aktiveListe as e (e.engagement_id)}
         <li>
           {#if e.valid_from > today()}
             <!-- Not started: the access does not exist yet, so no link. -->
@@ -64,6 +95,26 @@
                   : ""}
               </span>
             </a>
+            {@const w = arbeidPer?.[e.company_id]}
+            {@const linjer = arbeid(w, today(), krWhole)}
+            <div class="px-1 pb-1 text-sm">
+              {#if arbeidPer === null}
+                <span class="text-xs opacity-60">Henter status …</span>
+              {:else if linjer.length}
+                <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label={"Venter hos " + e.company}>
+                  {#each linjer as l (l.til)}
+                    <li class="flex items-center gap-1.5">
+                      {#if l.haster}<span class="status status-warning" aria-hidden="true"></span>{/if}
+                      <a class="link link-hover {l.haster ? 'font-semibold' : ''}" href={"#/c/" + e.company_id + "/" + l.til}>
+                        {l.tekst}</a
+                      >{#if l.detalj}<span class="opacity-70">, {l.detalj}</span>{/if}
+                    </li>
+                  {/each}
+                </ul>
+              {:else if w?.access}
+                <span class="text-xs opacity-70">Ingenting venter</span>
+              {/if}
+            </div>
             <div class="flex flex-wrap items-center gap-x-2 px-1 pb-2 text-xs opacity-80">
               <span>Kontakt for kunden: {kontakt(e)}</span>
               {#if admin}
