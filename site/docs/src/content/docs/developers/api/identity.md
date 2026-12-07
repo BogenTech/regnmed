@@ -55,6 +55,10 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/firms/{firm_id}/altinn/client-system-user` | — |
 | POST | `/firms/{firm_id}/altinn/client-system-user` | — |
 | POST | `/firms/{firm_id}/altinn/client-system-user/check` | — |
+| GET | `/firms/{firm_id}/client-invitations` | — |
+| POST | `/firms/{firm_id}/client-invitations` | — |
+| POST | `/firms/{firm_id}/client-invitations/{invitation_id}/resend` | — |
+| POST | `/firms/{firm_id}/client-invitations/{invitation_id}/revoke` | — |
 | GET | `/firms/{firm_id}/clients` | — |
 | GET | `/firms/{firm_id}/contacts` | — |
 | PUT | `/firms/{firm_id}/engagements/{engagement_id}/contacts` | — |
