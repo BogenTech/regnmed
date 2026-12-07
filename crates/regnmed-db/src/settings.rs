@@ -277,28 +277,62 @@ pub async fn update_company_settings(
     Ok(())
 }
 
-/// The KID layout the bank agreement prescribes (#104 follow-up):
-/// `length` 4–25 characters with the check included, or 0 for regnmed's
-/// default (9); `check` is `mod10` or `mod11`. None leaves a field as is.
-/// Only invoices issued afterwards follow it — an issued KID never moves.
-pub async fn set_kid_format(
+/// Checks a KID layout before anything is written: `length` 4–25 (0 =
+/// back to the default) and `check` `mod10`/`mod11`, and that the NEXT
+/// invoice number still fits the length — otherwise the company would
+/// learn it only when an invoice is refused. Call it before any other
+/// settings change in the same request, so a refusal saves nothing.
+pub async fn check_kid_format(
     pool: &PgPool,
     company_id: Uuid,
     length: Option<i16>,
     check: Option<&str>,
 ) -> Result<()> {
-    if let Some(length) = length.filter(|l| *l != 0) {
-        ensure!(
-            (4..=25).contains(&length),
-            "KID-lengden må være mellom 4 og 25 tegn."
-        );
-    }
     if let Some(check) = check {
         ensure!(
             check == "mod10" || check == "mod11",
             "Kontrollsiffermetoden må være mod10 eller mod11."
         );
     }
+    let Some(length) = length.filter(|l| *l != 0) else {
+        return Ok(());
+    };
+    ensure!(
+        (4..=25).contains(&length),
+        "KID-lengden må være mellom 4 og 25 tegn."
+    );
+    let last: Option<i64> =
+        sqlx::query_scalar("select last_number from invoice_counter where company_id = $1")
+            .bind(company_id)
+            .fetch_optional(pool)
+            .await?;
+    let next = last.unwrap_or(0) + 1;
+    let fits = regnmed_core::invoice::invoice_kid(
+        next,
+        regnmed_core::invoice::KidFormat {
+            length: Some(length as u8),
+            mod11: false,
+        },
+    )
+    .is_some();
+    ensure!(
+        fits,
+        "Neste fakturanummer ({next}) får ikke plass i en KID på {length} tegn. \
+         Avtal en lengre KID med banken."
+    );
+    Ok(())
+}
+
+/// The KID layout the bank agreement prescribes (#104 follow-up), checked
+/// by [`check_kid_format`]; None leaves a field as is. Only invoices
+/// issued afterwards follow it — an issued KID never moves.
+pub async fn set_kid_format(
+    pool: &PgPool,
+    company_id: Uuid,
+    length: Option<i16>,
+    check: Option<&str>,
+) -> Result<()> {
+    check_kid_format(pool, company_id, length, check).await?;
     let updated = sqlx::query(
         "update company set
              kid_length = case when $2::smallint is null then kid_length else nullif($2, 0) end,

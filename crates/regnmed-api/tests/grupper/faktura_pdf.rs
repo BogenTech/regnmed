@@ -677,10 +677,15 @@ async fn kid_is_printed_only_when_the_bank_agreement_exists() {
         "PUT",
         &settings,
         &token,
-        Some(serde_json::json!({ "kid_length": 3 }).to_string()),
+        Some(serde_json::json!({ "kid_length": 3, "bank_account": "1234.56.78903" }).to_string()),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "below 4: {body}");
+    let (_, read) = request(&state, "GET", &settings, &token, None).await;
+    assert_eq!(
+        read["kid_avtale"], true,
+        "a refused layout saves nothing, not even the account: {read}"
+    );
     let (status, _) = request(
         &state,
         "PUT",
@@ -736,6 +741,42 @@ async fn kid_is_printed_only_when_the_bank_agreement_exists() {
     assert_eq!(status, StatusCode::OK);
     let (_, read) = request(&state, "GET", &settings, &token, None).await;
     assert_eq!(read["kid_avtale"], true, "{read}");
+
+    // The series outgrows the agreed length: invoices are refused, a
+    // kreditnota is not (nobody pays against its KID), and the length can
+    // no longer be set to one the next number does not fit.
+    let (status, body) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(serde_json::json!({ "kid_length": 4 }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    sqlx::query("update invoice_counter set last_number = 999 where company_id = $1")
+        .bind(company)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let refused = regnmed_db::create_invoice(&state.pool, company, &utsted(4), "test", None).await;
+    assert!(
+        refused.is_err(),
+        "invoice 1000 does not fit four characters"
+    );
+    let credit = regnmed_db::credit_invoice(&state.pool, company, med.invoice_id, "test")
+        .await
+        .unwrap();
+    assert_eq!(credit.kid.len(), 9, "{}", credit.kid);
+    let (status, body) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(serde_json::json!({ "kid_length": 4 }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
 
 /// Two things the Firmaopplysninger form could get wrong without anyone

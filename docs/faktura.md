@@ -138,11 +138,17 @@ sammen med avtalen:
   pluss kontrollsiffer (9 tegn, som alle fakturaer fra før har),
 - med lengde fylles nummeret ut til lengde − 1 siffer; et
   fakturanummer som ikke får plass, NEKTES ved utstedelse med beskjed om
-  å avtale en lengre KID, i stedet for å trykke en KID banken avviser,
+  å avtale en lengre KID, i stedet for å trykke en KID banken avviser.
+  Lengden nektes allerede når den settes hvis NESTE fakturanummer ikke
+  får plass (`check_kid_format`), og det samme gjelder et startnummer
+  for serien (`set_invoice_series_start`). En kreditnota nektes aldri av
+  dette: ingen betaler mot dens KID, så den får standardformatet i
+  stedet for å sperre en rettelse,
 - MOD11 med rest 1 gir kontrollsifferet `-`. Det er OCR giro-regelen
   (Mastercard Payment Services' KID-side), og alternativet, å hoppe
   over nummeret, er umulig når fakturanummerserien er uten hull.
-  Mottakersiden (`kid::is_valid`) godtar derfor `-` for MOD11.
+  Mottakersiden (`kid::is_valid`) godtar derfor `-` for MOD11, og
+  KID-oppslaget fra banklinjen beholder en avsluttende `-`.
 
 Formatet gjelder bare mens avtalen er krysset av, og bare fakturaer
 utstedt etterpå: en utstedt KID flytter seg aldri. Kjernen ligger i

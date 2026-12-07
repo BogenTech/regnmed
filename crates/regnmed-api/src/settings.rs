@@ -86,6 +86,18 @@ pub async fn update_settings(
     Json(request): Json<UpdateSettingsRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    // Checked first: a refused KID layout must not leave the rest saved.
+    let kid_format = request.kid_length.is_some() || request.kid_check.is_some();
+    if kid_format {
+        regnmed_db::check_kid_format(
+            &state.pool,
+            company_id,
+            request.kid_length,
+            request.kid_check.as_deref(),
+        )
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    }
     regnmed_db::update_company_settings(
         &state.pool,
         company_id,
@@ -97,7 +109,7 @@ pub async fn update_settings(
     )
     .await
     .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    if request.kid_length.is_some() || request.kid_check.is_some() {
+    if kid_format {
         regnmed_db::set_kid_format(
             &state.pool,
             company_id,
