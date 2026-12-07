@@ -4,7 +4,8 @@
   // where it is reversed or given its missing document. Manual posting,
   // the chart of accounts, accruals and the daily cash settlement each
   // have their own tab and address. A four-digit `extra` is an account's
-  // postings for a year.
+  // postings for a year. Period locking is here as well as under
+  // Administrasjon: the accountant locks every month (#419).
   import VoucherList from "./VoucherList.svelte";
   import VoucherPage from "./VoucherPage.svelte";
   import NewVoucher from "./NewVoucher.svelte";
@@ -12,6 +13,7 @@
   import AccountDetail from "./AccountDetail.svelte";
   import Accruals from "./Accruals.svelte";
   import Kassaoppgjor from "./Kassaoppgjor.svelte";
+  import Periode from "../periode/Periode.svelte";
 
   let { companyId, extra, query = "" } = $props();
 
@@ -21,6 +23,7 @@
     ["kontoplan", "Kontoplan"],
     ["periodisering", "Periodisering"],
     ["kasse", "Kassaoppgjør"],
+    ["periode", "Periodelås"],
   ];
   const isId = (s) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(s || "");
   const isAccount = (s) => /^\d{4}$/.test(s || "");
@@ -56,6 +59,8 @@
         <ChartOfAccounts {companyId} />
       {:else if tab === "periodisering"}
         <Accruals {companyId} />
+      {:else if tab === "periode"}
+        <Periode {companyId} />
       {:else}
         <Kassaoppgjor {companyId} />
       {/if}

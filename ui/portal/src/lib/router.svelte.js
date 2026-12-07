@@ -5,6 +5,7 @@
 // gjør en bestemt termin delbar. Den leses HER, ett sted, så ingen
 // seksjon trenger sin egen hashchange-lytter.
 
+import { clearErrors } from "./toast.svelte.js";
 import { harUlagret, kanForlate, slippVakter as vakterSlipp } from "./ulagret.js";
 
 function parse() {
@@ -47,9 +48,17 @@ window.addEventListener("hashchange", async (e) => {
     location.href = e.newURL;
     return;
   }
+  const before = page(route);
   Object.assign(
     route,
     { firmId: null, companyId: null, conversationId: null, section: null, extra: null, query: "" },
     parse(),
   );
+  if (page(route) !== before) clearErrors();
 });
+
+// The page an address shows, without its query: changing the query
+// (another termin, another year) stays on the same page.
+function page(r) {
+  return [r.view, r.companyId, r.firmId, r.conversationId, r.section, r.extra].join("/");
+}

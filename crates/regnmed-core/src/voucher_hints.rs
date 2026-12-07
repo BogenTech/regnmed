@@ -165,6 +165,9 @@ pub fn read(text: &str) -> Hints {
     // are weaker than the invoice keywords and only fill an empty slot.
     let mut receipt_total: Option<Finding<i64>> = None;
     let mut first_date: Option<NaiveDate> = None;
+    // The line the orgnr was read from: the seller's name sits on it or
+    // beside it more reliably than at the top, where a heading may be.
+    let mut orgnumber_line: Option<usize> = None;
 
     for (i, line) in lines.iter().enumerate() {
         let lower = normalized(line);
@@ -190,6 +193,7 @@ pub fn read(text: &str) -> Hints {
                     || lower.contains("foretaksregister")
                     || lower.contains("mva"))
             {
+                orgnumber_line = Some(i);
                 hints.orgnumber = Some(Finding::new(
                     digits.clone(),
                     format!(
@@ -258,7 +262,7 @@ pub fn read(text: &str) -> Hints {
         }
         if hints.seller.is_none()
             && line.chars().filter(|c| c.is_alphabetic()).count() >= 3
-            && !["faktura", "kvittering", "salgskvittering"].contains(&lower.trim())
+            && !HEADINGS.contains(&lower.trim())
         {
             hints.seller = Some(Finding::new(line.trim().to_string(), "øverste linje"));
         }
@@ -321,6 +325,13 @@ pub fn read(text: &str) -> Hints {
             vat_candidates.push(amount);
         }
     }
+    if let Some(k) = orgnumber_line
+        && let Some(name) = [k, k.saturating_sub(1), k + 1]
+            .iter()
+            .find_map(|&j| lines.get(j).and_then(|l| company_name(l)))
+    {
+        hints.seller = Some(Finding::new(name, "navn med selskapsform ved orgnr"));
+    }
     if hints.amount_ore.is_none() {
         hints.amount_ore = receipt_total;
     }
@@ -347,6 +358,37 @@ pub fn read(text: &str) -> Hints {
     fitting.dedup();
     hints.several_vat_lines = fitting.len() > 1;
     hints
+}
+
+/// Document headings that sit above the seller and are never its name.
+const HEADINGS: &[&str] = &[
+    "faktura",
+    "fakturakopi",
+    "kreditnota",
+    "kvittering",
+    "salgskvittering",
+    "bilag",
+    "regning",
+    "ordrebekreftelse",
+    "invoice",
+    "receipt",
+];
+
+/// «Clas Ohlson AS, Org.nr …» -> «Clas Ohlson AS»: the words up to and
+/// including a company-form suffix. Upper case only, so «da» and «sa» in
+/// prose are not forms.
+fn company_name(line: &str) -> Option<String> {
+    const FORMS: &[&str] = &["AS", "ASA", "ANS", "DA", "ENK", "NUF", "SA", "BA"];
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let end = words
+        .iter()
+        .position(|w| FORMS.contains(&w.trim_end_matches([',', '.', ';', ':'])))?;
+    let name = words[..=end].join(" ");
+    let name = name.trim_end_matches([',', '.', ';', ':']);
+    (words[..end]
+        .iter()
+        .any(|w| w.chars().any(char::is_alphabetic)))
+    .then(|| name.to_string())
 }
 
 /// The line-openers that carry a till receipt's total, best first.
@@ -562,7 +604,9 @@ Takk for handelen!";
         assert_eq!(date.value, NaiveDate::from_ymd_opt(2026, 11, 12).unwrap());
         assert_eq!(date.reason, "første dato i dokumentet");
         assert_eq!(h.orgnumber.unwrap().value, "915933149");
-        assert_eq!(h.seller.unwrap().value, "REMA 1000 GRONLAND");
+        // The legal entity at the orgnr, not the shop sign above it: the
+        // party in the ledger is the company that issued the receipt.
+        assert_eq!(h.seller.unwrap().value, "Rema Gr?nland AS");
         assert_eq!(h.vat_ore.unwrap().value, 1949);
         assert!(h.several_vat_lines);
     }
@@ -584,6 +628,24 @@ Takk for handelen!";
             h.date.unwrap().value,
             NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()
         );
+    }
+
+    /// #419 F15: a PDF whose text layer opens with «Bilag» suggested that
+    /// as the seller, while the name stood next to the orgnr.
+    #[test]
+    fn the_seller_is_the_named_company_at_the_orgnr_not_a_heading() {
+        let h = read("Bilag\n\nClas Ohlson AS, Org.nr 974760673 MVA\nÅ betale 199,00");
+        let seller = h.seller.unwrap();
+        assert_eq!(seller.value, "Clas Ohlson AS");
+        assert_eq!(seller.reason, "navn med selskapsform ved orgnr");
+        // The name on the line above its orgnr.
+        let h = read("KVITTERING\nRema 1000 Norge AS\nOrgnr 974760673 MVA");
+        assert_eq!(h.seller.unwrap().value, "Rema 1000 Norge AS");
+        // No orgnr: a heading is still skipped for the top line.
+        assert_eq!(read("Bilag\nKiosken").seller.unwrap().value, "Kiosken");
+        // A form word in lower case is prose, not a company.
+        assert!(company_name("vi sendte da varene").is_none());
+        assert!(company_name("AS").is_none());
     }
 
     #[test]

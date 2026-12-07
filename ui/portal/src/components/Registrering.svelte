@@ -121,7 +121,8 @@
   {#each VALG as v (v.id)}
     <button
       class={"card bg-base-100 text-left transition-colors border-2 " +
-        (valg === v.id ? "border-primary" : "border-transparent")}
+        (valg === v.id ? "border-primary" : "border-base-300 hover:border-base-content/30")}
+      aria-pressed={valg === v.id}
       onclick={() => velg(v.id)}
     >
       <div class="card-body p-4">

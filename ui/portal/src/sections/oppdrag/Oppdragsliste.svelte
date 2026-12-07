@@ -122,8 +122,7 @@
     </table>
   {:else if !ventende.length}
     <p class="opacity-70">
-      Ingen oppdrag ennå.{#if kanOppdrag}
-        Finn et autorisert byrå under og be om et oppdrag.{/if}
+      Ingen oppdrag ennå.{#if kanOppdrag}{" "}Finn et autorisert byrå under og be om et oppdrag.{/if}
     </p>
   {/if}
 
