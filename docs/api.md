@@ -162,6 +162,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/bank/reconciliation` | GET |
 | `/companies/{company_id}/bank/statements` | POST |
 | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/post` | POST |
+| `/companies/{company_id}/bank/transactions/{bank_transaction_id}/settle-invoice` | POST |
 | `/companies/{company_id}/budgets` | GET POST |
 | `/companies/{company_id}/budgets/{budget_id}` | GET |
 | `/companies/{company_id}/budgets/{budget_id}/fastsett` | POST |

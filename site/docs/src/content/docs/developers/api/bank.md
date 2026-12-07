@@ -25,6 +25,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/bank/reconciliation` | `BANK_LES` |
 | POST | `/companies/{company_id}/bank/statements` | `BANK_AVSTEM` |
 | POST | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/post` | `BANK_AVSTEM`, `BILAG_BOKFOR` |
+| POST | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/settle-invoice` | `BANK_AVSTEM`, `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/cards` | `UTLEGG_SKRIV_EGNE`, `BANK_AVSTEM`, `UTLEGG_GODKJENN` |
 | POST | `/companies/{company_id}/cards` | `BANK_AVSTEM` |
 | PUT | `/companies/{company_id}/cards/{card_id}` | `BANK_AVSTEM` |

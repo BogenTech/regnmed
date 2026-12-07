@@ -116,14 +116,23 @@ pub async fn reconciliation(
         "statement_closing_ore": status.statement_closing_ore,
         "statement_to_date": status.statement_to_date.map(|d| d.to_string()),
         "matched_count": status.matched_count,
-        "unmatched_bank": status.unmatched_bank.iter().zip(&status.suggestions).map(|(t, s)| json!({
-            "bank_transaction_id": t.id,
-            "booking_date": t.booking_date.to_string(),
-            "amount_ore": t.amount_ore,
-            "description": t.description,
-            "reference": t.reference,
-            "suggestions": s.iter().map(entry_json).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
+        "unmatched_bank": status.unmatched_bank.iter()
+            .zip(&status.suggestions)
+            .zip(&status.invoice_suggestions)
+            .map(|((t, s), invoice)| json!({
+                "bank_transaction_id": t.id,
+                "booking_date": t.booking_date.to_string(),
+                "amount_ore": t.amount_ore,
+                "description": t.description,
+                "reference": t.reference,
+                "suggestions": s.iter().map(entry_json).collect::<Vec<_>>(),
+                "invoice": invoice.as_ref().map(|i| json!({
+                    "invoice_id": i.invoice_id,
+                    "invoice_no": i.invoice_no,
+                    "customer": i.party_name,
+                    "remaining_ore": i.remaining_ore,
+                })),
+            })).collect::<Vec<_>>(),
         "unmatched_entries": status.unmatched_entries.iter().map(entry_json).collect::<Vec<_>>(),
         "statements": status.statements.iter().map(|s| json!({
             "statement_id": s.id,
@@ -201,6 +210,40 @@ pub async fn post_line(
     .await
     .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
     Ok(Json(json!({
+        "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct SettleRequest {
+    invoice_id: Uuid,
+}
+
+/// A payment in, settled against its invoice and reconciled in one step
+/// (#419 F13). Reconciling AND posting, so it takes both rights, like
+/// `post_line`.
+pub async fn settle_invoice(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, bank_transaction_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<SettleRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let access = require(&state, person.person_id, company_id, Right::BankReconcile).await?;
+    if !access.has(Right::VoucherPost) {
+        return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
+    }
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let posted = regnmed_db::settle_invoice_from_bank_line(
+        &state.pool,
+        company_id,
+        bank_transaction_id,
+        request.invoice_id,
+        created_by,
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    Ok(Json(json!({
+        "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
     })))
 }

@@ -230,6 +230,23 @@ enn å importere halvt.
   aktiv policy over grensen må det gå via innboksen. Krever både
   `BANK_AVSTEM` og `BILAG_BOKFOR`. Har utgiften mva eller kvittering,
   hører den hjemme i innboksen.
+- **Innbetaling på faktura fra banklinjen (#419 F13)**: en
+  innbetaling med fakturaens KID tilbyr «Registrer innbetaling på
+  faktura N», og ett klikk bokfører innbetalingen, lukker kundeposten
+  og avstemmer banklinjen i ÉN transaksjon
+  (`settle_invoice_from_bank_line` → `register_invoice_payment_in`,
+  samme regler som Registrer innbetaling på fakturaen: ingen
+  overbetaling, ingen kreditnota, ingen valutafaktura, samme
+  attesteringsport). Forslaget gis BARE på KID-en, aldri på beløp:
+  referansen må være et rent tall (2–25 sifre), nøyaktig én åpen
+  NOK-faktura må ha den KID-en, og beløpet må være positivt og høyst
+  restbeløpet — en delbetaling er lov, en overbetaling foreslås ikke.
+  Penger UT med samme KID er ingen innbetaling og avvises. Bilaget
+  dateres på bankens bokføringsdato, bankkontoen er kontoutskriftens
+  konto, og kontoutskriftens referanse og tekst står på
+  banklinjen som dokumentasjon. Banklinjen låses først; en linje
+  som alt er koblet kan ikke føres mot en faktura. Krever `BANK_AVSTEM`
+  og `BILAG_BOKFOR`.
 - **Differansen regnes på kontoutskriftens dato**: hovedboken summeres
   til og med siste kontoutskrifts sluttdato
   (`ledger_at_statement_ore`) og sammenlignes med bankens utgående
@@ -256,6 +273,13 @@ enn å importere halvt.
     samme regler som bank-CSV-en). Maks 20.
   - `POST /companies/{id}/bank/transactions/{tid}/post` `{konto, tekst}`
     — bokfør banklinjen og koble den.
+  - `POST /companies/{id}/bank/transactions/{tid}/settle-invoice`
+    `{invoice_id}` — registrer innbetalingen på fakturaen og koble
+    banklinjen; avstemmingen bærer forslaget som `invoice`
+    (`invoice_id`, `invoice_no`, `customer`, `remaining_ore`) per ukoblet
+    bankpost. Endepunktet tar enhver av selskapets fakturaer, ikke bare
+    den KID-en peker på — alle reglene sjekkes på nytt i transaksjonen,
+    så forslaget er en snarvei og aldri en tillatelse.
   - `POST /companies/{id}/bank/matches` + `DELETE
     /companies/{id}/bank/matches/{bank_transaction_id}` — manual
     match/unmatch; cross-company and cross-account pairings are rejected
@@ -302,6 +326,11 @@ innbetaling" line on the bank statement.
   kobling av ulike beløp avvist, forslaget er posten med likt beløp,
   revisor 403 på bokføring, attesteringsporten, bokført og koblet i ett
   steg (og ikke to ganger), avstemt på øret, kjedeverifikasjon.
+  `a_payment_with_a_kid_settles_its_invoice_from_the_bank_line`:
+  KID-forslaget på innbetalingen og ikke på penger ut, revisor 403,
+  penger ut avvist, fakturaen betalt på bankens dato av bilaget som ble
+  bokført, linjen koblet, og linjens egen vakt (ikke
+  overbetalingssjekken) avviser andre forsøk — sett feile.
 
 ## Portal
 

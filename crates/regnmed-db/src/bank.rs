@@ -421,6 +421,99 @@ pub struct MatchedRow {
     pub method: String,
 }
 
+/// An open invoice a bank line's KID points at.
+#[derive(Debug, Clone)]
+pub struct KidInvoice {
+    pub invoice_id: Uuid,
+    pub invoice_no: i64,
+    pub party_name: String,
+    pub remaining_ore: i64,
+}
+
+/// The KID as an invoice carries it. Banks and CSV exports sometimes
+/// space it out, but a reference with anything else in it ("Faktura 12")
+/// is free text, not a KID, and is never read as one.
+fn kid_digits(reference: &str) -> Option<String> {
+    if !reference
+        .chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace())
+    {
+        return None;
+    }
+    let digits: String = reference.chars().filter(char::is_ascii_digit).collect();
+    (digits.len() >= 2 && digits.len() <= 25).then_some(digits)
+}
+
+#[cfg(test)]
+mod kid_tests {
+    #[test]
+    fn only_a_pure_number_reads_as_a_kid() {
+        assert_eq!(
+            super::kid_digits("1234 5678 9").as_deref(),
+            Some("123456789")
+        );
+        assert_eq!(super::kid_digits("Faktura 12"), None);
+        assert_eq!(super::kid_digits("7"), None);
+    }
+}
+
+/// Open NOK invoices by KID, for payments in: the KID is the customer's
+/// own statement of what they paid, so it is the one signal good enough
+/// to offer a one-step settlement. Credit notes and currency invoices
+/// are left out (a currency payment needs its kursdifferanse).
+async fn invoices_by_kid(
+    pool: &PgPool,
+    company_id: Uuid,
+    unmatched: &[UnmatchedBankRow],
+) -> Result<Vec<Option<KidInvoice>>> {
+    let kids: Vec<String> = unmatched
+        .iter()
+        .filter(|t| t.amount_ore > 0)
+        .filter_map(|t| t.reference.as_deref().and_then(kid_digits))
+        .collect();
+    if kids.is_empty() {
+        return Ok(vec![None; unmatched.len()]);
+    }
+    let rows = sqlx::query(
+        "select i.id, i.invoice_no, i.kid, p.name as party_name,
+                (e.amount_ore
+                 - coalesce((select sum(m.amount_ore) from reskontro_match m
+                             where m.entry_a = e.id), 0)
+                 + coalesce((select sum(m.amount_ore) from reskontro_match m
+                             where m.entry_b = e.id), 0))::bigint as remaining_ore
+         from invoice i
+         join party p on p.id = i.party_id
+         join entry e on e.id = i.receivable_entry_id
+         where i.company_id = $1 and i.kid = any($2)
+           and i.credits_invoice_id is null and i.valuta is null",
+    )
+    .bind(company_id)
+    .bind(&kids)
+    .fetch_all(pool)
+    .await?;
+    Ok(unmatched
+        .iter()
+        .map(|t| {
+            let kid = t.reference.as_deref().and_then(kid_digits)?;
+            let mut hits = rows
+                .iter()
+                .filter(|r| r.get::<Option<String>, _>("kid").as_deref() == Some(kid.as_str()));
+            let hit = hits.next()?;
+            // Two invoices with one KID is not a signal at all.
+            if hits.next().is_some() {
+                return None;
+            }
+            let remaining: i64 = hit.get("remaining_ore");
+            (t.amount_ore > 0 && t.amount_ore <= remaining).then(|| KidInvoice {
+                invoice_id: hit.get("id"),
+                invoice_no: hit.get("invoice_no"),
+                party_name: hit.get("party_name"),
+                remaining_ore: remaining,
+            })
+        })
+        .collect())
+}
+
 #[derive(Debug)]
 pub struct ReconciliationStatus {
     pub account_number: String,
@@ -436,6 +529,10 @@ pub struct ReconciliationStatus {
     /// Per unmatched bank transaction, in the same order: open entries
     /// with exactly its amount, nearest date first (at most three).
     pub suggestions: Vec<Vec<UnmatchedEntryRow>>,
+    /// Per unmatched bank transaction, in the same order: the open
+    /// invoice whose KID the payment carries, when it can take the whole
+    /// amount — settled in one step by [`settle_invoice_from_bank_line`].
+    pub invoice_suggestions: Vec<Option<KidInvoice>>,
     /// Open entries WITHIN the statements' period (a month either side):
     /// postings the bank has not shown yet. History before the first
     /// statement is not reconciliation work and is left out.
@@ -713,8 +810,12 @@ pub async fn reconciliation_status(
         .await?;
         anyhow::Ok(rows.iter().map(entry_row).collect::<Vec<_>>())
     };
-    let (ledger_at_statement_ore, unmatched_entries, candidates) =
-        tokio::try_join!(ledger_at, in_period, with_amounts)?;
+    let (ledger_at_statement_ore, unmatched_entries, candidates, invoice_suggestions) = tokio::try_join!(
+        ledger_at,
+        in_period,
+        with_amounts,
+        invoices_by_kid(pool, company_id, &unmatched_bank)
+    )?;
 
     let open: Vec<OpenEntry> = candidates
         .iter()
@@ -757,6 +858,7 @@ pub async fn reconciliation_status(
         matched_count,
         unmatched_bank,
         suggestions,
+        invoice_suggestions,
         unmatched_entries,
         statements,
         recent_matches,
@@ -905,6 +1007,81 @@ pub async fn post_from_bank_line(
     )
     .bind(bank_transaction_id)
     .bind(bank_entry)
+    .bind(created_by)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(posted)
+}
+
+/// A payment in, settled against the invoice it pays and reconciled, in
+/// ONE transaction (#419 F13): the voucher (bank against the receivable
+/// with the customer as party, dated the bank booking date), the
+/// reskontro match and the bank match. Before this it took three steps
+/// on two pages — register the payment on the invoice, go back to Bank,
+/// match the line to the voucher just made.
+///
+/// Every rule of [`crate::register_invoice_payment`] holds: no
+/// overpayment, no credit note, no currency invoice, the attestation
+/// policy. The bank line is locked first, so it cannot be posted twice.
+pub async fn settle_invoice_from_bank_line(
+    pool: &PgPool,
+    company_id: Uuid,
+    bank_transaction_id: Uuid,
+    invoice_id: Uuid,
+    created_by: &str,
+) -> Result<crate::ledger::PostedVoucher> {
+    let mut tx = pool.begin().await?;
+    let line = sqlx::query(
+        "select t.booking_date, t.amount_ore, t.description, s.statement_ref, a.number as bank_account
+         from bank_transaction t
+         join bank_statement s on s.id = t.statement_id
+         join account a on a.id = s.account_id
+         where t.id = $1 and s.company_id = $2
+         for update of t",
+    )
+    .bind(bank_transaction_id)
+    .bind(company_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .context("no such bank transaction")?;
+    let already: bool = sqlx::query_scalar(
+        "select exists (select 1 from bank_match where bank_transaction_id = $1)",
+    )
+    .bind(bank_transaction_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(!already, "banklinjen er allerede koblet");
+    let amount: i64 = line.get("amount_ore");
+    ensure!(
+        amount > 0,
+        "bare innbetalinger kan føres mot en faktura — dette er en utbetaling"
+    );
+    let booking_date: NaiveDate = line.get("booking_date");
+    let bank_text: String = line.get("description");
+    let note = format!(
+        "Kontoutskrift {}, bokført {} {}: {bank_text}",
+        line.get::<String, _>("statement_ref"),
+        booking_date.format("%d.%m.%Y"),
+        Ore(amount)
+    );
+    let (posted, money_entry) = crate::invoice::register_invoice_payment_in(
+        &mut tx,
+        company_id,
+        invoice_id,
+        booking_date,
+        amount,
+        &line.get::<String, _>("bank_account"),
+        Some(note),
+        created_by,
+    )
+    .await?;
+    sqlx::query(
+        "insert into bank_match (bank_transaction_id, entry_id, method, matched_by)
+         values ($1, $2, 'manual', $3)",
+    )
+    .bind(bank_transaction_id)
+    .bind(money_entry)
     .bind(created_by)
     .execute(&mut *tx)
     .await?;
