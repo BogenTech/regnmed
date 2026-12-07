@@ -8,7 +8,7 @@
   import { bekreft } from "../../lib/dialog.svelte.js";
   import { loadMe } from "../../lib/me.svelte.js";
   import Card from "../../components/Card.svelte";
-  import { oppdragstype } from "./byra.js";
+  import { omfangNavn } from "./byra.js";
 
   // `admin`: engagement decisions commit the firm to a client, so they
   // are admin-only (#78). Members see the queue; the buttons would 404
@@ -19,7 +19,7 @@
 
   async function avgjor(r, accept) {
     const melding = accept
-      ? "Godta oppdraget for " + r.company + "? Alle i byrået får tilgang til selskapet med én gang."
+      ? "Godta oppdraget for " + r.company + " (" + omfangNavn(r.role).toLowerCase() + ")? Alle i byrået får den tilgangen med én gang."
       : "Avslå forespørselen fra " + r.company + "? Selskapet ser at den er avslått.";
     if (
       !(await bekreft(melding, {
@@ -51,7 +51,7 @@
           <div class="min-w-0 flex-1 basis-56">
             <div class="font-medium">{r.company}</div>
             <div class="text-xs opacity-70">
-              Org.nr. {r.orgnr}. {oppdragstype(r.kind)}. Sendt {formatDate(r.created_at)}.
+              Org.nr. {r.orgnr}. {omfangNavn(r.role)}. Sendt {formatDate(r.created_at)}.
             </div>
             {#if r.message}<p class="text-sm mt-1 whitespace-pre-line">{r.message}</p>{/if}
           </div>

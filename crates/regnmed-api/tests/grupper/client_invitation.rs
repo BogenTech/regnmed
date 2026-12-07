@@ -142,7 +142,9 @@ async fn a_firm_invites_a_client_and_only_the_client_can_say_yes() {
 
     // Only the firm's admin invites, only members see the list.
     let orgnumber = unique_orgnumber();
-    let body = serde_json::json!({ "orgnr": orgnumber, "epost": client.email, "melding": "Hei!" });
+    let body = serde_json::json!({
+        "orgnr": orgnumber, "epost": client.email, "role": "lonn", "melding": "Hei!",
+    });
     let (status, _) = request(
         &state,
         "POST",
@@ -162,6 +164,13 @@ async fn a_firm_invites_a_client_and_only_the_client_can_say_yes() {
         StatusCode::BAD_REQUEST,
         "the message is capped server-side"
     );
+    // A firm cannot invite itself into governing the client (#419).
+    for role in ["admin", "ansatt", "kundens-egen-rolle"] {
+        let wide = serde_json::json!({ "orgnr": orgnumber, "epost": client.email, "role": role });
+        let (status, body) =
+            request(&state, "POST", &invitations, &accountant.token, Some(wide)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{role}: {body}");
+    }
 
     let (status, invited) = request(
         &state,
@@ -196,6 +205,10 @@ async fn a_firm_invites_a_client_and_only_the_client_can_say_yes() {
     assert_eq!(incoming.len(), 1, "{me}");
     assert_eq!(incoming[0]["byra"], "KLIENTBYRÅ AS");
     assert_eq!(incoming[0]["melding"], "Hei!");
+    assert_eq!(
+        incoming[0]["role"], "lonn",
+        "the client sees the scope first"
+    );
     assert_eq!(incoming[0]["selskap_finnes"], false);
     let (_, me) = request(&state, "GET", "/me", &stranger.token, None).await;
     assert!(me["klientinvitasjoner"].as_array().unwrap().is_empty());
@@ -227,6 +240,12 @@ async fn a_firm_invites_a_client_and_only_the_client_can_say_yes() {
         role, "admin",
         "the client, not the firm, administers the company"
     );
+    let scope: String = sqlx::query_scalar("select role from engagement where company_id = $1")
+        .bind(company_id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(scope, "lonn", "the oppdrag covers what was offered");
     let firm_members_in_company: i64 = sqlx::query_scalar(
         "select count(*) from company_member where company_id = $1 and person_id = $2",
     )

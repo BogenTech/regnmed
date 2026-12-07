@@ -20,6 +20,8 @@ pub struct ClientInvitationRow {
     pub orgnumber: String,
     pub company_name: String,
     pub email: String,
+    /// What the oppdrag will cover (#419).
+    pub role: String,
     pub message: Option<String>,
     pub invited_by: String,
     pub created_at: DateTime<Utc>,
@@ -36,6 +38,7 @@ pub struct IncomingClientInvitation {
     pub firm_kind: String,
     pub orgnumber: String,
     pub company_name: String,
+    pub role: String,
     pub message: Option<String>,
     /// The company is already in regnmed: accepting then needs the
     /// recipient to be one of its admins.
@@ -68,6 +71,7 @@ pub async fn invite(
     orgnumber: &str,
     company_name: &str,
     email: &str,
+    role: &str,
     message: Option<&str>,
     invited_by: Uuid,
 ) -> Result<Uuid> {
@@ -106,14 +110,15 @@ pub async fn invite(
     let id = Uuid::now_v7();
     let inserted = sqlx::query(
         "insert into client_invitation
-            (id, firm_id, orgnr, company_name, email, message, invited_by)
-         values ($1, $2, $3, $4, $5, $6, $7)",
+            (id, firm_id, orgnr, company_name, email, role, message, invited_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(firm_id)
     .bind(orgnumber)
     .bind(company_name)
     .bind(&email)
+    .bind(role)
     .bind(message)
     .bind(invited_by)
     .execute(pool)
@@ -131,7 +136,7 @@ pub async fn invite(
 /// the rest, so a declined one does not just vanish.
 pub async fn list_for_firm(pool: &PgPool, firm_id: Uuid) -> Result<Vec<ClientInvitationRow>> {
     let rows = sqlx::query(
-        "select i.id, i.orgnr, i.company_name, i.email, i.message, i.created_at,
+        "select i.id, i.orgnr, i.company_name, i.email, i.role, i.message, i.created_at,
                 i.outcome, i.revoked_at is not null as revoked,
                 coalesce(p.name, p.oidc_sub) as invited_by,
                 (select max(u.created_at) from utsendelse u
@@ -160,6 +165,7 @@ pub async fn list_for_firm(pool: &PgPool, firm_id: Uuid) -> Result<Vec<ClientInv
                 orgnumber: r.get("orgnr"),
                 company_name: r.get("company_name"),
                 email: r.get("email"),
+                role: r.get("role"),
                 message: r.get("message"),
                 invited_by: r.get("invited_by"),
                 created_at: r.get("created_at"),
@@ -192,7 +198,7 @@ pub async fn incoming(pool: &PgPool, person_id: Uuid) -> Result<Vec<IncomingClie
     };
     let rows = sqlx::query(
         "select i.id, f.name as firm_name, f.kind as firm_kind, i.orgnr, i.company_name,
-                i.message, exists (select 1 from company c where c.orgnr = i.orgnr) as company_exists
+                i.role, i.message, exists (select 1 from company c where c.orgnr = i.orgnr) as company_exists
          from client_invitation i
          join firm f on f.id = i.firm_id
          where i.email = $1 and i.decided_at is null and i.revoked_at is null
@@ -209,6 +215,7 @@ pub async fn incoming(pool: &PgPool, person_id: Uuid) -> Result<Vec<IncomingClie
             firm_kind: r.get("firm_kind"),
             orgnumber: r.get("orgnr"),
             company_name: r.get("company_name"),
+            role: r.get("role"),
             message: r.get("message"),
             company_exists: r.get("company_exists"),
         })
@@ -257,7 +264,7 @@ pub async fn accept(
          from firm f, company c
          where i.id = $1 and i.email = $2 and i.decided_at is null and i.revoked_at is null
            and f.id = i.firm_id and c.id = $4 and c.orgnr = i.orgnr
-         returning i.firm_id, f.kind",
+         returning i.firm_id, f.kind, i.role",
     )
     .bind(invitation_id)
     .bind(&email)
@@ -267,13 +274,14 @@ pub async fn accept(
     .await?
     .context("invitasjonen finnes ikke, eller er alt besvart")?;
     sqlx::query(
-        "insert into engagement (id, firm_id, company_id, kind) values ($1, $2, $3, $4)
+        "insert into engagement (id, firm_id, company_id, kind, role) values ($1, $2, $3, $4, $5)
          on conflict (firm_id, company_id, kind) where valid_to is null do nothing",
     )
     .bind(Uuid::now_v7())
     .bind(row.get::<Uuid, _>("firm_id"))
     .bind(company_id)
     .bind(row.get::<String, _>("kind"))
+    .bind(row.get::<String, _>("role"))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -299,12 +307,15 @@ pub async fn decline(pool: &PgPool, invitation_id: Uuid, person_id: Uuid) -> Res
     Ok(())
 }
 
-/// What the firm offers, as the recipient reads it.
-fn service_phrase(firm_kind: &str) -> &'static str {
-    if firm_kind == "revisjon" {
-        "revidere regnskapet"
-    } else {
-        "føre regnskapet"
+/// What the firm offers, as the recipient reads it: the invitation's
+/// scope (#419), so a «bare lønn» client is not told the firm will keep
+/// the books.
+fn service_phrase(role: &str) -> &'static str {
+    match role {
+        "revisor" => "revidere regnskapet",
+        "lonn" => "kjøre lønnen",
+        "les" => "følge regnskapet med lesetilgang",
+        _ => "føre regnskapet",
     }
 }
 
@@ -315,7 +326,7 @@ pub async fn email_payload(
     portal_base: Option<&str>,
 ) -> Result<crate::EmailPayload> {
     let row = sqlx::query(
-        "select i.email, i.company_name, i.orgnr, i.message, f.name as firm_name, f.kind,
+        "select i.email, i.company_name, i.orgnr, i.message, f.name as firm_name, i.role,
                 coalesce(p.name, p.oidc_sub) as invited_by
          from client_invitation i
          join firm f on f.id = i.firm_id
@@ -333,7 +344,7 @@ pub async fn email_payload(
     let orgnumber: String = row.get("orgnr");
     let invited_by: String = row.get("invited_by");
     let message: Option<String> = row.get("message");
-    let service = service_phrase(row.get::<String, _>("kind").as_str());
+    let service = service_phrase(row.get::<String, _>("role").as_str());
 
     let mut text = format!(
         "Hei,\n\n{invited_by} i {firm_name} ønsker å {service} for \

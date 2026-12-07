@@ -43,9 +43,13 @@ person ──── company_member ───────────────
 ```
 
 - Et **oppdrag** er den kontraktsfestede relasjonen mellom et
-  regnskaps-/revisjonsbyrå og en klient, med omfang og gyldighet. Et
-  `regnskap`-oppdrag gir rollen `bokforing`; et `revisjon`-oppdrag gir
-  `revisor`.
+  regnskaps-/revisjonsbyrå og en klient, med omfang og gyldighet.
+  Omfanget er en ROLLE lagret på oppdraget (`engagement.role`, migrasjon
+  0124, #419): et `regnskap`-oppdrag gir `bokforing` med mindre
+  selskapet har valgt et smalere omfang (`lonn`, `les` eller en av
+  selskapets egne roller); et `revisjon`-oppdrag gir alltid `revisor`.
+  `admin` og `ansatt` kan aldri være omfanget av et oppdrag — tabellen
+  nekter det. Se docs/marketplace.md, «Omfanget av et oppdrag».
 - `/me` løser token → person → alle selskapene personen kan handle for,
   hver med rollen, veien den kom gjennom og de OPPLØSTE rettighetene
   (`rettigheter`, sluggene fra vokabularet under, implikasjoner
@@ -148,6 +152,7 @@ måtte migreres.
 | `ansatt` | Selvbetjening: egne timer, eget utlegg, egen lønnsslipp, kvitteringsfoto |
 | `les` | Lesing av regnskapet — **ikke lønn** |
 | `revisor` | `les` + lønnsopplysningene revisjonen krever. Følger av et revisjonsoppdrag; kan ikke tildeles direkte |
+| `lonn` | `les` + å kjøre lønnen: ansatte, skattekort, lønnskjøring, a-melding, lønnsslipper. Ikke bilagsføring, faktura eller betaling. Omfanget av et «bare lønn»-oppdrag (#419), og tildelbar til medlemmer |
 | `bokforing` | `les` + alt som endrer hovedboken, + lønn |
 | `admin` | `bokforing` + å styre selskapet og hvem som slipper inn |
 
@@ -157,8 +162,12 @@ ved buntene som gjør den sann, vist både i rollekortet og i
 invitasjonsveiledningen. En test krever at ingen innebygd rolle står
 uten forklaring.
 
-`les` ⊂ `revisor` ⊂ `bokforing` ⊂ `admin` er en egenskap ved **disse
-fire**, ikke ved modellen. `ansatt` er ikke nøstet i det hele tatt, og en
+`les` ⊂ `revisor` ⊂ `bokforing` ⊂ `admin` og `les` ⊂ `lonn` ⊂
+`bokforing` er en egenskap ved **disse rollene**, ikke ved modellen
+(`the_built_in_roles_are_nested` fester begge). `lonn` utbetaler ikke
+nettolønnen: betalingslisten er `bokforing` sin, ellers ville et
+«bare lønn»-oppdrag vært et bokføringsoppdrag under et annet navn
+(`payroll_runs_the_payroll_and_touches_nothing_else`). `ansatt` er ikke nøstet i det hele tatt, og en
 egendefinert rolle trenger ikke være det.
 
 **Ansattrollen er ikke «lesing minus noe».** Den er den formen
@@ -198,99 +207,99 @@ sitert i en revisjon, og ingen leser koden for å kontrollere den.
 
 <!-- MATRISE: generert av crates/regnmed-api/tests/grupper/matrix.rs -->
 
-| Rettighet | Hva den gir | ansatt | les | revisor | bokforing | admin |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Bilag** | | | | | | |
-| `BILAG_LES` | Se bilag og vedlegg | — | ✅ | ✅ | ✅ | ✅ |
-| `VEDLEGG_SKRIV` | Legge vedlegg på et bilag | — | — | — | ✅ | ✅ |
-| `BILAG_LAST_OPP` | Sende dokument til innboksen | ✅ | — | — | ✅ | ✅ |
-| `BILAG_BOKFOR` | Bokføre fra innboksen | — | — | — | ✅ | ✅ |
-| `PERIODE_LAAS` | Låse en periode | — | — | — | ✅ | ✅ |
-| `EPOST_INN_LES` | Se e-post inn til innboksen | — | ✅ | ✅ | ✅ | ✅ |
-| `EPOST_INN_ADMIN` | Styre mottaksadresse og avsenderliste | — | — | — | — | ✅ |
-| **Rapporter** | | | | | | |
-| `RAPPORT_LES` | Se regnskapsrapportene | — | ✅ | ✅ | ✅ | ✅ |
-| `MVA_ORDNING_ADMIN` | Endre mva-terminordning | — | — | — | — | ✅ |
-| `MVA_SEND` | Godkjenne og sende inn mva-melding | — | — | — | ✅ | ✅ |
-| `ARSREGNSKAP_SEND` | Godkjenne og sende inn årsregnskapet | — | — | — | ✅ | ✅ |
-| `SKATTEMELDING_SEND` | Godkjenne og sende inn skattemeldingen | — | — | — | ✅ | ✅ |
-| `BUDSJETT_LES` | Se budsjett og avviksrapport | — | ✅ | ✅ | ✅ | ✅ |
-| `BUDSJETT_SKRIV` | Lage og fastsette budsjett | — | — | — | ✅ | ✅ |
-| `FORANKRING_LES` | Se forankringen av hovedboken | — | ✅ | ✅ | ✅ | ✅ |
-| **Faktura** | | | | | | |
-| `FAKTURA_LES` | Se fakturaer | — | ✅ | ✅ | ✅ | ✅ |
-| `FAKTURA_SKRIV` | Utstede faktura og kreditnota | — | — | — | ✅ | ✅ |
-| `FAKTURA_SEND` | Sende faktura på e-post | — | — | — | ✅ | ✅ |
-| `FAKTURAMAL_LES` | Se repeterende fakturaer | — | ✅ | ✅ | ✅ | ✅ |
-| `FAKTURAMAL_SKRIV` | Endre repeterende fakturaer | — | — | — | ✅ | ✅ |
-| `TILBUD_LES` | Se tilbud og ordre | — | ✅ | ✅ | ✅ | ✅ |
-| `TILBUD_SKRIV` | Lage tilbud og ordre | — | — | — | ✅ | ✅ |
-| `PURRING_LES` | Se purringer og forfalte krav | — | ✅ | ✅ | ✅ | ✅ |
-| `PURRING_SKRIV` | Sende purring og inkassovarsel | — | — | — | ✅ | ✅ |
-| **Reskontro** | | | | | | |
-| `RESKONTRO_LES` | Se kunder, leverandører og åpne poster | — | ✅ | ✅ | ✅ | ✅ |
-| `RESKONTRO_SKRIV` | Endre kontakter og matche åpne poster | — | — | — | ✅ | ✅ |
-| `KONTAKT_SKRIV` | Endre kontaktinfo på en part | — | — | — | ✅ | ✅ |
-| **Bank** | | | | | | |
-| `BANK_LES` | Se bankavstemming | — | ✅ | ✅ | ✅ | ✅ |
-| `BANK_AVSTEM` | Importere kontoutdrag og matche | — | — | — | ✅ | ✅ |
-| `OCR_LES` | Se OCR-innbetalinger | — | ✅ | ✅ | ✅ | ✅ |
-| `OCR_IMPORT` | Importere OCR-fil | — | — | — | ✅ | ✅ |
-| `VALUTA_LES` | Se valutakurser | — | ✅ | ✅ | ✅ | ✅ |
-| `VALUTA_SKRIV` | Legge inn og hente valutakurser | — | — | — | ✅ | ✅ |
-| **Betaling** | | | | | | |
-| `BETALING_LES` | Se betalingslister | — | ✅ | ✅ | ✅ | ✅ |
-| `BETALING_OPPRETT` | Opprette betalingsliste | — | — | — | ✅ | ✅ |
-| `BETALING_GODKJENN` | Godkjenne betalingsliste | — | — | — | ✅ | ✅ |
-| `BETALING_OPPGJOR` | Registrere at betalingene er utført | — | — | — | ✅ | ✅ |
-| **Produkter** | | | | | | |
-| `PRODUKT_LES` | Se produktregisteret | — | ✅ | ✅ | ✅ | ✅ |
-| `PRODUKT_SKRIV` | Endre produktregisteret | — | — | — | ✅ | ✅ |
-| `LAGER_LES` | Se lagerbeholdning | — | ✅ | ✅ | ✅ | ✅ |
-| `LAGER_SKRIV` | Registrere lagerbevegelser og varetelling | — | — | — | ✅ | ✅ |
-| **Anlegg** | | | | | | |
-| `ANLEGG_LES` | Se anleggsregisteret | — | ✅ | ✅ | ✅ | ✅ |
-| `ANLEGG_SKRIV` | Registrere, avskrive og avhende anleggsmidler | — | — | — | ✅ | ✅ |
-| **Timer** | | | | | | |
-| `TIMER_LES_EGNE` | Se sine egne timer | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `TIMER_LES_ALLE` | Se alles timer | — | — | ✅ | ✅ | ✅ |
-| `TIMER_RAPPORT_LES` | Se timeoversikt per prosjekt og ufakturert | — | ✅ | ✅ | ✅ | ✅ |
-| `TIMER_SKRIV_EGNE` | Føre sine egne timer | ✅ | — | — | ✅ | ✅ |
-| `TIMER_SKRIV_ALLE` | Rette alles timer | — | — | — | — | ✅ |
-| `TIMER_FAKTURER` | Fakturere førte timer | — | — | — | ✅ | ✅ |
-| `TIMER_SATS_SKRIV` | Sette timesatser på prosjekter og overstyre sats på timeføringer | — | — | — | ✅ | ✅ |
-| `TIMER_LAAS` | Låse timelisten for en måned | — | — | — | — | ✅ |
-| **Utlegg** | | | | | | |
-| `UTLEGG_LES_EGNE` | Se sine egne utlegg | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `UTLEGG_LES_ALLE` | Se alles utlegg | — | ✅ | ✅ | ✅ | ✅ |
-| `UTLEGG_SKRIV_EGNE` | Sende inn eget utlegg og kjøregodtgjørelse | ✅ | — | — | ✅ | ✅ |
-| `UTLEGG_GODKJENN` | Godkjenne og avvise utlegg | — | — | — | ✅ | ✅ |
-| `UTLEGG_UTBETAL` | Registrere utbetaling av utlegg | — | — | — | ✅ | ✅ |
-| **Lønn** | | | | | | |
-| `LONN_LES` | Se ansattregisteret og lønnskjøringene | — | — | ✅ | ✅ | ✅ |
-| `LONNSSLIPP_LES_EGEN` | Se sin egen lønnsslipp | ✅ | — | ✅ | ✅ | ✅ |
-| `LONNSSLIPP_LES_ALLE` | Se alles lønnsslipper | — | — | ✅ | ✅ | ✅ |
-| `LONN_SKRIV` | Registrere ansatte | — | — | — | ✅ | ✅ |
-| `LONN_KJOR` | Kjøre lønn | — | — | — | ✅ | ✅ |
-| **Dimensjoner** | | | | | | |
-| `DIMENSJON_LES` | Se avdelinger og prosjekter | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `DIMENSJON_SKRIV` | Endre avdelinger og prosjekter | — | — | — | ✅ | ✅ |
-| **Aksjonærer** | | | | | | |
-| `AKSJEBOK_LES` | Se aksjeeierboken | — | ✅ | ✅ | ✅ | ✅ |
-| `AKSJEBOK_SKRIV` | Registrere aksjonærer, hendelser og utbytte | — | — | — | ✅ | ✅ |
-| **Attestering** | | | | | | |
-| `ATTESTERING_LES` | Se attesteringssporet | — | ✅ | ✅ | ✅ | ✅ |
-| `ATTESTERING_UTFOR` | Attestere bilag | — | — | — | ✅ | ✅ |
-| `ATTESTERING_ADMIN` | Sette attesteringspolicyen | — | — | — | — | ✅ |
-| **Selskap** | | | | | | |
-| `SELSKAP_LES` | Se firmaopplysningene | — | ✅ | ✅ | ✅ | ✅ |
-| `SELSKAP_ADMIN` | Endre firmaopplysningene | — | — | — | — | ✅ |
-| `MEDLEM_ADMIN` | Gi og fjerne tilgang | — | — | — | — | ✅ |
-| `OPPDRAG_LES` | Se oppdrag | — | ✅ | ✅ | ✅ | ✅ |
-| `OPPDRAG_ADMIN` | Inngå og avslutte oppdrag | — | — | — | — | ✅ |
-| `INTEGRASJON_LES` | Se integrasjoner | — | ✅ | ✅ | ✅ | ✅ |
-| `INTEGRASJON_ADMIN` | Slippe til en integrasjon | — | — | — | — | ✅ |
-| `MIGRERING_ADMIN` | Importere regnskap fra et annet system | — | — | — | — | ✅ |
+| Rettighet | Hva den gir | ansatt | les | revisor | lonn | bokforing | admin |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Bilag** | | | | | | | |
+| `BILAG_LES` | Se bilag og vedlegg | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `VEDLEGG_SKRIV` | Legge vedlegg på et bilag | — | — | — | — | ✅ | ✅ |
+| `BILAG_LAST_OPP` | Sende dokument til innboksen | ✅ | — | — | — | ✅ | ✅ |
+| `BILAG_BOKFOR` | Bokføre fra innboksen | — | — | — | — | ✅ | ✅ |
+| `PERIODE_LAAS` | Låse en periode | — | — | — | — | ✅ | ✅ |
+| `EPOST_INN_LES` | Se e-post inn til innboksen | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `EPOST_INN_ADMIN` | Styre mottaksadresse og avsenderliste | — | — | — | — | — | ✅ |
+| **Rapporter** | | | | | | | |
+| `RAPPORT_LES` | Se regnskapsrapportene | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `MVA_ORDNING_ADMIN` | Endre mva-terminordning | — | — | — | — | — | ✅ |
+| `MVA_SEND` | Godkjenne og sende inn mva-melding | — | — | — | — | ✅ | ✅ |
+| `ARSREGNSKAP_SEND` | Godkjenne og sende inn årsregnskapet | — | — | — | — | ✅ | ✅ |
+| `SKATTEMELDING_SEND` | Godkjenne og sende inn skattemeldingen | — | — | — | — | ✅ | ✅ |
+| `BUDSJETT_LES` | Se budsjett og avviksrapport | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `BUDSJETT_SKRIV` | Lage og fastsette budsjett | — | — | — | — | ✅ | ✅ |
+| `FORANKRING_LES` | Se forankringen av hovedboken | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Faktura** | | | | | | | |
+| `FAKTURA_LES` | Se fakturaer | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `FAKTURA_SKRIV` | Utstede faktura og kreditnota | — | — | — | — | ✅ | ✅ |
+| `FAKTURA_SEND` | Sende faktura på e-post | — | — | — | — | ✅ | ✅ |
+| `FAKTURAMAL_LES` | Se repeterende fakturaer | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `FAKTURAMAL_SKRIV` | Endre repeterende fakturaer | — | — | — | — | ✅ | ✅ |
+| `TILBUD_LES` | Se tilbud og ordre | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `TILBUD_SKRIV` | Lage tilbud og ordre | — | — | — | — | ✅ | ✅ |
+| `PURRING_LES` | Se purringer og forfalte krav | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `PURRING_SKRIV` | Sende purring og inkassovarsel | — | — | — | — | ✅ | ✅ |
+| **Reskontro** | | | | | | | |
+| `RESKONTRO_LES` | Se kunder, leverandører og åpne poster | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `RESKONTRO_SKRIV` | Endre kontakter og matche åpne poster | — | — | — | — | ✅ | ✅ |
+| `KONTAKT_SKRIV` | Endre kontaktinfo på en part | — | — | — | — | ✅ | ✅ |
+| **Bank** | | | | | | | |
+| `BANK_LES` | Se bankavstemming | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `BANK_AVSTEM` | Importere kontoutdrag og matche | — | — | — | — | ✅ | ✅ |
+| `OCR_LES` | Se OCR-innbetalinger | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `OCR_IMPORT` | Importere OCR-fil | — | — | — | — | ✅ | ✅ |
+| `VALUTA_LES` | Se valutakurser | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `VALUTA_SKRIV` | Legge inn og hente valutakurser | — | — | — | — | ✅ | ✅ |
+| **Betaling** | | | | | | | |
+| `BETALING_LES` | Se betalingslister | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `BETALING_OPPRETT` | Opprette betalingsliste | — | — | — | — | ✅ | ✅ |
+| `BETALING_GODKJENN` | Godkjenne betalingsliste | — | — | — | — | ✅ | ✅ |
+| `BETALING_OPPGJOR` | Registrere at betalingene er utført | — | — | — | — | ✅ | ✅ |
+| **Produkter** | | | | | | | |
+| `PRODUKT_LES` | Se produktregisteret | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `PRODUKT_SKRIV` | Endre produktregisteret | — | — | — | — | ✅ | ✅ |
+| `LAGER_LES` | Se lagerbeholdning | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `LAGER_SKRIV` | Registrere lagerbevegelser og varetelling | — | — | — | — | ✅ | ✅ |
+| **Anlegg** | | | | | | | |
+| `ANLEGG_LES` | Se anleggsregisteret | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `ANLEGG_SKRIV` | Registrere, avskrive og avhende anleggsmidler | — | — | — | — | ✅ | ✅ |
+| **Timer** | | | | | | | |
+| `TIMER_LES_EGNE` | Se sine egne timer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `TIMER_LES_ALLE` | Se alles timer | — | — | ✅ | ✅ | ✅ | ✅ |
+| `TIMER_RAPPORT_LES` | Se timeoversikt per prosjekt og ufakturert | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `TIMER_SKRIV_EGNE` | Føre sine egne timer | ✅ | — | — | — | ✅ | ✅ |
+| `TIMER_SKRIV_ALLE` | Rette alles timer | — | — | — | — | — | ✅ |
+| `TIMER_FAKTURER` | Fakturere førte timer | — | — | — | — | ✅ | ✅ |
+| `TIMER_SATS_SKRIV` | Sette timesatser på prosjekter og overstyre sats på timeføringer | — | — | — | — | ✅ | ✅ |
+| `TIMER_LAAS` | Låse timelisten for en måned | — | — | — | — | — | ✅ |
+| **Utlegg** | | | | | | | |
+| `UTLEGG_LES_EGNE` | Se sine egne utlegg | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `UTLEGG_LES_ALLE` | Se alles utlegg | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `UTLEGG_SKRIV_EGNE` | Sende inn eget utlegg og kjøregodtgjørelse | ✅ | — | — | — | ✅ | ✅ |
+| `UTLEGG_GODKJENN` | Godkjenne og avvise utlegg | — | — | — | — | ✅ | ✅ |
+| `UTLEGG_UTBETAL` | Registrere utbetaling av utlegg | — | — | — | — | ✅ | ✅ |
+| **Lønn** | | | | | | | |
+| `LONN_LES` | Se ansattregisteret og lønnskjøringene | — | — | ✅ | ✅ | ✅ | ✅ |
+| `LONNSSLIPP_LES_EGEN` | Se sin egen lønnsslipp | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `LONNSSLIPP_LES_ALLE` | Se alles lønnsslipper | — | — | ✅ | ✅ | ✅ | ✅ |
+| `LONN_SKRIV` | Registrere ansatte | — | — | — | ✅ | ✅ | ✅ |
+| `LONN_KJOR` | Kjøre lønn | — | — | — | ✅ | ✅ | ✅ |
+| **Dimensjoner** | | | | | | | |
+| `DIMENSJON_LES` | Se avdelinger og prosjekter | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `DIMENSJON_SKRIV` | Endre avdelinger og prosjekter | — | — | — | — | ✅ | ✅ |
+| **Aksjonærer** | | | | | | | |
+| `AKSJEBOK_LES` | Se aksjeeierboken | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `AKSJEBOK_SKRIV` | Registrere aksjonærer, hendelser og utbytte | — | — | — | — | ✅ | ✅ |
+| **Attestering** | | | | | | | |
+| `ATTESTERING_LES` | Se attesteringssporet | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `ATTESTERING_UTFOR` | Attestere bilag | — | — | — | — | ✅ | ✅ |
+| `ATTESTERING_ADMIN` | Sette attesteringspolicyen | — | — | — | — | — | ✅ |
+| **Selskap** | | | | | | | |
+| `SELSKAP_LES` | Se firmaopplysningene | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `SELSKAP_ADMIN` | Endre firmaopplysningene | — | — | — | — | — | ✅ |
+| `MEDLEM_ADMIN` | Gi og fjerne tilgang | — | — | — | — | — | ✅ |
+| `OPPDRAG_LES` | Se oppdrag | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `OPPDRAG_ADMIN` | Inngå og avslutte oppdrag | — | — | — | — | — | ✅ |
+| `INTEGRASJON_LES` | Se integrasjoner | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `INTEGRASJON_ADMIN` | Slippe til en integrasjon | — | — | — | — | — | ✅ |
+| `MIGRERING_ADMIN` | Importere regnskap fra et annet system | — | — | — | — | — | ✅ |
 
 <!-- /MATRISE -->
 

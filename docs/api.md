@@ -179,6 +179,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/engagement-requests/{request_id}/withdraw` | POST |
 | `/companies/{company_id}/engagements` | GET |
 | `/companies/{company_id}/engagements/{engagement_id}/end` | POST |
+| `/companies/{company_id}/engagements/{engagement_id}/role` | PUT |
 | `/companies/{company_id}/expenses` | GET, POST |
 | `/companies/{company_id}/expenses/addresses` | GET |
 | `/companies/{company_id}/expenses/billable` | GET |

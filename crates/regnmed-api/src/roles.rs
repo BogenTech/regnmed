@@ -40,6 +40,7 @@ pub async fn list_roles(
         Role::Employee,
         Role::Read,
         Role::Auditor,
+        Role::Payroll,
         Role::Bookkeeping,
         Role::Admin,
     ];

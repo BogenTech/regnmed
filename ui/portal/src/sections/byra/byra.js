@@ -1,14 +1,7 @@
 // Pure helpers for the Byrå view, tested in byra.test.js.
 
-// The engagement kinds as stored, in words a user reads.
-const OPPDRAGSTYPE = {
-  regnskap: "Regnskapsføring",
-  revisjon: "Revisjon",
-};
-
-export function oppdragstype(kind) {
-  return OPPDRAGSTYPE[kind] || kind;
-}
+// What an engagement covers, in words a user reads (#419).
+export { omfangNavn } from "../oppdrag/byra.js";
 
 // Active clients first (they are what the page is for), each list sorted
 // by name; ended engagements are history and listed apart. `valid_to` is

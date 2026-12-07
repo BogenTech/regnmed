@@ -126,7 +126,8 @@ pub async fn ensure_engagement(
     kind: &str,
 ) -> Result<()> {
     sqlx::query(
-        "insert into engagement (id, firm_id, company_id, kind) values ($1, $2, $3, $4)
+        "insert into engagement (id, firm_id, company_id, kind, role)
+         values ($1, $2, $3, $4, case $4 when 'regnskap' then 'bokforing' else 'revisor' end)
          on conflict (firm_id, company_id, kind) where valid_to is null do nothing",
     )
     .bind(Uuid::now_v7())
@@ -168,7 +169,7 @@ pub fn access_rank(access: &str) -> u8 {
     match access {
         "admin" => 4,
         "bokforing" => 3,
-        "revisor" => 2,
+        "revisor" | "lonn" => 2,
         "les" => 1,
         _ => 0,
     }
@@ -216,9 +217,10 @@ pub async fn company_roles(
 
 /// Every company the person may act for: direct memberships, plus firm
 /// memberships routed through engagements that are active today. An
-/// engagement of kind 'regnskap' grants 'bokforing'; 'revisjon' grants
-/// 'revisor' — read-only like 'les', but with the payroll access the
-/// audit needs (#55). A person can appear once per access path — the caller (or UI)
+/// engagement grants the role it carries (#419, migration 0124): for
+/// 'regnskap' what the company agreed to — 'bokforing' unless it chose
+/// less, e.g. 'lonn'; 'revisjon' always 'revisor' — read-only like 'les',
+/// but with the payroll access the audit needs (#55). A person can appear once per access path — the caller (or UI)
 /// decides how to merge.
 ///
 /// **No route here crosses a company boundary.** All three are confined
@@ -241,7 +243,7 @@ pub async fn company_access_for_person(
          union all
 
          select c.id as company_id, c.orgnr, c.name,
-                case e.kind when 'regnskap' then 'bokforing' else 'revisor' end as access,
+                e.role as access,
                 f.name as via
          from firm_member fm
          join firm f on f.id = fm.firm_id

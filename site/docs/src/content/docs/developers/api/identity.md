@@ -25,6 +25,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/engagement-requests/{request_id}/withdraw` | `OPPDRAG_ADMIN` |
 | GET | `/companies/{company_id}/engagements` | `OPPDRAG_LES` |
 | POST | `/companies/{company_id}/engagements/{engagement_id}/end` | `OPPDRAG_ADMIN` |
+| PUT | `/companies/{company_id}/engagements/{engagement_id}/role` | `OPPDRAG_ADMIN` |
 | GET | `/companies/{company_id}/invitations` | `MEDLEM_ADMIN` |
 | POST | `/companies/{company_id}/invitations` | `MEDLEM_ADMIN`, `LONN_SKRIV` |
 | DELETE | `/companies/{company_id}/invitations/{invitation_id}` | `MEDLEM_ADMIN` |

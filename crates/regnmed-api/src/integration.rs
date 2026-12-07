@@ -96,7 +96,13 @@ pub struct GrantRequest {
 /// the revision #101 made explicitly: the ceiling is
 /// [`Rett::kan_delegeres`], enforced in the access lookup, not a
 /// shorter list of roles here.
-const TILDELBARE: [Role; 4] = [Role::Employee, Role::Read, Role::Bookkeeping, Role::Admin];
+const TILDELBARE: [Role; 5] = [
+    Role::Employee,
+    Role::Read,
+    Role::Payroll,
+    Role::Bookkeeping,
+    Role::Admin,
+];
 
 /// Refuses a role name that is neither built-in nor one of the
 /// company's own ACTIVE roles. Without this a typo would be stored and

@@ -237,6 +237,43 @@ innlogging til en person i Enhetsregisterets rolleliste før regnid gir
 et bekreftet fødselsnummer (ID-porten). Inntil da er invitasjonen
 bundet til e-postadressen, og oppdraget kan avsluttes samme dag.
 
+### Omfanget av et oppdrag (#419, migrasjon 0124)
+
+Før dette ga et `regnskap`-oppdrag alltid `bokforing`, og en kunde som
+bare ville ha lønnen kjørt, kunne ikke si det. Nå bærer oppdraget en
+**rolle**, samme vokabular som medlemmer og integrasjoner får
+(docs/auth.md), og tilgangsoppslaget leser den i stedet for å utlede
+den av typen.
+
+| Omfang | Rolle | Hva byrået får |
+| --- | --- | --- |
+| Full regnskapsføring (standard) | `bokforing` | Den daglige økonomien |
+| Bare lønn | `lonn` | Lønnen fra ansattregister til a-melding, og lesing av resten. Ikke bilag, faktura eller betaling |
+| Lesetilgang | `les` | Ser regnskapet, endrer ingenting, ikke lønn |
+| Selskapets egen rolle | navnet | Det rollen gir, minus det som ikke kan delegeres |
+| Revisjon | `revisor` | Alltid — omfanget kan ikke velges |
+
+- **Hvor omfanget velges:** selskapet i forespørselen
+  (`POST /companies/{id}/engagement-requests` `{firm_id, role?}`, alle
+  valgene over), byrået i en klientinvitasjon (`role?`, bare de
+  innebygde — byrået ser ikke kundens egne roller). Kunden ser
+  omfanget før hun godtar, og e-posten sier det («kjøre lønnen»).
+  Uten `role` blir det typens standard. Byrået ser omfanget i
+  forespørselen før det svarer.
+- **`admin` og `ansatt` kan aldri være omfanget.** Et byrå utenfor
+  selskapet styrer ikke hvem som slipper inn, og selvbetjening for én
+  ansatt er ikke et oppdrag. API-et nekter med valgene listet, og
+  tabellen har samme sperre (`engagement_role_not_governing`). Revisjon
+  er bundet til `revisor` i begge lag.
+- **Endre omfanget** (`PUT /companies/{id}/engagements/{eid}/role`
+  `{role}`, `OPPDRAG_ADMIN`): selskapet kan utvide eller snevre inn uten
+  at byrået må godta på nytt — byrået har sagt ja til forholdet, og det
+  er selskapets hovedbok. Oppdraget endres aldri på stedet: det gamle
+  avsluttes og et nytt åpnes med samme byrå og type i **én
+  transaksjon**, så historikken viser hvilken tilgang byrået hadde når.
+  Kontaktpersonene for kunden (meldinger) følger med. Et oppdrag som
+  ikke har startet, erstattes fra sin egen startdato.
+
 ### I portalen
 
 Administrasjon → Oppdrag og integrasjoner. Feilmeldingene fra flyten er
@@ -246,6 +283,13 @@ norske, siden de vises til brukeren.
   forespørsler: ventende med «Trekk tilbake», og de fem siste svarene
   (takket nei, trukket tilbake). Å avslutte et oppdrag spør først og
   navngir byrået og følgen: byrået mister tilgangen med en gang.
+- **Omfang** (#419): katalogen har en velger for hva et oppdrag hos en
+  regnskapsfører skal gjelde (regnskapsføring, bare lønn, lesetilgang),
+  og oppdragstabellen viser omfanget og lar en admin endre det på et
+  aktivt regnskapsoppdrag — etter en bekreftelse som sier hva byrået
+  får i stedet, og at det gamle oppdraget blir stående i historikken.
+  Byrået ser omfanget i forespørselen, velger det i klientinvitasjonen,
+  og kunden ser det før hun godtar.
 - **Finn et byrå** er et søk, ikke en tabell: katalogen kan ha hundrevis
   av byråer, så navn eller organisasjonsnummer og type snevrer inn, og
   høyst 20 treff vises med antallet sagt. Hver rad sier om byrået har et
@@ -316,6 +360,13 @@ straks.
   for en leser, bare admin kan trekke den, en trukket forespørsel kan
   ikke godtas, og selskapet kan spørre igjen (sett feile med
   `status = 'pending'`-vakten fjernet).
+- `regnmed-api/tests/grupper/engagement.rs`
+  `the_company_chooses_what_an_engagement_covers`: et «bare lønn»-oppdrag
+  gir byrået lønnskjøring og lesing, men nekter bilagsføring (sett feile
+  med `e.role` byttet tilbake til typens standard); `admin`, en ukjent
+  rolle og et valgt omfang på et revisjonsoppdrag nektes; å utvide til
+  `bokforing` avslutter det gamle oppdraget og åpner et nytt, og
+  bilagsføring virker straks; samme omfang to ganger nektes.
 - `regnmed-api/tests/grupper/client_invitation.rs` (real Postgres, mocked
   Enhetsregisteret, also CI): invitasjonen oppretter ingenting; bare
   adressaten ser og kan godta den (fremmed og byrået selv får 404 — sett

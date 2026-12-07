@@ -35,7 +35,15 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 /// Names belonging to the built-in roles, which cannot be reused.
-pub const RESERVED_NAMES: [&str; 6] = ["admin", "bokforing", "les", "ansatt", "revisor", "ukjent"];
+pub const RESERVED_NAMES: [&str; 7] = [
+    "admin",
+    "bokforing",
+    "les",
+    "ansatt",
+    "revisor",
+    "lonn",
+    "ukjent",
+];
 
 /// SQLSTATE for unique_violation.
 const UNIK_KRENKELSE: &str = "23505";

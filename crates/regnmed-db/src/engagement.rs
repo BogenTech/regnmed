@@ -93,12 +93,23 @@ pub async fn my_firms(pool: &PgPool, person_id: Uuid) -> Result<Vec<MyFirm>> {
         .collect())
 }
 
-/// A company asks a verified firm for an oppdrag. The kind is the firm's
-/// kind — a revisor firm gives revisjon, a regnskapsfirma gives regnskap.
+/// The firm's kind, if the firm exists — an oppdrag's kind is always the
+/// firm's: a revisor firm gives revisjon, a regnskapsfirma gives regnskap.
+pub async fn firm_kind(pool: &PgPool, firm_id: Uuid) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("select kind from firm where id = $1")
+        .bind(firm_id)
+        .fetch_optional(pool)
+        .await?)
+}
+
+/// A company asks a verified firm for an oppdrag covering `role` (#419).
+/// The caller has checked the role against the firm's kind and the
+/// company's roles; the table's constraints are the last line.
 pub async fn request_engagement(
     pool: &PgPool,
     company_id: Uuid,
     firm_id: Uuid,
+    role: &str,
     message: Option<&str>,
     requested_by: Uuid,
 ) -> Result<Uuid> {
@@ -131,13 +142,14 @@ pub async fn request_engagement(
 
     let id = Uuid::now_v7();
     let inserted = sqlx::query(
-        "insert into engagement_request (id, firm_id, company_id, kind, message, requested_by)
-         values ($1, $2, $3, $4, $5, $6)",
+        "insert into engagement_request (id, firm_id, company_id, kind, role, message, requested_by)
+         values ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(firm_id)
     .bind(company_id)
     .bind(&kind)
+    .bind(role)
     .bind(message)
     .bind(requested_by)
     .execute(pool)
@@ -159,6 +171,7 @@ pub struct CompanyRequestRow {
     pub firm_id: Uuid,
     pub firm_name: String,
     pub kind: String,
+    pub role: String,
     pub status: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub decided_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -168,7 +181,7 @@ pub struct CompanyRequestRow {
 /// for seeing what is still open and what was answered lately.
 pub async fn company_requests(pool: &PgPool, company_id: Uuid) -> Result<Vec<CompanyRequestRow>> {
     let rows = sqlx::query(
-        "select r.id, r.firm_id, f.name, r.kind, r.status, r.created_at, r.decided_at
+        "select r.id, r.firm_id, f.name, r.kind, r.role, r.status, r.created_at, r.decided_at
          from engagement_request r
          join firm f on f.id = r.firm_id
          where r.company_id = $1
@@ -185,6 +198,7 @@ pub async fn company_requests(pool: &PgPool, company_id: Uuid) -> Result<Vec<Com
             firm_id: r.get("firm_id"),
             firm_name: r.get("name"),
             kind: r.get("kind"),
+            role: r.get("role"),
             status: r.get("status"),
             created_at: r.get("created_at"),
             decided_at: r.get("decided_at"),
@@ -223,6 +237,7 @@ pub struct RequestRow {
     pub company_name: String,
     pub company_orgnumber: String,
     pub kind: String,
+    pub role: String,
     pub message: Option<String>,
     pub status: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -230,7 +245,7 @@ pub struct RequestRow {
 
 pub async fn firm_requests(pool: &PgPool, firm_id: Uuid) -> Result<Vec<RequestRow>> {
     let rows = sqlx::query(
-        "select r.id, c.name, c.orgnr, r.kind, r.message, r.status, r.created_at
+        "select r.id, c.name, c.orgnr, r.kind, r.role, r.message, r.status, r.created_at
          from engagement_request r
          join company c on c.id = r.company_id
          where r.firm_id = $1
@@ -247,6 +262,7 @@ pub async fn firm_requests(pool: &PgPool, firm_id: Uuid) -> Result<Vec<RequestRo
             company_name: r.get("name"),
             company_orgnumber: r.get("orgnr"),
             kind: r.get("kind"),
+            role: r.get("role"),
             message: r.get("message"),
             status: r.get("status"),
             created_at: r.get("created_at"),
@@ -268,7 +284,7 @@ pub async fn decide_request(
         "update engagement_request
          set status = $3, decided_by = $4, decided_at = now()
          where id = $1 and firm_id = $2 and status = 'pending'
-         returning company_id, kind",
+         returning company_id, kind, role",
     )
     .bind(request_id)
     .bind(firm_id)
@@ -280,13 +296,14 @@ pub async fn decide_request(
 
     if accept {
         sqlx::query(
-            "insert into engagement (id, firm_id, company_id, kind) values ($1, $2, $3, $4)
+            "insert into engagement (id, firm_id, company_id, kind, role) values ($1, $2, $3, $4, $5)
              on conflict (firm_id, company_id, kind) where valid_to is null do nothing",
         )
         .bind(Uuid::now_v7())
         .bind(firm_id)
         .bind(request.get::<Uuid, _>("company_id"))
         .bind(request.get::<String, _>("kind"))
+        .bind(request.get::<String, _>("role"))
         .execute(&mut *tx)
         .await?;
     }
@@ -302,6 +319,8 @@ pub struct EngagementRow {
     pub company_id: Uuid,
     pub company_name: String,
     pub kind: String,
+    /// What the oppdrag covers: the role its firm's staff get (#419).
+    pub role: String,
     pub valid_from: chrono::NaiveDate,
     pub valid_to: Option<chrono::NaiveDate>,
 }
@@ -317,7 +336,7 @@ pub async fn firm_clients(pool: &PgPool, firm_id: Uuid) -> Result<Vec<Engagement
 async fn engagements(pool: &PgPool, filter: &str, id: Uuid) -> Result<Vec<EngagementRow>> {
     let sql = format!(
         "select e.id, e.firm_id, f.name as firm_name, e.company_id, c.name as company_name,
-                e.kind, e.valid_from, e.valid_to
+                e.kind, e.role, e.valid_from, e.valid_to
          from engagement e
          join firm f on f.id = e.firm_id
          join company c on c.id = e.company_id
@@ -334,6 +353,7 @@ async fn engagements(pool: &PgPool, filter: &str, id: Uuid) -> Result<Vec<Engage
             company_id: r.get("company_id"),
             company_name: r.get("company_name"),
             kind: r.get("kind"),
+            role: r.get("role"),
             valid_from: r.get("valid_from"),
             valid_to: r.get("valid_to"),
         })
@@ -364,4 +384,66 @@ pub async fn end_engagement(
         "Oppdraget er allerede avsluttet"
     );
     Ok(())
+}
+
+/// Changes what an active oppdrag covers (#419): ends it and opens a new
+/// one with the same firm and kind in ONE transaction, so the history
+/// shows which access the firm had when. Returns the new engagement's id.
+///
+/// An oppdrag that has not started yet is replaced from its own start
+/// date — its old row ends the day it would have begun and so never
+/// grants anything.
+pub async fn change_engagement_role(
+    pool: &PgPool,
+    company_id: Uuid,
+    engagement_id: Uuid,
+    role: &str,
+) -> Result<Uuid> {
+    let mut tx = pool.begin().await?;
+    let old = sqlx::query(
+        "select firm_id, kind, role, greatest(valid_from, current_date) as starts
+         from engagement
+         where id = $1 and company_id = $2 and valid_to is null
+         for update",
+    )
+    .bind(engagement_id)
+    .bind(company_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .context("Oppdraget er avsluttet")?;
+    ensure!(
+        old.get::<String, _>("role") != role,
+        "Oppdraget har allerede det omfanget"
+    );
+    let starts: chrono::NaiveDate = old.get("starts");
+    sqlx::query("update engagement set valid_to = $2 where id = $1")
+        .bind(engagement_id)
+        .bind(starts)
+        .execute(&mut *tx)
+        .await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "insert into engagement (id, firm_id, company_id, kind, role, valid_from)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(id)
+    .bind(old.get::<Uuid, _>("firm_id"))
+    .bind(company_id)
+    .bind(old.get::<String, _>("kind"))
+    .bind(role)
+    .bind(starts)
+    .execute(&mut *tx)
+    .await?;
+    // Who the client talks to at the firm belongs to the relationship,
+    // not to one scope of it.
+    sqlx::query(
+        "insert into engagement_contact (engagement_id, person_ids, set_by)
+         select $2, person_ids, set_by from engagement_contact where engagement_id = $1",
+    )
+    .bind(engagement_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
