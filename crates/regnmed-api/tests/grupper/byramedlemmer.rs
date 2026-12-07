@@ -136,10 +136,16 @@ async fn byra_members_are_invited_never_coregistered() {
     regnmed_db::ensure_company_member(&state.pool, company, klientadmin, "admin")
         .await
         .unwrap();
-    let request_id =
-        regnmed_db::request_engagement(&state.pool, company, firm_id, None, klientadmin)
-            .await
-            .unwrap();
+    let request_id = regnmed_db::request_engagement(
+        &state.pool,
+        company,
+        firm_id,
+        "bokforing",
+        None,
+        klientadmin,
+    )
+    .await
+    .unwrap();
     regnmed_db::decide_request(&state.pool, firm_id, request_id, founder, true)
         .await
         .unwrap();

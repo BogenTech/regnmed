@@ -7,6 +7,7 @@
   import { toast } from "../lib/toast.svelte.js";
   import { bekreft } from "../lib/dialog.svelte.js";
   import { loadMe, me } from "../lib/me.svelte.js";
+  import { OMFANG, omfangNavn, tjeneste } from "../sections/oppdrag/byra.js";
 
   let opptatt = $state(false);
 
@@ -49,9 +50,13 @@
   <div class="card border border-primary bg-base-100 mb-4">
     <div class="card-body">
       <h2 class="card-title">
-        {i.byra} vil {i.byra_kind === "revisjon" ? "revidere" : "føre"} regnskapet for {i.navn}
+        {i.byra} vil {tjeneste(i.role)} for {i.navn}
       </h2>
       <p class="text-sm opacity-70">Org.nr. {i.orgnr}</p>
+      <p class="text-sm">
+        Byrået får: <strong>{omfangNavn(i.role)}</strong>{#if OMFANG.find((o) => o.role === i.role)}
+          — {OMFANG.find((o) => o.role === i.role).hjelp.toLowerCase()}{/if}.
+      </p>
       {#if i.melding}<blockquote class="border-l-4 border-base-300 pl-3 text-sm whitespace-pre-line">{i.melding}</blockquote>{/if}
       <p class="text-sm">
         {#if i.selskap_finnes}

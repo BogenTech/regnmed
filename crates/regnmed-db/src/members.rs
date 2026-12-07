@@ -13,7 +13,7 @@ use uuid::Uuid;
 /// The roles that can be assigned. `ansatt` is self-service (#54) and not
 /// a step below `les` — it may write a few things of its own and read
 /// almost nothing.
-pub const ROLES: [&str; 4] = ["admin", "bokforing", "les", "ansatt"];
+pub const ROLES: [&str; 5] = ["admin", "bokforing", "lonn", "les", "ansatt"];
 
 fn require_assignable(role: &str) -> Result<()> {
     if role == "revisor" {
@@ -74,7 +74,7 @@ pub async fn list_members(pool: &PgPool, company_id: Uuid) -> Result<Vec<Member>
          union all
 
          select p.id, coalesce(p.name, p.oidc_sub), p.email,
-                case e.kind when 'regnskap' then 'bokforing' else 'revisor' end,
+                e.role,
                 true,
                 f.name,
                 false

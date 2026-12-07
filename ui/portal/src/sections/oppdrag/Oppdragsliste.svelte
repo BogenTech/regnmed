@@ -3,13 +3,13 @@
   // avslutte setter valid_to, og siden den er EKSKLUSIV i
   // tilgangsoppslaget virker tilbakekallingen straks — derfor må /me
   // hentes på nytt etterpå.
-  import { post } from "../../lib/api.js";
+  import { post, send } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
   import { loadMe } from "../../lib/me.svelte.js";
   import { formatDate, formatTime } from "../../lib/format.js";
   import Card from "../../components/Card.svelte";
-  import { OPPDRAGSTYPE } from "./byra.js";
+  import { OMFANG, omfangNavn } from "./byra.js";
 
   let { companyId, kanOppdrag, engagements, requests, onDone } = $props();
 
@@ -36,6 +36,33 @@
     }
   }
 
+  // Changing the scope ends the oppdrag and opens a new one with the same
+  // firm (#419), so the select snaps back if the admin cancels.
+  async function endreOmfang(e, event) {
+    const role = event.currentTarget.value;
+    const select = event.currentTarget;
+    const ok = await bekreft(
+      e.firm + " får «" + omfangNavn(role) + "» i stedet for «" + omfangNavn(e.role) +
+        "» med en gang. Det gamle oppdraget blir stående i historikken.",
+      { tittel: "Endre omfanget?", ok: "Endre omfanget" },
+    );
+    if (!ok) {
+      select.value = e.role;
+      return;
+    }
+    try {
+      await send("PUT", "/companies/" + companyId + "/engagements/" + e.engagement_id + "/role", {
+        role,
+      });
+      toast("Oppdraget med " + e.firm + " gjelder nå " + omfangNavn(role).toLowerCase(), true);
+      await loadMe(true);
+      onDone();
+    } catch (error) {
+      select.value = e.role;
+      toast(error.message, false);
+    }
+  }
+
   async function trekk(r) {
     try {
       await post(
@@ -54,13 +81,31 @@
   {#if engagements.length}
     <table class="table table-sm">
       <thead>
-        <tr><th>Byrå</th><th>Type</th><th>Fra</th><th><span class="sr-only">Status</span></th></tr>
+        <tr><th>Byrå</th><th>Omfang</th><th>Fra</th><th><span class="sr-only">Status</span></th></tr>
       </thead>
       <tbody>
         {#each engagements as e (e.engagement_id)}
           <tr>
             <td>{e.firm}</td>
-            <td>{OPPDRAGSTYPE[e.kind] || e.kind}</td>
+            <td>
+              {#if kanOppdrag && !e.valid_to && e.kind === "regnskap"}
+                <select
+                  class="select select-xs w-auto"
+                  aria-label={"Omfanget av oppdraget med " + e.firm}
+                  value={e.role}
+                  onchange={(event) => endreOmfang(e, event)}
+                >
+                  {#if !OMFANG.some((o) => o.role === e.role)}
+                    <option value={e.role}>{omfangNavn(e.role)}</option>
+                  {/if}
+                  {#each OMFANG as o (o.role)}
+                    <option value={o.role}>{o.navn}</option>
+                  {/each}
+                </select>
+              {:else}
+                {omfangNavn(e.role)}
+              {/if}
+            </td>
             <td class="whitespace-nowrap">{formatDate(e.valid_from)}</td>
             <td class="text-right">
               {#if e.valid_to}
@@ -88,6 +133,7 @@
       {#each ventende as r (r.request_id)}
         <li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1">
           <span class="font-medium">{r.firm}</span>
+          <span class="opacity-70">{omfangNavn(r.role)}</span>
           <span class="badge badge-sm badge-warning badge-soft">venter på svar</span>
           <span class="opacity-60">sendt {formatTime(r.created_at)}</span>
           {#if kanOppdrag}

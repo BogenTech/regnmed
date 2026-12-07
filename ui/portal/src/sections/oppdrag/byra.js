@@ -3,9 +3,32 @@
 
 // The firm's kind decides the oppdrag's kind (regnmed-db::request_engagement).
 export const BYRATYPE = { regnskap: "Regnskapsfører", revisjon: "Revisor" };
-export const OPPDRAGSTYPE = { regnskap: "Regnskap", revisjon: "Revisjon" };
 
 export const VIS_MAKS = 20;
+
+// What an oppdrag covers (#419): the role the firm's people get. The
+// built-in scopes a regnskap oppdrag may carry, widest first — the same
+// list the API accepts (regnmed-api::engagement::ENGAGEMENT_ROLES).
+// A revisjon is always «revisor» and offers no choice.
+export const OMFANG = [
+  { role: "bokforing", navn: "Regnskapsføring", hjelp: "Den daglige økonomien, også lønn" },
+  { role: "lonn", navn: "Bare lønn", hjelp: "Lønn og a-melding, lesing av resten" },
+  { role: "les", navn: "Lesetilgang", hjelp: "Ser regnskapet, endrer ingenting" },
+];
+
+// The scope as a person reads it; a company's own role by its name.
+export function omfangNavn(role) {
+  if (role === "revisor") return "Revisjon";
+  return OMFANG.find((o) => o.role === role)?.navn ?? "Egen rolle «" + role + "»";
+}
+
+// What the firm will do, for the invitation the client answers.
+export function tjeneste(role) {
+  return (
+    { revisor: "revidere regnskapet", lonn: "kjøre lønnen", les: "følge regnskapet" }[role] ||
+    "føre regnskapet"
+  );
+}
 
 // Name (any case, any part) or orgnr (spaces ignored). Returns every
 // match; the caller shows the first VIS_MAKS and says how many there are.

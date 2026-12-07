@@ -8,8 +8,9 @@
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
   import Card from "../../components/Card.svelte";
+  import { OMFANG, omfangNavn } from "../oppdrag/byra.js";
 
-  let { firmId, admin, invitasjoner, onDone } = $props();
+  let { firmId, kind, admin, invitasjoner, onDone } = $props();
 
   const STATUS = {
     open: ["Venter på svar", "badge-warning"],
@@ -21,6 +22,8 @@
   let orgnr = $state("");
   let epost = $state("");
   let melding = $state("");
+  // What the oppdrag will cover (#419); a revisjon has no choice.
+  let omfang = $state("bokforing");
   let enhet = $state(null);
   let opptatt = $state(false);
 
@@ -48,6 +51,7 @@
       const svar = await post("/firms/" + firmId + "/client-invitations", {
         orgnr: orgnr.replace(/\s/g, ""),
         epost: epost.trim(),
+        role: kind === "regnskap" ? omfang : null,
         melding: melding.trim() || null,
       });
       toast(
@@ -59,6 +63,7 @@
       orgnr = "";
       epost = "";
       melding = "";
+      omfang = "bokforing";
       onDone();
     } catch (error) {
       toast(error.message, false);
@@ -128,6 +133,16 @@
           bind:value={epost}
         />
       </label>
+      {#if kind === "regnskap"}
+        <label class="fieldset py-0 sm:col-span-2">
+          <span class="fieldset-legend">Oppdraget gjelder</span>
+          <select class="select select-sm w-full sm:w-auto" bind:value={omfang}>
+            {#each OMFANG as o (o.role)}
+              <option value={o.role}>{o.navn} — {o.hjelp.toLowerCase()}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <label class="fieldset py-0 sm:col-span-2">
         <span class="fieldset-legend">Melding (valgfri)</span>
         <input class="input input-sm w-full" maxlength="500" bind:value={melding} />
@@ -153,7 +168,7 @@
               <span class="badge badge-sm ml-1 {STATUS[i.status][1]}">{STATUS[i.status][0]}</span>
             </div>
             <div class="text-xs opacity-60 break-all">
-              {i.orgnr} · {i.epost} · invitert av {i.invitert_av} {formatTime(i.created_at)}
+              {i.orgnr} · {omfangNavn(i.role)} · {i.epost} · invitert av {i.invitert_av} {formatTime(i.created_at)}
             </div>
           </div>
           {#if admin && i.status === "open"}

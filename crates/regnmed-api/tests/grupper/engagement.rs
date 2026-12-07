@@ -601,3 +601,229 @@ async fn the_work_queue_shows_what_waits_in_each_client() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// The company decides what an oppdrag covers (#419): a «bare lønn»
+/// oppdrag gives the firm the payroll and reading, not the books; the
+/// governing roles and an audit's scope cannot be chosen; and widening
+/// the scope replaces the engagement so the history keeps both.
+#[tokio::test]
+async fn the_company_chooses_what_an_engagement_covers() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let owner_sub = format!("test|{}", Uuid::new_v4());
+    let accountant_sub = format!("test|{}", Uuid::new_v4());
+    let owner = regnmed_db::ensure_person(pool, &owner_sub, Some("Eva Eier"), None)
+        .await
+        .unwrap();
+    let accountant = regnmed_db::ensure_person(pool, &accountant_sub, Some("Lars Lønn"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(pool, &unique_orgnumber(), "Bare Lønn AS")
+        .await
+        .unwrap();
+    make_invoiceable(pool, company).await;
+    regnmed_db::ensure_company_member(pool, company, owner, "admin")
+        .await
+        .unwrap();
+    let firm = regnmed_db::create_verified_firm(
+        pool,
+        &unique_orgnumber(),
+        "Lønnsbyrået AS",
+        "regnskap",
+        "test-verifisering",
+        accountant,
+    )
+    .await
+    .unwrap();
+    let auditor_firm = regnmed_db::create_verified_firm(
+        pool,
+        &unique_orgnumber(),
+        "Revisjonen AS",
+        "revisjon",
+        "test-verifisering",
+        accountant,
+    )
+    .await
+    .unwrap();
+    let owner_token = idp.token(&owner_sub, "Eva Eier");
+    let token = idp.token(&accountant_sub, "Lars Lønn");
+    let ask = |firm_id: Uuid, role: &'static str| {
+        let state = state.clone();
+        let owner_token = owner_token.clone();
+        async move {
+            request(
+                &state,
+                "POST",
+                &format!("/companies/{company}/engagement-requests"),
+                &owner_token,
+                Some(serde_json::json!({ "firm_id": firm_id, "role": role })),
+            )
+            .await
+        }
+    };
+
+    // Not a governing role, not a name the company does not have, and no
+    // choice at all for an audit.
+    for (firm_id, role) in [
+        (firm, "admin"),
+        (firm, "ansatt"),
+        (firm, "sjef"),
+        (auditor_firm, "lonn"),
+    ] {
+        let (status, body) = ask(firm_id, role).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{role}: {body}");
+    }
+
+    let (status, body) = ask(firm, "lonn").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, requests) = request(
+        &state,
+        "GET",
+        &format!("/firms/{firm}/requests"),
+        &token,
+        None,
+    )
+    .await;
+    let pending = &requests["requests"][0];
+    assert_eq!(
+        pending["role"], "lonn",
+        "the firm sees the scope before it answers"
+    );
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!(
+            "/firms/{firm}/requests/{}/decision",
+            pending["request_id"].as_str().unwrap()
+        ),
+        &token,
+        Some(serde_json::json!({ "accept": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // The payroll is theirs; the books are not.
+    let (status, _) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/employees"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let rights = |me: &serde_json::Value| -> Vec<String> {
+        me["companies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["company_id"] == company.to_string())
+            .map(|c| {
+                c["rettigheter"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r.as_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (_, me) = request(&state, "GET", "/me", &token, None).await;
+    let held = rights(&me);
+    assert!(held.contains(&"LONN_KJOR".into()), "{held:?}");
+    assert!(!held.contains(&"BILAG_BOKFOR".into()), "{held:?}");
+    let series = |state: AppState, token: String| async move {
+        request(
+            &state,
+            "PUT",
+            &format!("/companies/{company}/invoices/series"),
+            &token,
+            Some(serde_json::json!({ "first_number": 500 })),
+        )
+        .await
+    };
+    let (status, body) = series(state.clone(), token.clone()).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "lønn does not invoice: {body}"
+    );
+
+    // Widening it: the old engagement ends, a new one carries the scope,
+    // and the books open at once.
+    let (_, engagements) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/engagements"),
+        &owner_token,
+        None,
+    )
+    .await;
+    let old = engagements["engagements"][0]["engagement_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(engagements["engagements"][0]["role"], "lonn");
+    let widen = |role: &'static str| {
+        let state = state.clone();
+        let owner_token = owner_token.clone();
+        let old = old.clone();
+        async move {
+            request(
+                &state,
+                "PUT",
+                &format!("/companies/{company}/engagements/{old}/role"),
+                &owner_token,
+                Some(serde_json::json!({ "role": role })),
+            )
+            .await
+        }
+    };
+    let (status, body) = widen("admin").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = widen("bokforing").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = widen("les").await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the old one is ended: {body}"
+    );
+
+    let (status, body) = series(state.clone(), token.clone()).await;
+    assert_eq!(status, StatusCode::OK, "bokføring invoices: {body}");
+    let (_, engagements) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/engagements"),
+        &owner_token,
+        None,
+    )
+    .await;
+    let rows = engagements["engagements"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let active: Vec<_> = rows.iter().filter(|e| e["valid_to"].is_null()).collect();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0]["role"], "bokforing");
+    let ended = rows
+        .iter()
+        .find(|e| e["engagement_id"] == old.as_str())
+        .unwrap();
+    assert_eq!(ended["role"], "lonn", "the history keeps what was");
+    assert!(!ended["valid_to"].is_null());
+
+    // Asking for what it already has is refused, in words.
+    let current = active[0]["engagement_id"].as_str().unwrap();
+    let (status, body) = request(
+        &state,
+        "PUT",
+        &format!("/companies/{company}/engagements/{current}/role"),
+        &owner_token,
+        Some(serde_json::json!({ "role": "bokforing" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}

@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { oppdragstype, delKlienter } from "./byra.js";
+import { omfangNavn, delKlienter } from "./byra.js";
 
-test("oppdragstype names the stored kinds", () => {
-  assert.equal(oppdragstype("regnskap"), "Regnskapsføring");
-  assert.equal(oppdragstype("revisjon"), "Revisjon");
-  assert.equal(oppdragstype("annet"), "annet");
+test("omfangNavn names what an engagement covers", () => {
+  assert.equal(omfangNavn("bokforing"), "Regnskapsføring");
+  assert.equal(omfangNavn("lonn"), "Bare lønn");
+  assert.equal(omfangNavn("revisor"), "Revisjon");
+  assert.equal(omfangNavn("Lønnskontor"), "Egen rolle «Lønnskontor»");
 });
 
 test("delKlienter splits active from ended, by name, valid_to exclusive", () => {

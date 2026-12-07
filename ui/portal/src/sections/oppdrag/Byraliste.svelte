@@ -9,12 +9,14 @@
   import { post } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
-  import { BYRATYPE, VIS_MAKS, finnByraer, formatOrgnr } from "./byra.js";
+  import { BYRATYPE, OMFANG, VIS_MAKS, finnByraer, formatOrgnr } from "./byra.js";
 
   let { companyId, firms, engagements, requests, onDone } = $props();
 
   let sok = $state("");
   let type = $state("");
+  // What a regnskap oppdrag should cover (#419); revisjon has no choice.
+  let omfang = $state("bokforing");
 
   let treff = $derived(finnByraer(firms, sok, type));
   let aktive = $derived(new Set(engagements.filter((e) => !e.valid_to).map((e) => e.firm_id)));
@@ -31,7 +33,10 @@
 
   async function beOm(f) {
     try {
-      await post("/companies/" + companyId + "/engagement-requests", { firm_id: f.firm_id });
+      await post("/companies/" + companyId + "/engagement-requests", {
+        firm_id: f.firm_id,
+        role: f.kind === "regnskap" ? omfang : null,
+      });
       toast("Forespørsel sendt til " + f.name, true);
       await onDone();
       fokuser(f.firm_id);
@@ -74,6 +79,16 @@
       <option value="revisjon">Revisorer</option>
     </select>
   </div>
+  {#if type !== "revisjon"}
+    <label class="flex flex-wrap items-center gap-2 text-sm mb-2">
+      <span>Oppdrag hos en regnskapsfører gjelder</span>
+      <select class="select select-sm w-auto" bind:value={omfang}>
+        {#each OMFANG as o (o.role)}
+          <option value={o.role}>{o.navn} — {o.hjelp.toLowerCase()}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
 
   <p class="text-xs opacity-60 mb-1" aria-live="polite">
     {#if !treff.length}

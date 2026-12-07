@@ -454,6 +454,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(engagement::end_engagement),
         )
         .route(
+            "/companies/{company_id}/engagements/{engagement_id}/role",
+            axum::routing::put(engagement::change_engagement_role),
+        )
+        .route(
             "/companies/{company_id}/reports/mva",
             get(reports::vat_report),
         )
@@ -1707,6 +1711,7 @@ async fn me(
             "id": i.id,
             "byra": i.firm_name,
             "byra_kind": i.firm_kind,
+            "role": i.role,
             "orgnr": i.orgnumber,
             "navn": i.company_name,
             "melding": i.message,

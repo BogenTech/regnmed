@@ -1,7 +1,7 @@
 //! A firm invites its own clients (#419 F1, docs/marketplace.md):
 //!
 //! - GET  /firms/{fid}/client-invitations              (firm member)
-//! - POST /firms/{fid}/client-invitations              {orgnr, epost, melding?} (firm admin)
+//! - POST /firms/{fid}/client-invitations              {orgnr, epost, role?, melding?} (firm admin)
 //! - POST /firms/{fid}/client-invitations/{iid}/revoke (firm admin)
 //! - POST /firms/{fid}/client-invitations/{iid}/resend (firm admin)
 //! - POST /client-invitations/{iid}/accept             (the recipient)
@@ -39,6 +39,7 @@ pub async fn list(
             "orgnr": r.orgnumber,
             "navn": r.company_name,
             "epost": r.email,
+            "role": r.role,
             "melding": r.message,
             "invitert_av": r.invited_by,
             "created_at": r.created_at,
@@ -54,6 +55,9 @@ pub struct InviteRequest {
     orgnumber: String,
     #[serde(rename = "epost")]
     email: String,
+    /// What the oppdrag will cover (#419): a built-in scope — the firm
+    /// cannot see the client's own roles. Absent: the kind's default.
+    role: Option<String>,
     #[serde(rename = "melding")]
     message: Option<String>,
 }
@@ -68,12 +72,18 @@ pub async fn invite(
     // The same registry gate the client would meet on acceptance, so a
     // firm learns now that a deleted or bankrupt enhet cannot be invited.
     let (name, _) = crate::marketplace::onboardable(&state, &request.orgnumber).await?;
+    let kind = regnmed_db::firm_kind(&state.pool, firm_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let role =
+        crate::engagement::engagement_role(&state, None, &kind, request.role.as_deref()).await?;
     let id = db::invite(
         &state.pool,
         firm_id,
         &request.orgnumber,
         &name,
         &request.email,
+        &role,
         request.message.as_deref(),
         person.person_id,
     )

@@ -104,7 +104,7 @@
       medlemmer={data.medlemmer}
       onDone={load}
     />
-    <InviterKlient {firmId} admin={data.admin} invitasjoner={data.klientinvitasjoner} onDone={load} />
+    <InviterKlient {firmId} kind={data.firm.kind} admin={data.admin} invitasjoner={data.klientinvitasjoner} onDone={load} />
     {#if data.admin}
       <Medlemmer
         {firmId}

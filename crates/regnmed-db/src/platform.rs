@@ -20,7 +20,7 @@ use uuid::Uuid;
 /// Roles a platform assignment may put a person into. Built-in roles only:
 /// the platform does not know a company's custom role names, and a name
 /// that does not exist would grant nothing while looking granted.
-pub const SELSKAPSROLLER: [&str; 4] = ["admin", "bokforing", "les", "ansatt"];
+pub const SELSKAPSROLLER: [&str; 5] = ["admin", "bokforing", "lonn", "les", "ansatt"];
 pub const BYRAROLLER: [&str; 2] = ["admin", "ansatt"];
 
 #[derive(Debug, Clone)]

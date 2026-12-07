@@ -6,8 +6,9 @@
 //! - POST /firms/{fid}/requests/{rid}/decision  {accept} (firm member)
 //! - GET  /firms/{fid}/clients                  (firm member)
 //! - GET  /companies/{id}/engagements           (any company access)
-//! - POST /companies/{id}/engagement-requests   {firm_id, message?} (admin)
+//! - POST /companies/{id}/engagement-requests   {firm_id, role?, message?} (admin)
 //! - POST /companies/{id}/engagements/{eid}/end (admin)
+//! - PUT  /companies/{id}/engagements/{eid}/role {role} (admin)
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -16,8 +17,58 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::access::{Right, require};
+use crate::access::{Right, Role, require};
 use crate::auth::{ApiError, AuthPerson};
+
+/// The built-in scopes a regnskap oppdrag may cover (#419), widest
+/// first. Not `admin` (a firm outside the company does not govern who
+/// gets in) and not `ansatt` (self-service is not an oppdrag); migration
+/// 0124 holds the same line in the table.
+const ENGAGEMENT_ROLES: [Role; 3] = [Role::Bookkeeping, Role::Payroll, Role::Read];
+
+/// What an oppdrag of `kind` will cover, from what the caller asked for.
+/// A revisjon is always `revisor`; a regnskap oppdrag defaults to
+/// `bokforing` and may be narrowed to another built-in scope or — when
+/// the company is known — one of the company's own active roles (the
+/// access lookup strips every right that cannot be delegated from those).
+pub(crate) async fn engagement_role(
+    state: &AppState,
+    company_id: Option<Uuid>,
+    kind: &str,
+    requested: Option<&str>,
+) -> Result<String, ApiError> {
+    let requested = requested.map(str::trim).filter(|r| !r.is_empty());
+    if kind == "revisjon" {
+        return match requested {
+            None | Some("revisor") => Ok("revisor".into()),
+            Some(_) => Err(ApiError::BadRequest(
+                "et revisjonsoppdrag gir alltid revisortilgang — omfanget kan ikke velges".into(),
+            )),
+        };
+    }
+    let Some(name) = requested else {
+        return Ok(Role::Bookkeeping.slug().into());
+    };
+    if ENGAGEMENT_ROLES.iter().any(|r| r.slug() == name) {
+        return Ok(name.into());
+    }
+    let own = match company_id {
+        Some(id) => regnmed_db::roles::list_roller(&state.pool, id).await?,
+        None => Vec::new(),
+    };
+    if own.iter().any(|r| r.active && r.name == name) {
+        return Ok(name.into());
+    }
+    let choice: Vec<&str> = ENGAGEMENT_ROLES
+        .iter()
+        .map(|r| r.slug())
+        .chain(own.iter().filter(|r| r.active).map(|r| r.name.as_str()))
+        .collect();
+    Err(ApiError::BadRequest(format!(
+        "«{name}» kan ikke være omfanget av et oppdrag — velg en av: {}",
+        choice.join(", ")
+    )))
+}
 
 async fn require_firm_member(
     state: &AppState,
@@ -82,6 +133,7 @@ pub async fn firm_requests(
             "company": r.company_name,
             "orgnr": r.company_orgnumber,
             "kind": r.kind,
+            "role": r.role,
             "message": r.message,
             "status": r.status,
             "created_at": r.created_at.to_rfc3339(),
@@ -215,6 +267,7 @@ fn engagement_rows(rows: &[regnmed_db::EngagementRow]) -> Vec<serde_json::Value>
                 "company_id": e.company_id,
                 "company": e.company_name,
                 "kind": e.kind,
+                "role": e.role,
                 "valid_from": e.valid_from.to_string(),
                 "valid_to": e.valid_to.map(|d| d.to_string()),
             })
@@ -225,6 +278,8 @@ fn engagement_rows(rows: &[regnmed_db::EngagementRow]) -> Vec<serde_json::Value>
 #[derive(Deserialize)]
 pub struct EngagementRequestBody {
     firm_id: Uuid,
+    /// What the oppdrag should cover (#419); absent = the kind's default.
+    role: Option<String>,
     message: Option<String>,
 }
 
@@ -235,10 +290,15 @@ pub async fn request_engagement(
     Json(request): Json<EngagementRequestBody>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::EngagementAdmin).await?;
+    let kind = regnmed_db::firm_kind(&state.pool, request.firm_id)
+        .await?
+        .ok_or_else(|| ApiError::BadRequest("Fant ikke byrået".into()))?;
+    let role = engagement_role(&state, Some(company_id), &kind, request.role.as_deref()).await?;
     let request_id = regnmed_db::request_engagement(
         &state.pool,
         company_id,
         request.firm_id,
+        &role,
         request.message.as_deref(),
         person.person_id,
     )
@@ -262,6 +322,7 @@ pub async fn company_requests(
             "firm_id": r.firm_id,
             "firm": r.firm_name,
             "kind": r.kind,
+            "role": r.role,
             "status": r.status,
             "created_at": r.created_at,
             "decided_at": r.decided_at,
@@ -291,4 +352,34 @@ pub async fn end_engagement(
         .await
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     Ok(Json(json!({ "ended": true })))
+}
+
+#[derive(Deserialize)]
+pub struct EngagementRoleBody {
+    role: String,
+}
+
+/// The company changes what an active oppdrag covers (#419) — wider or
+/// narrower, without the firm having to accept again: the firm agreed to
+/// the relationship, and it is the company's ledger. The old engagement
+/// ends and a new one opens in one transaction, so the history keeps
+/// which access the firm had when.
+pub async fn change_engagement_role(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, engagement_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<EngagementRoleBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::EngagementAdmin).await?;
+    let engagement = regnmed_db::company_engagements(&state.pool, company_id)
+        .await?
+        .into_iter()
+        .find(|e| e.engagement_id == engagement_id && e.valid_to.is_none())
+        .ok_or_else(|| ApiError::BadRequest("Oppdraget er avsluttet".into()))?;
+    let role =
+        engagement_role(&state, Some(company_id), &engagement.kind, Some(&body.role)).await?;
+    let id = regnmed_db::change_engagement_role(&state.pool, company_id, engagement_id, &role)
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    Ok(Json(json!({ "engagement_id": id, "role": role })))
 }

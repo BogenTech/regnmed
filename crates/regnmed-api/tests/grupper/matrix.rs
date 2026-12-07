@@ -18,12 +18,13 @@ const START: &str = "<!-- MATRISE: generert av crates/regnmed-api/tests/grupper/
 const END: &str = "<!-- /MATRISE -->";
 
 /// The roles in the table, in the order that makes sense to read: from
-/// least to most. `revisor` sits between `les` and `bokforing` because it
-/// is reading plus lønn.
-const ROLES: [Role; 5] = [
+/// least to most. `revisor` and `lonn` sit between `les` and `bokforing`
+/// because they are reading plus lønn — to look at, or to run.
+const ROLES: [Role; 6] = [
     Role::Employee,
     Role::Read,
     Role::Auditor,
+    Role::Payroll,
     Role::Bookkeeping,
     Role::Admin,
 ];
@@ -51,7 +52,7 @@ fn matrix() -> String {
             continue;
         }
         sett.push(g);
-        ut.push_str(&format!("| **{g}** | | | | | | |\n"));
+        ut.push_str(&format!("| **{g}** |{}\n", " |".repeat(ROLES.len() + 1)));
         for right in Right::ALLE.iter().filter(|r| r.group() == g) {
             ut.push_str(&format!("| `{}` | {} |", right.slug(), right.description()));
             for role in ROLES {

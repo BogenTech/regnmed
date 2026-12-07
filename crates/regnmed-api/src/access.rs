@@ -641,6 +641,10 @@ pub enum Role {
     /// from an oppdrag of kind `revisjon` — it cannot be assigned
     /// directly.
     Auditor,
+    /// Reading like `Les`, plus running the payroll: employees,
+    /// skattekort, lønnskjøring, a-melding, payslips. What a firm gets
+    /// on a «bare lønn» oppdrag (#419), and assignable to a member too.
+    Payroll,
     Bookkeeping,
     Admin,
 }
@@ -720,6 +724,19 @@ pub const AUDITOR_BUNDLE: &[Right] = &[
     Right::TimesheetReadAll,
 ];
 
+/// What `lonn` adds to reading: the payroll, from employee register to
+/// a-melding. Hours are read because hourly wages are paid from locked
+/// timesheets. Paying the net out (the betalingsliste) is NOT here: money
+/// leaving the bank is bokføring's, and a payroll oppdrag that could
+/// also approve payments would be a bokføring oppdrag by another name.
+pub const PAYROLL_BUNDLE: &[Right] = &[
+    Right::PayrollRead,
+    Right::PayrollWrite,
+    Right::PayrollRun,
+    Right::PayslipReadAll,
+    Right::TimesheetReadAll,
+];
+
 /// What bokføring adds: everything that changes the hovedbok or ends there.
 const BOOKKEEPING_BUNDLE: &[Right] = &[
     Right::AttachmentWrite,
@@ -789,6 +806,7 @@ impl Role {
             "ansatt" => Self::Employee,
             "les" => Self::Read,
             "revisor" => Self::Auditor,
+            "lonn" => Self::Payroll,
             _ => Self::Unknown,
         }
     }
@@ -800,6 +818,7 @@ impl Role {
             Self::Read => "les",
             Self::Employee => "ansatt",
             Self::Auditor => "revisor",
+            Self::Payroll => "lonn",
             Self::Unknown => "ukjent",
         }
     }
@@ -822,6 +841,11 @@ impl Role {
             Self::Auditor => {
                 "Lesetilgang pluss lønn og kjedeverifikasjon. Tildeles ikke direkte — \
                  rollen følger av et revisjonsoppdrag."
+            }
+            Self::Payroll => {
+                "Lønnen fra ansattregister til a-melding: skattekort, lønnskjøring \
+                 og lønnsslipper, og lesetilgang til resten av regnskapet. \
+                 Ikke bilagsføring, faktura eller betaling."
             }
             Self::Bookkeeping => {
                 "Den daglige økonomien: bilag, faktura og purring, bank og betaling, \
@@ -847,6 +871,7 @@ impl Role {
             Self::Employee => &[EMPLOYEE_BUNDLE],
             Self::Read => &[LES_BUNT],
             Self::Auditor => &[LES_BUNT, AUDITOR_BUNDLE],
+            Self::Payroll => &[LES_BUNT, PAYROLL_BUNDLE],
             Self::Bookkeeping => &[LES_BUNT, BOOKKEEPING_BUNDLE],
             Self::Admin => &[LES_BUNT, BOOKKEEPING_BUNDLE, ADMIN_BUNT],
         }
@@ -1217,9 +1242,13 @@ mod tests {
         for r in every_right() {
             if Role::Read.has(r) {
                 assert!(Role::Auditor.has(r), "revisor mangler {}", r.slug());
+                assert!(Role::Payroll.has(r), "lonn mangler {}", r.slug());
                 assert!(Role::Bookkeeping.has(r), "bokforing mangler {}", r.slug());
             }
             if Role::Auditor.has(r) {
+                assert!(Role::Bookkeeping.has(r), "bokforing mangler {}", r.slug());
+            }
+            if Role::Payroll.has(r) {
                 assert!(Role::Bookkeeping.has(r), "bokforing mangler {}", r.slug());
             }
             if Role::Bookkeeping.has(r) {
@@ -1279,7 +1308,7 @@ mod tests {
 
     #[test]
     fn the_role_round_trips_against_the_database_values() {
-        for slug in ["admin", "bokforing", "les", "ansatt", "revisor"] {
+        for slug in ["admin", "bokforing", "les", "ansatt", "revisor", "lonn"] {
             assert_eq!(Role::from_db(slug).slug(), slug);
         }
     }
@@ -1328,6 +1357,34 @@ mod tests {
         assert!(!Role::Auditor.has(Right::PayrollRun));
         // Their own slip belongs to every employee, independently of this.
         assert!(Role::Employee.has(Right::PayslipReadOwn));
+    }
+
+    /// `lonn` runs the payroll and reads the rest (#419). It does not post
+    /// vouchers, invoice or move money: the net pay goes out through the
+    /// betalingsliste, which is bokføring's — otherwise a «bare lønn»
+    /// oppdrag would be a bokføring oppdrag by another name.
+    #[test]
+    fn payroll_runs_the_payroll_and_touches_nothing_else() {
+        for right in PAYROLL_BUNDLE {
+            assert!(Role::Payroll.has(*right), "lonn mangler {}", right.slug());
+        }
+        assert!(Role::Payroll.has(Right::VoucherRead));
+        for right in [
+            Right::VoucherPost,
+            Right::InvoiceWrite,
+            Right::PaymentCreate,
+            Right::PaymentApprove,
+            Right::BankReconcile,
+            Right::VatReturnSubmit,
+            Right::MemberAdmin,
+            Right::EngagementAdmin,
+        ] {
+            assert!(
+                !Role::Payroll.has(right),
+                "lonn skulle ikke hatt {}",
+                right.slug()
+            );
+        }
     }
 
     /// Every rettighet must have an explanation and a group. Without the

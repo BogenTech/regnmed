@@ -10,7 +10,7 @@
   import { api, send } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
-  import { oppdragstype, delKlienter, arbeid, etterArbeid } from "./byra.js";
+  import { omfangNavn, delKlienter, arbeid, etterArbeid } from "./byra.js";
 
   let { firmId, clients, contacts = {}, admin = false, medlemmer = [], onDone } = $props();
 
@@ -22,6 +22,7 @@
   let sortering = $state("arbeid");
   $effect(() => {
     const id = firmId;
+    void clients; // a client accepted or ended since: fetch the figures again
     api("/firms/" + id + "/clients/work")
       .then((r) => id === firmId && (arbeidPer = Object.fromEntries(r.clients.map((c) => [c.company_id, c]))))
       .catch(() => id === firmId && (arbeidPer = {}));
@@ -80,7 +81,7 @@
             <div class="flex flex-wrap items-baseline gap-x-3 py-2 px-1">
               <span class="font-medium">{e.company}</span>
               <span class="text-xs opacity-70">
-                {oppdragstype(e.kind)} fra {formatDate(e.valid_from)}
+                {omfangNavn(e.role)} fra {formatDate(e.valid_from)}
               </span>
             </div>
           {:else}
@@ -90,7 +91,7 @@
             >
               <span class="font-medium link link-hover">{e.company}</span>
               <span class="text-xs opacity-70">
-                {oppdragstype(e.kind)} siden {formatDate(e.valid_from)}{e.valid_to
+                {omfangNavn(e.role)} siden {formatDate(e.valid_from)}{e.valid_to
                   ? ", avsluttes " + formatDate(e.valid_to)
                   : ""}
               </span>
@@ -159,7 +160,7 @@
           <li class="py-1">
             {e.company}
             <span class="text-xs opacity-70">
-              {oppdragstype(e.kind)}, {formatDate(e.valid_from)} til {formatDate(e.valid_to)}
+              {omfangNavn(e.role)}, {formatDate(e.valid_from)} til {formatDate(e.valid_to)}
             </span>
           </li>
         {/each}
