@@ -40,6 +40,9 @@ pub async fn get_settings(
         // KID is a bank agreement, not a property of the invoice number
         // (#104): off means the document carries no KID at all.
         "kid_avtale": s.kid_agreement,
+        // The layout the agreement prescribes; null length = default (9).
+        "kid_length": s.kid_length,
+        "kid_check": s.kid_check,
         // Whose diett rates the company pays (docs/utlegg.md «Reise og
         // diett»): `trekkfri` or `statens`.
         "reise_satser": regnmed_db::travel::travel_scheme(&state.pool, company_id)
@@ -68,6 +71,10 @@ pub struct UpdateSettingsRequest {
     email: Option<String>,
     #[serde(rename = "kid_avtale")]
     kid_agreement: Option<bool>,
+    /// 4–25, or 0 for regnmed's default.
+    kid_length: Option<i16>,
+    /// `mod10` or `mod11`.
+    kid_check: Option<String>,
     #[serde(rename = "reise_satser")]
     travel_rate_scheme: Option<String>,
 }
@@ -79,6 +86,18 @@ pub async fn update_settings(
     Json(request): Json<UpdateSettingsRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    // Checked first: a refused KID layout must not leave the rest saved.
+    let kid_format = request.kid_length.is_some() || request.kid_check.is_some();
+    if kid_format {
+        regnmed_db::check_kid_format(
+            &state.pool,
+            company_id,
+            request.kid_length,
+            request.kid_check.as_deref(),
+        )
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    }
     regnmed_db::update_company_settings(
         &state.pool,
         company_id,
@@ -90,6 +109,16 @@ pub async fn update_settings(
     )
     .await
     .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if kid_format {
+        regnmed_db::set_kid_format(
+            &state.pool,
+            company_id,
+            request.kid_length,
+            request.kid_check.as_deref(),
+        )
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    }
     if let Some(scheme) = &request.travel_rate_scheme {
         regnmed_db::travel::set_travel_scheme(&state.pool, company_id, scheme)
             .await

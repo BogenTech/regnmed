@@ -28,6 +28,18 @@
   // KID hører til bankavtalen, ikke til fakturanummeret (#104): uten
   // avtale trykkes ingen KID, for betaleren kan ikke bruke den.
   let kidAvtale = $state(untrack(() => !!settings.kid_avtale));
+  // Banken bestemmer KID-ens lengde og kontrollsiffer i avtalen; tom
+  // lengde = regnmeds standard (9 tegn).
+  let kidLength = $state(untrack(() => settings.kid_length ?? ""));
+  let kidCheck = $state(untrack(() => settings.kid_check || "mod10"));
+  // Avtalen gjelder én konto: et nytt kontonummer krysser den av, så
+  // brukeren må bekrefte at den nye kontoen også har avtale. Tilbake til
+  // den lagrede kontoen gir tilbake det lagrede valget.
+  const digits = (v) => (v || "").replace(/\D/g, "");
+  function accountChanged() {
+    kidAvtale =
+      digits(bankAccount) === digits(settings.bank_account) ? !!settings.kid_avtale : false;
+  }
   // Whose diett rates travel claims are paid with (docs/utlegg.md
   // «Reise og diett»); a submitted claim keeps the choice it went in with.
   let reiseSatser = $state(untrack(() => settings.reise_satser || "trekkfri"));
@@ -59,6 +71,8 @@
         orgform,
         email,
         kid_avtale: kidAvtale,
+        kid_length: kidLength ? Number(kidLength) : 0,
+        kid_check: kidCheck,
         reise_satser: reiseSatser,
       });
       melding = { ok: true, tekst: "Lagret." };
@@ -120,6 +134,7 @@
           inputmode="numeric"
           placeholder="1234.56.78903"
           bind:value={bankAccount}
+          onchange={accountChanged}
         />
       </fieldset>
       <fieldset class="fieldset py-0" disabled={!kanEndre}>
@@ -140,9 +155,33 @@
       />
       <span>
         Vi har KID-/OCR-avtale med banken
-        <span class="block opacity-60 text-xs">Uten avtale trykkes ingen KID på faktura og purring.</span>
+        <span class="block opacity-60 text-xs">Uten avtale trykkes ingen KID på faktura og purring. Avtalen gjelder kontonummeret over.</span>
       </span>
     </label>
+    {#if kidAvtale}
+      <div class="grid sm:grid-cols-2 gap-x-4 ml-6">
+        <fieldset class="fieldset py-0" disabled={!kanEndre}>
+          <legend class="fieldset-legend">KID-lengde (fra bankavtalen)</legend>
+          <input
+            class="input input-sm"
+            type="number"
+            min="4"
+            max="25"
+            placeholder="9 (standard)"
+            bind:value={kidLength}
+          />
+          <span class="label whitespace-normal">Antall tegn, kontrollsifferet medregnet.</span>
+        </fieldset>
+        <fieldset class="fieldset py-0" disabled={!kanEndre}>
+          <legend class="fieldset-legend">Kontrollsiffer</legend>
+          <select class="select select-sm" bind:value={kidCheck}>
+            <option value="mod10">MOD10</option>
+            <option value="mod11">MOD11</option>
+          </select>
+          <span class="label whitespace-normal">Gjelder fakturaer utstedt etter at du lagrer.</span>
+        </fieldset>
+      </div>
+    {/if}
     <fieldset class="fieldset py-0" disabled={!kanEndre}>
       <legend class="fieldset-legend">Diett på reiser betales etter</legend>
       <select class="select select-sm w-full" bind:value={reiseSatser}>

@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use regnmed_core::fakturapdf::{DocumentType, InvoicePdfInput, PdfLinje, render_invoice_pdf};
-use regnmed_core::invoice::{InvoiceLineInput, build_voucher, compute, invoice_kid};
+use regnmed_core::invoice::{InvoiceLineInput, KidFormat, build_voucher, compute, invoice_kid};
 use regnmed_core::vat::rate_on;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -199,7 +199,7 @@ pub async fn create_invoice_in(
         draft.party_no
     );
     let company = sqlx::query(
-        "select name, orgnr, address, bank_account, orgform, kid_avtale
+        "select name, orgnr, address, bank_account, orgform, kid_avtale, kid_length, kid_check
          from company where id = $1",
     )
     .bind(company_id)
@@ -247,7 +247,26 @@ pub async fn create_invoice_in(
     .fetch_one(&mut **tx)
     .await?
     .get("last_number");
-    let kid = invoice_kid(invoice_no);
+    // The agreed layout binds only while there is an agreement; without
+    // one no bank constrains the stored KID (#104).
+    let kid_format = if company.get::<bool, _>("kid_avtale") {
+        KidFormat {
+            length: company.get::<Option<i16>, _>("kid_length").map(|l| l as u8),
+            mod11: company.get::<String, _>("kid_check") == "mod11",
+        }
+    } else {
+        KidFormat::default()
+    };
+    // A kreditnota is never paid against its KID, so it falls back to the
+    // default layout rather than block a correction.
+    let kid = invoice_kid(invoice_no, kid_format)
+        .or_else(|| credits_invoice_id.and_then(|_| invoice_kid(invoice_no, KidFormat::default())));
+    let Some(kid) = kid else {
+        bail!(
+            "Fakturanummer {invoice_no} får ikke plass i KID-lengden fra bankavtalen. \
+             Avtal en lengre KID med banken og endre den under Administrasjon → Firmaopplysninger."
+        );
+    };
 
     let mut gross_nok_ore = computed.gross_ore;
     let voucher = match &draft.currency {
@@ -1103,6 +1122,23 @@ pub async fn set_invoice_series_start(
         "fakturanummerserien er allerede i gang (siste nummer er {last}) — \
          startnummeret kan bare settes før den første fakturaen"
     );
+    let agreed_length: Option<i16> =
+        sqlx::query_scalar("select kid_length from company where id = $1 and kid_avtale")
+            .bind(company_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+    if let Some(length) = agreed_length {
+        let format = KidFormat {
+            length: Some(length as u8),
+            mod11: false,
+        };
+        ensure!(
+            invoice_kid(first_number, format).is_some(),
+            "fakturanummer {first_number} får ikke plass i KID-lengden fra bankavtalen \
+             ({length} tegn)"
+        );
+    }
     sqlx::query(
         "update invoice_counter
          set last_number = $2, first_number = $3,

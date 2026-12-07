@@ -432,16 +432,23 @@ pub struct KidInvoice {
 
 /// The KID as an invoice carries it. Banks and CSV exports sometimes
 /// space it out, but a reference with anything else in it ("Faktura 12")
-/// is free text, not a KID, and is never read as one.
+/// is free text, not a KID, and is never read as one. A MOD11 KID may end
+/// in `-` (remainder 1), and the dash is part of the stored KID.
 fn kid_digits(reference: &str) -> Option<String> {
-    if !reference
+    let trimmed = reference.trim_end();
+    let (body, dash) = match trimmed.strip_suffix('-') {
+        Some(body) => (body, "-"),
+        None => (trimmed, ""),
+    };
+    if !body
         .chars()
         .all(|c| c.is_ascii_digit() || c.is_whitespace())
     {
         return None;
     }
-    let digits: String = reference.chars().filter(char::is_ascii_digit).collect();
-    (digits.len() >= 2 && digits.len() <= 25).then_some(digits)
+    let digits: String = body.chars().filter(char::is_ascii_digit).collect();
+    let kid = format!("{digits}{dash}");
+    (digits.len() >= 2 - dash.len() && kid.len() <= 25).then_some(kid)
 }
 
 #[cfg(test)]
@@ -454,6 +461,9 @@ mod kid_tests {
         );
         assert_eq!(super::kid_digits("Faktura 12"), None);
         assert_eq!(super::kid_digits("7"), None);
+        assert_eq!(super::kid_digits("00042 6-").as_deref(), Some("000426-"));
+        assert_eq!(super::kid_digits("-"), None);
+        assert_eq!(super::kid_digits("12-3"), None);
     }
 }
 

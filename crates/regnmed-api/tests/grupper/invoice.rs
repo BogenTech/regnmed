@@ -727,7 +727,9 @@ async fn a_migrated_company_continues_its_invoice_series() {
     assert_eq!(issued["invoice_no"], 2045);
     assert_eq!(
         issued["kid"],
-        regnmed_core::invoice::invoice_kid(2045).as_str()
+        regnmed_core::invoice::invoice_kid(2045, Default::default())
+            .unwrap()
+            .as_str()
     );
 
     // The series is running: the start cannot move, not even back.
