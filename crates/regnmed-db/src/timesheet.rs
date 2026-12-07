@@ -521,7 +521,7 @@ fn milli_hours(minutes: i64) -> i64 {
     (minutes * 1000 + 30) / 60
 }
 
-fn hour_line(group: &UnbilledGroup, vat_code: Option<&str>) -> InvoiceLineDraft {
+fn hour_line(group: &UnbilledGroup, vat_code: &str) -> InvoiceLineDraft {
     InvoiceLineDraft {
         description: match &group.project {
             Some(p) => format!("Timer — prosjekt {p}"),
@@ -530,11 +530,25 @@ fn hour_line(group: &UnbilledGroup, vat_code: Option<&str>) -> InvoiceLineDraft 
         account_number: "3000".into(),
         quantity_milli: milli_hours(group.minutes),
         unit_price_ore: group.hourly_rate_ore,
-        vat_code: Some(vat_code.unwrap_or("3").to_string()),
+        vat_code: Some(vat_code.to_string()),
         department: None,
         project: group.project.clone(),
         product_id: None,
     }
+}
+
+/// The code an hour line gets when the caller names none: 25 % for a
+/// registered seller, 7 (no VAT) for one outside the register — the same
+/// rule as `expenses::rebill_lines`.
+async fn default_hour_vat(
+    pool: &PgPool,
+    company_id: Uuid,
+    date: NaiveDate,
+) -> Result<&'static str> {
+    let registered = crate::settings::registrering_on(pool, company_id, date)
+        .await?
+        .vat_registered;
+    Ok(if registered { "3" } else { "7" })
 }
 
 /// Narrows the grunnlag to an explicit selection: every id must still be
@@ -609,6 +623,10 @@ pub async fn create_invoice_with_billables(
     } else {
         crate::expenses::rebill_lines(pool, company_id, rebill, draft.invoice_date).await?
     };
+    let vat_code = match vat_code {
+        Some(code) => code,
+        None => default_hour_vat(pool, company_id, draft.invoice_date).await?,
+    };
     let mut lines = draft.lines.clone();
     lines.extend(groups.iter().map(|g| hour_line(g, vat_code)));
     lines.extend(claim_lines);
@@ -679,6 +697,10 @@ pub async fn bill_hours(
     let groups = groups(rows);
     ensure!(!groups.is_empty(), "ingen ufakturerte fakturerbare timer");
 
+    let vat_code = match vat_code {
+        Some(code) => code,
+        None => default_hour_vat(pool, company_id, invoice_date).await?,
+    };
     let lines = groups.iter().map(|g| hour_line(g, vat_code)).collect();
     let draft = InvoiceDraft {
         buyer_reference: None,

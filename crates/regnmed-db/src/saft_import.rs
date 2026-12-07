@@ -99,6 +99,21 @@ pub async fn import_saft(
         .fetch_optional(&mut *tx)
         .await?
         .context("company has no chain head")?;
+    // Realitet (bokføringsloven §4 nr. 3): another company's ledger must
+    // not land here. A file without the number is let through; most
+    // exporters write it, and the mapping step shows the content anyway.
+    if let Some(theirs) = &file.company_orgnumber {
+        let ours: String = sqlx::query_scalar("select orgnr from company where id = $1")
+            .bind(company_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let theirs_digits: String = theirs.chars().filter(char::is_ascii_digit).collect();
+        ensure!(
+            theirs_digits == ours,
+            "SAF-T-filen gjelder organisasjonsnummer {theirs}, men dette selskapet har {ours} — \
+             filen hører til et annet selskap"
+        );
+    }
     let follow_up = last_seq > 0;
     if follow_up {
         let ordinary: i64 = sqlx::query_scalar(

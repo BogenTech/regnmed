@@ -26,7 +26,7 @@ fn date(y: i32, m: u32, d: u32) -> NaiveDate {
 
 /// A small but complete "foreign system" export: opening balances, one
 /// invoice transaction with a customer, one bank fee.
-fn foreign_saft() -> String {
+fn foreign_saft(orgnumber: &str) -> String {
     let line =
         |no: i32, account: &str, ore: i64, customer: Option<&str>, vat: Option<&str>| SaftLine {
             line_no: no,
@@ -44,7 +44,7 @@ fn foreign_saft() -> String {
             rate_micro: None,
         };
     let input = SaftInput {
-        orgnumber: "923609016".into(),
+        orgnumber: orgnumber.into(),
         company_name: "Gammelt System AS".into(),
         contact_first_name: "Kari".into(),
         contact_last_name: "Nordmann".into(),
@@ -190,7 +190,8 @@ async fn migrates_a_foreign_saft_file_into_an_empty_company() {
     let viewer = regnmed_db::ensure_person(&state.pool, &viewer_sub, Some("Lars Leser"), None)
         .await
         .unwrap();
-    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Migrert AS")
+    let orgnumber = unique_orgnumber();
+    let company = regnmed_db::create_company(&state.pool, &orgnumber, "Migrert AS")
         .await
         .unwrap();
     make_invoiceable(&state.pool, company).await;
@@ -202,7 +203,7 @@ async fn migrates_a_foreign_saft_file_into_an_empty_company() {
         .unwrap();
     let admin_token = idp.token(&admin_sub, "Milla Migrerer");
     let viewer_token = idp.token(&viewer_sub, "Lars Leser");
-    let file = foreign_saft();
+    let file = foreign_saft(&orgnumber);
 
     // Non-admin is refused.
     let (status, _) = request(
@@ -214,6 +215,21 @@ async fn migrates_a_foreign_saft_file_into_an_empty_company() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Another company's ledger is refused, and nothing lands.
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/import/saft"),
+        &admin_token,
+        Some(foreign_saft("923609016")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("et annet selskap"),
+        "{body}"
+    );
 
     // Admin imports: 6 accounts, 1 customer, opening + 2 history vouchers.
     let (status, report) = request(
@@ -301,13 +317,14 @@ async fn migrates_a_foreign_saft_file_into_an_empty_company() {
 /// balance over, resultat accounts open at zero WITHOUT a counterpart —
 /// the openings do not sum to zero, and no year-end closing is posted.
 fn year_saft(
+    orgnumber: &str,
     start: NaiveDate,
     end: NaiveDate,
     accounts: Vec<SaftAccount>,
     transactions: Vec<SaftTransaction>,
 ) -> String {
     let input = SaftInput {
-        orgnumber: "923609016".into(),
+        orgnumber: orgnumber.into(),
         company_name: "Gammelt System AS".into(),
         contact_first_name: "Kari".into(),
         contact_last_name: "Nordmann".into(),
@@ -381,7 +398,8 @@ async fn imports_one_file_per_year_and_refuses_mismatched_openings() {
     let admin = regnmed_db::ensure_person(&state.pool, &admin_sub, Some("Milla Migrerer"), None)
         .await
         .unwrap();
-    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Flerårig AS")
+    let orgnumber = unique_orgnumber();
+    let company = regnmed_db::create_company(&state.pool, &orgnumber, "Flerårig AS")
         .await
         .unwrap();
     make_invoiceable(&state.pool, company).await;
@@ -393,6 +411,7 @@ async fn imports_one_file_per_year_and_refuses_mismatched_openings() {
 
     // 2025: opening equity + bank, one sale during the year.
     let file_2025 = year_saft(
+        &orgnumber,
         date(2025, 1, 1),
         date(2025, 12, 31),
         vec![
@@ -416,6 +435,7 @@ async fn imports_one_file_per_year_and_refuses_mismatched_openings() {
     // 2026 Jan–Apr: balance accounts carry over, 3000 opens at zero with
     // no counterpart (openings sum to 5 000, like a real Conta file).
     let file_2026 = year_saft(
+        &orgnumber,
         date(2026, 1, 1),
         date(2026, 4, 30),
         vec![
@@ -441,6 +461,7 @@ async fn imports_one_file_per_year_and_refuses_mismatched_openings() {
     // 2026 May–Aug: a year delivered in several files. Resultat accounts
     // open at the year-to-date sum, not zero and not the all-time sum.
     let file_2026_b = year_saft(
+        &orgnumber,
         date(2026, 5, 1),
         date(2026, 8, 31),
         vec![
@@ -487,6 +508,7 @@ async fn imports_one_file_per_year_and_refuses_mismatched_openings() {
     // reconciliation's blind spot — a second import would reconcile
     // cleanly and double-post. The import log must catch it by content.
     let zero_net = year_saft(
+        &orgnumber,
         date(2026, 9, 1),
         date(2026, 10, 31),
         vec![
@@ -572,6 +594,7 @@ async fn imports_one_file_per_year_and_refuses_mismatched_openings() {
     // A continuation file with a bank opening 850 kr off: refused, and
     // the refusal names the account and the exact difference.
     let file_wrong = year_saft(
+        &orgnumber,
         date(2026, 9, 1),
         date(2026, 12, 31),
         vec![
@@ -634,6 +657,7 @@ async fn imports_one_file_per_year_and_refuses_mismatched_openings() {
         .await
         .unwrap();
     let next_file = year_saft(
+        &orgnumber,
         date(2026, 9, 1),
         date(2026, 12, 31),
         vec![
@@ -695,7 +719,8 @@ async fn a_saft_import_and_the_audit_report_run_as_background_jobs() {
     regnmed_db::ensure_person(&state.pool, &outsider_sub, Some("Ute"), None)
         .await
         .unwrap();
-    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Jobb AS")
+    let orgnumber = unique_orgnumber();
+    let company = regnmed_db::create_company(&state.pool, &orgnumber, "Jobb AS")
         .await
         .unwrap();
     make_invoiceable(&state.pool, company).await;
@@ -714,10 +739,24 @@ async fn a_saft_import_and_the_audit_report_run_as_background_jobs() {
     let (status, body) = request(&state, "POST", &uri, &admin_token, Some("<x/>".into())).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     // Starting an import takes the same right as the synchronous import.
-    let (status, _) = request(&state, "POST", &uri, &viewer_token, Some(foreign_saft())).await;
+    let (status, _) = request(
+        &state,
+        "POST",
+        &uri,
+        &viewer_token,
+        Some(foreign_saft(&orgnumber)),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
-    let (status, started) = request(&state, "POST", &uri, &admin_token, Some(foreign_saft())).await;
+    let (status, started) = request(
+        &state,
+        "POST",
+        &uri,
+        &admin_token,
+        Some(foreign_saft(&orgnumber)),
+    )
+    .await;
     assert_eq!(status, StatusCode::ACCEPTED, "{started}");
     let job_id = started["job_id"].as_str().unwrap().to_owned();
 
@@ -741,7 +780,14 @@ async fn a_saft_import_and_the_audit_report_run_as_background_jobs() {
     );
 
     // The same file again fails AS A JOB, with the reason readable.
-    let (_, again) = request(&state, "POST", &uri, &admin_token, Some(foreign_saft())).await;
+    let (_, again) = request(
+        &state,
+        "POST",
+        &uri,
+        &admin_token,
+        Some(foreign_saft(&orgnumber)),
+    )
+    .await;
     let job = wait_for_job(
         &state,
         company,

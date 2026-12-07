@@ -232,6 +232,20 @@ async fn contacts_and_open_items_from_an_old_system() {
         open[0]["description"]
     );
 
+    // The preview tells the portal the reskontro is already in place:
+    // every øre on 1500 sits on a party.
+    let (status, preview) = post_csv(
+        &state,
+        &format!("{base}/import/open-items?kind=kunde&preview=true"),
+        &token,
+        open_items_csv,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["kan_importeres"], false);
+    assert_eq!(preview["konto_saldo_ore"], 15_500_00);
+    assert_eq!(preview["parter_saldo_ore"], 15_500_00);
+
     // ---- An account with a balance is refused, with the figure in the message ----
     let (status, body) = post_csv(
         &state,

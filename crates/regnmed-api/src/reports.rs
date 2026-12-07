@@ -958,6 +958,18 @@ pub async fn key_figures(
             if deadline < today {
                 continue;
             }
+            // An unregistered company files no mva-melding (mval. §15-1).
+            // shortcut: registered at the term's start or end; a stint
+            // strictly inside one term is not seen — revisit if that occurs.
+            let mut registered = false;
+            for d in [scheme.start(period), scheme.end(period)] {
+                registered |= regnmed_db::registrering_on(&state.pool, company_id, d)
+                    .await?
+                    .vat_registered;
+            }
+            if !registered {
+                continue;
+            }
             // A term delivered through regnmed is not a to-do; one sent and
             // still unanswered is shown as such, not as «lever».
             let state =

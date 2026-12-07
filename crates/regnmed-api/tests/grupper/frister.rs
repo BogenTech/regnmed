@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::common::{TestIdp, test_state, unique_orgnumber};
+use crate::common::{TestIdp, make_invoiceable, test_state, unique_orgnumber};
 use regnmed_api::{AppState, router};
 
 #[derive(Default)]
@@ -137,6 +137,7 @@ async fn frister_are_fetched_stored_scheduled_and_confirm_the_computed_ones() {
     let company = regnmed_db::create_company(&state.pool, &orgnumber, "Frister AS")
         .await
         .unwrap();
+    make_invoiceable(&state.pool, company).await;
     let mut tokens = Vec::new();
     for role in ["admin", "les"] {
         let sub = format!("{role}|{}", Uuid::new_v4());

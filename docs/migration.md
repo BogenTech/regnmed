@@ -16,6 +16,11 @@ an empty company's dashboard ("Kom fra et annet system?").
   Each file lands in a single database transaction — any error rolls
   back that whole file, and a re-run cannot duplicate (a repeated file
   fails the opening-balance reconciliation).
+- **The file must be this company's** (bokføringsloven §4 nr. 3,
+  realitet): when the header carries `Company/RegistrationNumber` and it
+  differs from the company's orgnr, the import is refused before
+  anything is posted — another company's ledger can never land here by
+  a wrong file pick. A file without the number is let through.
 - **History becomes real vouchers**: every SAF-T transaction is posted
   through the normal posting path — our gap-free numbers, hash chain v2
   from genesis — into a dedicated `IMP` journal, with the source
@@ -143,6 +148,11 @@ en fil vi ikke forstår feiler høyt med kolonnene vi faktisk så.
 | `POST …/import/contacts?kind=kunde\|leverandor` | Kontaktliste. Idempotent: match på orgnr → nummer → navn. Et numerisk kundenr blir partsnummeret (10001 forblir 10001). |
 | `POST …/import/open-items?kind=&konto=&motkonto=&dato=&preview=` | Åpne poster. `preview=true` leser filen, slår opp partene og sjekker saldoen uten å bokføre noe. |
 
+En adresse som er delt i kolonner (`Adresse`, `Postnummer`, `Poststed`)
+settes sammen til én linje, «Bryggen 1, 5003 Bergen»: fakturaen trenger
+hele kjøperadressen (bokføringsforskriften §5-1-2), og uten
+sammenslåingen ble postnummer og sted stille borte.
+
 To detaljer som er lette å ta feil av, og som derfor er testet:
 
 - **Restbeløp vinner over fakturabeløp.** Eksporter har ofte begge;
@@ -190,7 +200,8 @@ bokføringen bekreftes med antall og sum.
   foreign file imports over HTTP into an empty company; the chain
   verifies from genesis; the trial balance equals the foreign system's
   closing balances konto for konto; customer numbers survive; deferred
-  reskontro flags are warned; non-admins and re-imports are refused.
+  reskontro flags are warned; non-admins, re-imports and another
+  company's file (header orgnr differs) are refused.
   Multi-year: one file per year imports sequentially (Conta-shaped
   openings that do not sum to zero), a mid-year continuation file
   reconciles resultat accounts against the year-to-date sum, a

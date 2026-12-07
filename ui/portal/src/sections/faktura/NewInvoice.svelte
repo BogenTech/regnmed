@@ -25,6 +25,11 @@
   let currencies = $state([]);
   let unbilled = $state([]);
   let claims = $state([]);
+  // shortcut: registration as of today, not the invoice date; a company
+  // that just (de)registered gets the server's refusal instead.
+  let vatRegistered = $state(true);
+  // An unregistered seller charges no VAT (mval. §15-11): code 7 only.
+  let defaultVat = $derived(vatRegistered ? "3" : "7");
 
   $effect(() => {
     const c = "/companies/" + companyId;
@@ -35,6 +40,12 @@
         if (preset && !customer) customer = partyLabel(preset);
       })
       .catch((e) => toast(e.message, false));
+    api(c + "/settings")
+      .then((r) => {
+        vatRegistered = !!r.mva_registrert;
+        if (!vatRegistered) for (const l of lines) if (l.vat === "3") l.vat = "7";
+      })
+      .catch(() => {});
     api(c + "/products").then((r) => (products = r.products.filter((p) => p.aktiv))).catch(() => {});
     api(c + "/dimensions").then((r) => (dims = r.dimensions)).catch(() => {});
     api(c + "/currency/rates")
@@ -88,7 +99,7 @@
     description: "",
     quantity: "1",
     price: "",
-    vat: "3",
+    vat: defaultVat,
     avdeling: "",
     prosjekt: "",
   });
@@ -100,7 +111,7 @@
     if (!p) return;
     line.description = p.navn;
     line.price = kr(p.salgspris_ore);
-    line.vat = p.vat_code || "3";
+    line.vat = vatRegistered ? p.vat_code || "3" : "7";
   }
 
   async function addLine(focus = true) {
@@ -166,8 +177,8 @@
               entryIds: picked.flatMap((p) => p.entry_ids),
               text: "Timer" + (g.prosjekt ? ", prosjekt " + g.prosjekt : "") + " (" + minutterTilTimer(minutes) + " t)",
               net,
-              vat: vatOfBase(net, VAT_CODES["3"].bp), // hour lines are always code 3
-              code: "3",
+              vat: vatOfBase(net, VAT_CODES[defaultVat].bp), // the server's rule for hour lines
+              code: defaultVat,
             };
           })
           .filter(Boolean),
@@ -193,8 +204,8 @@
               treatment: pickedClaims[c.expense_id],
               text: (disbursement ? "Utlegg: " : "") + c.description,
               net,
-              vat: disbursement ? 0 : vatOfBase(net, VAT_CODES["3"].bp),
-              code: disbursement ? null : "3",
+              vat: disbursement ? 0 : vatOfBase(net, VAT_CODES[defaultVat].bp),
+              code: disbursement ? null : defaultVat,
             };
           }),
   );
@@ -524,7 +535,7 @@
                 {#if !VAT_CODES[line.vat]}
                   <option value={line.vat}>Kode {line.vat} (fra produktet)</option>
                 {/if}
-                {#each Object.entries(VAT_CODES) as [code, v] (code)}
+                {#each Object.entries(VAT_CODES).filter(([code]) => (vatRegistered ? code !== "7" : code === "6" || code === "7")) as [code, v] (code)}
                   <option value={code}>{v.label}</option>
                 {/each}
               </select>

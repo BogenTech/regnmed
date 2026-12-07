@@ -1007,3 +1007,102 @@ async fn an_invoice_carries_products_and_selected_hours() {
         .unwrap();
     assert_eq!(report.vouchers_checked, 1);
 }
+
+#[tokio::test]
+async fn an_unregistered_company_bills_hours_without_vat() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let admin = regnmed_db::ensure_person(&state.pool, &sub, Some("Uten Mva"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Uregistrert AS")
+        .await
+        .unwrap();
+    // Invoiceable, but outside the VAT register.
+    regnmed_db::update_company_settings(
+        &state.pool,
+        company,
+        Some("Storgata 1, 0155 Oslo"),
+        None,
+        Some("AS"),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    regnmed_db::record_registrering(
+        &state.pool,
+        company,
+        chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(),
+        regnmed_db::Registrering {
+            vat_registered: false,
+            business_registered: true,
+        },
+        "manuell",
+        Some("testfixtur"),
+        "test",
+    )
+    .await
+    .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, company, admin, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [("1500", "Kundefordringer"), ("3000", "Salgsinntekt")] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Kjøper AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Uten Mva");
+
+    let (status, created) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/timesheet"),
+        &token,
+        Some(
+            serde_json::json!({
+                "dato": "2026-08-03", "minutter": 60, "beskrivelse": "Rådgivning",
+                "fakturerbar": true, "timesats_ore": 1_000_00,
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {created}");
+
+    // No code given for the hours: the server derives one, and for a
+    // seller outside the register that is "no VAT", not a refusal.
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "invoice_date": "2026-08-04",
+                "due_date": "2026-08-18",
+                "lines": [],
+                "timer_entry_ids": [created["entry_id"]],
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {issued}");
+    assert_eq!(issued["gross_ore"], 1_000_00, "body: {issued}");
+}

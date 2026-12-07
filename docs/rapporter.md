@@ -123,7 +123,10 @@ SUM-spørringer (aldri lagret tilstand):
   over; en avvist innsending teller ikke. En termin som er sendt og ennå
   ikke besvart, står med `sendt: true`, og portalen viser den som «sendt,
   venter på svar» i stedet for «lever». En termin levert utenfor regnmed
-  kan ikke regnmed se, og står til fristen er passert. Hver frist bærer
+  kan ikke regnmed se, og står til fristen er passert. En termin der
+  selskapet ikke var mva-registrert verken ved terminens start eller
+  slutt (`settings::registrering_on`), er ingen frist — et uregistrert
+  selskap leverer ingen mva-melding. Hver frist bærer
   `ar`, `termin`, `sendt` og `skatteetaten`: `true` når Skatteetatens egen
   liste har en mva-frist samme dag, `false` når listen er hentet uten den,
   `null` når ingenting er hentet (docs/frister.md §3).

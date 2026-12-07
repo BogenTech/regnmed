@@ -9,6 +9,7 @@ export const VAT_CODES = {
   33: { bp: 1200, label: "12 %" },
   5: { bp: 0, label: "0 % (fritatt)" },
   6: { bp: 0, label: "Utenfor mva" },
+  7: { bp: 0, label: "Uten mva (ikke registrert)" },
 };
 
 const roundHalfAway = (numerator, denominator) =>

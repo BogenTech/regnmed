@@ -108,6 +108,7 @@ pub async fn import_open_items(
             "antall": plan.count,
             "sum_ore": plan.sum_ore,
             "konto_saldo_ore": plan.account_balance_ore,
+            "parter_saldo_ore": plan.party_balance_ore,
             "kan_importeres": plan.account_balance_ore == 0,
             "nye_parter": plan.nye_parter,
             "warnings": plan.warnings,

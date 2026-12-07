@@ -41,8 +41,16 @@
       api(c + "/accounts").catch(() => ({ kontoer: [], standard: [] })),
       api(c + "/parties?kind=leverandor").catch(() => ({ parties: [] })),
       api(c + "/attestering/policy").catch(() => ({ policy: null })),
-    ]).then(([d, a, s, p]) => {
-      ctx = { dims: d.dimensions, kontoer: a.kontoer, standard: a.standard, suppliers: s.parties, policy: p.policy };
+      api(c + "/settings").catch(() => ({ mva_registrert: true })),
+    ]).then(([d, a, s, p, st]) => {
+      ctx = {
+        dims: d.dimensions,
+        kontoer: a.kontoer,
+        standard: a.standard,
+        suppliers: s.parties,
+        policy: p.policy,
+        vatRegistered: !!st.mva_registrert,
+      };
     });
     api(c + "/inbox/" + documentId + "/forslag")
       .then((r) => {
@@ -239,6 +247,7 @@
                 kontoer={ctx.kontoer}
                 standard={ctx.standard}
                 suppliers={ctx.suppliers}
+                vatRegistered={ctx.vatRegistered}
                 {forslag}
                 onBooked={goNext}
               />
