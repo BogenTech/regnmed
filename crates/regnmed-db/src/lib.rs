@@ -36,6 +36,7 @@ pub mod ehf;
 pub mod email;
 pub mod engagement;
 pub mod expenses;
+pub mod firm_billing;
 pub mod firm_members;
 pub mod garnishment;
 pub mod inbox;

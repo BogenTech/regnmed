@@ -15,6 +15,7 @@
   import InviterKlient from "./InviterKlient.svelte";
   import Medlemmer from "./Medlemmer.svelte";
   import AltinnKlienter from "./AltinnKlienter.svelte";
+  import KlientAbonnement from "./KlientAbonnement.svelte";
 
   let { firmId } = $props();
 
@@ -105,6 +106,7 @@
       onDone={load}
     />
     <InviterKlient {firmId} kind={data.firm.kind} admin={data.admin} invitasjoner={data.klientinvitasjoner} onDone={load} />
+    <KlientAbonnement {firmId} />
     {#if data.admin}
       <Medlemmer
         {firmId}

@@ -305,6 +305,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/reports/aksjonaeroppgave` | GET |
 | `/companies/{company_id}/frister` | GET |
 | `/companies/{company_id}/frister/fetch` | POST |
+| `/companies/{company_id}/subscription/payer/end` | POST |
 | `/companies/{company_id}/terms` | GET |
 | `/companies/{company_id}/terms/accept` | POST |
 | `/companies/{company_id}/authority-calls` | GET |
@@ -381,6 +382,9 @@ endepunktene når noe selskaps hovedbok.
 | `/firms/{firm_id}/access/history` | GET |
 | `/firms/{firm_id}/access/{person_id}` | PUT DELETE |
 | `/firms/{firm_id}/access/{person_id}/restore` | POST |
+| `/firms/{firm_id}/billing` | GET PUT |
+| `/firms/{firm_id}/billing/clients/{company_id}` | POST |
+| `/firms/{firm_id}/billing/clients/{company_id}/end` | POST |
 | `/firms/{firm_id}/client-invitations` | GET POST |
 | `/firms/{firm_id}/client-invitations/{invitation_id}/resend` | POST |
 | `/firms/{firm_id}/client-invitations/{invitation_id}/revoke` | POST |

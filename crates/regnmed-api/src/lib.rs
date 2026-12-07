@@ -1292,6 +1292,22 @@ pub fn router(state: AppState) -> Router {
             "/companies/{company_id}/subscription/cancel",
             axum::routing::post(subscription::cancel_subscription),
         )
+        .route(
+            "/companies/{company_id}/subscription/payer/end",
+            axum::routing::post(subscription::take_payment_back),
+        )
+        .route(
+            "/firms/{firm_id}/billing",
+            get(subscription::firm_billing).put(subscription::set_firm_billing),
+        )
+        .route(
+            "/firms/{firm_id}/billing/clients/{company_id}",
+            axum::routing::post(subscription::take_over),
+        )
+        .route(
+            "/firms/{firm_id}/billing/clients/{company_id}/end",
+            axum::routing::post(subscription::let_go),
+        )
         // Open route: authenticated by the webhook signature, not by a token.
         // Namespaced by provider because the card rail is deliberately
         // replaceable (docs/abonnement.md §5) — a later Nets Easy or Dintero

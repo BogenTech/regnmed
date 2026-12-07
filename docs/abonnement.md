@@ -110,9 +110,10 @@ konkurrerer mot. En prisendring er en ny rad i `abonnement_pris` med
 kilde; eksisterende kunder beholder sin plan — grandfathering er
 gratis når prisen er daterte data.
 
-Bevisst utsatt, med retning: **byråavtaler** (byrået betaler rabattert
-for klientene — regnskapsførerne er distribusjonskanalen, og modellen
-her må formes med de første pilotbyråene, ikke gjettes); gratisplan
+Byrået kan nå **betale for klientene** (§8, #423). Bevisst utsatt, med
+retning: **byrårabatt** (#279 alternativ H — regnskapsførerne er
+distribusjonskanalen, og prisen må formes med de første pilotbyråene,
+ikke gjettes); gratisplan
 for sovende selskaper (en rad med pris 0 fakturerer ingenting —
 mekanismen finnes alt).
 
@@ -335,6 +336,15 @@ beskjeden, **serveren er sperren**.
   purringen, dekningen avsluttet på dag 30 og logget, inkassovarselet
   etterpå, stillhet etter det, gjenoppretting nøyaktig én gang når
   betalingen er matchet — og at en OPPSIGELSE aldri gjenopprettes.
+- Byrået betaler (§8): `crates/regnmed-api/tests/grupper/firm_billing.rs`
+  — overtakelse krever fakturaadresse og aktivt oppdrag; klienten ser
+  hvem som betaler og kan ikke bytte pakke så lenge byrået betaler; den
+  samme måneden faktureres byrået ÉN gang med én linje per klient og aldri
+  klienten selv; fakturaen går til byråets e-post; byrået som slipper
+  avslutter dekningen ved månedsskiftet, klienten som tar betalingen
+  tilbake beholder den; et avsluttet oppdrag slipper betalingen; et nytt
+  byrå kan ikke overta før det forrige har betalt ut; en kortkunde
+  nektes til kortabonnementet er sagt opp.
 
 ## 7. Pakker, tillegg og priser i konsollen
 
@@ -406,3 +416,70 @@ funksjon låst. Før det tas i bruk må avgjøres: hva som skjer med eksisterend
 abonnement (grandfathering), grensene og hvordan de måles og varsles, og om pioner-
 og årspris skal finnes. Når beslutningen er tatt, skrives den her og pakkene legges
 inn i konsollen med en dato.
+
+## 8. Byrået betaler for klientene (#423, migrasjon 0126)
+
+Et regnskapsbyrå som flytter porteføljen sin hit, kan betale abonnementet
+for klientene og få **én faktura i måneden med én linje per klient**
+(navn, orgnr, pakke, periode). Hva byrået tar betalt av klienten, avgjør
+byrået i sitt eget system; regnmed kjenner ikke den prisen og viser den
+aldri. Fakturaen utstedes av samme motor som alle andre
+abonnementsfakturaer, i driftsselskapets hovedbok (KID, reskontro), og
+sendes til byråets faktura-e-post.
+
+**Hva som er lagret.** Dekningen (`abonnement`) er uendret: den avgjør
+om selskapet er dekket og på hvilken pakke, og statusen beregnes fortsatt
+av den. Ny er bare `subscription_payer` — HVEM som faktureres, datert,
+innsettings-bar pluss slutt (sluttdatoen skrives én gang, trigger), høyst
+én åpen rad per selskap. Månedsfakturaen logges i `firm_subscription_run`
+(unik per byrå og måned) og `firm_subscription_line` (unik per klient og
+måned), skrevet i fakturaens egen transaksjon. Byrået får
+`invoice_email` og `address` som redigerbare stamdata; salgsdokumentet
+krever kjøperens adresse (bokføringsforskriften §5-1-2), så overtakelse
+nektes til begge er fylt ut.
+
+**Reglene, og hvor de håndheves** (`regnmed-db::firm_billing`):
+
+- **Den som betaler, får ingen rettigheter.** Overtakelse krever et
+  aktivt oppdrag som alt finnes, og ingenting i tabellene leses av
+  tilgangsvakten. Klienten godtar fortsatt vilkårene selv.
+- **Oppdraget er nok** (brukerbeslutning 2026-12-07): byrået velger
+  klientene én og én, uten samtykkerunde. Å betale kan ikke skade
+  klienten, og klienten ser det under Administrasjon → Abonnement
+  («Byrået betaler for abonnementet fra …») og kan ta betalingen tilbake.
+- **Pakke per klient.** En klient med abonnement beholder pakken sin; en
+  uten (prøvetid, utløpt) får pakken byrået velger, med dekning fra samme
+  dag. Pakkebytte nektes så lenge byrået betaler, fordi en
+  oppgraderingsdifferanse midt i måneden ellers ville gått til feil
+  betaler.
+- **Ingen måned faktureres to ganger.** Betaleren for en måned er den som
+  gjelder den 1., da kjøringen leser den. Klientens egen kjøring hopper
+  over måneder et byrå betaler, byråkjøringen hopper over måneder
+  klienten alt er fakturert for, og begge loggene er unike per klient og
+  måned.
+- **Hovedboken tas aldri som gissel.** Byrået som slipper (eller hvis
+  oppdrag avsluttes, i samme transaksjon som avslutningen) betaler ut
+  måneden, og klientens dekning slutter ved neste månedsskifte; deretter
+  løper den vanlige fristen på 14 dager, og sperren stopper bare
+  endringer. Klienten varsles av statusen og banneret. Klienten som
+  **selv** tar betalingen tilbake, godtar å betale: dekningen fortsetter
+  og klienten faktureres fra neste månedsskifte.
+- **Bytte av byrå.** Et nytt byrå kan overta fra dagen det forrige
+  slutter å betale, ikke før; ellers ville en betaler som aldri startet
+  ligget igjen.
+- **Kortkunder** (Stripe) nektes (brukerbeslutning 2026-12-07): Stripe
+  eier fornyelsen, så klienten sier opp kortabonnementet først, og byrået
+  overtar når den betalte perioden er ute.
+
+**Ikke bygget i v1** (brukerbeslutning 2026-12-07): byråfakturaen
+sendes automatisk, men **purring og avslutning ved manglende betaling
+gjøres av drift** — den automatiske oppfølgingen (§5.3) gjelder bare
+klientenes egne fakturaer. Kortbetaling for byrået, byrårabatt (#279 H)
+og e-postvarsel til klienten når byrået slipper er heller ikke bygget.
+
+Endepunkter: `GET/PUT /firms/{id}/billing` (oversikt og fakturaadresse;
+medlemmer leser, admin endrer), `POST /firms/{id}/billing/clients/{cid}`
+(overta, valgfri `plan`), `POST …/clients/{cid}/end` (slippe),
+`POST /companies/{id}/subscription/payer/end` (klienten tar betalingen
+tilbake, `SELSKAP_ADMIN`). Portal: kortet «Abonnement for klientene» i
+byråvisningen, og linjen om hvem som betaler i klientens abonnementskort.

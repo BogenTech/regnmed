@@ -576,9 +576,29 @@ async fn main() -> Result<()> {
                     (None, None) => {}
                 }
             }
-            if outcome
-                .iter()
-                .any(|u| u.invoice_no.is_none() && u.detail.as_deref() != Some("hoppet over"))
+            // Firms paying for their clients (#423): one invoice per firm.
+            // Not charged by card; it is mailed by the follow-up run.
+            let firms = match bare {
+                Some(_) => Vec::new(),
+                None => {
+                    regnmed_db::firm_billing::invoice_firms_month(&pool, drift, today, None).await?
+                }
+            };
+            for f in &firms {
+                match (&f.invoice_no, &f.detail) {
+                    (Some(no), _) => println!(
+                        "{} (byrå): faktura {no}, {} klient(er)",
+                        f.firm_name, f.clients
+                    ),
+                    (None, Some(detail)) => println!("{} (byrå): {detail}", f.firm_name),
+                    (None, None) => {}
+                }
+            }
+            let failed = |d: &Option<String>, no: Option<i64>| {
+                no.is_none() && d.as_deref() != Some("hoppet over")
+            };
+            if outcome.iter().any(|u| failed(&u.detail, u.invoice_no))
+                || firms.iter().any(|f| failed(&f.detail, f.invoice_no))
             {
                 anyhow::bail!("en eller flere abonnementsfakturaer feilet");
             }
