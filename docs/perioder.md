@@ -34,7 +34,8 @@ reversing vouchers (which the ledger already mandates).
 
 API: `GET`/`PUT /companies/{id}/period-lock`.
 
-Portal: Administrasjon → Periode. The next step is one button — lock
+Portal: Hovedbok → Periodelås (the accountant locks every month, #419),
+and the same card under Administrasjon → Periode. The next step is one button — lock
 through the end of last month — with any other date in a labelled field
 limited to today. Both are confirmed first; a date before the current
 lock is called a reopening and is offered to admins only. The form is

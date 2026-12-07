@@ -143,6 +143,13 @@ pub struct Code {
 }
 
 impl BrregEntity {
+    /// The registered NACE code, or None when BRREG has none. BRREG
+    /// fills the gap with the placeholder "00.000 Uoppgitt", which is not
+    /// a næringskode and must not reach the preview or `company`.
+    pub fn naeringskode(&self) -> Option<&Code> {
+        self.naeringskode1.as_ref().filter(|k| k.code != "00.000")
+    }
+
     /// The registration history as dated observations
     /// `(fra og med, mva-registrert, foretaksregistrert)`, oldest first.
     ///
@@ -414,6 +421,20 @@ mod tests {
             "Øvre Bogenvei 67, 3152 TOLVSRØD"
         );
         assert!(entity.deleted_date.is_none());
+    }
+
+    #[test]
+    fn the_uoppgitt_placeholder_is_no_naeringskode() {
+        let unit = entity(
+            r#"{"organisasjonsnummer": "1", "navn": "X",
+                "naeringskode1": {"kode": "00.000", "beskrivelse": "Uoppgitt"}}"#,
+        );
+        assert!(unit.naeringskode().is_none());
+        let unit = entity(
+            r#"{"organisasjonsnummer": "1", "navn": "X",
+                "naeringskode1": {"kode": "62.010", "beskrivelse": "Programmering"}}"#,
+        );
+        assert_eq!(unit.naeringskode().unwrap().code, "62.010");
     }
 
     fn entity(json: &str) -> BrregEntity {

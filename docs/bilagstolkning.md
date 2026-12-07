@@ -130,9 +130,13 @@ svakere regler som bare fyller et tomt felt:
   «sum mva»-linje;
 - den første datoen i dokumentet, når ingen dato har etikett
   (begrunnelse: «første dato i dokumentet»);
-- den øverste linjen som ser ut som et navn — på en kasselapp er det
-  butikken. Brukes bare for utlegg; i innboksen er øverste linje like
-  ofte «FAKTURA».
+- selgerens navn: et navn med selskapsform («Clas Ohlson AS») på
+  orgnr-linjen eller linjen over/under den (begrunnelse: «navn med
+  selskapsform ved orgnr») — det er den juridiske enheten, ikke
+  butikkskiltet. Ellers den øverste linjen som ser ut som et navn,
+  forbi overskrifter som «Faktura», «Kvittering» og «Bilag» (#419).
+  Brukes bare for utlegg; i innboksen er øverste linje like ofte
+  «Side 1 av 2».
 
 «Totalt» godtas bare når ingenting annet enn beløpet (og «kr») følger:
 «Total rabatt» og «Totalt spart» står før den ekte totalen på mange
