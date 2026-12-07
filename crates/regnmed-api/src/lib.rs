@@ -19,6 +19,7 @@ pub mod cards;
 pub mod cash_register;
 pub mod chart_of_accounts;
 pub mod chat;
+pub mod client_invitation;
 pub mod contractor_payments;
 pub mod currency;
 pub mod deadlines;
@@ -383,6 +384,26 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(engagement::decide_request),
         )
         .route("/firms/{firm_id}/clients", get(engagement::firm_clients))
+        .route(
+            "/firms/{firm_id}/client-invitations",
+            get(client_invitation::list).post(client_invitation::invite),
+        )
+        .route(
+            "/firms/{firm_id}/client-invitations/{invitation_id}/revoke",
+            axum::routing::post(client_invitation::revoke),
+        )
+        .route(
+            "/firms/{firm_id}/client-invitations/{invitation_id}/resend",
+            axum::routing::post(client_invitation::resend),
+        )
+        .route(
+            "/client-invitations/{invitation_id}/accept",
+            axum::routing::post(client_invitation::accept),
+        )
+        .route(
+            "/client-invitations/{invitation_id}/decline",
+            axum::routing::post(client_invitation::decline),
+        )
         .route(
             "/firms/{firm_id}/platform-access",
             get(platform::firm_platform_access),
@@ -1613,6 +1634,15 @@ async fn me(
     // several routes (direct membership and a firm's oppdrag), and the
     // portal lists companies keyed by id. The rights below are the union
     // of every route regardless.
+    // A firm's client invitations are NOT redeemed here: accepting one
+    // onboards a company and gives a firm an oppdrag, which the
+    // recipient must choose to do (#419 F1).
+    let client_invitations = if person.integration.is_none() {
+        regnmed_db::client_invitation::incoming(&state.pool, person.person_id).await?
+    } else {
+        Vec::new()
+    };
+
     let access = regnmed_db::one_per_company(
         regnmed_db::company_access_for_person(&state.pool, person.person_id).await?,
     );
@@ -1661,6 +1691,15 @@ async fn me(
     Ok(Json(json!({
         "person_id": person.person_id,
         "nye_tilganger": nye,
+        "klientinvitasjoner": client_invitations.iter().map(|i| json!({
+            "id": i.id,
+            "byra": i.firm_name,
+            "byra_kind": i.firm_kind,
+            "orgnr": i.orgnumber,
+            "navn": i.company_name,
+            "melding": i.message,
+            "selskap_finnes": i.company_exists,
+        })).collect::<Vec<_>>(),
         "sub": person.sub,
         "name": person.name,
         "email": person.email,

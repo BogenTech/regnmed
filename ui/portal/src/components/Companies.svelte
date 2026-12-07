@@ -6,6 +6,7 @@
   import { me } from "../lib/me.svelte.js";
   import UserMenu from "./UserMenu.svelte";
   import Registrering from "./Registrering.svelte";
+  import KlientInvitasjoner from "./KlientInvitasjoner.svelte";
 
   let firms = $state([]);
   let firmsLastet = $state(false);
@@ -45,6 +46,8 @@
       Invitasjonen din er innløst — du har fått {me.nyeTilganger} ny(e) tilgang(er).
     </div>
   {/if}
+
+  <KlientInvitasjoner />
 
   {#if me.plattform}
     <a href="#/plattform" class="card border border-base-300 bg-base-100 hover:border-primary mb-4 block">

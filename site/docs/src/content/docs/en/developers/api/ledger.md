@@ -12,6 +12,8 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 
 | Method | Path | Right |
 | --- | --- | --- |
+| POST | `/client-invitations/{invitation_id}/accept` | `OPPDRAG_ADMIN` |
+| POST | `/client-invitations/{invitation_id}/decline` | — |
 | POST | `/companies` | — |
 | GET | `/companies/{company_id}/accounts` | `BILAG_LES` |
 | POST | `/companies/{company_id}/accounts` | `BILAG_BOKFOR` |

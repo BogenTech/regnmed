@@ -198,6 +198,45 @@ The loop that makes it a marketplace (`docs/portal.md`: Oppdrag section
    resolution**: ending an oppdrag revokes the firm's access
    immediately, and the history row stays forever.
 
+### Byrået inviterer sine egne klienter (#419 F1, migrasjon 0121)
+
+Flyten over starter hos selskapet. En regnskapsfører som flytter tretti
+klienter til regnmed, skulle da be tretti kunder registrere seg og sende
+en forespørsel. Nå kan byrået starte, men ikke fullføre:
+
+1. **Invitasjon** (`POST /firms/{fid}/client-invitations`
+   `{orgnr, epost, melding?}`, byråadmin): orgnr slås opp i
+   Enhetsregisteret med samme sperrer som onboarding (slettet, konkurs,
+   avvikling), og navnet derfra er det kunden ser. Én åpen invitasjon per
+   byrå og orgnr; nektes når byrået alt har et aktivt oppdrag. E-posten
+   går på samme skinne og logg som alle andre (`utsendelse`).
+   **Ingenting opprettes**: intet selskap, intet oppdrag, ingen tilgang.
+2. **Svar** (`POST /client-invitations/{iid}/accept` | `/decline`): bare
+   personen som logger inn med den inviterte adressen ser invitasjonen
+   (`klientinvitasjoner` i `/me`) og kan svare. regnid slipper ingen inn
+   før adressen er bekreftet, så invitasjonen når den som eier
+   postkassen. En annen adresse, byrået selv og en maskinbruker får 404,
+   samme svar som en ukjent id. Godta:
+   - Selskapet finnes ikke: det onboardes fra Enhetsregisteret med
+     **kunden** som administrator, og byråoppdraget åpnes.
+   - Selskapet finnes: kunden må ha `OPPDRAG_ADMIN` der; ellers nektes
+     det, og byrået må invitere en av selskapets administratorer.
+3. **Oppfølging** (`GET /firms/{fid}/client-invitations`, byråmedlem):
+   åpne, godtatte, avslåtte og tilbaketrukne. Byråadmin kan sende på nytt
+   og trekke tilbake (`…/resend`, `…/revoke`).
+
+Invitasjonen løses med vilje **ikke** inn automatisk i `/me` slik
+medlemsinvitasjoner gjør. En medlemsinvitasjon er en avgjørelse en
+administrator alt har tatt. Her er det kunden som avgjør, og det må være
+et aktivt valg.
+
+**Hva dette ikke stopper:** hvem som helst kan fortsatt onboarde et
+hvilket som helst orgnr selv (`POST /companies`, først til mølla), og et
+byrå kunne gjort det også før denne endringen. Vi kan ikke koble en
+innlogging til en person i Enhetsregisterets rolleliste før regnid gir
+et bekreftet fødselsnummer (ID-porten). Inntil da er invitasjonen
+bundet til e-postadressen, og oppdraget kan avsluttes samme dag.
+
 ### I portalen
 
 Administrasjon → Oppdrag og integrasjoner. Feilmeldingene fra flyten er
@@ -215,6 +254,11 @@ norske, siden de vises til brukeren.
   bare for dem. Serveren nekter uansett.
 - Hver del lastes for seg, så en feil i én viser «Prøv igjen» uten å
   stoppe de andre, og en handling laster bare den delen den endret.
+- Byråvisningen har kortet **Inviter klienter**: orgnr (navnet fra
+  Enhetsregisteret vises mens man skriver), kundens e-post og en valgfri
+  melding, og listen over invitasjoner med status. Kunden ser
+  invitasjonen øverst på «Mine selskaper» med Godta/Avslå. Godta åpner
+  det nye selskapet.
 
 ## Where it is tested
 
@@ -229,6 +273,13 @@ norske, siden de vises til brukeren.
   for en leser, bare admin kan trekke den, en trukket forespørsel kan
   ikke godtas, og selskapet kan spørre igjen (sett feile med
   `status = 'pending'`-vakten fjernet).
+- `regnmed-api/tests/grupper/client_invitation.rs` (real Postgres, mocked
+  Enhetsregisteret, also CI): invitasjonen oppretter ingenting; bare
+  adressaten ser og kan godta den (fremmed og byrået selv får 404 — sett
+  feile med adressesjekken fjernet); godta gir kunden admin og byrået
+  bare et oppdrag; et eksisterende selskap overleveres ikke av en som
+  ikke er admin der; avslå etterlater ingenting; duplikat og invitasjon
+  under aktivt oppdrag nektes.
 - `regnmed-api/tests/grupper/marketplace.rs` (real Postgres, mocked registries
   via env URLs, also CI): preview, checksum rejection, onboarding with
   seeded reskontro-flagged kontoplan and creator-as-admin, double

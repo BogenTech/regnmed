@@ -11,6 +11,9 @@ export const me = $state({
   email: "",
   companies: [],
   nyeTilganger: 0,
+  // Byråer som vil føre regnskapet for et selskap (#419 F1) — venter på
+  // at brukeren godtar eller avslår; løses aldri inn av seg selv.
+  klientinvitasjoner: [],
   // Aktiv plattformrolle (docs/auth.md §8): {rolle, valid_to} eller null.
   // Gir INGEN selskabstilgang — bare Plattform-visningen i menyen.
   plattform: null,
@@ -24,6 +27,7 @@ export async function loadMe(force = false) {
   me.email = svar.email || "";
   me.companies = svar.companies || [];
   me.plattform = svar.plattform || null;
+  me.klientinvitasjoner = svar.klientinvitasjoner || [];
   // Invitations redeemed by this very call — the invited user's first
   // login should say so instead of silently listing the companies.
   me.nyeTilganger = svar.nye_tilganger || 0;

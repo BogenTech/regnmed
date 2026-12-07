@@ -12,6 +12,8 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 
 | Metode | Sti | Rett |
 | --- | --- | --- |
+| POST | `/client-invitations/{invitation_id}/accept` | `OPPDRAG_ADMIN` |
+| POST | `/client-invitations/{invitation_id}/decline` | — |
 | POST | `/companies` | — |
 | GET | `/companies/{company_id}/accounts` | `BILAG_LES` |
 | POST | `/companies/{company_id}/accounts` | `BILAG_BOKFOR` |

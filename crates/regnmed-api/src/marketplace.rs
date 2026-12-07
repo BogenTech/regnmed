@@ -90,9 +90,34 @@ pub async fn onboard_company(
     person: AuthPerson,
     Json(request): Json<OnboardRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    validate_orgnumber(&request.orgnumber)?;
+    let (name, facts) = onboardable(&state, &request.orgnumber).await?;
+    let onboarded = regnmed_db::onboard_company(
+        &state.pool,
+        &request.orgnumber,
+        &name,
+        person.person_id,
+        &facts,
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    Ok(Json(json!({
+        "company_id": onboarded.company_id,
+        "orgnr": request.orgnumber,
+        "navn": onboarded.name,
+        "seeded_accounts": onboarded.seeded_accounts,
+    })))
+}
+
+/// Enhetsregisteret's name and facts for an enhet that may start keeping
+/// its books with us, or why it may not. Shared by self-onboarding and by
+/// accepting a firm's client invitation.
+pub(crate) async fn onboardable(
+    state: &AppState,
+    orgnumber: &str,
+) -> Result<(String, regnmed_db::RegistryFacts), ApiError> {
+    validate_orgnumber(orgnumber)?;
     let unit = regnmed_gov::brreg::BrregClient::from_env()
-        .entity(&request.orgnumber)
+        .entity(orgnumber)
         .await
         .map_err(|e| ApiError::BadRequest(e.to_string()))?
         .ok_or_else(|| ApiError::BadRequest("orgnr finnes ikke i Enhetsregisteret".into()))?;
@@ -132,21 +157,7 @@ pub async fn onboard_company(
         share_count: capital.and_then(|k| k.share_count),
         registreringer: unit.registration_timeline(today),
     };
-    let onboarded = regnmed_db::onboard_company(
-        &state.pool,
-        &request.orgnumber,
-        &unit.name,
-        person.person_id,
-        &facts,
-    )
-    .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    Ok(Json(json!({
-        "company_id": onboarded.company_id,
-        "orgnr": request.orgnumber,
-        "navn": onboarded.name,
-        "seeded_accounts": onboarded.seeded_accounts,
-    })))
+    Ok((unit.name, facts))
 }
 
 #[derive(Deserialize)]

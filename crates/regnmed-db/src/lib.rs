@@ -25,6 +25,7 @@ pub mod budget;
 pub mod cash_register;
 pub mod chart_of_accounts;
 pub mod chat;
+pub mod client_invitation;
 pub mod company_card;
 pub mod contractor_payments;
 pub mod currency;
