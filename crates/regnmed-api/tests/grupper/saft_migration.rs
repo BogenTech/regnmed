@@ -230,6 +230,16 @@ async fn migrates_a_foreign_saft_file_into_an_empty_company() {
         body["error"].as_str().unwrap().contains("et annet selskap"),
         "{body}"
     );
+    // The upload preview says so too, before any mapping is done.
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/import/saft/analyze"),
+        &admin_token,
+        Some(foreign_saft("923609016")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
     // Admin imports: 6 accounts, 1 customer, opening + 2 history vouchers.
     let (status, report) = request(

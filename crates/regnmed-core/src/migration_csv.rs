@@ -185,7 +185,7 @@ pub fn parse_contacts(
     let postal_code_col = find_column_ranked(
         h,
         &["postnr", "postnummer", "postal code", "postcode", "zip"],
-        &[],
+        &["levering"],
     );
     let city_col = find_column_ranked(h, &["poststed", "sted", "city"], &["levering"]);
     let account_col = find_column_ranked(
@@ -233,11 +233,15 @@ pub fn parse_contacts(
                     .collect::<Vec<_>>()
                     .join(" ");
                 let street = cell(&fields, address_col);
-                some_nonempty(match (street.trim().is_empty(), place.is_empty()) {
-                    (false, false) => format!("{}, {place}", street.trim()),
-                    (true, _) => place,
-                    (false, true) => street,
-                })
+                // Some exports carry the full address AND the split columns.
+                let has_place = !place.is_empty() && street.contains(&place);
+                some_nonempty(
+                    match (street.trim().is_empty(), place.is_empty() || has_place) {
+                        (false, false) => format!("{}, {place}", street.trim()),
+                        (true, _) => place,
+                        (false, true) => street,
+                    },
+                )
             },
             bank_account: some_nonempty(cell(&fields, account_col)),
         });
@@ -407,6 +411,15 @@ mod tests {
         );
         assert_eq!(rader[1].address.as_deref(), Some("0150 Oslo"));
         assert_eq!(rader[2].address, None);
+
+        let full = "Navn;Adresse;Postnummer;Poststed;Leveringspostnr\n\
+                    A AS;Bryggen 1, 5003 Bergen;5003;Bergen;0150\n";
+        let rader = parse_contacts(full, PartyKind::Customer).unwrap();
+        assert_eq!(
+            rader[0].address.as_deref(),
+            Some("Bryggen 1, 5003 Bergen"),
+            "no duplicate, and not the delivery postnr"
+        );
     }
 
     #[test]

@@ -310,8 +310,10 @@ Betalinger og Valutakurser. Avstemming: bankkontovelger når selskapet
 har flere, «Last opp kontoutskrift» (eller dra filen inn), statuslinje
 med banken og hovedboken på samme dato og differansen, og hver
 uavstemte bankpost med det som kan lukke den — ett klikk på forslaget
-med likt beløp, «Bokfør» (konto foreslått: 7700 for penger ut, 8050 for
-penger inn — standardkontoplanens, brukerens valg), eller «Finn
+med likt beløp, «Bokfør» (konto foreslått: 7700 for penger ut; for penger inn
+foreslås ingen konto, fordi det oftest er en kunde som betaler — den
+innbetalingen registreres på fakturaen og kobles her, og et forslag om
+8050 bokførte den som renteinntekt), eller «Finn
 bilag» (søk; poster med annet beløp kan ikke kobles). Under: åpne
 poster i hovedboken uten bankpost, de koblede med «Fjern kobling»
 (bekreftes), og kontoutskriftene. Knappene følger rettighetene.

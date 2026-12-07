@@ -79,7 +79,7 @@
     rows = (computed.length ? computed : [{ account: "", amount_ore: 0, vat_code: null, party_no: null }]).map((l) => ({
       account: l.account,
       amount: l.amount_ore ? kr(l.amount_ore).replace("−", "-") : "",
-      vat: l.vat_code || "",
+      vat: registered ? l.vat_code || "" : "",
       party_no: l.party_no || "",
       avdeling: l.avdeling || "",
       prosjekt: l.prosjekt || "",

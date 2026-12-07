@@ -312,6 +312,10 @@ pub async fn analyze_saft(
     require(&state, person.person_id, company_id, Right::MigrationAdmin).await?;
     let file = regnmed_core::saft_import::parse(&body)
         .map_err(|e| ApiError::BadRequest(format!("SAF-T: {e}")))?;
+    // Caught at upload, before anyone maps a chart for the wrong company.
+    regnmed_db::require_same_company(&state.pool, company_id, &file)
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
     let accounts: Vec<(String, String)> = file
         .accounts
         .iter()
