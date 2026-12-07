@@ -1,0 +1,47 @@
+# Prod regnmed-worker: the Maskinporten client, for the daily trekkpålegg
+# and frister fetches (docs/produksjon.md §3, §4). regnmed-api.yaml carries
+# the same block; test wires it in deploy/test/patches.
+#
+# OPTIONAL ON PURPOSE. Until the `maskinporten-credentials` secret exists,
+# MASKINPORTEN_CLIENT_ID is unset, every Maskinporten integration is off and
+# says so, and the pods still start (the volume is optional too). Creating
+# the secret switches all of them on at once, against the production
+# addresses in ../gov-addresses.env. scripts/maskinporten-cluster-key.sh
+# creates it (key.pem, client-id, kid) and prints the public key to register
+# in Samarbeidsportalen; the private key never leaves the cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: regnmed-worker
+  namespace: regnmed
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          env:
+            - name: MASKINPORTEN_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: maskinporten-credentials
+                  key: client-id
+                  optional: true
+            - name: MASKINPORTEN_KID
+              valueFrom:
+                secretKeyRef:
+                  name: maskinporten-credentials
+                  key: kid
+                  optional: true
+          volumeMounts:
+            - name: maskinporten
+              mountPath: /secrets/maskinporten
+              readOnly: true
+      # The worker runs as 65532; the key is group-readable to them only.
+      securityContext:
+        fsGroup: 65532
+      volumes:
+        - name: maskinporten
+          secret:
+            secretName: maskinporten-credentials
+            defaultMode: 0440
+            optional: true

@@ -1,36 +1,44 @@
 #!/usr/bin/env bash
 # Gives a cluster namespace its OWN Maskinporten key (docs/secrets.md).
 #
-# Run ON a cluster node (it uses `sudo kubectl`), e.g. from the dev Mac:
+# Test (homelab): run ON a cluster node, where kubectl needs sudo:
 #
 #   ssh bisand@mando 'bash -s' -- regnmed-test <client-id> < scripts/maskinporten-cluster-key.sh
 #
-# Same rule as scripts/maskinporten-key.sh: one key per machine, never
-# copied. The private key is generated here, goes straight into the
-# `maskinporten-credentials` secret, and the temp file is shredded — it
-# never leaves the node. Only the PUBLIC half is printed, as a JWK to
+# Production (Hetzner, docs/produksjon.md §3): run from the dev Mac with the
+# production kubeconfig, against the PRODUCTION Maskinporten client:
+#
+#   KUBECTL=kubectl KUBECONFIG=~/.kube/glugg.yaml \
+#     scripts/maskinporten-cluster-key.sh regnmed <prod-client-id>
+#
+# Same rule as scripts/maskinporten-key.sh: one key per environment, never
+# copied. The private key exists only in this shell's memory and in the
+# `maskinporten-credentials` secret: it is never written to disk, so there
+# is nothing to shred. Only the PUBLIC half is printed, as a JWK to
 # register on the same client in Samarbeidsportalen; its `kid` (the RFC
 # 7638 thumbprint) is stored in the secret so the API selects this key.
 #
-# Secret keys: key.pem, client-id, kid (all read by deploy/test's
-# regnmed-api patch). The client id counts as secret per docs/secrets.md.
+# Secret keys: key.pem, client-id, kid (read by the regnmed-api and
+# regnmed-worker patches in deploy/test and deploy/prod). The client id
+# counts as secret per docs/secrets.md.
 set -euo pipefail
 
 ns="${1:?usage: maskinporten-cluster-key.sh <namespace> <client-id>}"
 client_id="${2:?usage: maskinporten-cluster-key.sh <namespace> <client-id>}"
 
-if sudo -n kubectl -n "$ns" get secret maskinporten-credentials >/dev/null 2>&1; then
+# shortcut: word-split on purpose, so KUBECTL can carry `sudo -n`.
+kubectl_cmd=${KUBECTL:-sudo -n kubectl}
+
+if $kubectl_cmd -n "$ns" get secret maskinporten-credentials >/dev/null 2>&1; then
   echo "maskinporten-credentials already exists in $ns — delete it first to rotate" >&2
   exit 1
 fi
+# Fail before generating anything if the namespace is wrong or unreachable
+# (the homelab's empty `regnmed` namespace answers instead of failing).
+$kubectl_cmd -n "$ns" get deploy regnmed-api >/dev/null
 
-d=$(mktemp -d)
-chmod 700 "$d"
-trap 'shred -u "$d"/* 2>/dev/null || true; rmdir "$d"' EXIT
-
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$d/key.pem" 2>/dev/null
-chmod 600 "$d/key.pem"
-modulus=$(openssl rsa -in "$d/key.pem" -noout -modulus 2>/dev/null | cut -d= -f2)
+key=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)
+modulus=$(openssl rsa -noout -modulus 2>/dev/null <<<"$key" | cut -d= -f2)
 
 jwk=$(python3 - "$modulus" <<'PY'
 import base64, hashlib, json, sys
@@ -42,10 +50,11 @@ PY
 )
 kid=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["kid"])' "$jwk")
 
-sudo -n kubectl -n "$ns" create secret generic maskinporten-credentials \
-  --from-file=key.pem="$d/key.pem" \
+$kubectl_cmd -n "$ns" create secret generic maskinporten-credentials \
+  --from-file=key.pem=<(printf '%s\n' "$key") \
   --from-literal=client-id="$client_id" \
   --from-literal=kid="$kid" >/dev/null
+unset key
 
 echo "Created maskinporten-credentials in $ns (kid $kid)." >&2
 echo "Register this PUBLIC key on the client in Samarbeidsportalen:" >&2

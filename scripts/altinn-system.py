@@ -31,13 +31,23 @@ systembrukerforespørsel velger sin del:
                       pakkene på en systembruker er OG (docs/gov.md), så
                       forespørselen ber om én, ikke alle tre.
 
-Bare testmiljøet (TT02) foreløpig; produksjon får egen klient og egen
-env-fil når testintegrasjonen er verifisert. Leser
-~/.config/regnmed/maskinporten-test.env (docs/secrets.md).
+Testmiljøet (TT02) er standard. `--env prod` foran kommandoen går mot
+produksjon (docs/produksjon.md §2.3). Leser
+~/.config/regnmed/maskinporten-<env>.env, laget av
+scripts/maskinporten-key.sh --env <env> (docs/secrets.md).
 """
 import base64, json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, uuid
 
-AUTH = "https://platform.tt02.altinn.no/authentication/api/v1"
+ENVIRONMENT = "test"
+if sys.argv[1:2] == ["--env"]:
+    ENVIRONMENT = sys.argv[2] if len(sys.argv) > 2 else ""
+    del sys.argv[1:3]
+PLATFORM_HOST = {"test": "platform.tt02.altinn.no", "prod": "platform.altinn.no"}.get(ENVIRONMENT)
+if not PLATFORM_HOST:
+    sys.exit("--env must be test or prod")
+print(f"Altinn {ENVIRONMENT}: {PLATFORM_HOST}", file=sys.stderr)
+
+AUTH = f"https://{PLATFORM_HOST}/authentication/api/v1"
 PLATFORM = f"{AUTH}/systemregister/vendor"
 REQUESTS = f"{AUTH}/systemuser/request/vendor"
 CHANGES = f"{AUTH}/systemuser/changerequest/vendor"
@@ -55,7 +65,10 @@ def b64(b):
 
 
 env = {}
-for line in open(os.path.expanduser("~/.config/regnmed/maskinporten-test.env")):
+ENV_FILE = os.path.expanduser(f"~/.config/regnmed/maskinporten-{ENVIRONMENT}.env")
+if not os.path.exists(ENV_FILE):
+    sys.exit(f"{ENV_FILE} is missing: run scripts/maskinporten-key.sh --env {ENVIRONMENT} first")
+for line in open(ENV_FILE):
     line = line.strip()
     if line and not line.startswith("#") and "=" in line:
         k, v = line.split("=", 1)

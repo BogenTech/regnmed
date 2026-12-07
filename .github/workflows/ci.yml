@@ -176,3 +176,14 @@ jobs:
             echo "ui/portal/dist was not built from the current source — run scripts/build-portal.sh and check in the result." >&2
             exit 1
           fi
+
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Every government address defaults to TEST in the code, and
+      # deploy/prod/gov-addresses.env is where production says otherwise
+      # (docs/produksjon.md §4). A test host in the rendered production
+      # manifests would send a production key to a test environment.
+      - name: Production calls no test environment
+        run: scripts/check-prod-addresses.sh
