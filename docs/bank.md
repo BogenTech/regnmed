@@ -275,9 +275,11 @@ enn å importere halvt.
     — bokfør banklinjen og koble den.
   - `POST /companies/{id}/bank/transactions/{tid}/settle-invoice`
     `{invoice_id}` — registrer innbetalingen på fakturaen og koble
-    banklinjen; avstemmingen bærer forslaget som `faktura`
-    (`invoice_id`, `invoice_no`, `kunde`, `restbelop_ore`) per ukoblet
-    bankpost.
+    banklinjen; avstemmingen bærer forslaget som `invoice`
+    (`invoice_id`, `invoice_no`, `customer`, `remaining_ore`) per ukoblet
+    bankpost. Endepunktet tar enhver av selskapets fakturaer, ikke bare
+    den KID-en peker på — alle reglene sjekkes på nytt i transaksjonen,
+    så forslaget er en snarvei og aldri en tillatelse.
   - `POST /companies/{id}/bank/matches` + `DELETE
     /companies/{id}/bank/matches/{bank_transaction_id}` — manual
     match/unmatch; cross-company and cross-account pairings are rejected

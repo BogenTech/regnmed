@@ -126,11 +126,11 @@ pub async fn reconciliation(
                 "description": t.description,
                 "reference": t.reference,
                 "suggestions": s.iter().map(entry_json).collect::<Vec<_>>(),
-                "faktura": invoice.as_ref().map(|i| json!({
+                "invoice": invoice.as_ref().map(|i| json!({
                     "invoice_id": i.invoice_id,
                     "invoice_no": i.invoice_no,
-                    "kunde": i.party_name,
-                    "restbelop_ore": i.remaining_ore,
+                    "customer": i.party_name,
+                    "remaining_ore": i.remaining_ore,
                 })),
             })).collect::<Vec<_>>(),
         "unmatched_entries": status.unmatched_entries.iter().map(entry_json).collect::<Vec<_>>(),

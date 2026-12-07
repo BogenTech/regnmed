@@ -747,11 +747,11 @@ async fn a_payment_with_a_kid_settles_its_invoice_from_the_bank_line() {
             .unwrap_or_else(|| panic!("{recon}"))
     };
     let inflow = line(5_000_00);
-    assert_eq!(inflow["faktura"]["invoice_id"], invoice_id.as_str());
-    assert_eq!(inflow["faktura"]["kunde"], "Kunde & Co AS");
-    assert_eq!(inflow["faktura"]["restbelop_ore"], 5_000_00);
+    assert_eq!(inflow["invoice"]["invoice_id"], invoice_id.as_str());
+    assert_eq!(inflow["invoice"]["customer"], "Kunde & Co AS");
+    assert_eq!(inflow["invoice"]["remaining_ore"], 5_000_00);
     let outflow = line(-5_000_00);
-    assert!(outflow["faktura"].is_null(), "{outflow}");
+    assert!(outflow["invoice"].is_null(), "{outflow}");
     let settle = |line: &serde_json::Value| {
         format!(
             "{base}/transactions/{}/settle-invoice",
