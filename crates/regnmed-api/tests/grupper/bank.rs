@@ -4,7 +4,9 @@
 //! ('les' via revisjon engagement) can read the reconciliation but not
 //! mutate it. Requires DATABASE_URL (skips otherwise).
 
-use crate::common::{TestIdp, make_invoiceable, test_state, unique_orgnumber};
+use crate::common::{
+    TestIdp, give_parties_address, make_invoiceable, test_state, unique_orgnumber,
+};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::NaiveDate;
@@ -653,4 +655,206 @@ async fn a_bank_line_is_posted_from_the_statement_and_amounts_must_agree() {
         .await
         .unwrap();
     assert_eq!(report.vouchers_checked, 2, "the sale and the fee");
+}
+
+/// A customer's payment carrying the invoice's KID is settled from the bank
+/// line in one step (#419 F13): the line offers that invoice and nothing
+/// guessed, one call posts the payment, closes the receivable and
+/// reconciles the line, and a second call, money out, and a revisor are
+/// all refused.
+#[tokio::test]
+async fn a_payment_with_a_kid_settles_its_invoice_from_the_bank_line() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let accountant_sub = format!("test|{}", Uuid::new_v4());
+    let auditor_sub = format!("test|{}", Uuid::new_v4());
+    let company = seed(&state, &accountant_sub, &auditor_sub).await;
+    regnmed_db::ensure_account(&state.pool, company, "1500", "Kundefordringer")
+        .await
+        .unwrap();
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Kunde & Co AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let accountant = idp.token(&accountant_sub, "Kari Bokfører");
+    let auditor = idp.token(&auditor_sub, "Revy Sorsen");
+
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        &accountant,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "invoice_date": "2026-02-01",
+                "due_date": "2026-02-15",
+                "lines": [{
+                    "description": "Konsulentbistand",
+                    "quantity_milli": 1000,
+                    "unit_price_ore": 4_000_00,
+                    "vat_code": "3",
+                }],
+            })
+            .to_string(),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    let invoice_id = issued["invoice_id"].as_str().unwrap().to_string();
+    let kid = issued["kid"].as_str().unwrap().to_string();
+
+    // The customer pays 5 000 kr with the KID; the same KID on money out
+    // (a refund, a mistake) is not a payment of the invoice.
+    let csv = format!(
+        "Dato;Forklaring;KID;Ut fra konto;Inn på konto\n\
+         10.02.2026;Innbetaling;{kid};;5 000,00\n\
+         11.02.2026;Feilført;{kid};5 000,00;\n"
+    );
+    let base = format!("/companies/{company}/bank");
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!("{base}/statements?account=1920"),
+        &accountant,
+        Some(csv),
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (_, recon) = request(
+        &state,
+        "GET",
+        &format!("{base}/reconciliation?account=1920"),
+        &accountant,
+        None,
+        false,
+    )
+    .await;
+    let lines = recon["unmatched_bank"].as_array().unwrap();
+    let line = |amount: i64| {
+        lines
+            .iter()
+            .find(|l| l["amount_ore"] == amount)
+            .unwrap_or_else(|| panic!("{recon}"))
+    };
+    let inflow = line(5_000_00);
+    assert_eq!(inflow["faktura"]["invoice_id"], invoice_id.as_str());
+    assert_eq!(inflow["faktura"]["kunde"], "Kunde & Co AS");
+    assert_eq!(inflow["faktura"]["restbelop_ore"], 5_000_00);
+    let outflow = line(-5_000_00);
+    assert!(outflow["faktura"].is_null(), "{outflow}");
+    let settle = |line: &serde_json::Value| {
+        format!(
+            "{base}/transactions/{}/settle-invoice",
+            line["bank_transaction_id"].as_str().unwrap()
+        )
+    };
+    let body = serde_json::json!({ "invoice_id": invoice_id }).to_string();
+
+    let (status, _) = request(
+        &state,
+        "POST",
+        &settle(inflow),
+        &auditor,
+        Some(body.clone()),
+        true,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "a revisor reads, never posts"
+    );
+    let (status, refused) = request(
+        &state,
+        "POST",
+        &settle(outflow),
+        &accountant,
+        Some(body.clone()),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(refused.to_string().contains("utbetaling"), "{refused}");
+
+    let (status, posted) = request(
+        &state,
+        "POST",
+        &settle(inflow),
+        &accountant,
+        Some(body.clone()),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    let (status, twice) = request(
+        &state,
+        "POST",
+        &settle(inflow),
+        &accountant,
+        Some(body),
+        true,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a settled line is not settled twice"
+    );
+    // The line's own guard, not the invoice's overpayment check.
+    assert!(twice.to_string().contains("allerede koblet"), "{twice}");
+
+    // The invoice is paid, on the bank's date, by the voucher that was posted.
+    let (_, detail) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/invoices/{invoice_id}"),
+        &accountant,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(detail["remaining_ore"], 0, "{detail}");
+    let settlements = detail["settlements"].as_array().unwrap();
+    assert_eq!(settlements.len(), 1);
+    assert_eq!(settlements[0]["voucher_id"], posted["voucher_id"]);
+    assert_eq!(settlements[0]["date"], "2026-02-10");
+
+    // The bank line is reconciled against that voucher; only money out is left.
+    let (_, recon) = request(
+        &state,
+        "GET",
+        &format!("{base}/reconciliation?account=1920"),
+        &accountant,
+        None,
+        false,
+    )
+    .await;
+    let left: Vec<i64> = recon["unmatched_bank"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["amount_ore"].as_i64().unwrap())
+        .collect();
+    assert_eq!(left, vec![-5_000_00], "{recon}");
+    assert!(
+        recon["recent_matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["voucher"] == posted["voucher"] && m["method"] == "manual"),
+        "{recon}"
+    );
+    regnmed_db::verify_chain(&state.pool, company)
+        .await
+        .unwrap();
 }

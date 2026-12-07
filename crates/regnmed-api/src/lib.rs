@@ -665,6 +665,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(bank::post_line),
         )
         .route(
+            "/companies/{company_id}/bank/transactions/{bank_transaction_id}/settle-invoice",
+            axum::routing::post(bank::settle_invoice),
+        )
+        .route(
             "/companies/{company_id}/bank/matches",
             axum::routing::post(bank::create_match),
         )

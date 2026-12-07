@@ -1041,14 +1041,6 @@ pub async fn register_invoice_payment(
     account: &str,
     created_by: &str,
 ) -> Result<crate::ledger::PostedVoucher> {
-    ensure!(amount_ore > 0, "beløpet må være større enn null");
-    // Only where money can actually land: kontanter, bank, clearing.
-    ensure!(
-        account.len() == 4
-            && account.starts_with("19")
-            && account.bytes().all(|b| b.is_ascii_digit()),
-        "innbetalingen må føres på en bank- eller kassekonto (19xx), ikke {account}"
-    );
     let today: NaiveDate = sqlx::query_scalar("select current_date")
         .fetch_one(pool)
         .await?;
@@ -1059,8 +1051,46 @@ pub async fn register_invoice_payment(
     if account == "1920" {
         crate::ensure_account(pool, company_id, "1920", "Bankinnskudd").await?;
     }
-
     let mut tx = pool.begin().await?;
+    let (posted, _) = register_invoice_payment_in(
+        &mut tx,
+        company_id,
+        invoice_id,
+        payment_date,
+        amount_ore,
+        account,
+        None,
+        created_by,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(posted)
+}
+
+/// [`register_invoice_payment`] inside the caller's transaction, so a
+/// bank line can be posted, settled AND reconciled as one step
+/// (`bank::settle_invoice_from_bank_line`). `note` documents the money
+/// side (the statement line it came from). Returns the voucher and the
+/// money entry — the one a bank line is matched to.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn register_invoice_payment_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    payment_date: NaiveDate,
+    amount_ore: i64,
+    account: &str,
+    note: Option<String>,
+    created_by: &str,
+) -> Result<(crate::ledger::PostedVoucher, Uuid)> {
+    ensure!(amount_ore > 0, "beløpet må være større enn null");
+    // Only where money can actually land: kontanter, bank, clearing.
+    ensure!(
+        account.len() == 4
+            && account.starts_with("19")
+            && account.bytes().all(|b| b.is_ascii_digit()),
+        "innbetalingen må føres på en bank- eller kassekonto (19xx), ikke {account}"
+    );
     let row = sqlx::query(
         "select i.invoice_no, i.receivable_entry_id, i.valuta, i.credits_invoice_id,
                 p.id as party_id, p.party_no, a.number as receivable_account
@@ -1072,7 +1102,7 @@ pub async fn register_invoice_payment(
     )
     .bind(invoice_id)
     .bind(company_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     .context("fakturaen finnes ikke")?;
     let invoice_no: i64 = row.get("invoice_no");
@@ -1093,7 +1123,7 @@ pub async fn register_invoice_payment(
     )
     .bind(company_id)
     .bind(account)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     ensure!(
         account_exists,
@@ -1103,9 +1133,9 @@ pub async fn register_invoice_payment(
     // Same lock as every other match on this party (subledger::match_items).
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
         .bind(party_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    let open = crate::party_items(&mut *tx, company_id, party_id, false)
+    let open = crate::party_items(&mut **tx, company_id, party_id, false)
         .await?
         .into_iter()
         .find(|i| i.entry_id == receivable_entry)
@@ -1130,7 +1160,7 @@ pub async fn register_invoice_payment(
                 account_number: account.to_string(),
                 amount: regnmed_core::Ore(amount_ore),
                 vat_code: None,
-                description: None,
+                description: note,
                 party_no: None,
                 department: None,
                 project: None,
@@ -1150,12 +1180,12 @@ pub async fn register_invoice_payment(
     };
     // A hand-recorded settlement is a manual voucher: the company's
     // attestation policy governs it like any other (#47).
-    crate::chart_of_accounts::refuse_if_attestation_required(&mut tx, company_id, &draft).await?;
-    let posted = post_voucher_in(&mut tx, company_id, &draft, created_by).await?;
+    crate::chart_of_accounts::refuse_if_attestation_required(tx, company_id, &draft).await?;
+    let posted = post_voucher_in(tx, company_id, &draft, created_by).await?;
     let payment_entry: Uuid =
         sqlx::query_scalar("select id from entry where voucher_id = $1 and party_id is not null")
             .bind(posted.id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
     sqlx::query(
         "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by)
@@ -1166,10 +1196,14 @@ pub async fn register_invoice_payment(
     .bind(payment_entry)
     .bind(amount_ore)
     .bind(created_by)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
-    Ok(posted)
+    let money_entry: Uuid =
+        sqlx::query_scalar("select id from entry where voucher_id = $1 and party_id is null")
+            .bind(posted.id)
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok((posted, money_entry))
 }
 
 /// Kontantfaktura (#89, bokføringsforskriften §5-3): a salgsdokument for

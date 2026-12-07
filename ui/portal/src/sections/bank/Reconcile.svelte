@@ -108,6 +108,23 @@
     busyId = null;
   }
 
+  // The bank line carries the invoice's KID: one click posts the payment,
+  // closes the receivable and reconciles the line (#419 F13).
+  async function settle(line) {
+    const f = line.faktura;
+    busyId = line.bank_transaction_id;
+    try {
+      const r = await post(base + "/bank/transactions/" + line.bank_transaction_id + "/settle-invoice", { invoice_id: f.invoice_id });
+      toast("Innbetaling på faktura " + f.invoice_no + " bokført som bilag " + r.voucher + " og koblet", true);
+      open = null;
+      refreshAccounts();
+      load();
+    } catch (e) {
+      toast(e.message, false);
+    }
+    busyId = null;
+  }
+
   function toggle(line, mode) {
     if (open?.id === line.bank_transaction_id && open.mode === mode) return (open = null);
     open = { id: line.bank_transaction_id, mode };
@@ -313,9 +330,20 @@
                   </div>
                   {#if canReconcile}
                     <div class="flex flex-wrap gap-2">
+                      {#if line.faktura && canPost}
+                        <button
+                          class="btn btn-sm btn-primary"
+                          disabled={busyId === line.bank_transaction_id}
+                          onclick={() => settle(line)}
+                        >
+                          Registrer innbetaling på faktura {line.faktura.invoice_no} ({line.faktura.kunde}{line.faktura.restbelop_ore !== line.amount_ore
+                            ? ", " + kr(line.faktura.restbelop_ore) + " kr utestående"
+                            : ""})
+                        </button>
+                      {/if}
                       {#each line.suggestions as s, i (s.entry_id)}
                         <button
-                          class="btn btn-sm {i === 0 ? 'btn-primary' : ''}"
+                          class="btn btn-sm {i === 0 && !(line.faktura && canPost) ? 'btn-primary' : ''}"
                           disabled={busyId === line.bank_transaction_id}
                           onclick={() => match(line, s)}
                         >
@@ -324,7 +352,7 @@
                       {/each}
                       {#if canPost}
                         <button
-                          class="btn btn-sm {line.suggestions.length ? 'btn-ghost' : 'btn-primary'}"
+                          class="btn btn-sm {line.suggestions.length || line.faktura ? 'btn-ghost' : 'btn-primary'}"
                           aria-expanded={isOpen && open.mode === "post"}
                           onclick={() => toggle(line, "post")}
                         >
