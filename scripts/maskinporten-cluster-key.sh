@@ -50,12 +50,18 @@ PY
 )
 kid=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["kid"])' "$jwk")
 
+# Over stdin, not <(...): sudo closes every descriptor above stderr.
 $kubectl_cmd -n "$ns" create secret generic maskinporten-credentials \
-  --from-file=key.pem=<(printf '%s\n' "$key") \
+  --from-file=key.pem=/dev/stdin \
   --from-literal=client-id="$client_id" \
-  --from-literal=kid="$kid" >/dev/null
+  --from-literal=kid="$kid" >/dev/null <<<"$key"
 unset key
 
 echo "Created maskinporten-credentials in $ns (kid $kid)." >&2
 echo "Register this PUBLIC key on the client in Samarbeidsportalen:" >&2
 echo "$jwk"
+# The portal sometimes keeps the JWK's kid and sometimes assigns its own UUID
+# (docs/secrets.md, docs/gov.md 2026-08-10). Only the kid it shows works.
+echo "If Samarbeidsportalen shows a different kid than $kid, store that one:" >&2
+echo "  $kubectl_cmd -n $ns patch secret maskinporten-credentials --type merge -p '{\"stringData\":{\"kid\":\"<kid from the portal>\"}}'" >&2
+echo "  $kubectl_cmd -n $ns rollout restart deploy/regnmed-api deploy/regnmed-worker" >&2

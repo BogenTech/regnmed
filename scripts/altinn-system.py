@@ -42,6 +42,8 @@ ENVIRONMENT = "test"
 if sys.argv[1:2] == ["--env"]:
     ENVIRONMENT = sys.argv[2] if len(sys.argv) > 2 else ""
     del sys.argv[1:3]
+if "--env" in sys.argv:
+    sys.exit("--env goes first, before the command")
 PLATFORM_HOST = {"test": "platform.tt02.altinn.no", "prod": "platform.altinn.no"}.get(ENVIRONMENT)
 if not PLATFORM_HOST:
     sys.exit("--env must be test or prod")

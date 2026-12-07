@@ -8,7 +8,7 @@
 # the secret switches all of them on at once, against the production
 # addresses in ../gov-addresses.env. scripts/maskinporten-cluster-key.sh
 # creates it (key.pem, client-id, kid) and prints the public key to register
-# in Samarbeidsportalen; the private key never leaves the cluster.
+# in Samarbeidsportalen; the private key is never written to disk.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,7 +36,7 @@ spec:
             - name: maskinporten
               mountPath: /secrets/maskinporten
               readOnly: true
-      # The worker runs as 65532; the key is group-readable to them only.
+      # The worker runs as 65532; the key is group-readable to it only.
       securityContext:
         fsGroup: 65532
       volumes:
