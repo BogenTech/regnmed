@@ -12,6 +12,8 @@ mod access;
 mod agent;
 #[path = "grupper/byramedlemmer.rs"]
 mod byramedlemmer;
+#[path = "grupper/client_invitation.rs"]
+mod client_invitation;
 #[path = "grupper/engagement.rs"]
 mod engagement;
 #[path = "grupper/integrasjon.rs"]

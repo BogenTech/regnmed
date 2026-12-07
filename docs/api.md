@@ -369,6 +369,8 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/vouchers/{voucher_id}` | GET |
 | `/companies/{company_id}/vouchers/{voucher_id}/attachments` | GET POST |
 | `/companies/{company_id}/vouchers/{voucher_id}/reverse` | POST |
+| `/client-invitations/{invitation_id}/accept` | POST |
+| `/client-invitations/{invitation_id}/decline` | POST |
 | `/directory/firms` | GET |
 | `/firms` | POST |
 | `/firms/mine` | GET |
@@ -376,6 +378,9 @@ endepunktene når noe selskaps hovedbok.
 | `/firms/{firm_id}/access/history` | GET |
 | `/firms/{firm_id}/access/{person_id}` | PUT DELETE |
 | `/firms/{firm_id}/access/{person_id}/restore` | POST |
+| `/firms/{firm_id}/client-invitations` | GET POST |
+| `/firms/{firm_id}/client-invitations/{invitation_id}/resend` | POST |
+| `/firms/{firm_id}/client-invitations/{invitation_id}/revoke` | POST |
 | `/firms/{firm_id}/clients` | GET |
 | `/firms/{firm_id}/invitations` | GET POST |
 | `/firms/{firm_id}/invitations/{invitasjon_id}` | DELETE |

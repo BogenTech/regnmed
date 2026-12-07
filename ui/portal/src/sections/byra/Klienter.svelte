@@ -95,7 +95,7 @@
     </ul>
   {:else}
     <p class="text-sm opacity-70">
-      Ingen aktive klienter ennå. Når byrået godtar en forespørsel, kommer selskapet hit.
+      Ingen aktive klienter ennå. Når byrået godtar en forespørsel, eller en kunde godtar invitasjonen deres, kommer selskapet hit.
     </p>
   {/if}
   {#if delt.avsluttede.length}

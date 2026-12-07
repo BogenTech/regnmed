@@ -33,6 +33,7 @@ export default defineConfig({
       "/anchors": api,
       "/platform": api,
       "/directory": api,
+      "/client-invitations": api,
       "/chat": api,
       "/terms": api,
       "/vilkar": api,

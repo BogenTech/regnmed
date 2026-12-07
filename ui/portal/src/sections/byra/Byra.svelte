@@ -12,6 +12,7 @@
   import PlattformInnsyn from "../brukere/PlattformInnsyn.svelte";
   import Foresporsler from "./Foresporsler.svelte";
   import Klienter from "./Klienter.svelte";
+  import InviterKlient from "./InviterKlient.svelte";
   import Medlemmer from "./Medlemmer.svelte";
   import AltinnKlienter from "./AltinnKlienter.svelte";
 
@@ -31,13 +32,14 @@
       }
       const admin = firm.role === "admin";
       const hent = (ok, sti) => (ok ? api("/firms/" + id + sti) : Promise.resolve(null));
-      const [requests, clients, access, invitations, innsyn, contacts] = await Promise.all([
+      const [requests, clients, access, invitations, innsyn, contacts, klientinv] = await Promise.all([
         hent(true, "/requests"),
         hent(true, "/clients"),
         hent(admin, "/access"),
         hent(admin, "/invitations"),
         hent(admin, "/platform-access"),
         hent(true, "/contacts"),
+        hent(true, "/client-invitations"),
       ]);
       if (id !== firmId) return;
       feil = null;
@@ -50,6 +52,7 @@
         invitasjoner: invitations?.invitasjoner || [],
         innsyn: innsyn?.innsyn || null,
         contacts: contacts.contacts,
+        klientinvitasjoner: klientinv.invitasjoner,
       };
     } catch (error) {
       if (id === firmId) feil = error.message;
@@ -101,6 +104,7 @@
       medlemmer={data.medlemmer}
       onDone={load}
     />
+    <InviterKlient {firmId} admin={data.admin} invitasjoner={data.klientinvitasjoner} onDone={load} />
     {#if data.admin}
       <Medlemmer
         {firmId}
