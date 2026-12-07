@@ -83,6 +83,7 @@ pub mod timesheet;
 pub mod travel;
 pub mod vat;
 pub mod vat_filing;
+pub mod work_queue;
 pub mod year_end;
 
 pub use anchor::*;
@@ -127,6 +128,7 @@ pub use subledger::*;
 pub use tenancy::*;
 pub use timesheet::*;
 pub use vat::*;
+pub use work_queue::*;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;

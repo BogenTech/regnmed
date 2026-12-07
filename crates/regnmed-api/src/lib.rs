@@ -385,6 +385,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/firms/{firm_id}/clients", get(engagement::firm_clients))
         .route(
+            "/firms/{firm_id}/clients/work",
+            get(engagement::firm_client_work),
+        )
+        .route(
             "/firms/{firm_id}/client-invitations",
             get(client_invitation::list).post(client_invitation::invite),
         )

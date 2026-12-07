@@ -60,6 +60,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | POST | `/firms/{firm_id}/client-invitations/{invitation_id}/resend` | — |
 | POST | `/firms/{firm_id}/client-invitations/{invitation_id}/revoke` | — |
 | GET | `/firms/{firm_id}/clients` | — |
+| GET | `/firms/{firm_id}/clients/work` | `RAPPORT_LES`, `BILAG_LES`, `BANK_LES`, `FAKTURA_LES` |
 | GET | `/firms/{firm_id}/contacts` | — |
 | PUT | `/firms/{firm_id}/engagements/{engagement_id}/contacts` | — |
 | GET | `/firms/{firm_id}/invitations` | — |

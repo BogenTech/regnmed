@@ -128,6 +128,71 @@ pub async fn firm_clients(
     Ok(Json(json!({ "clients": engagement_rows(&clients) })))
 }
 
+/// The firm's work queue (#419 F17): per active client, what waits —
+/// the next mva deadline, documents in the inbox, unreconciled bank
+/// lines, overdue invoices. Each figure is shown only where the caller's
+/// OWN access to that client holds the right the client's own page would
+/// ask for; otherwise it is null, never a zero that looks like «nothing
+/// to do». Membership of the firm alone opens nothing here.
+pub async fn firm_client_work(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(firm_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use futures_util::{StreamExt, TryStreamExt, stream};
+    require_firm_member(&state, person.person_id, firm_id).await?;
+    let today: chrono::NaiveDate = sqlx::query_scalar("select current_date")
+        .fetch_one(&state.pool)
+        .await
+        .map_err(anyhow::Error::from)?;
+    let clients: Vec<_> = regnmed_db::firm_clients(&state.pool, firm_id)
+        .await?
+        .into_iter()
+        .filter(|e| e.valid_to.is_none_or(|to| to > today))
+        .collect();
+    let ids: Vec<Uuid> = clients.iter().map(|c| c.company_id).collect();
+    let work = regnmed_db::client_work(&state.pool, &ids).await?;
+
+    let person_id = person.person_id;
+    let rows: Vec<serde_json::Value> = stream::iter(clients.into_iter().map(|c| {
+        let state = state.clone();
+        let w = work.get(&c.company_id).cloned().unwrap_or_default();
+        async move {
+            let access = crate::access::lookup(&state, person_id, c.company_id).await?;
+            let has = |right| access.as_ref().is_some_and(|a| a.has(right));
+            let deadline = if has(Right::ReportRead) {
+                // The next one to deliver; one sent and unanswered only
+                // when nothing else is open (as on Oversikt).
+                let open =
+                    regnmed_db::vat_filing::open_vat_deadlines(&state.pool, c.company_id, today, 2)
+                        .await?;
+                open.iter().find(|d| !d.sent).or(open.first()).cloned()
+            } else {
+                None
+            };
+            Ok::<_, ApiError>(json!({
+                "company_id": c.company_id,
+                "company": c.company_name,
+                "kind": c.kind,
+                "access": access.is_some(),
+                "next_deadline": deadline.map(|d| json!({
+                    "label": d.label,
+                    "date": d.deadline.to_string(),
+                    "sent": d.sent,
+                })),
+                "inbox_waiting": has(Right::VoucherRead).then_some(w.inbox_waiting),
+                "bank_unmatched": has(Right::BankRead).then_some(w.bank_unmatched),
+                "overdue_count": has(Right::InvoiceRead).then_some(w.overdue_count),
+                "overdue_ore": has(Right::InvoiceRead).then_some(w.overdue_ore),
+            }))
+        }
+    }))
+    .buffered(8)
+    .try_collect()
+    .await?;
+    Ok(Json(json!({ "clients": rows })))
+}
+
 pub async fn company_engagements(
     State(state): State<AppState>,
     person: AuthPerson,
