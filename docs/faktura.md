@@ -25,7 +25,7 @@ reversing-voucher rule.
   og når står på telleren (`first_number_set_by`/`_at`), så en serie
   som starter på 2045 kan forklares for revisor. KID-en følger nummeret
   som før; høyeste tillatte start er 999 999 999 (KID på ti sifre).
-- **KID**: derived from the invoice number (8 digits + MOD10 check,
+- **KID**: derived from the invoice number (by default 8 digits + MOD10 check; the bank agreement can set length and MOD11, see «KID krever bankavtale»,
   `regnmed-core::invoice::invoice_kid`), unique per company. OCR
   innbetalinger resolve their invoice by KID at import and the payment
   list shows which invoice each payment settles (auto-*posting* of
@@ -125,6 +125,36 @@ utelater KID-en, ikke regnskapet som glemmer den.
 Dokumentet er låst ved utstedelse, så en faktura utstedt før avtalen
 kom får aldri KID påtrykt i ettertid. Avtalen krysses av i
 Firmaopplysninger, og bør settes FØR første faktura.
+
+**Bankavtalen bestemmer også formatet.** En OCR-/KID-avtale fastsetter
+KID-ens lengde (4–25 tegn, kontrollsifferet medregnet) og
+kontrollsiffermetoden (MOD10 eller MOD11). Betalerens bank kjenner ikke
+igjen en KID som ikke følger avtalen. regnmed laget før alltid 9 tegn
+med MOD10. Nå står formatet på selskapet (`company.kid_length`,
+`company.kid_check`, migrasjon 0123) og settes i Firmaopplysninger
+sammen med avtalen:
+
+- uten lengde brukes standarden: fakturanummeret fylt ut til 8 siffer,
+  pluss kontrollsiffer (9 tegn, som alle fakturaer fra før har),
+- med lengde fylles nummeret ut til lengde − 1 siffer; et
+  fakturanummer som ikke får plass, NEKTES ved utstedelse med beskjed om
+  å avtale en lengre KID, i stedet for å trykke en KID banken avviser,
+- MOD11 med rest 1 gir kontrollsifferet `-`. Det er OCR giro-regelen
+  (Mastercard Payment Services' KID-side), og alternativet, å hoppe
+  over nummeret, er umulig når fakturanummerserien er uten hull.
+  Mottakersiden (`kid::is_valid`) godtar derfor `-` for MOD11.
+
+Formatet gjelder bare mens avtalen er krysset av, og bare fakturaer
+utstedt etterpå: en utstedt KID flytter seg aldri. Kjernen ligger i
+`regnmed-core::invoice::invoice_kid` og `regnmed-core::kid::with_check`.
+
+**Avtalen gjelder én konto.** Endres kontonummeret, krysses
+`kid_avtale` av med mindre samme forespørsel sier at avtalen gjelder
+(`update_company_settings`; samme konto skrevet med punktum er ingen
+endring). Portalen krysser av boksen idet kontonummeret endres, så
+brukeren må bekrefte at den nye kontoen også har avtale. Testen står i
+`tests/grupper/faktura_pdf.rs`
+(`kid_is_printed_only_when_the_bank_agreement_exists`).
 
 ### Leveringstidspunkt (§5-1-1 nr. 4, #81)
 

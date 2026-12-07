@@ -668,6 +668,74 @@ async fn kid_is_printed_only_when_the_bank_agreement_exists() {
         find(&pdf, b"KID").is_some(),
         "med avtale er KID-en nettopp det betaleren skal bruke"
     );
+
+    // The agreement fixes the layout: 6 characters, MOD11. Invoices issued
+    // from now on follow it; the ones already issued keep theirs.
+    let settings = format!("/companies/{company}/settings");
+    let (status, body) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(serde_json::json!({ "kid_length": 3 }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "below 4: {body}");
+    let (status, _) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(serde_json::json!({ "kid_length": 6, "kid_check": "mod11" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let agreed = regnmed_db::create_invoice(&state.pool, company, &utsted(3), "test", None)
+        .await
+        .unwrap();
+    assert_eq!(agreed.kid.len(), 6, "{}", agreed.kid);
+    assert!(agreed.kid.starts_with("00003"), "{}", agreed.kid);
+    assert!(regnmed_core::kid::is_valid_mod11(&agreed.kid) || agreed.kid.ends_with('-'));
+    assert_eq!(med.kid.len(), 9, "an issued KID never moves");
+
+    // The agreement belongs to the old account: a new one turns it off
+    // until someone says the new account has one too.
+    let (status, _) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(serde_json::json!({ "bank_account": "1234.56.78903" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, read) = request(&state, "GET", &settings, &token, None).await;
+    assert_eq!(read["kid_avtale"], false, "{read}");
+    assert_eq!(
+        read["kid_length"], 6,
+        "the layout is kept for when it returns"
+    );
+    // The same account typed differently is not a change.
+    let (status, _) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(serde_json::json!({ "kid_avtale": true }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(serde_json::json!({ "bank_account": "12345678903" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, read) = request(&state, "GET", &settings, &token, None).await;
+    assert_eq!(read["kid_avtale"], true, "{read}");
 }
 
 /// Two things the Firmaopplysninger form could get wrong without anyone

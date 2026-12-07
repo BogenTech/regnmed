@@ -7,7 +7,6 @@
 
 use chrono::NaiveDate;
 
-use crate::kid::check_digit_mod10;
 use crate::vat::vat_of_base;
 use crate::voucher::{EntryDraft, VoucherDraft};
 use crate::{LedgerError, Ore};
@@ -114,12 +113,31 @@ pub fn next_interval_date(date: NaiveDate, interval: &str) -> Option<NaiveDate> 
     date.checked_add_months(chrono::Months::new(months))
 }
 
-/// KID for an invoice: the number zero-padded to 8 digits plus a MOD10
-/// check digit — 9 digits, unique per company since invoice numbers are.
-pub fn invoice_kid(invoice_no: i64) -> String {
-    let base = format!("{invoice_no:08}");
-    let check = check_digit_mod10(&base).expect("base is digits");
-    format!("{base}{check}")
+/// The KID layout the company's bank agreement prescribes: total length
+/// (4–25, check character included) and check scheme. `length: None` is
+/// regnmed's own default — the number padded to at least 8 digits.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KidFormat {
+    pub length: Option<u8>,
+    pub mod11: bool,
+}
+
+/// KID for an invoice: the number zero-padded, plus a check character —
+/// unique per company since invoice numbers are. None when the number
+/// does not fit the agreed length.
+pub fn invoice_kid(invoice_no: i64, format: KidFormat) -> Option<String> {
+    let base = match format.length {
+        None => format!("{invoice_no:08}"),
+        Some(length) => {
+            let width = usize::from(length).checked_sub(1)?;
+            let base = format!("{invoice_no:0width$}");
+            if base.len() > width {
+                return None;
+            }
+            base
+        }
+    };
+    crate::kid::with_check(&base, format.mod11)
 }
 
 /// The ledger posting for an invoice: debit the receivable (with the
@@ -269,11 +287,25 @@ mod tests {
 
     #[test]
     fn kid_is_mod10_valid_and_deterministic() {
-        let kid = invoice_kid(1);
-        assert_eq!(kid.len(), 9);
+        let default = KidFormat::default();
+        let kid = invoice_kid(1, default).unwrap();
+        assert_eq!(kid, "000000018", "unchanged from before formats existed");
         assert!(crate::kid::is_valid_mod10(&kid));
-        assert_eq!(kid, invoice_kid(1));
-        assert_ne!(invoice_kid(1), invoice_kid(2));
+        assert_ne!(invoice_kid(2, default), Some(kid));
+    }
+
+    #[test]
+    fn kid_follows_the_agreed_length_and_scheme() {
+        let six_mod11 = KidFormat {
+            length: Some(6),
+            mod11: true,
+        };
+        let kid = invoice_kid(42, six_mod11).unwrap();
+        assert_eq!(kid.len(), 6);
+        assert!(kid.starts_with("00042"));
+        assert!(crate::kid::is_valid(&kid));
+        assert_eq!(invoice_kid(99_999, six_mod11).map(|k| k.len()), Some(6));
+        assert_eq!(invoice_kid(100_000, six_mod11), None, "does not fit");
     }
 
     #[test]

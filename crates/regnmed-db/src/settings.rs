@@ -189,11 +189,16 @@ pub struct CompanySettings {
     /// Has the company a KID/OCR agreement with its bank? Governs
     /// whether a KID is printed at all (#104).
     pub kid_agreement: bool,
+    /// KID length from the agreement (None = regnmed's default, 9).
+    pub kid_length: Option<i16>,
+    /// `mod10` or `mod11`.
+    pub kid_check: String,
 }
 
 pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<CompanySettings> {
     let row = sqlx::query(
-        "select name, orgnr, address, bank_account, orgform, email, kid_avtale
+        "select name, orgnr, address, bank_account, orgform, email, kid_avtale,
+                kid_length, kid_check
          from company where id = $1",
     )
     .bind(company_id)
@@ -207,10 +212,15 @@ pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<Company
         org_form: row.get("orgform"),
         email: row.get("email"),
         kid_agreement: row.get("kid_avtale"),
+        kid_length: row.get("kid_length"),
+        kid_check: row.get("kid_check"),
     })
 }
 
 /// Updates only the fields passed as Some; empty strings clear a field.
+///
+/// A KID agreement belongs to ONE bank account, so changing the account
+/// turns `kid_avtale` off unless the same call states it again.
 pub async fn update_company_settings(
     pool: &PgPool,
     company_id: Uuid,
@@ -241,7 +251,11 @@ pub async fn update_company_settings(
     let updated = sqlx::query(
         "update company set
              address = case when $2 then $3 else address end,
-             kid_avtale = coalesce($10, kid_avtale),
+             kid_avtale = case
+                 when $10::boolean is not null then $10
+                 when $4 and regexp_replace(coalesce($5, ''), '[^0-9]', '', 'g')
+                     <> regexp_replace(coalesce(bank_account, ''), '[^0-9]', '', 'g') then false
+                 else kid_avtale end,
              bank_account = case when $4 then $5 else bank_account end,
              orgform = case when $6 then $7 else orgform end,
              email = case when $8 then $9 else email end
@@ -257,6 +271,43 @@ pub async fn update_company_settings(
     .bind(email.is_some())
     .bind(clear(email))
     .bind(kid_agreement)
+    .execute(pool)
+    .await?;
+    ensure!(updated.rows_affected() == 1, "no such company");
+    Ok(())
+}
+
+/// The KID layout the bank agreement prescribes (#104 follow-up):
+/// `length` 4–25 characters with the check included, or 0 for regnmed's
+/// default (9); `check` is `mod10` or `mod11`. None leaves a field as is.
+/// Only invoices issued afterwards follow it — an issued KID never moves.
+pub async fn set_kid_format(
+    pool: &PgPool,
+    company_id: Uuid,
+    length: Option<i16>,
+    check: Option<&str>,
+) -> Result<()> {
+    if let Some(length) = length.filter(|l| *l != 0) {
+        ensure!(
+            (4..=25).contains(&length),
+            "KID-lengden må være mellom 4 og 25 tegn."
+        );
+    }
+    if let Some(check) = check {
+        ensure!(
+            check == "mod10" || check == "mod11",
+            "Kontrollsiffermetoden må være mod10 eller mod11."
+        );
+    }
+    let updated = sqlx::query(
+        "update company set
+             kid_length = case when $2::smallint is null then kid_length else nullif($2, 0) end,
+             kid_check = coalesce($3, kid_check)
+         where id = $1",
+    )
+    .bind(company_id)
+    .bind(length)
+    .bind(check)
     .execute(pool)
     .await?;
     ensure!(updated.rows_affected() == 1, "no such company");
