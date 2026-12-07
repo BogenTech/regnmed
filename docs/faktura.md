@@ -131,7 +131,7 @@ KID-ens lengde (4–25 tegn, kontrollsifferet medregnet) og
 kontrollsiffermetoden (MOD10 eller MOD11). Betalerens bank kjenner ikke
 igjen en KID som ikke følger avtalen. regnmed laget før alltid 9 tegn
 med MOD10. Nå står formatet på selskapet (`company.kid_length`,
-`company.kid_check`, migrasjon 0123) og settes i Firmaopplysninger
+`company.kid_check`, migrasjon 0125) og settes i Firmaopplysninger
 sammen med avtalen:
 
 - uten lengde brukes standarden: fakturanummeret fylt ut til 8 siffer,
