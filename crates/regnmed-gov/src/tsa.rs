@@ -12,7 +12,9 @@
 //! nonce is sent: every anchor root is unique, so replaying an old token
 //! for it is impossible.
 //!
-//! Configuration: `ANCHOR_TSA_URL` (e.g. `https://freetsa.org/tsr`).
+//! Configuration: `ANCHOR_TSA_URL`, one URL or a comma-separated list
+//! tried in order (e.g. `https://freetsa.org/tsr,http://timestamp.digicert.com`)
+//! so one TSA's outage does not leave a night's root unwitnessed.
 //! Unset means no external witness — anchoring still records snapshots
 //! and publishes roots on `/anchors`.
 
@@ -76,17 +78,26 @@ pub struct TsaClient {
 }
 
 impl TsaClient {
-    /// `None` when `ANCHOR_TSA_URL` is unset — external witnessing is
-    /// opt-in per environment.
-    pub fn from_env() -> Option<Self> {
-        let url = std::env::var("ANCHOR_TSA_URL").ok()?;
-        if url.is_empty() {
-            return None;
-        }
-        Some(Self {
-            url,
-            http: reqwest::Client::new(),
-        })
+    /// The TSAs in `ANCHOR_TSA_URL`, in the order to try them. Empty when
+    /// unset — external witnessing is opt-in per environment.
+    pub fn from_env() -> Vec<Self> {
+        Self::from_list(&std::env::var("ANCHOR_TSA_URL").unwrap_or_default())
+    }
+
+    fn from_list(list: &str) -> Vec<Self> {
+        // A TSA that hangs must not hold up the next one in the list.
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .expect("static reqwest config");
+        list.split(',')
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(|url| Self {
+                url: url.to_string(),
+                http: http.clone(),
+            })
+            .collect()
     }
 
     pub fn url(&self) -> &str {
@@ -121,6 +132,16 @@ impl TsaClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tsa_list_keeps_its_order_and_skips_blanks() {
+        let urls: Vec<String> = TsaClient::from_list(" https://a/tsr, ,http://b ,")
+            .iter()
+            .map(|t| t.url().to_string())
+            .collect();
+        assert_eq!(urls, ["https://a/tsr", "http://b"]);
+        assert!(TsaClient::from_list("").is_empty());
+    }
 
     /// The request bytes are a frozen wire format: pin them so a refactor
     /// cannot silently emit DER that TSAs reject.
