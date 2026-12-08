@@ -1038,6 +1038,24 @@ pub struct InvoiceOutcome {
     pub detail: Option<String>,
 }
 
+/// The ops company needs an account and a journal for the sale; ensure is
+/// idempotent and makes the first run self-configuring. The receivable
+/// account must carry reskontro, otherwise posting refuses the party line,
+/// and the abonnement faktura MUST be on the reskontro, since that is how
+/// the payment (KID via OCR/bank) closes it.
+pub(crate) async fn prepare_ops_company(pool: &PgPool, drift_company_id: Uuid) -> Result<()> {
+    crate::ensure_journal(pool, drift_company_id, "GL", "Hovedbok").await?;
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("2700", "Utgående mva"),
+        ("3000", "Salgsinntekt, avgiftspliktig"),
+    ] {
+        crate::ensure_account(pool, drift_company_id, number, name).await?;
+    }
+    crate::subledger::set_account_subledger(pool, drift_company_id, "1500", Some("kunde")).await?;
+    Ok(())
+}
+
 /// Invoices the month `idag` falls in, for every company with coverage on
 /// the first of that month — into the OPS COMPANY's hovedbok. Idempotent:
 /// the run row is unique per (company, year, month) and is written in the
@@ -1050,22 +1068,7 @@ pub async fn invoice_month(
     bare: Option<Uuid>,
 ) -> Result<Vec<InvoiceOutcome>> {
     let first = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap();
-
-    // The ops company needs an account and a journal for the sale;
-    // ensure is idempotent and makes the first run self-configuring.
-    crate::ensure_journal(pool, drift_company_id, "GL", "Hovedbok").await?;
-    for (number, name) in [
-        ("1500", "Kundefordringer"),
-        ("2700", "Utgående mva"),
-        ("3000", "Salgsinntekt, avgiftspliktig"),
-    ] {
-        crate::ensure_account(pool, drift_company_id, number, name).await?;
-    }
-    // The receivable account must carry reskontro, otherwise posting
-    // refuses the party line — and the abonnement faktura MUST be on the
-    // reskontro, since that is how the payment (KID via OCR/bank) closes
-    // it.
-    crate::subledger::set_account_subledger(pool, drift_company_id, "1500", Some("kunde")).await?;
+    prepare_ops_company(pool, drift_company_id).await?;
 
     // Companies on the Stripe rail are billed BY STRIPE and booked by the
     // webhook. Excluding them here is what keeps the two rails from both
@@ -1082,6 +1085,10 @@ pub async fn invoice_month(
            and ($3::uuid is null or c.id = $3)
            and not exists (select 1 from abonnement_stripe s
                             where s.company_id = c.id and s.canceled_at is null)
+           -- A firm pays for this month (#423): the firm run bills it.
+           and not exists (select 1 from subscription_payer p
+                            where p.company_id = c.id and p.valid_from <= $2
+                              and (p.valid_to is null or p.valid_to > $2))
          order by c.name",
     )
     .bind(drift_company_id)
@@ -1147,6 +1154,24 @@ async fn party_for_customer(
     customer_orgnumber: &str,
     customer_name: &str,
 ) -> Result<String> {
+    let address: Option<String> = sqlx::query_scalar("select address from company where id = $1")
+        .bind(customer)
+        .fetch_one(pool)
+        .await?;
+    party_by_orgnumber(pool, drift, customer_orgnumber, customer_name, address).await
+}
+
+/// The customer party in the ops company's reskontro for a legal entity,
+/// keyed on orgnr: a company, or a firm paying for its clients (#423). The
+/// same orgnr is the same party, so a firm that also keeps its own books
+/// here has one reskontro account with us, not two.
+pub(crate) async fn party_by_orgnumber(
+    pool: &PgPool,
+    drift: Uuid,
+    customer_orgnumber: &str,
+    customer_name: &str,
+    address: Option<String>,
+) -> Result<String> {
     let eksisterende: Option<String> = sqlx::query_scalar(
         "select party_no from party where company_id = $1 and kind = 'kunde' and orgnr = $2",
     )
@@ -1154,10 +1179,6 @@ async fn party_for_customer(
     .bind(customer_orgnumber)
     .fetch_optional(pool)
     .await?;
-    let address: Option<String> = sqlx::query_scalar("select address from company where id = $1")
-        .bind(customer)
-        .fetch_one(pool)
-        .await?;
     let (party_id, party_no) = match eksisterende {
         Some(no) => {
             let id: Uuid = sqlx::query_scalar(
@@ -1199,7 +1220,7 @@ async fn party_for_customer(
 
 /// One subscription invoice line from the ops company: the monthly run and the
 /// mid-month upgrade difference are the same document with different text.
-fn subscription_draft(
+pub(crate) fn subscription_draft(
     party_no: String,
     today: NaiveDate,
     description: String,
@@ -1265,6 +1286,21 @@ async fn invoice_one(
     .fetch_optional(pool)
     .await?;
     if finnes.is_some() {
+        return Ok(None);
+    }
+    // A firm was billed for this company's month (#423). The month's payer
+    // is read on the 1st, so this only happens if the payer changed between
+    // two runs on the 1st itself.
+    let firm_billed: bool = sqlx::query_scalar(
+        "select exists(select 1 from firm_subscription_line
+                       where company_id = $1 and year = $2 and month = $3)",
+    )
+    .bind(customer)
+    .bind(today.year())
+    .bind(today.month() as i32)
+    .fetch_one(pool)
+    .await?;
+    if firm_billed {
         return Ok(None);
     }
 

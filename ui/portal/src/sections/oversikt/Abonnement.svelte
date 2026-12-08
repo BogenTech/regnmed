@@ -16,7 +16,9 @@
   let plan = $state(untrack(() => abo.planer?.[0]?.plan || ""));
   let interval = $state("month");
   // One action at a time: a double click must not open two checkouts.
-  let opptatt = $state(null); // "kort" | "start" | "opp" | "bytt"
+  let opptatt = $state(null); // "kort" | "start" | "opp" | "bytt" | "selv"
+  // A firm pays (#423); once it has let go, `til` says until when.
+  let byraBetaler = $derived(abo.betaler && !abo.betaler.til);
 
   let bruk = $derived(abo.bruk);
   let forslag = $derived(minsteSomPasser(abo.planer, bruk));
@@ -131,6 +133,28 @@
     }
   }
 
+  async function betalSelv() {
+    if (opptatt) return;
+    if (
+      !(await bekreft(
+        abo.betaler.byra + " slutter å betale ved neste månedsskifte, og selskapet blir fakturert selv derfra, på samme pakke.",
+        { tittel: "Betal abonnementet selv", ok: "Betal selv" },
+      ))
+    ) {
+      return;
+    }
+    opptatt = "selv";
+    try {
+      const svar = await post("/companies/" + companyId + "/subscription/payer/end", {});
+      toast("Selskapet betaler selv fra " + formatDate(svar.betaler_selv_fra), true);
+      onDone();
+    } catch (error) {
+      toast(error.message, false);
+    } finally {
+      opptatt = null;
+    }
+  }
+
   async function siOpp() {
     if (opptatt) return;
     // Bevisst friksjon: en oppsigelse skal ikke skje ved et uhell.
@@ -166,6 +190,20 @@
     Status: <span class="badge {statusFarge} badge-sm">{statusTekst}</span>
     {#if abo.kort}<span>Kort {abo.kort.brand} som slutter på {abo.kort.last4}</span>{/if}
   </p>
+
+  {#if abo.betaler}
+    <p class="text-sm mb-2">
+      {#if abo.betaler.til}
+        <b>{abo.betaler.byra}</b> betaler for abonnementet til <b>{formatDate(abo.betaler.til)}</b>.
+        {abo.betaler.selv_etter
+          ? "Deretter blir selskapet fakturert selv, på samme pakke."
+          : "Etter det må selskapet tegne abonnement selv. Du har 14 dagers frist, og kan alltid lese og eksportere."}
+      {:else}
+        <b>{abo.betaler.byra}</b> betaler for abonnementet fra {formatDate(abo.betaler.fra)}. Byrået
+        får ingen ekstra tilgang av det; tilgangen følger oppdraget.
+      {/if}
+    </p>
+  {/if}
 
   {#if oppsagt}
     <p class="text-sm mb-2">
@@ -206,7 +244,14 @@
     kan du alltid lese, eksportere og styre selskapet: hovedboken tas aldri som gissel.
   </p>
 
-  {#if kanStyre && abo.pakke && abo.status === "aktiv"}
+  {#if kanStyre && byraBetaler}
+    <div class="mb-3">
+      <button class="btn btn-sm btn-outline" disabled={!!opptatt} onclick={betalSelv}>
+        {#if opptatt === "selv"}<span class="loading loading-spinner loading-xs"></span>{/if}
+        Betal selv
+      </button>
+    </div>
+  {:else if kanStyre && abo.pakke && abo.status === "aktiv"}
     <div class="mb-3">
       <button class="btn btn-sm btn-outline" disabled={!!opptatt} onclick={byttPakke}>
         {#if opptatt === "bytt"}<span class="loading loading-spinner loading-xs"></span>{/if}
@@ -218,7 +263,7 @@
   {#if !kanStyre}
     <p class="text-xs opacity-60">Abonnementet styres av selskapets administrator.</p>
   {:else if abo.kort_mulig}
-    {#if !loper && !abo.abonnement && abo.status !== "aktiv"}
+    {#if !loper && !abo.abonnement && abo.status !== "aktiv" && !byraBetaler}
       <div class="flex flex-wrap items-end gap-2 mb-3">
         <fieldset class="fieldset py-0">
           <legend class="fieldset-legend">Plan</legend>

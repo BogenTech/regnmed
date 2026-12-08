@@ -16,6 +16,8 @@ mod byramedlemmer;
 mod client_invitation;
 #[path = "grupper/engagement.rs"]
 mod engagement;
+#[path = "grupper/firm_billing.rs"]
+mod firm_billing;
 #[path = "grupper/integrasjon.rs"]
 mod integrasjon;
 #[path = "grupper/marketplace.rs"]

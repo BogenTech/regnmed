@@ -68,8 +68,25 @@ pub async fn subscription_status(
     // "kontakt drift" — companies from before the Stripe rail keep the
     // old arrangement and have nothing to cancel here.
     let abo = regnmed_db::subscription::stripe_abo_for(&state.pool, company_id).await?;
+    let payer = regnmed_db::firm_billing::payer_for(&state.pool, company_id, today).await?;
+    let continues = match &payer {
+        Some(p) if p.valid_to.is_some() => {
+            regnmed_db::firm_billing::coverage_continues(&state.pool, company_id).await?
+        }
+        _ => true,
+    };
     Ok(Json(json!({
         "status": status.slug(),
+        // A firm pays for the subscription (#423). Paying gives the firm no
+        // rights here; `til` is set once it has let go.
+        "betaler": payer.map(|p| json!({
+            "byra": p.firm_name,
+            "fra": p.valid_from.to_string(),
+            "til": p.valid_to.map(|d| d.to_string()),
+            // After `til`: the company is billed itself (it took payment
+            // back), or has to sign up itself (the firm let go).
+            "selv_etter": continues,
+        })),
         "dato": date.map(|d| d.to_string()),
         "planer": planer,
         "pakke": current.as_ref().map(|c| json!({ "slug": c.slug, "navn": c.name })),
@@ -265,6 +282,7 @@ pub async fn start_subscription(
             "selskapet har allerede et løpende abonnement".into(),
         ));
     }
+    refuse_if_firm_pays(&state, company_id).await?;
 
     let Some(cfg) = &state.stripe else {
         // No card rail: ops-agreed invoicing, coverage written directly.
@@ -749,6 +767,7 @@ pub async fn change_plan(
             "abonnementet betales med kort; ta kontakt med oss for å bytte pakke".into(),
         ));
     }
+    refuse_if_firm_pays(&state, company_id).await?;
     let Some(current) = regnmed_db::plans::plan_for_company(&state.pool, company_id).await? else {
         return Err(ApiError::BadRequest(
             "selskapet har ikke et aktivt abonnement ennå; velg pakke når du starter abonnementet"
@@ -794,4 +813,204 @@ pub async fn change_plan(
         "fra": change.from.to_string(),
         "fakturanr_prisforskjell": change.invoice_no,
     })))
+}
+
+/// A firm pays (#423): the company neither starts its own subscription nor
+/// changes plan until it takes payment back, since a mid-month upgrade
+/// would invoice the difference to the wrong payer.
+async fn refuse_if_firm_pays(state: &AppState, company_id: Uuid) -> Result<(), ApiError> {
+    if regnmed_db::firm_billing::firm_pays(&state.pool, company_id).await? {
+        return Err(ApiError::BadRequest(
+            "byrået betaler for abonnementet. Ta betalingen tilbake først, eller be byrået bytte pakke"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The client takes the subscription back from the firm that pays for it
+/// (#423). It keeps its coverage and plan, and is billed itself from the
+/// next 1st: taking it back is agreeing to pay.
+pub async fn take_payment_back(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    let today = chrono::Utc::now().date_naive();
+    let name = person.name.as_deref().unwrap_or(&person.sub);
+    let Some(from) = regnmed_db::firm_billing::release(
+        &state.pool,
+        company_id,
+        None,
+        regnmed_db::firm_billing::Release::Client,
+        today,
+        &format!("selskapet ({name})"),
+    )
+    .await?
+    else {
+        return Err(ApiError::BadRequest(
+            "ingen byrå betaler for abonnementet".into(),
+        ));
+    };
+    Ok(Json(json!({ "betaler_selv_fra": from.to_string() })))
+}
+
+// ---------------------------------------------------------------------
+// The firm's side (#423): pay for clients, one invoice a month.
+// ---------------------------------------------------------------------
+
+/// The firm's clients and who pays for each, plus where the firm's invoice
+/// goes. Members see it; changes are firm-admin territory.
+pub async fn firm_billing(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(firm_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if !regnmed_db::is_firm_member(&state.pool, person.person_id, firm_id).await? {
+        return Err(ApiError::NotFound);
+    }
+    let today = chrono::Utc::now().date_naive();
+    let contact = regnmed_db::firm_billing::billing_contact(&state.pool, firm_id).await?;
+    let clients = regnmed_db::firm_billing::clients(&state.pool, firm_id, today).await?;
+    let mut rows = Vec::with_capacity(clients.len());
+    for c in &clients {
+        let status = regnmed_db::subscription::status_for(&state.pool, c.company_id).await?;
+        rows.push(json!({
+            "company_id": c.company_id,
+            "navn": c.name,
+            "orgnr": c.orgnumber,
+            "plan": c.plan,
+            "status": status.slug(),
+            "kort": c.card,
+            "betaler": c.payer.as_ref().map(|p| json!({
+                "vi": p.firm_id == firm_id,
+                "byra": p.firm_name,
+                "fra": p.valid_from.to_string(),
+                "til": p.valid_to.map(|d| d.to_string()),
+            })),
+        }));
+    }
+    Ok(Json(json!({
+        "epost": contact.email,
+        "adresse": contact.address,
+        "admin": regnmed_db::firm_members::is_firm_admin(&state.pool, person.person_id, firm_id)
+            .await?,
+        "planer": choosable_plans(&state, today, None).await?,
+        "klienter": rows,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct BillingContactRequest {
+    #[serde(rename = "epost")]
+    email: Option<String>,
+    #[serde(rename = "adresse")]
+    address: Option<String>,
+}
+
+pub async fn set_firm_billing(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(firm_id): Path<Uuid>,
+    Json(request): Json<BillingContactRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    crate::firm_members::require_firm_admin(&state, person.person_id, firm_id).await?;
+    regnmed_db::firm_billing::set_billing_contact(
+        &state.pool,
+        firm_id,
+        &regnmed_db::firm_billing::BillingContact {
+            email: request.email,
+            address: request.address,
+        },
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    let contact = regnmed_db::firm_billing::billing_contact(&state.pool, firm_id).await?;
+    Ok(Json(
+        json!({ "epost": contact.email, "adresse": contact.address }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct TakeOverRequest {
+    /// Only for a client without a subscription; one that has one keeps its plan.
+    #[serde(default)]
+    plan: Option<String>,
+}
+
+/// The firm starts paying for a client it has an active engagement with.
+pub async fn take_over(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((firm_id, company_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<TakeOverRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    crate::firm_members::require_firm_admin(&state, person.person_id, firm_id).await?;
+    let today = chrono::Utc::now().date_naive();
+    // The invoice cannot be issued without these, so they are asked for
+    // before the firm takes on anything.
+    let contact = regnmed_db::firm_billing::billing_contact(&state.pool, firm_id).await?;
+    if contact.email.is_none() || contact.address.is_none() {
+        return Err(ApiError::BadRequest(
+            "fyll ut fakturaadresse og e-post for byrået først".into(),
+        ));
+    }
+    if let Some(plan) = &request.plan {
+        if !choosable_plans(&state, today, None)
+            .await?
+            .iter()
+            .any(|p| p["plan"] == plan.as_str())
+        {
+            return Err(ApiError::BadRequest("planen kan ikke velges".into()));
+        }
+        if let Some(why) = regnmed_db::plans::fits(
+            &state.pool,
+            company_id,
+            plan,
+            regnmed_core::fiscal_year::of(today),
+        )
+        .await?
+        {
+            return Err(ApiError::BadRequest(why));
+        }
+    }
+    let name = person.name.as_deref().unwrap_or(&person.sub);
+    let from = regnmed_db::firm_billing::take_over(
+        &state.pool,
+        firm_id,
+        company_id,
+        request.plan.as_deref(),
+        today,
+        name,
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    Ok(Json(json!({ "fra": from.to_string() })))
+}
+
+/// The firm stops paying for a client. The client keeps access: its
+/// coverage runs to the end of the month the firm paid for, then the
+/// ordinary grace period, and it can start its own subscription any time.
+pub async fn let_go(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((firm_id, company_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    crate::firm_members::require_firm_admin(&state, person.person_id, firm_id).await?;
+    let today = chrono::Utc::now().date_naive();
+    let name = person.name.as_deref().unwrap_or(&person.sub);
+    let Some(to) = regnmed_db::firm_billing::release(
+        &state.pool,
+        company_id,
+        Some(firm_id),
+        regnmed_db::firm_billing::Release::Firm,
+        today,
+        &format!("byrået ({name})"),
+    )
+    .await?
+    else {
+        return Err(ApiError::NotFound);
+    };
+    Ok(Json(json!({ "til": to.to_string() })))
 }

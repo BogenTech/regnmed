@@ -368,21 +368,45 @@ pub async fn end_engagement(
     company_scope: Option<Uuid>,
     firm_scope: Option<Uuid>,
 ) -> Result<()> {
-    let ended = sqlx::query(
+    let mut tx = pool.begin().await?;
+    let ended: Option<(Uuid, Uuid, chrono::NaiveDate)> = sqlx::query_as(
         "update engagement set valid_to = current_date
          where id = $1 and valid_to is null
            and ($2::uuid is null or company_id = $2)
-           and ($3::uuid is null or firm_id = $3)",
+           and ($3::uuid is null or firm_id = $3)
+         returning firm_id, company_id, current_date",
     )
     .bind(engagement_id)
     .bind(company_scope)
     .bind(firm_scope)
-    .execute(pool)
+    .fetch_optional(&mut *tx)
     .await?;
-    ensure!(
-        ended.rows_affected() == 1,
-        "Oppdraget er allerede avsluttet"
-    );
+    let (firm_id, company_id, today) = ended.context("Oppdraget er allerede avsluttet")?;
+    // A firm that paid for the client stops paying with its last
+    // engagement (#423); the client's coverage falls back to it with the
+    // ordinary grace period, never a block on the spot.
+    let still_engaged: bool = sqlx::query_scalar(
+        "select exists(select 1 from engagement
+                       where firm_id = $1 and company_id = $2
+                         and valid_from <= $3 and (valid_to is null or valid_to > $3))",
+    )
+    .bind(firm_id)
+    .bind(company_id)
+    .bind(today)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !still_engaged {
+        crate::firm_billing::release_in(
+            &mut tx,
+            company_id,
+            Some(firm_id),
+            crate::firm_billing::Release::Firm,
+            today,
+            "oppdraget ble avsluttet",
+        )
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

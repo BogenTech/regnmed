@@ -102,7 +102,9 @@ const SEND_SETTLED_FROM: &str = "2026-11-13";
 /// A subscription invoice or credit note that never went out.
 #[derive(Debug)]
 pub struct UnsentInvoice {
-    pub company_id: Uuid,
+    /// None for a firm's consolidated invoice (#423); `company_name` is
+    /// then the firm's name.
+    pub company_id: Option<Uuid>,
     pub company_name: String,
     pub email: Option<String>,
     pub invoice_id: Uuid,
@@ -129,7 +131,16 @@ pub struct DispatchNeedingAttention {
 /// a credited invoice with nothing explaining it.
 pub async fn unsent_invoices(pool: &PgPool, drift: Uuid) -> Result<Vec<UnsentInvoice>> {
     let rows = sqlx::query(
-        "select r.company_id, c.name as company_name, c.email,
+        "with billed as (
+             select r.invoice_id, r.company_id, c.name, c.email
+             from abonnement_faktura_run r join company c on c.id = r.company_id
+             -- A firm's consolidated invoice for its clients (#423) goes
+             -- to the firm's invoice address.
+             union all
+             select fr.invoice_id, null, f.name, f.invoice_email
+             from firm_subscription_run fr join firm f on f.id = fr.firm_id
+         )
+         select r.company_id, r.name as company_name, r.email,
                 i.id as invoice_id, i.invoice_no,
                 (i.credits_invoice_id is not null) as is_credit_note,
                 o.remaining_ore::bigint as remaining_ore,
@@ -138,8 +149,7 @@ pub async fn unsent_invoices(pool: &PgPool, drift: Uuid) -> Result<Vec<UnsentInv
                    and j.dedup_key = i.id::text
                  order by j.created_at desc limit 1) as last_error
          from invoice i
-         join abonnement_faktura_run r on r.invoice_id = coalesce(i.credits_invoice_id, i.id)
-         join company c on c.id = r.company_id
+         join billed r on r.invoice_id = coalesce(i.credits_invoice_id, i.id)
          join subledger_entry_open o on o.entry_id = i.receivable_entry_id
          where i.company_id = $1
            -- Sent, unless the Peppol row never got an attempt (a worker died
@@ -358,6 +368,17 @@ pub async fn restore_if_paid(
     .fetch_optional(pool)
     .await?;
     if last.as_deref() != Some("sperret") {
+        return Ok(false);
+    }
+    // Covered again some other way meanwhile (a firm took over, #423): a
+    // second open row would bill the month twice.
+    let covered: bool = sqlx::query_scalar(
+        "select exists(select 1 from abonnement where company_id = $1 and valid_to is null)",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?;
+    if covered {
         return Ok(false);
     }
     let utestaaende = open_invoices(pool, drift)

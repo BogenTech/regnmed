@@ -43,6 +43,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/subscription/cancel` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/subscription/card-setup` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/subscription/change` | `SELSKAP_ADMIN` |
+| POST | `/companies/{company_id}/subscription/payer/end` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/terms` | `SELSKAP_LES` |
 | POST | `/companies/{company_id}/terms/accept` | `SELSKAP_ADMIN` |
 | GET | `/directory/firms` | — |
@@ -56,6 +57,10 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/firms/{firm_id}/altinn/client-system-user` | — |
 | POST | `/firms/{firm_id}/altinn/client-system-user` | — |
 | POST | `/firms/{firm_id}/altinn/client-system-user/check` | — |
+| GET | `/firms/{firm_id}/billing` | — |
+| PUT | `/firms/{firm_id}/billing` | — |
+| POST | `/firms/{firm_id}/billing/clients/{company_id}` | — |
+| POST | `/firms/{firm_id}/billing/clients/{company_id}/end` | — |
 | GET | `/firms/{firm_id}/client-invitations` | — |
 | POST | `/firms/{firm_id}/client-invitations` | — |
 | POST | `/firms/{firm_id}/client-invitations/{invitation_id}/resend` | — |
