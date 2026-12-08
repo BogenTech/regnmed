@@ -25,6 +25,10 @@ To be clear about what that is and isn't: regnmed is AGPL-3.0, so you may alread
 ## How to contribute
 
 1. Fork the repository and create a feature branch.
-2. Make your changes with clear, focused commits.
+2. Make your changes with clear, focused commits. Enable the repository's
+   hooks once per checkout with `git config core.hooksPath .githooks`: the
+   pre-push hook regenerates the API reference
+   (`site/docs/scripts/gen-api-reference.py`) and refuses the push if it
+   was stale, which CI would otherwise reject.
 3. Open a pull request describing what you changed and why.
 4. Include the CLA agreement line (see above) in your first PR.

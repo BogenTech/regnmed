@@ -97,6 +97,17 @@ images-jobben på samme sted, synlig. Selve image-pushen er ikke portet
 bygger et image utenfor prods semver-område og kan soakes på test før
 den ordentlige taggen kuttes.
 
+**Kappløpet mellom to rullinger (2026-12-08):** to merger til `main`
+tett på hverandre bygger hver sitt image, og den eldste kom fram sist.
+Rullesteget rebaset da sin commit oppå den nyeste rullingen, fikk
+konflikt på den samme `newTag`-linja og feilet — 6 av 55 feilede kjøringer
+i november, alle falske alarmer, for test kjørte allerede det nyere
+imaget. Nå starter hvert forsøk fra en fersk `main`. Kjører test allerede
+et image som INNEHOLDER denne commiten, avslutter steget grønt uten å
+gjøre noe; et push som avvises fordi `main` flyttet seg, prøves på nytt
+(inntil fem ganger), og det tvinges aldri. Den eldre rullingen kan
+derfor heller ikke rulle test tilbake.
+
 Flux kjører i clusteret og henter fra git. Manifestene for det ligger i
 søsterrepoet `../homelab` (`cluster/flux-regnmed.yaml`) — de hører ikke
 hjemme her, like lite som UniFi-manifester gjør.

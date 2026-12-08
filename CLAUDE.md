@@ -131,7 +131,13 @@ cargo run -p regnmed-cli -- demo           # posts vouchers, attempts tampering,
 cargo run -p regnmed-cli -- verify-ledger
 cargo test                                 # unit tests, no DB needed
 cargo nextest run --workspace              # hele suiten, ~3,6x raskere enn cargo test
+git config core.hooksPath .githooks        # once per checkout: pre-push refuses a stale API reference
 ```
+
+A new or changed route needs `python3 site/docs/scripts/gen-api-reference.py`
+and the regenerated pages committed with it; the `site` workflow fails
+otherwise, and that one step was 25 of 55 failed CI runs in November 2026.
+The pre-push hook catches it before the push.
 
 Hele suiten kjøres med **cargo-nextest** (også i CI): 48 testbinærer,
 de fleste med én test, og `cargo test` kjører binærer etter hverandre —
