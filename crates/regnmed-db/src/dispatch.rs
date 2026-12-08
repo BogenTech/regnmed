@@ -285,7 +285,11 @@ pub async fn reminder_email_payload(
         attachment: Some(MailDocument {
             filename: match facts.language {
                 Language::Nb => format!("{step}-faktura-{}.pdf", facts.invoice_no),
-                Language::En => format!("{step}-invoice-{}.pdf", facts.invoice_no),
+                Language::En => format!(
+                    "{}-invoice-{}.pdf",
+                    title.to_lowercase().replace(' ', "-"),
+                    facts.invoice_no
+                ),
             },
             pdf: regnmed_core::fakturapdf::render_tekst_pdf(&document),
         }),

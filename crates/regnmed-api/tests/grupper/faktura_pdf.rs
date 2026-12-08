@@ -1094,6 +1094,10 @@ async fn an_english_customer_gets_english_documents_fixed_at_issue() {
         "{}",
         mail.subject
     );
+    assert_eq!(
+        mail.attachment.as_ref().unwrap().filename,
+        format!("payment-reminder-invoice-{}.pdf", english["invoice_no"])
+    );
 
     let (status, credit) = request(
         &state,
