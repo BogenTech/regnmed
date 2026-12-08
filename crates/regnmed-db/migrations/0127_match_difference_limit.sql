@@ -23,3 +23,6 @@ comment on column company.match_difference_limit_ore is
 -- nothing. It is corrected with a reversal.
 alter table reskontro_match
     add column difference boolean not null default false;
+
+-- company is updated column by column (0004, 0019, 0020, 0057, 0087).
+grant update (match_difference_limit_ore) on company to regnmed_app;

@@ -675,7 +675,7 @@ pub async fn unmatch_items(pool: &PgPool, company_id: Uuid, match_id: Uuid) -> R
     ensure!(currency.is_some(), "avstemmingen finnes ikke");
     ensure!(
         currency == Some(false),
-        "en avstemming som bokførte en kursdifferanse eller et avvik kan ikke løses opp her — \
+        "et valutaoppgjør eller en avstemming med avvik kan ikke løses opp her — \
          reverser bilaget den bokførte"
     );
     let removed = sqlx::query(
