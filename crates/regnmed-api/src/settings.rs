@@ -90,9 +90,13 @@ pub async fn update_settings(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
     // Checked first: a refused value must not leave the rest saved.
-    if request.match_difference_limit_ore.is_some_and(|l| l < 0) {
+    if request
+        .match_difference_limit_ore
+        .is_some_and(|l| !(0..=regnmed_db::MAX_MATCH_DIFFERENCE_ORE).contains(&l))
+    {
         return Err(ApiError::BadRequest(
-            "Grensen kan ikke være negativ.".into(),
+            "Grensen må være mellom 0 og 1 000 kr. Et større avvik er et tap på krav, ikke et øreavvik."
+                .into(),
         ));
     }
     let kid_format = request.kid_length.is_some() || request.kid_check.is_some();

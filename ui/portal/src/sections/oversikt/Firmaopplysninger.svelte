@@ -76,7 +76,8 @@
         kid_length: kidLength ? Number(kidLength) : 0,
         kid_check: kidCheck,
         reise_satser: reiseSatser,
-        match_difference_limit_ore: parseKr(differenceLimit || "0"),
+        // Blank leaves the limit as it is; 0 is how it is turned off.
+        match_difference_limit_ore: differenceLimit.trim() ? parseKr(differenceLimit) : undefined,
       });
       melding = { ok: true, tekst: "Lagret." };
       toast("Firmaopplysninger lagret", true);
@@ -195,7 +196,7 @@
     <fieldset class="fieldset py-0" disabled={!kanEndre}>
       <legend class="fieldset-legend">Største avvik som kan lukkes i reskontro (kr)</legend>
       <input class="input input-sm w-32" inputmode="decimal" bind:value={differenceLimit} />
-      <span class="label whitespace-normal">Et lite avvik mellom faktura og betaling kan lukkes med ett trykk og føres på en resultatkonto. 0 slår det av.</span>
+      <span class="label whitespace-normal">Et lite avvik mellom faktura og betaling kan lukkes med ett trykk og føres på en resultatkonto. Høyst 1 000 kr; 0 slår det av.</span>
     </fieldset>
     {#if kanEndre}
       <div class="flex flex-wrap items-center gap-3 mt-2">

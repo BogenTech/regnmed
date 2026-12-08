@@ -220,6 +220,10 @@ pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<Company
     })
 }
 
+/// The ceiling on match_difference_limit_ore; the same as the CHECK in
+/// migration 0127.
+pub const MAX_MATCH_DIFFERENCE_ORE: i64 = 100_000;
+
 /// The largest difference a subledger match may close (#91). 0 turns
 /// closing with a difference off.
 pub async fn set_match_difference_limit(
@@ -227,7 +231,10 @@ pub async fn set_match_difference_limit(
     company_id: Uuid,
     limit_ore: i64,
 ) -> Result<()> {
-    ensure!(limit_ore >= 0, "Grensen kan ikke være negativ.");
+    ensure!(
+        (0..=MAX_MATCH_DIFFERENCE_ORE).contains(&limit_ore),
+        "Grensen må være mellom 0 og 1 000 kr. Et større avvik er et tap på krav, ikke et øreavvik."
+    );
     let updated = sqlx::query("update company set match_difference_limit_ore = $2 where id = $1")
         .bind(company_id)
         .bind(limit_ore)

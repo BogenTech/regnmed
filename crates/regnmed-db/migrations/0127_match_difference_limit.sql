@@ -9,10 +9,12 @@
 -- a loss on a claim (#83), not a rounding.
 --
 -- 0 turns it off. The default, 100 kr, covers øreavrunding and the
--- ordinary bank fees on a domestic or foreign payment.
+-- ordinary bank fees on a domestic or foreign payment. The ceiling,
+-- 1 000 kr, is what keeps it from becoming that side door: an admin can
+-- lower or raise it, never past what a fee can explain.
 alter table company
     add column match_difference_limit_ore bigint not null default 10000
-        check (match_difference_limit_ore >= 0);
+        check (match_difference_limit_ore between 0 and 100000);
 
 comment on column company.match_difference_limit_ore is
     'Største avvik som kan lukkes ved avstemming i reskontro, i øre. 0 = av.';

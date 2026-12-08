@@ -887,6 +887,16 @@ async fn a_match_with_a_small_difference_closes_both_items() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // Nor past 1 000 kr: that would be a write-off with no ceiling.
+    let (status, body) = request(
+        &state,
+        "PUT",
+        &format!("/companies/{company}/settings"),
+        &token,
+        Some(serde_json::json!({ "match_difference_limit_ore": 100_001 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
     // The chain still verifies with the difference vouchers in it.
     regnmed_db::verify_chain(&state.pool, company)

@@ -74,7 +74,9 @@ beløpsgrense nekter avviket også — det er ingen sidedør forbi #47).
 Grensene:
 
 - **Selskapets grense**, `company.match_difference_limit_ore`
-  (migrasjon 0127), standard 100 kr. Settes i Firmaopplysninger
+  (migrasjon 0127), standard 100 kr, høyst 1 000 kr (CHECK i
+  databasen og samme sjekk i API-et — uten tak ville det vært en
+  avskrivning uten grense). Settes i Firmaopplysninger
   (`PUT …/settings` med `match_difference_limit_ore`). `0` slår
   funksjonen av. Et avvik over grensen nektes med beløpet og grensen
   navngitt: det er ikke et øreavvik, men en uenighet — før det som et
