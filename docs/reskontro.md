@@ -52,6 +52,48 @@ the agio standing against nothing. That refusal is in
 `unmatch_items`, and such matches are corrected with a reversal of the
 agio voucher.
 
+### Lukke med avvik (#91)
+
+En kunde betaler 999,98 kr på en faktura på 1 000 kr, eller runder opp.
+Uten denne veien ble øret stående åpent i reskontroen for alltid, eller
+noen måtte føre et manuelt bilag på parten og så avstemme det. Nå lukker
+ett kall begge postene: `POST …/reskontro/matches` med
+`difference_account` (i stedet for `amount_ore`) i
+`match_with_difference` gjør, i ÉN transaksjon og under partens lås:
+
+1. avstemmer det felles beløpet (det minste av de to restene);
+2. bokfører et bilag «Avvik ved avstemming i reskontro» datert i dag —
+   resten av den største posten mot reskontrokontoen MED parten, og
+   motposten på avvikskontoen;
+3. avstemmer den overføringslinjen mot posten som hadde mer åpent.
+
+Begge postene står da på null. Avviket er et bilag som alle andre: nummerert,
+i kjeden, med periodelås og attesteringspolicy (en aktiv policy uten
+beløpsgrense nekter avviket også — det er ingen sidedør forbi #47).
+
+Grensene:
+
+- **Selskapets grense**, `company.match_difference_limit_ore`
+  (migrasjon 0127), standard 100 kr, høyst 1 000 kr (CHECK i
+  databasen og samme sjekk i API-et — uten tak ville det vært en
+  avskrivning uten grense). Settes i Firmaopplysninger
+  (`PUT …/settings` med `match_difference_limit_ore`). `0` slår
+  funksjonen av. Et avvik over grensen nektes med beløpet og grensen
+  navngitt: det er ikke et øreavvik, men en uenighet — før det som et
+  vanlig bilag, eller som tap på krav.
+- **Avvikskontoen** må være en resultatkonto (klasse 3–8). En
+  standardkonto selskapet ikke har brukt ennå legges til fra
+  katalogen, som fra kontovelgeren i Hovedbok. Portalen foreslår 7700
+  Andre kostnader; en underbetaling blir en kostnad og en overbetaling
+  en inntekt (eller en negativ kostnad) på samme konto.
+- **Ikke i valuta**: har en av postene valutabeløp, er avviket
+  kursdifferanse. Det nektes her og avstemmes som valutaoppgjør
+  (`match_valuta`), som fører agio på 8060/8160 og lukker valutaresten.
+- **Kan ikke løses opp**: radene bærer `difference = true`, og
+  `unmatch_items` nekter dem av samme grunn som valutaoppgjøret —
+  bilaget ville stått igjen mot ingenting. Feilen rettes ved å
+  reversere avviksbilaget, som åpner resten på parten igjen.
+
 ## Web API (engagement-guarded; mutations require bokforing)
 
 | Endpoint | Purpose |
@@ -61,8 +103,8 @@ agio voucher.
 | `POST /companies/{id}/reskontro/entries/{entry}/terms` | forfall og KID på en leverandørpost (docs/betaling.md) |
 | `POST /companies/{id}/parties` | opprett part (partsnummer tildeles). Valgfritt `address`, `email` og `bank_account` i samme kall (krever `KONTAKT_SKRIV`, som `PUT …/contact`). De kontrolleres FØR parten opprettes, så et ugyldig kontonummer etterlater aldri en halvferdig part |
 | `GET /companies/{id}/parties/{pid}/items?open=true` | items with matched/remaining |
-| `POST /companies/{id}/reskontro/matches` + `DELETE …/{match_id}` | åpne poster matching (valutaoppgjør kan ikke løses opp) |
-| `GET /companies/{id}/parties/{pid}/matches` | partens avstemminger, nyeste først, med begge bilag, hvem og når, og `currency_settlement` |
+| `POST /companies/{id}/reskontro/matches` + `DELETE …/{match_id}` | åpne poster matching; med `difference_account` lukkes begge helt og avviket føres på kontoen, innen selskapets grense (valutaoppgjør og avviksoppgjør kan ikke løses opp) |
+| `GET /companies/{id}/parties/{pid}/matches` | partens avstemminger, nyeste først, med begge bilag, hvem og når, `currency_settlement` og `difference_settlement` |
 | `GET /companies/{id}/reskontro/overview` | per reskontrokonto hovedbok mot sum parter (samme tall som revisjonsrapportens kontroll 4, `subledger_accounts`), og partene med åpne poster på BEGGE sider (`to_match`, inntil 100, alfabetisk, med `to_match_total`) |
 | `PUT /companies/{id}/accounts/{nr}/reskontro` | flag/clear a reskontro account |
 
@@ -81,7 +123,9 @@ info). Its «Reskontro: poster og avstemming» panel
 then what is left of a payment against the oldest open invoices — the
 server checks every match, this only proposes), a manual pick of one
 item on each side with the amount and what stays open, and the history
-with «Løs opp». The two sides are named from the party kind: the
+with «Løs opp». When the picked pair differs by no more than the
+company's limit, «Lukk med avvik» closes both and asks for the account
+(7700 by default) in a confirmation first. The two sides are named from the party kind: the
 matcher always takes the positive remainder as `entry_a`, but that is
 the customer's *invoice* and the supplier's *payment* — a fixed
 "Faktura" label would point the user the wrong way on the supplier
@@ -128,7 +172,12 @@ nullstiller det). Revisjonsrapportens **kontroll 4** avstemmer derfor
   over-match rejection (in Norwegian), SAF-T with customers. The
   overview lists the party with items on both sides and ties 1500 to
   the hovedbok; the match history names the match; undoing it reopens
-  both sides.
+  both sides. `a_match_with_a_small_difference_closes_both_items`:
+  a 2-øre shortfall on 7700 (added from the catalog) and a 3-øre
+  overpayment both close, neither can be undone, over the limit /
+  a balance-sheet account / an unknown account / a currency item / an active attestation
+  policy / limit 0 are all refused, an exact pair still goes through,
+  and the chain verifies. The attestation guard was seen to fail.
 - `regnmed-api/tests/grupper/migrering.rs` — imported supplier items
   keep due date and a valid KID as payable terms (seen in
   `payments/payable`), a bad KID is named and not stored, and the

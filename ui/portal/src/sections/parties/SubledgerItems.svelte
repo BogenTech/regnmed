@@ -62,6 +62,18 @@
       return NaN;
     }
   });
+  // Closing with a difference (#91): both items close in full and the
+  // rest goes to a result account, up to the company's limit.
+  let limitOre = $state(0);
+  $effect(() => {
+    if (canMatch)
+      api(base + "/settings")
+        .then((s) => (limitOre = s.match_difference_limit_ore ?? 0))
+        .catch(() => (limitOre = 0));
+  });
+  let differenceOre = $derived(pairReady ? pickedPos[0].remaining_ore + pickedNeg[0].remaining_ore : 0);
+  let differenceAllowed = $derived(differenceOre !== 0 && Math.abs(differenceOre) <= limitOre);
+  let differenceAccount = $state("7700");
   let amountProblem = $derived(
     !pairReady ? null : !(amountOre > 0) ? "Skriv et positivt beløp" : amountOre > maxAmount ? "Høyst " + kr(maxAmount) + " kr" : null,
   );
@@ -117,6 +129,33 @@
     try {
       await matchOne(pickedPos[0], pickedNeg[0], amountOre);
       toast(kr(amountOre) + " kr avstemt", true);
+      done();
+    } catch (e) {
+      toast(e.message, false);
+    }
+    busy = false;
+  }
+
+  async function closeWithDifference() {
+    if (!differenceAllowed || busy) return;
+    if (!/^[3-8]\d{3}$/.test(differenceAccount)) {
+      toast("Avviket føres på en resultatkonto (klasse 3–8)", false);
+      return;
+    }
+    const ok = await bekreft(
+      "Begge postene lukkes helt. Avviket på " + kr(Math.abs(differenceOre)) + " kr føres på konto " + differenceAccount +
+        " i et eget bilag, som rettes ved å reversere det.",
+      { tittel: "Lukk med avvik?", ok: "Lukk med avvik" },
+    );
+    if (!ok) return;
+    busy = true;
+    try {
+      await post(base + "/reskontro/matches", {
+        entry_a: pickedPos[0].entry_id,
+        entry_b: pickedNeg[0].entry_id,
+        difference_account: differenceAccount,
+      });
+      toast("Lukket, avvik " + kr(Math.abs(differenceOre)) + " kr ført på " + differenceAccount, true);
       done();
     } catch (e) {
       toast(e.message, false);
@@ -256,6 +295,26 @@
       {/if}
     </p>
   </form>
+  {#if differenceAllowed}
+    <div class="flex flex-wrap items-end gap-3 mt-3">
+      <div class="fieldset py-0">
+        <label class="fieldset-legend pt-0" for={"avvikskonto-" + party.party_id}>Avviket føres på konto</label>
+        <input
+          id={"avvikskonto-" + party.party_id}
+          class="input w-24"
+          inputmode="numeric"
+          maxlength="4"
+          bind:value={differenceAccount}
+          aria-describedby={"avvik-hjelp-" + party.party_id}
+        />
+      </div>
+      <button class="btn btn-outline" disabled={busy} onclick={closeWithDifference}>Lukk med avvik ({kr(Math.abs(differenceOre))} kr)</button>
+      <p id={"avvik-hjelp-" + party.party_id} class="text-sm opacity-70 w-full">
+        Lukker begge postene helt og fører avviket på en resultatkonto, for eksempel 7700 Andre kostnader. Grensen er {kr(limitOre)} kr
+        (Administrasjon → Firmaopplysninger).
+      </p>
+    </div>
+  {/if}
 {:else if canMatch && pickedItems.length}
   <p class="text-sm opacity-70 mt-2">Velg nøyaktig én {posWord.toLowerCase()} og én {negWord.toLowerCase()}.</p>
 {/if}
@@ -268,10 +327,12 @@
         <li class="flex flex-wrap items-center gap-x-3">
           <span class="mr-auto">Bilag {m.voucher_a} mot {m.voucher_b}, avstemt av {m.matched_by} {formatDate(m.created_at)}</span>
           <span class="tabular-nums">{kr(m.amount_ore)} kr</span>
-          {#if canMatch && !m.currency_settlement}
-            <button class="btn btn-ghost btn-xs" onclick={() => undo(m)}>Løs opp</button>
-          {:else if m.currency_settlement}
+          {#if m.currency_settlement}
             <span class="text-xs opacity-70" title="Rettes ved å reversere kursdifferansebilaget">valutaoppgjør</span>
+          {:else if m.difference_settlement}
+            <span class="text-xs opacity-70" title="Rettes ved å reversere avviksbilaget">lukket med avvik</span>
+          {:else if canMatch}
+            <button class="btn btn-ghost btn-xs" onclick={() => undo(m)}>Løs opp</button>
           {/if}
         </li>
       {/each}

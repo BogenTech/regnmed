@@ -3,7 +3,7 @@
 //! - GET    /companies/{id}/parties?kind=kunde       spesifikasjon (saldo per party)
 //! - POST   /companies/{id}/parties                  {kind, name, orgnr?, party_no?}
 //! - GET    /companies/{id}/parties/{party_id}/items?open=true
-//! - POST   /companies/{id}/reskontro/matches        {entry_a, entry_b, amount_ore}
+//! - POST   /companies/{id}/reskontro/matches        {entry_a, entry_b, amount_ore | valuta_cent | difference_account}
 //! - DELETE /companies/{id}/reskontro/matches/{match_id}
 //! - GET    /companies/{id}/reskontro/overview       tie-out + parties to match
 //! - GET    /companies/{id}/parties/{party_id}/matches  match history
@@ -223,6 +223,10 @@ pub struct MatchRequest {
     gain_account: Option<String>,
     #[serde(rename = "tapskonto")]
     loss_account: Option<String>,
+    /// Close both items in full and post what does not go up to this
+    /// result account (#91), up to the company's limit. amount_ore is
+    /// then ignored.
+    difference_account: Option<String>,
 }
 
 pub async fn create_match(
@@ -247,6 +251,23 @@ pub async fn create_match(
         .await
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
         return Ok(Json(json!({ "matched": true, "agio_ore": agio_ore })));
+    }
+    if let Some(account) = &request.difference_account {
+        let done = regnmed_db::match_with_difference(
+            &state.pool,
+            company_id,
+            request.entry_a,
+            request.entry_b,
+            account,
+            matched_by,
+        )
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        return Ok(Json(json!({
+            "matched": true,
+            "difference_ore": done.difference_ore,
+            "voucher_id": done.voucher_id,
+        })));
     }
     let amount_ore = request
         .amount_ore
@@ -371,6 +392,7 @@ pub async fn party_matches(
             "matched_by": m.matched_by,
             "created_at": m.created_at,
             "currency_settlement": m.currency_settlement,
+            "difference_settlement": m.difference_settlement,
         })).collect::<Vec<_>>(),
     })))
 }

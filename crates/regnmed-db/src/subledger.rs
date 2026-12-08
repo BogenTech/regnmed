@@ -442,6 +442,222 @@ pub async fn match_items(
     Ok(id)
 }
 
+/// What closing a pair with a difference did (#91).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DifferenceMatch {
+    /// The difference posted: positive when the debit side had more open
+    /// (a customer paid too little, or a supplier was paid too much).
+    pub difference_ore: i64,
+    /// The voucher that posted it; None when the two items went up.
+    pub voucher_id: Option<Uuid>,
+}
+
+/// Matches an open debit item (`entry_a`) against an open credit item
+/// (`entry_b`) in FULL, and posts whatever does not go up — øreavrunding,
+/// a bank fee taken out of the payment — to `difference_account`, IN THE
+/// SAME TRANSACTION as the match rows: the `match_valuta` agio pattern
+/// without the currency (docs/reskontro.md, #91).
+///
+/// Refused above the company's `match_difference_limit_ore` (0 = off):
+/// an uncapped write-off would be a side door into the ledger, and a
+/// customer who does not pay is a loss on a claim (#83). The account must
+/// be a result account (class 3-8), and an active attestering policy
+/// applies as to any voucher posted without a document.
+pub async fn match_with_difference(
+    pool: &PgPool,
+    company_id: Uuid,
+    entry_a: Uuid,
+    entry_b: Uuid,
+    difference_account: &str,
+    matched_by: &str,
+) -> Result<DifferenceMatch> {
+    use regnmed_core::voucher::{EntryDraft, VoucherDraft};
+    ensure!(
+        difference_account.len() == 4
+            && difference_account.chars().all(|c| c.is_ascii_digit())
+            && ('3'..='8').contains(&difference_account.chars().next().unwrap_or('0')),
+        "avviket føres på en resultatkonto (klasse 3–8), ikke {difference_account}"
+    );
+    let mut tx = pool.begin().await?;
+    let pair = sqlx::query(
+        "select a.party_id, p.party_no, acc.number as account_number, c.match_difference_limit_ore,
+                coalesce(a.valuta, b.valuta) as currency
+         from entry a
+         join voucher va on va.id = a.voucher_id and va.company_id = $1
+         join entry b on b.id = $3
+         join voucher vb on vb.id = b.voucher_id and vb.company_id = $1
+         join party p on p.id = a.party_id
+         join account acc on acc.id = a.account_id
+         join company c on c.id = $1
+         where a.id = $2
+           and a.party_id is not null and a.party_id = b.party_id
+           and a.account_id = b.account_id",
+    )
+    .bind(company_id)
+    .bind(entry_a)
+    .bind(entry_b)
+    .fetch_optional(&mut *tx)
+    .await?
+    .context("postene må tilhøre samme part og samme reskontrokonto i selskapet")?;
+    // A currency item's difference is agio, which match_valuta books on
+    // the agio accounts and in currency cents; this path would hide it.
+    if let Some(currency) = pair.get::<Option<String>, _>("currency") {
+        bail!(
+            "posten er i {currency} — avstem den som valutaoppgjør, så kursdifferansen føres riktig"
+        );
+    }
+    let party_id: Uuid = pair.get("party_id");
+    // The same per-party lock as match_items.
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+        .bind(party_id)
+        .execute(&mut *tx)
+        .await?;
+
+    let items = party_items(&mut *tx, company_id, party_id, false).await?;
+    let remaining = |id: Uuid| {
+        items
+            .iter()
+            .find(|i| i.entry_id == id)
+            .map(|i| i.remaining_ore)
+    };
+    let remaining_a = remaining(entry_a).context("posten finnes ikke")?;
+    let remaining_b = remaining(entry_b).context("posten finnes ikke")?;
+    ensure!(
+        remaining_a > 0 && remaining_b < 0,
+        "den ene posten må ha noe åpent i debet og den andre i kredit"
+    );
+    let common = remaining_a.min(-remaining_b);
+    let difference = remaining_a + remaining_b;
+    let limit: i64 = pair.get("match_difference_limit_ore");
+    ensure!(
+        difference == 0 || limit > 0,
+        "Lukking med avvik er slått av for selskapet. Avviket på {} kr må føres som et vanlig bilag.",
+        Ore(difference.abs())
+    );
+    ensure!(
+        difference.abs() <= limit,
+        "Avviket er {} kr, over selskapets grense på {} kr. Før det som et vanlig bilag \
+         — eller som tap på krav hvis kunden ikke betaler.",
+        Ore(difference.abs()),
+        Ore(limit)
+    );
+
+    sqlx::query(
+        "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by, difference)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(entry_a)
+    .bind(entry_b)
+    .bind(common)
+    .bind(matched_by)
+    .bind(difference != 0)
+    .execute(&mut *tx)
+    .await?;
+    if difference == 0 {
+        tx.commit().await?;
+        return Ok(DifferenceMatch {
+            difference_ore: 0,
+            voucher_id: None,
+        });
+    }
+
+    // A standard account the company has not used yet becomes its own
+    // here, as it would from the hovedbok's account picker.
+    let standard_name = difference_account.parse::<u32>().ok().and_then(|n| {
+        regnmed_core::saft::standard_accounts()
+            .iter()
+            .find(|(num, _)| *num == n)
+            .map(|(_, name)| *name)
+    });
+    if let Some(name) = standard_name {
+        sqlx::query(
+            "insert into account (id, company_id, number, name) values ($1, $2, $3, $4)
+             on conflict (company_id, number) do nothing",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(difference_account)
+        .bind(name)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let usable: bool = sqlx::query_scalar(
+        "select exists (select 1 from account where company_id = $1 and number = $2 and active)",
+    )
+    .bind(company_id)
+    .bind(difference_account)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(
+        usable,
+        "konto {difference_account} finnes ikke i kontoplanen (eller er deaktivert) — legg den til under Hovedbok"
+    );
+    let today: NaiveDate = sqlx::query_scalar("select current_date")
+        .fetch_one(&mut *tx)
+        .await?;
+    let draft = VoucherDraft {
+        journal_code: "GL".into(),
+        voucher_date: today,
+        description: "Avvik ved avstemming i reskontro".into(),
+        reverses: None,
+        entries: vec![
+            // Closes the rest on the side that had more open.
+            EntryDraft {
+                account_number: pair.get("account_number"),
+                amount: Ore(-difference),
+                vat_code: None,
+                description: Some("Avvik lukket".into()),
+                party_no: Some(pair.get("party_no")),
+                department: None,
+                project: None,
+                currency: None,
+            },
+            EntryDraft {
+                account_number: difference_account.to_string(),
+                amount: Ore(difference),
+                vat_code: None,
+                description: None,
+                party_no: None,
+                department: None,
+                project: None,
+                currency: None,
+            },
+        ],
+    };
+    draft.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+    crate::chart_of_accounts::refuse_if_attestation_required(&mut tx, company_id, &draft).await?;
+    let posted = crate::ledger::post_voucher_in(&mut tx, company_id, &draft, matched_by).await?;
+    let transfer: Uuid =
+        sqlx::query_scalar("select id from entry where voucher_id = $1 and party_id is not null")
+            .bind(posted.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    // A debit rest on a is closed by the credit transfer, a credit rest
+    // on b by the debit one.
+    let (ma, mb) = if difference > 0 {
+        (entry_a, transfer)
+    } else {
+        (transfer, entry_b)
+    };
+    sqlx::query(
+        "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by, difference)
+         values ($1, $2, $3, $4, $5, true)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ma)
+    .bind(mb)
+    .bind(difference.abs())
+    .bind(matched_by)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(DifferenceMatch {
+        difference_ore: difference,
+        voucher_id: Some(posted.id),
+    })
+}
+
 pub async fn unmatch_items(pool: &PgPool, company_id: Uuid, match_id: Uuid) -> Result<()> {
     // A currency settlement posted its agio voucher in the same
     // transaction as the match rows; undoing one row would leave that
@@ -450,7 +666,7 @@ pub async fn unmatch_items(pool: &PgPool, company_id: Uuid, match_id: Uuid) -> R
         // The settlement row carries valuta_cent; the row closing the agio
         // transfer was written in the SAME transaction (equal created_at,
         // which is the transaction's now()) and shares an entry with it.
-        "select m.valuta_cent is not null or exists (
+        "select m.valuta_cent is not null or m.difference or exists (
                     select 1 from reskontro_match x
                     where x.valuta_cent is not null and x.created_at = m.created_at
                       and (x.entry_a in (m.entry_a, m.entry_b) or x.entry_b in (m.entry_a, m.entry_b))
@@ -467,7 +683,8 @@ pub async fn unmatch_items(pool: &PgPool, company_id: Uuid, match_id: Uuid) -> R
     ensure!(currency.is_some(), "avstemmingen finnes ikke");
     ensure!(
         currency == Some(false),
-        "et valutaoppgjør med kursdifferanse kan ikke løses opp her — reverser kursdifferansebilaget"
+        "et valutaoppgjør eller en avstemming med avvik kan ikke løses opp her — \
+         reverser bilaget den bokførte"
     );
     let removed = sqlx::query(
         "delete from reskontro_match m
@@ -951,6 +1168,9 @@ pub struct MatchRow {
     /// The match closes a currency-difference transfer posted by
     /// `match_valuta`: undoing it alone would leave that voucher behind.
     pub currency_settlement: bool,
+    /// The match was written by `match_with_difference` (#91), which
+    /// posted a difference voucher in the same transaction.
+    pub difference_settlement: bool,
 }
 
 pub async fn party_matches(
@@ -966,7 +1186,7 @@ pub async fn party_matches(
                     select 1 from reskontro_match v
                     where v.valuta_cent is not null and v.created_at = m.created_at
                       and (v.entry_a in (m.entry_a, m.entry_b) or v.entry_b in (m.entry_a, m.entry_b))
-                 )) as currency
+                 )) as currency, m.difference
          from reskontro_match m
          join entry ea on ea.id = m.entry_a
          join voucher va on va.id = ea.voucher_id
@@ -995,6 +1215,7 @@ pub async fn party_matches(
             matched_by: r.get("matched_by"),
             created_at: r.get("created_at"),
             currency_settlement: r.get("currency"),
+            difference_settlement: r.get("difference"),
         })
         .collect())
 }

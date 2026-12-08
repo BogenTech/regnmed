@@ -43,6 +43,7 @@ pub async fn get_settings(
         // The layout the agreement prescribes; null length = default (9).
         "kid_length": s.kid_length,
         "kid_check": s.kid_check,
+        "match_difference_limit_ore": s.match_difference_limit_ore,
         // Whose diett rates the company pays (docs/utlegg.md «Reise og
         // diett»): `trekkfri` or `statens`.
         "reise_satser": regnmed_db::travel::travel_scheme(&state.pool, company_id)
@@ -77,6 +78,8 @@ pub struct UpdateSettingsRequest {
     kid_check: Option<String>,
     #[serde(rename = "reise_satser")]
     travel_rate_scheme: Option<String>,
+    /// The largest difference a subledger match may close, in øre (#91).
+    match_difference_limit_ore: Option<i64>,
 }
 
 pub async fn update_settings(
@@ -86,7 +89,16 @@ pub async fn update_settings(
     Json(request): Json<UpdateSettingsRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
-    // Checked first: a refused KID layout must not leave the rest saved.
+    // Checked first: a refused value must not leave the rest saved.
+    if request
+        .match_difference_limit_ore
+        .is_some_and(|l| !(0..=regnmed_db::MAX_MATCH_DIFFERENCE_ORE).contains(&l))
+    {
+        return Err(ApiError::BadRequest(
+            "Grensen må være mellom 0 og 1 000 kr. Et større avvik er et tap på krav, ikke et øreavvik."
+                .into(),
+        ));
+    }
     let kid_format = request.kid_length.is_some() || request.kid_check.is_some();
     if kid_format {
         regnmed_db::check_kid_format(
@@ -118,6 +130,11 @@ pub async fn update_settings(
         )
         .await
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    }
+    if let Some(limit) = request.match_difference_limit_ore {
+        regnmed_db::set_match_difference_limit(&state.pool, company_id, limit)
+            .await
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     }
     if let Some(scheme) = &request.travel_rate_scheme {
         regnmed_db::travel::set_travel_scheme(&state.pool, company_id, scheme)

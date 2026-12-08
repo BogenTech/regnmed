@@ -11,7 +11,7 @@
   // under.
   import { untrack } from "svelte";
   import { post, send } from "../../lib/api.js";
-  import { formatDate } from "../../lib/format.js";
+  import { formatDate, kr, parseKr } from "../../lib/format.js";
   import { harRett } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
@@ -43,6 +43,8 @@
   // Whose diett rates travel claims are paid with (docs/utlegg.md
   // «Reise og diett»); a submitted claim keeps the choice it went in with.
   let reiseSatser = $state(untrack(() => settings.reise_satser || "trekkfri"));
+  // The largest difference reskontro may close in one step (#91), in kr.
+  let differenceLimit = $state(untrack(() => kr(settings.match_difference_limit_ore ?? 0)));
 
   let mva = $state(untrack(() => !!settings.mva_registrert));
   let freg = $state(untrack(() => !!settings.foretaksregistrert));
@@ -74,6 +76,8 @@
         kid_length: kidLength ? Number(kidLength) : 0,
         kid_check: kidCheck,
         reise_satser: reiseSatser,
+        // Blank leaves the limit as it is; 0 is how it is turned off.
+        match_difference_limit_ore: differenceLimit.trim() ? parseKr(differenceLimit) : undefined,
       });
       melding = { ok: true, tekst: "Lagret." };
       toast("Firmaopplysninger lagret", true);
@@ -188,6 +192,11 @@
         <option value="trekkfri">Skattefrie satser, uten skattetrekk</option>
         <option value="statens">Statens satser (det over skattefri sats er trekkpliktig lønn)</option>
       </select>
+    </fieldset>
+    <fieldset class="fieldset py-0" disabled={!kanEndre}>
+      <legend class="fieldset-legend">Største avvik som kan lukkes i reskontro (kr)</legend>
+      <input class="input input-sm w-32" inputmode="decimal" bind:value={differenceLimit} />
+      <span class="label whitespace-normal">Et lite avvik mellom faktura og betaling kan lukkes med ett trykk og føres på en resultatkonto. Høyst 1 000 kr; 0 slår det av.</span>
     </fieldset>
     {#if kanEndre}
       <div class="flex flex-wrap items-center gap-3 mt-2">
