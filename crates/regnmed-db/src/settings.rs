@@ -193,12 +193,14 @@ pub struct CompanySettings {
     pub kid_length: Option<i16>,
     /// `mod10` or `mod11`.
     pub kid_check: String,
+    /// The largest difference a subledger match may close (#91), in øre.
+    pub match_difference_limit_ore: i64,
 }
 
 pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<CompanySettings> {
     let row = sqlx::query(
         "select name, orgnr, address, bank_account, orgform, email, kid_avtale,
-                kid_length, kid_check
+                kid_length, kid_check, match_difference_limit_ore
          from company where id = $1",
     )
     .bind(company_id)
@@ -214,7 +216,25 @@ pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<Company
         kid_agreement: row.get("kid_avtale"),
         kid_length: row.get("kid_length"),
         kid_check: row.get("kid_check"),
+        match_difference_limit_ore: row.get("match_difference_limit_ore"),
     })
+}
+
+/// The largest difference a subledger match may close (#91). 0 turns
+/// closing with a difference off.
+pub async fn set_match_difference_limit(
+    pool: &PgPool,
+    company_id: Uuid,
+    limit_ore: i64,
+) -> Result<()> {
+    ensure!(limit_ore >= 0, "Grensen kan ikke være negativ.");
+    let updated = sqlx::query("update company set match_difference_limit_ore = $2 where id = $1")
+        .bind(company_id)
+        .bind(limit_ore)
+        .execute(pool)
+        .await?;
+    ensure!(updated.rows_affected() == 1, "no such company");
+    Ok(())
 }
 
 /// Updates only the fields passed as Some; empty strings clear a field.
