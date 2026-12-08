@@ -1,7 +1,10 @@
 # Prod anchoring: credentials from the secret, and every nightly root
 # witnessed by an RFC 3161 TSA (docs/anchoring.md). Pick the TSA
 # consciously — freetsa.org for pilot, a qualified EU/NO TSA when the
-# certification story wants one.
+# certification story wants one. The list is tried in order and the
+# first grant is stored: freetsa.org rejected every request on
+# 2026-12-08 ("Error during serial number generation", #426), so
+# DigiCert's and Sectigo's free public TSAs stand behind it.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -22,4 +25,4 @@ spec:
                       name: db-credentials
                       key: regnmed-url
                 - name: ANCHOR_TSA_URL
-                  value: https://freetsa.org/tsr
+                  value: https://freetsa.org/tsr,http://timestamp.digicert.com,http://timestamp.sectigo.com

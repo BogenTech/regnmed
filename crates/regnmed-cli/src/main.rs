@@ -939,19 +939,33 @@ async fn anchor(pool: &sqlx::PgPool) -> Result<()> {
         hex::encode(snapshot.root_hash),
         snapshot.leaf_count
     );
-    match regnmed_gov::tsa::TsaClient::from_env() {
-        Some(tsa) => {
-            let token = tsa.timestamp(&snapshot.root_hash).await?;
-            regnmed_db::add_anchor_witness(pool, snapshot.id, "rfc3161", tsa.url(), &token).await?;
-            println!(
-                "witnessed by RFC 3161 TSA {} ({} byte token stored)",
-                tsa.url(),
-                token.len()
-            );
-        }
-        None => println!("ANCHOR_TSA_URL not set — root recorded locally and on /anchors only"),
+    let tsas = regnmed_gov::tsa::TsaClient::from_env();
+    if tsas.is_empty() {
+        println!("ANCHOR_TSA_URL not set — root recorded locally and on /anchors only");
+        return Ok(());
     }
-    Ok(())
+    // First TSA that grants wins; the job fails only when none does, so
+    // the alert means "tonight's root has no external witness".
+    let mut errors = Vec::new();
+    for tsa in &tsas {
+        match tsa.timestamp(&snapshot.root_hash).await {
+            Ok(token) => {
+                regnmed_db::add_anchor_witness(pool, snapshot.id, "rfc3161", tsa.url(), &token)
+                    .await?;
+                println!(
+                    "witnessed by RFC 3161 TSA {} ({} byte token stored)",
+                    tsa.url(),
+                    token.len()
+                );
+                return Ok(());
+            }
+            Err(e) => {
+                eprintln!("{e:#}");
+                errors.push(format!("{e:#}"));
+            }
+        }
+    }
+    anyhow::bail!("no TSA witnessed the root: {}", errors.join("; "))
 }
 
 async fn vat_return(

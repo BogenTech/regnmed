@@ -49,6 +49,14 @@ root digest; the format can only be superseded, never edited).
    `TimeStampReq` is 59 fixed bytes — no ASN.1 stack needed; a golden
    test pins the request bytes). No nonce is sent: every root is unique,
    so token replay is meaningless.
+   `ANCHOR_TSA_URL` may be a comma-separated LIST, tried in order; the
+   first TSA that grants is stored and the job fails only when none
+   does. One TSA's outage must not leave a night's root unwitnessed:
+   prod's freetsa.org rejected every request on 2026-12-08 (#426), and
+   prod now falls back to DigiCert and Sectigo. A failed night still
+   leaves its snapshot on `/anchors` without a witness; the next night's
+   root covers the same chain heads and is witnessed. The CronJob retries
+   once (`backoffLimit: 1`), because every attempt records a snapshot.
 
 Future witness methods slot into the same `anchor_witness` table
 (method, reference, proof): OpenTimestamps/Bitcoin, a public git repo,

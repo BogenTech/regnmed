@@ -270,6 +270,11 @@ spec:
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
+      # Every attempt records a new snapshot before it asks a TSA, so the
+      # default six retries put seven unwitnessed roots on /anchors on a
+      # night the TSAs are down. One retry covers a blip; job-watch covers
+      # the rest (#426).
+      backoffLimit: 1
       template:
         spec:
           restartPolicy: Never

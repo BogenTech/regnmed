@@ -902,7 +902,10 @@ kubectl -n regnmed logs -l job-name=<jobb> --prefix --tail=-1
   `failedJobsHistoryLimit`) × (`backoffLimit` + 1) per CronJob, til sammen
   høyst 260 for de ti jobbene. Avsluttede podder bruker verken CPU eller
   minne. `backoffLimit` er uendret, så jobbene prøver like mange ganger
-  som før.
+  som før, med ett unntak: `regnmed-anchor` prøver bare én gang til
+  (`backoffLimit: 1`), fordi hvert forsøk lagrer et nytt øyeblikksbilde
+  før det spør en TSA. 2026-12-08 ga sju forsøk sju ubevitnede røtter på
+  `/anchors` (#426, docs/anchoring.md).
 - **Hvert nytt forsøk møter oppstartsvinduet** der NetworkPolicy ennå ikke
   slipper podden inn (Hetzner). En ny jobb må derfor tåle at de første
   sekundene nekter tilkobling. Rust-jobbene gjør det gjennom sqlx, som
