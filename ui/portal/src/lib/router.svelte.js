@@ -59,6 +59,6 @@ window.addEventListener("hashchange", async (e) => {
 
 // The page an address shows, without its query: changing the query
 // (another termin, another year) stays on the same page.
-function page(r) {
+export function page(r) {
   return [r.view, r.companyId, r.firmId, r.conversationId, r.section, r.extra].join("/");
 }

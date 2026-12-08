@@ -396,7 +396,7 @@
                 ? "Fylte inn " + readResult.filled + (readResult.filled === 1 ? " felt" : " felter") + " fra kvitteringen. Sjekk dem før du sender inn."
                 : "Fant ingenting å fylle inn fra kvitteringen."}
             </p>
-            {#each readResult.warnings as w (w)}<p class="opacity-80">{w}</p>{/each}
+            {#each readResult.warnings as w}<p class="opacity-80">{w}</p>{/each}
           </div>
         </div>
       {/if}

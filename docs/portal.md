@@ -316,6 +316,20 @@ Det som omgir hver side, og som derfor må virke likt overalt:
   ingen felt i noen dialog navngitt for skjermlesere.
 - **Oppstart.** Svarer ikke serveren (`/portal-config`), sier portalen
   det med «Prøv igjen» i stedet for å snurre for alltid.
+- **Feilgrense** (`components/Feilgrense.svelte`, #109). Et unntak mens
+  en side rendres (en dobbel nøkkel i `{#each}`, `Object.entries` av noe
+  som mangler) frøs tidligere komponenten: siden ble blank, klikk døde, og
+  ingenting sto noe sted — to ganger lette vi etter feilen i API-et, som
+  var friskt. Nå står hver side (seksjonene, Byrå, Meldinger, Plattform,
+  Mine selskaper) i en `<svelte:boundary>` som viser «Noe gikk galt i
+  denne delen av siden» med feilteksten, «Prøv igjen» og «Last inn siden
+  på nytt», og logger detaljen til konsollen. Menyen står utenfor grensen
+  og virker fortsatt, og enhver endring av adressen (også `?spørringen`)
+  nullstiller feilen. Grensen
+  fanger feil under rendring og i effekter, ikke i klikkhandlere — de
+  sier fra med toast som før. Lister med serverens egne tekster
+  (advarsler, hindringer) er ikke lenger nøklet på teksten, siden to like
+  advarsler ville kastet.
 - **Ulagret arbeid** (`lib/ulagret.js`). Et skjema som holder noe ulagret,
   registrerer en vakt (`vaktUlagret({ ulagret: () => …, tittel, melding })`
   i `onMount`). Da spør portalen før man forlater siden — via en lenke

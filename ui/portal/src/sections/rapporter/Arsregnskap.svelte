@@ -50,7 +50,7 @@
   {#if data.hindringer.length}
     <div role="alert" class="alert alert-warning mb-3">
       <ul class="list-disc ml-4">
-        {#each data.hindringer as h (h)}<li>{h}</li>{/each}
+        {#each data.hindringer as h}<li>{h}</li>{/each}
       </ul>
     </div>
   {/if}

@@ -218,7 +218,7 @@
             <div class="alert alert-soft text-sm" role="status">
               <div>
                 <strong>Ingen forslag.</strong>
-                {#each warnings as w (w)}<span class="block">{w}</span>{/each}
+                {#each warnings as w}<span class="block">{w}</span>{/each}
               </div>
             </div>
           {/if}
@@ -226,7 +226,7 @@
             <div class="alert alert-info alert-soft text-sm">
               <div>
                 <strong>Forslag</strong> {SOURCE[forslag.kilde] || ""} — kontroller før du bokfører.
-                {#each warnings as w (w)}<span class="block mt-1">{w}</span>{/each}
+                {#each warnings as w}<span class="block mt-1">{w}</span>{/each}
                 {#if forslag.begrunnelser?.length}
                   <details class="mt-1">
                     <summary class="cursor-pointer">Hvorfor</summary>

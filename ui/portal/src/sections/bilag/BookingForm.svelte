@@ -328,7 +328,7 @@
 
   {#if submitted && problems.length}
     <ul class="text-sm text-error list-disc ps-5" role="alert">
-      {#each problems as p (p)}<li>{p}</li>{/each}
+      {#each problems as p}<li>{p}</li>{/each}
     </ul>
   {/if}
 
