@@ -336,8 +336,19 @@ jobs:
           SHORT: ${{ steps.tags.outputs.short }}
         run: |
           set -euo pipefail
-          # Only the test overlay's tag; regnid's line and prod are untouched.
-          python3 - "$SHORT" <<'PY'
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Two merges close together race here. Each attempt starts from a
+          # fresh main; if test already runs an image that CONTAINS this
+          # commit, a newer roll won and this one has nothing to do. That
+          # used to fail with a rebase conflict and mail everyone (#426
+          # follow-up: 6 of 55 failed runs in Nov 2026). A push rejected
+          # by a third landing gets retried, never forced.
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin main
+            git checkout -q -B roll origin/main
+            # Only the test overlay's tag; regnid's line and prod are untouched.
+            current=$(python3 - "$SHORT" <<'PY'
           import re, sys
           short = sys.argv[1]
           path = "deploy/test/kustomization.yaml"
@@ -350,25 +361,30 @@ jobs:
           m = pat.search(src)
           if not m:
               sys.exit("could not find regnmed's newTag in " + path)
-          if m.group(2) == f"sha-{short}":
-              print("already at sha-" + short)
-              sys.exit(0)
-          open(path, "w").write(pat.sub(rf"\1sha-{short}", src, count=1))
-          print(f"{m.group(2)} -> sha-{short}")
+          print(m.group(2))
+          if m.group(2) != f"sha-{short}":
+              open(path, "w").write(pat.sub(rf"\1sha-{short}", src, count=1))
           PY
-          if git diff --quiet -- deploy/test/kustomization.yaml; then
-            echo "no change to commit"
-            exit 0
-          fi
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add deploy/test/kustomization.yaml
-          git commit -m "test: roll to sha-${SHORT}
+            )
+            current_sha=${current#sha-}
+            if [ "$current" = "sha-$SHORT" ] || \
+               { git cat-file -e "$current_sha^{commit}" 2>/dev/null && \
+                 git merge-base --is-ancestor "$GITHUB_SHA" "$current_sha"; }; then
+              echo "test already runs $current, which includes $SHORT — nothing to roll"
+              exit 0
+            fi
+            echo "$current -> sha-$SHORT"
+            git add deploy/test/kustomization.yaml
+            git commit -q -m "test: roll to sha-${SHORT}
 
           Written by .github/workflows/images.yml. Flux reconciles deploy/test
           from main, so this commit is the deploy. Production is unaffected —
           it follows semver release tags."
-          # Rebase rather than force: another push may have landed while this
-          # build ran, and losing it would be worse than failing here.
-          git pull --rebase --autostash origin main
-          git push origin HEAD:main
+            if git push -q origin HEAD:main; then
+              exit 0
+            fi
+            echo "main moved during attempt $attempt — retrying"
+            sleep $((attempt * 5))
+          done
+          echo "could not roll test after 5 attempts" >&2
+          exit 1

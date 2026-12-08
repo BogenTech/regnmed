@@ -1,0 +1,23 @@
+#!/bin/sh
+# Refuses a push whose generated API reference is stale -- the same check
+# the `site` workflow runs, which was half of all failed CI runs in
+# November 2026 (a route added without regenerating the reference).
+#
+# Enable once per checkout (worktrees share it):
+#   git config core.hooksPath .githooks
+#
+# shortcut: checks the working tree, not the commits being pushed, so an
+# uncommitted route change can refuse a push of other work; commit or
+# stash it. Skip in an emergency with `git push --no-verify`.
+set -e
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+dirs="site/docs/src/content/docs/developers/api site/docs/src/content/docs/en/developers/api"
+python3 site/docs/scripts/gen-api-reference.py >/dev/null
+# shellcheck disable=SC2086 # $dirs is a list of paths
+if [ -n "$(git status --porcelain -- $dirs)" ]; then
+  git status --short -- $dirs >&2
+  echo "pre-push: the generated API reference was stale. It has been regenerated above;" >&2
+  echo "commit it and push again." >&2
+  exit 1
+fi
