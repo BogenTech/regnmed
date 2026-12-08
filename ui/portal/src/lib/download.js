@@ -28,6 +28,7 @@ export async function download(path, filename) {
     a.download = filename;
     a.click();
     URL.revokeObjectURL(a.href);
+    return response;
   } catch (error) {
     toast(error.message, false);
   }

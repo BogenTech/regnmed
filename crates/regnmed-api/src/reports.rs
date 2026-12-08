@@ -262,7 +262,19 @@ pub async fn saft_export(
         chrono::Utc::now().format("%Y%m%d%H%M%S")
     );
     let xml = regnmed_core::saft::render(&input).map_err(ApiError::BadRequest)?;
-    Ok(xml_download(xml, &filename))
+    // Which næringsspesifikasjon list grouped the accounts, and whether it
+    // stands in for a year Skatteetaten has not published one for (#418);
+    // the file itself says the same in HeaderComment.
+    let year = regnmed_core::fiscal_year::of(start);
+    let (code_list, fallback) =
+        regnmed_core::saft::saft_code_list(year).map_err(ApiError::BadRequest)?;
+    let mut response = xml_download(xml, &filename);
+    let headers = response.headers_mut();
+    headers.insert("x-saft-code-list", code_list.parse().expect("ascii label"));
+    if fallback {
+        headers.insert("x-saft-code-list-fallback", year.into());
+    }
+    Ok(response)
 }
 
 fn xml_download(xml: String, filename: &str) -> Response {

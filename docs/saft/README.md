@@ -56,11 +56,24 @@ har:
   (merverdiavgiften bokføres i norske kroner, bokføringsforskriften § 4-2).
 
 Det samme dokumentet validerer altså mot begge skjemaene, og
-versjonsstrengen er den eneste forskjellen. **En eksport for 2027 feiler
-fortsatt i dag**, med vilje: Skatteetaten har ennå ikke publisert
-grupperingslisten for næringsspesifikasjonen for 2027, og eksporten nekter
-et år ingen innkopiert liste dekker (docs/regelverk.md). Å kopiere inn den
-listen er et punkt i regelverksrevisjonen i desember.
+versjonsstrengen er den eneste forskjellen.
+
+**Et år uten egen kodeliste (#418, 2026-12-08).** Skatteetaten hadde ikke
+publisert grupperingslisten for næringsspesifikasjonen for 2027 da 1.40 ble
+påbudt, og eksporten nektet et år ingen innkopiert liste dekket. Men filen
+skal kunne lages på forespørsel fra årets første bilag
+(bokføringsforskriften § 7-8), og en årgang endrer seg lite: fra 2024 til
+2025 kom fem koder til og ingen forsvant. Derfor bruker en SAF-T-eksport av
+et år ETTER den nyeste innkopierte listen den nyeste listen, og sier det tre
+steder: i filens `HeaderComment` («Grupperingskodene er fra
+næringsspesifikasjonens kodeliste 2025-2026: Skatteetaten hadde ikke
+publisert listen for inntektsår 2027 da filen ble laget.»), i svarets
+`X-Saft-Code-List-Fallback`-header (portalen viser en merknad) og i
+CLI-ens advarsel. Et år FØR den eldste listen feiler fortsatt — det er en
+manglende årgang, ikke en sen. Skattemeldingen (`tax_return`) bruker det
+strenge oppslaget og venter på riktig liste. Å kopiere inn den nye listen
+når den kommer er fortsatt et punkt i regelverksrevisjonen; en fil lastet
+ned før det kan lastes ned på nytt.
 
 Importen leser begge versjonene: den leser elementer etter navn, og
 tilleggene i 1.40 er elementer den ikke leser.

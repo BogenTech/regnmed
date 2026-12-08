@@ -31,7 +31,7 @@ data with validity periods — never code branches on a year**:
 | Valutakurser | global datert tabell m/ kilde per rad, matet fra Norges Banks åpne API eller manuelt | migration 0027 `valutakurs`, `regnmed-gov::norgesbank` (docs/valuta.md) |
 | Mva-koder | standard SAF-T code list | migration 0006 `vat_code` |
 | Terminer (2-mnd) | pure logic | `regnmed-core::mva::Termin` |
-| Næringsspesifikasjon grouping | vendored CSV **per inntektsår**, selected by the exported year, loud failure outside coverage | `regnmed-core::saft` ARGANGER + docs/saft/ |
+| Næringsspesifikasjon grouping | vendored CSV **per inntektsår**, selected by the exported year, loud failure outside coverage — except a SAF-T export of a year past the newest list, which uses that list and says so in `HeaderComment` (#418, docs/saft/README.md) | `regnmed-core::saft` ARGANGER + docs/saft/ |
 | Aksjonærregisteroppgaven RF-1086 | vendored XSD (hoved + under); **transaksjonstypekodene er IKKE publisert** og gjettes ikke | docs/aksjonaer/, `regnmed-core::aksjebok::Transaksjonstype::kode` |
 | SAF-T Financial schema | vendored XSD per version (v1.30, v1.40), picked by the selection's start date: 1.40 from 1.1.2027 | `regnmed-core::saft::schema_version` + docs/saft/ |
 | Mva-melding schema | vendored XSD | docs/mva-melding/ |
@@ -57,7 +57,9 @@ A recurring checklist, done as one reviewed commit in December:
 
 1. Statsbudsjettet: mva-satser endret? → INSERT into `vat_rate`.
 2. Skatteetaten: ny næringsspesifikasjon for kommende inntektsår? →
-   vendor the new CSV (per-year selection: issue #50).
+   vendor the new CSV (per-year selection: issue #50). Until it is in,
+   SAF-T exports of the new year use the newest list and say so (#418);
+   the tax return refuses the year.
 3. SAF-T / mva-melding schema versions unchanged? → if new, vendor and
    wire per-period selection.
 4. Alle dated tables: newest `valid_from` still correct for the new
