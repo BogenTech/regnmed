@@ -816,6 +816,36 @@ async fn a_match_with_a_small_difference_closes_both_items() {
         "{body}"
     );
 
+    // A currency item's difference is agio: refused here, pointed at the
+    // currency settlement instead.
+    let mut eur = entry("1500", 1_150_00, Some(&party_no));
+    eur.currency = Some(regnmed_core::currency::Currency {
+        code: "EUR".into(),
+        amount_cent: 100_00,
+        rate_micro: 11_500_000,
+    });
+    let posted = regnmed_db::post_voucher(
+        &state.pool,
+        company,
+        &voucher(
+            date(2, 6),
+            "Faktura i EUR",
+            vec![eur, entry("3000", -1_150_00, None)],
+        ),
+        "test",
+    )
+    .await
+    .unwrap();
+    let eur_entry: Uuid =
+        sqlx::query_scalar("select id from entry where voucher_id = $1 and party_id is not null")
+            .bind(posted.id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    let (status, body) = close(eur_entry, payment2, "7700").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("valutaoppgjør"), "{body}");
+
     // An active attestation policy without a limit covers this voucher
     // too: a difference is no side door past it.
     regnmed_db::set_policy(&state.pool, company, true, None, None, None, "test")

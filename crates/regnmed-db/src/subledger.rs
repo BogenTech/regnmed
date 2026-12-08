@@ -480,7 +480,8 @@ pub async fn match_with_difference(
     );
     let mut tx = pool.begin().await?;
     let pair = sqlx::query(
-        "select a.party_id, p.party_no, acc.number as account_number, c.match_difference_limit_ore
+        "select a.party_id, p.party_no, acc.number as account_number, c.match_difference_limit_ore,
+                coalesce(a.valuta, b.valuta) as currency
          from entry a
          join voucher va on va.id = a.voucher_id and va.company_id = $1
          join entry b on b.id = $3
@@ -498,6 +499,13 @@ pub async fn match_with_difference(
     .fetch_optional(&mut *tx)
     .await?
     .context("postene må tilhøre samme part og samme reskontrokonto i selskapet")?;
+    // A currency item's difference is agio, which match_valuta books on
+    // the agio accounts and in currency cents; this path would hide it.
+    if let Some(currency) = pair.get::<Option<String>, _>("currency") {
+        bail!(
+            "posten er i {currency} — avstem den som valutaoppgjør, så kursdifferansen føres riktig"
+        );
+    }
     let party_id: Uuid = pair.get("party_id");
     // The same per-party lock as match_items.
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")

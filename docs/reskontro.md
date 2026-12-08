@@ -84,6 +84,9 @@ Grensene:
   katalogen, som fra kontovelgeren i Hovedbok. Portalen foreslår 7700
   Andre kostnader; en underbetaling blir en kostnad og en overbetaling
   en inntekt (eller en negativ kostnad) på samme konto.
+- **Ikke i valuta**: har en av postene valutabeløp, er avviket
+  kursdifferanse. Det nektes her og avstemmes som valutaoppgjør
+  (`match_valuta`), som fører agio på 8060/8160 og lukker valutaresten.
 - **Kan ikke løses opp**: radene bærer `difference = true`, og
   `unmatch_items` nekter dem av samme grunn som valutaoppgjøret —
   bilaget ville stått igjen mot ingenting. Feilen rettes ved å
@@ -170,7 +173,7 @@ nullstiller det). Revisjonsrapportens **kontroll 4** avstemmer derfor
   both sides. `a_match_with_a_small_difference_closes_both_items`:
   a 2-øre shortfall on 7700 (added from the catalog) and a 3-øre
   overpayment both close, neither can be undone, over the limit /
-  a balance-sheet account / an unknown account / an active attestation
+  a balance-sheet account / an unknown account / a currency item / an active attestation
   policy / limit 0 are all refused, an exact pair still goes through,
   and the chain verifies. The attestation guard was seen to fail.
 - `regnmed-api/tests/grupper/migrering.rs` — imported supplier items
