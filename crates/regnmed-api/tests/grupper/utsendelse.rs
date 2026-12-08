@@ -213,7 +213,14 @@ async fn invoice_mail_rides_the_shared_rail() {
         mail["subject"].as_str().unwrap().contains("Faktura 1"),
         "{mail}"
     );
-    assert!(mail["text"].as_str().unwrap().contains("KID"));
+    // No KID agreement here: the mail gives the invoice number to write
+    // instead of a KID the bank would refuse (#104).
+    let text = mail["text"].as_str().unwrap();
+    assert!(!text.contains("KID"), "{text}");
+    assert!(
+        text.contains("Merk betalingen med fakturanummer 1"),
+        "{text}"
+    );
     let attachment = &mail["attachments"][0];
     assert_eq!(attachment["filename"], "faktura-1.pdf");
     assert_eq!(attachment["content_type"], "application/pdf");

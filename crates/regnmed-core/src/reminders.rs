@@ -12,6 +12,7 @@ use std::fmt;
 
 use chrono::NaiveDate;
 
+use crate::language::Language;
 use crate::rates::{RatePeriod, value_on};
 use crate::voucher::{EntryDraft, VoucherDraft};
 use crate::{LedgerError, Ore};
@@ -49,6 +50,20 @@ impl Step {
             Step::Reminder => "Betalingspåminnelse",
             Step::Demand => "Purring",
             Step::CollectionNotice => "Inkassovarsel",
+        }
+    }
+
+    /// The title on the customer's document, in its language (#92).
+    /// [`Step::title`] stays the bokmål one: it is also the posted
+    /// voucher's text, which is ours and not the customer's.
+    pub fn title_in(self, language: Language) -> &'static str {
+        match language {
+            Language::Nb => self.title(),
+            Language::En => match self {
+                Step::Reminder => "Payment reminder",
+                Step::Demand => "Payment demand",
+                Step::CollectionNotice => "Debt collection notice",
+            },
         }
     }
 }
@@ -420,73 +435,123 @@ pub struct ReminderDocument {
     pub fee_ore: i64,
     /// None when the seller has no KID/OCR agreement (#104).
     pub kid: Option<String>,
+    /// The invoice's language (#92): a reminder speaks the language of
+    /// the claim it follows up.
+    pub language: Language,
 }
 
-fn percent(bp: i64) -> String {
-    format!("{},{:02} %", bp / 100, bp % 100)
+fn percent(bp: i64, language: Language) -> String {
+    let decimal = if language == Language::En { '.' } else { ',' };
+    format!("{}{decimal}{:02} %", bp / 100, bp % 100)
 }
 
 /// Deterministic plain-text rendering of the claim, stored when the step
 /// is recorded and reissuable forever (`?format=tekst`).
 pub fn render_document(doc: &ReminderDocument) -> String {
+    let lang = doc.language;
+    let en = lang == Language::En;
+    let pick = |nb: &'static str, english: &'static str| if en { english } else { nb };
+    let cur = pick("kr", "NOK");
+    let amount = |ore: i64| lang.amount(ore);
     let mut out = String::with_capacity(1024);
     let mut line = |s: &str| {
         out.push_str(s);
         out.push('\n');
     };
-    let title = doc.step.title().to_uppercase();
+    let title = doc.step.title_in(lang).to_uppercase();
     line(&title);
     line(&"=".repeat(title.chars().count()));
     line("");
-    line(&format!("Fra:    {} ({})", doc.company, doc.orgnumber));
     line(&format!(
-        "Til:    {} (kunde {})",
-        doc.customer_name, doc.customer_no
+        "{}{} ({})",
+        pick("Fra:    ", "From:   "),
+        doc.company,
+        doc.orgnumber
     ));
-    line(&format!("Sendt:  {}", doc.sent_date));
+    line(&format!(
+        "{}{} ({} {})",
+        pick("Til:    ", "To:     "),
+        doc.customer_name,
+        pick("kunde", "customer"),
+        doc.customer_no
+    ));
+    line(&format!(
+        "{}{}",
+        pick("Sendt:  ", "Sent:   "),
+        doc.sent_date
+    ));
     line("");
-    line(&format!(
-        "Faktura {} av {} forfalt {}.",
-        doc.invoice_no, doc.invoice_date, doc.due_date
-    ));
+    line(&if en {
+        format!(
+            "Invoice {} of {} fell due on {}.",
+            doc.invoice_no, doc.invoice_date, doc.due_date
+        )
+    } else {
+        format!(
+            "Faktura {} av {} forfalt {}.",
+            doc.invoice_no, doc.invoice_date, doc.due_date
+        )
+    });
     line("");
     let mut total = doc.remaining_amount_ore;
     line(&format!(
-        "Utestående beløp:                        {:>12} kr",
-        Ore(doc.remaining_amount_ore).to_string()
+        "{:<41}{:>12} {cur}",
+        pick("Utestående beløp:", "Outstanding amount:"),
+        amount(doc.remaining_amount_ore)
     ));
     if doc.interest.sum_ore > 0 {
-        line("Forsinkelsesrente (forsinkelsesrenteloven §2):");
+        line(pick(
+            "Forsinkelsesrente (forsinkelsesrenteloven §2):",
+            "Late payment interest (forsinkelsesrenteloven §2):",
+        ));
         for p in &doc.interest.periods {
             line(&format!(
-                "  {} – {}  {:>8}  {:>3} dager  {:>10} kr",
+                "  {} – {}  {:>8}  {:>3} {}  {:>10} {cur}",
                 p.from,
                 p.to,
-                percent(p.rate_bp),
+                percent(p.rate_bp, lang),
                 p.days,
-                Ore(p.interest_ore).to_string()
+                pick("dager", "days "),
+                amount(p.interest_ore)
             ));
         }
         total += doc.interest.sum_ore;
     }
     if doc.fee_ore > 0 {
         line(&format!(
-            "Purregebyr (inkassoforskriften §1-2):    {:>12} kr",
-            Ore(doc.fee_ore).to_string()
+            "{:<41}{:>12} {cur}",
+            pick(
+                "Purregebyr (inkassoforskriften §1-2):",
+                "Reminder fee (inkassoforskriften §1-2):"
+            ),
+            amount(doc.fee_ore)
         ));
         total += doc.fee_ore;
     }
     line("");
     line(&format!(
-        "Å betale:                                {:>12} kr",
-        Ore(total).to_string()
+        "{:<41}{:>12} {cur}",
+        pick("Å betale:", "Amount due:"),
+        amount(total)
     ));
-    line(&format!("Betales innen:  {}", doc.grace_date));
+    line(&format!(
+        "{}{}",
+        pick("Betales innen:  ", "Pay by:         "),
+        doc.grace_date
+    ));
     if let Some(kid) = &doc.kid {
         line(&format!("KID:            {kid}"));
     }
     if doc.step == Step::CollectionNotice {
         line("");
+        // The notice cites Norwegian law and is given as Norwegian law
+        // words it: on an English document it is introduced, never
+        // translated (#92).
+        if en {
+            line("Notice under the Norwegian Debt Collection Act");
+            line("(inkassoloven §9). The binding text follows in Norwegian:");
+            line("");
+        }
         line("Dette er et inkassovarsel etter inkassoloven §9. Betales ikke");
         line("kravet innen fristen, kan det uten ytterligere varsel sendes");
         line("til inkasso. Videre inndriving skjer hos foretak med");
@@ -822,6 +887,7 @@ mod tests {
             .unwrap(),
             fee_ore: 3500,
             kid: Some("000000071".into()),
+            language: Language::Nb,
         }
     }
 
@@ -849,5 +915,50 @@ mod tests {
         assert!(text.starts_with("INKASSOVARSEL\n=============\n"));
         assert!(text.contains("inkassoloven §9"));
         assert!(text.contains("regnmed utfører ikke inkasso"));
+    }
+
+    /// The bokmål columns are pinned exactly: stored reminders are
+    /// reissued from their text, and a new one must line up like them.
+    #[test]
+    fn the_bokmal_amount_column_is_unchanged() {
+        let text = render_document(&document(Step::Demand));
+        for expected in [
+            "Utestående beløp:                            10000,00 kr",
+            "Purregebyr (inkassoforskriften §1-2):           35,00 kr",
+            "Å betale:                                    10136,71 kr",
+            "Betales innen:  2025-07-29",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?} in\n{text}");
+        }
+    }
+
+    /// #92: an English reminder, with the statutory notice introduced in
+    /// English and given in Norwegian — never translated.
+    #[test]
+    fn an_english_reminder_reads_in_english_and_keeps_the_law_norwegian() {
+        let mut doc = document(Step::Demand);
+        doc.language = Language::En;
+        let text = render_document(&doc);
+        assert!(text.starts_with("PAYMENT DEMAND\n==============\n"));
+        for expected in [
+            "From:   Demo AS (999888777)",
+            "To:     Kari Kunde (customer 10000)",
+            "Invoice 7 of 2025-06-01 fell due on 2025-06-15.",
+            "Outstanding amount:                          10000.00 NOK",
+            "12.50 %",
+            "15 days",
+            "Reminder fee (inkassoforskriften §1-2):         35.00 NOK",
+            "Amount due:                                  10136.71 NOK",
+            "Pay by:         2025-07-29",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?} in\n{text}");
+        }
+        assert!(!text.contains(" kr\n"));
+
+        doc.step = Step::CollectionNotice;
+        let text = render_document(&doc);
+        assert!(text.starts_with("DEBT COLLECTION NOTICE\n"));
+        assert!(text.contains("The binding text follows in Norwegian"));
+        assert!(text.contains("Dette er et inkassovarsel etter inkassoloven §9."));
     }
 }

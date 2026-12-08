@@ -128,6 +128,8 @@ struct InvoiceFacts {
     kid: String,
     /// Whether the KID may be shown at all (#104).
     kid_agreement: bool,
+    /// The invoice's language (#92); its reminders follow it.
+    language: regnmed_core::language::Language,
     party_no: String,
     party_name: String,
     company_name: String,
@@ -140,7 +142,7 @@ struct InvoiceFacts {
 
 async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Result<InvoiceFacts> {
     let row = sqlx::query(
-        "select i.invoice_no, i.invoice_date, i.due_date, i.kid,
+        "select i.invoice_no, i.invoice_date, i.due_date, i.kid, i.language,
                 p.party_no, p.name as party_name,
                 c.name as company_name, c.orgnr, c.kid_avtale,
                 j.code as journal_code,
@@ -183,6 +185,8 @@ async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Res
         .collect::<Result<Vec<_>>>()?;
 
     Ok(InvoiceFacts {
+        language: regnmed_core::language::Language::parse(row.get("language"))
+            .context("invoice has an unknown language")?,
         invoice_no: row.get("invoice_no"),
         invoice_date: row.get("invoice_date"),
         due_date: row.get("due_date"),
@@ -277,6 +281,7 @@ async fn prepare(
         interest: interest.clone(),
         fee_ore: draft.fee_ore,
         kid: facts.kid_agreement.then(|| facts.kid.clone()),
+        language: facts.language,
     });
     Ok(PreparedReminder {
         facts,

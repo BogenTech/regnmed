@@ -169,6 +169,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
         &state.pool,
         company,
         &regnmed_db::InvoiceDraft {
+            language: None,
             buyer_reference: Some("PO-4711".into()),
             cash_payment_method: None,
             party_no: customer_no.clone(),
@@ -358,6 +359,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
         None,
         None,
         Some(" Avd. 12 "),
+        None,
     )
     .await
     .unwrap();
@@ -365,6 +367,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
         &state.pool,
         company,
         &regnmed_db::InvoiceDraft {
+            language: None,
             buyer_reference: None,
             cash_payment_method: None,
             party_no: plain_no,

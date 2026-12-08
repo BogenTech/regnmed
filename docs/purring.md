@@ -35,6 +35,11 @@ suggests and computes, a person clicks.
 - **Inkassovarsel per inkassoloven §9**: minimum 14 days
   betalingsfrist, enforced; the document carries the lovtekst and the
   hand-off statement.
+- **Språket følger fakturaen (#92)**: en purring på en engelsk faktura
+  skrives på engelsk, men inkassovarselets tekst etter inkassoloven §9
+  gis alltid på norsk — på et engelsk dokument innledet av én engelsk
+  setning som sier det. Lovhenvisningene oversettes aldri
+  (docs/faktura.md «Dokumentspråk»).
 - **Purretrappen er enveis**: betalingspåminnelse → purring →
   inkassovarsel; a milder skritt after a stronger one is rejected.
 - **The history is evidence**: `invoice_reminder` (migration 0017) is

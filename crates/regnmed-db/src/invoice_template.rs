@@ -397,6 +397,7 @@ pub async fn generate_one(
     ensure!(!line_rows.is_empty(), "template has no lines");
 
     let draft = InvoiceDraft {
+        language: None,
         buyer_reference: template.get("buyer_reference"),
         cash_payment_method: None,
         party_no: template.get("party_no"),

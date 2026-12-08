@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use regnmed_core::fakturapdf::{DocumentType, InvoicePdfInput, PdfLinje, render_invoice_pdf};
 use regnmed_core::invoice::{InvoiceLineInput, KidFormat, build_voucher, compute, invoice_kid};
+use regnmed_core::language::Language;
 use regnmed_core::vat::rate_on;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -30,6 +31,9 @@ pub struct InvoiceLineDraft {
 
 #[derive(Debug, Clone)]
 pub struct InvoiceDraft {
+    /// The document language (#92). None = the customer's own; a credit
+    /// note passes the original's, so the pair reads in one language.
+    pub language: Option<Language>,
     /// Set for a kontantfaktura (#89, §5-3): the ytelse was paid on
     /// delivery, and this is what settled it ("Kort", "Vipps",
     /// "Kontant"). It changes the DOCUMENT — no KID, no forfall — so it
@@ -175,7 +179,7 @@ pub async fn create_invoice_in(
         "an invoice needs at least one line"
     );
     let party = sqlx::query(
-        "select id, kind, name, orgnr, address, buyer_reference from party
+        "select id, kind, name, orgnr, address, buyer_reference, language from party
          where company_id = $1 and party_no = $2",
     )
     .bind(company_id)
@@ -184,6 +188,10 @@ pub async fn create_invoice_in(
     .await?
     .with_context(|| format!("no party {}", draft.party_no))?;
     let party_id: Uuid = party.get("id");
+    let language = match draft.language {
+        Some(language) => language,
+        None => Language::parse(party.get("language")).context("party has an unknown language")?,
+    };
     // The invoice's own reference, else the customer's standing one (#221).
     // A credit note takes exactly the original's (the caller passes it):
     // falling back would give it a reference the invoice never carried.
@@ -316,8 +324,8 @@ pub async fn create_invoice_in(
     sqlx::query(
         "insert into invoice (id, company_id, party_id, invoice_no, invoice_date, due_date,
                               kid, credits_invoice_id, voucher_id, receivable_entry_id, created_by,
-                              valuta, delivery_date, delivery_place, buyer_reference)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                              valuta, delivery_date, delivery_place, buyer_reference, language)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(invoice_id)
     .bind(company_id)
@@ -334,6 +342,7 @@ pub async fn create_invoice_in(
     .bind(draft.delivery_date)
     .bind(&draft.delivery_place)
     .bind(&buyer_reference)
+    .bind(language.code())
     .execute(&mut **tx)
     .await?;
 
@@ -385,6 +394,7 @@ pub async fn create_invoice_in(
     // flere enn AS/ASA (#81).
     let reg = crate::settings::registrering_on(pool, company_id, draft.invoice_date).await?;
     let pdf = render_invoice_pdf(&InvoicePdfInput {
+        language,
         document_type: if credits_invoice_id.is_some() {
             DocumentType::CreditNote
         } else if draft.cash_payment_method.is_some() {
@@ -428,10 +438,12 @@ pub async fn create_invoice_in(
             })
             .collect(),
     });
-    let document = if credits_invoice_id.is_some() {
-        "kreditnota"
-    } else {
-        "faktura"
+    // The file names travel with the mail, so they speak its language too.
+    let document = match (language, credits_invoice_id.is_some()) {
+        (Language::Nb, true) => "kreditnota",
+        (Language::Nb, false) => "faktura",
+        (Language::En, true) => "credit-note",
+        (Language::En, false) => "invoice",
     };
     let pdf_name = format!("{document}-{invoice_no}.pdf");
     let xml_name = format!("{document}-{invoice_no}.xml");
@@ -577,7 +589,7 @@ pub async fn credit_invoice(
 ) -> Result<IssuedInvoice> {
     let original = sqlx::query(
         "select i.id, i.invoice_no, i.receivable_entry_id, p.party_no, i.valuta,
-                i.invoice_date, i.delivery_date, i.delivery_place, i.buyer_reference,
+                i.invoice_date, i.delivery_date, i.delivery_place, i.buyer_reference, i.language,
                 (select e.kurs_micro from entry e where e.id = i.receivable_entry_id)
                     as kurs_micro,
                 (select exists (select 1 from invoice c where c.credits_invoice_id = i.id))
@@ -618,6 +630,9 @@ pub async fn credit_invoice(
         .fetch_one(pool)
         .await?;
     let draft = InvoiceDraft {
+        // A credit note speaks the language of the invoice it credits,
+        // whatever the customer's setting has become since.
+        language: Language::parse(original.get("language")),
         cash_payment_method: None,
         party_no: original.get("party_no"),
         // The buyer matches a credit note to the invoice on the same
@@ -896,6 +911,8 @@ pub struct InvoiceDetail {
     pub delivery_date: Option<NaiveDate>,
     pub delivery_place: Option<String>,
     pub buyer_reference: Option<String>,
+    /// The document language fixed at issue (#92): "nb" or "en".
+    pub language: String,
     pub currency: Option<String>,
     pub party_email: Option<String>,
     /// The invoice a kreditnota credits, or the kreditnota that credits
@@ -931,7 +948,7 @@ pub async fn get_invoice(
 ) -> Result<Option<InvoiceDetail>> {
     let Some(r) = sqlx::query(&format!(
         "{INVOICE_STATUS_CTE}
-         select inv.*, i.delivery_date, i.delivery_place, i.buyer_reference, i.valuta,
+         select inv.*, i.delivery_date, i.delivery_place, i.buyer_reference, i.language, i.valuta,
                 i.created_by, p.email,
                 o.id as credits_id, o.invoice_no as credits_no,
                 c.id as credited_by_id, c.invoice_no as credited_by_no,
@@ -1021,6 +1038,7 @@ pub async fn get_invoice(
         delivery_date: r.get("delivery_date"),
         delivery_place: r.get("delivery_place"),
         buyer_reference: r.get("buyer_reference"),
+        language: r.get("language"),
         currency: r.get("valuta"),
         party_email: r.get("email"),
         created_by: r.get("created_by"),

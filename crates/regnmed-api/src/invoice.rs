@@ -61,6 +61,9 @@ pub struct CreateInvoiceRequest {
     /// The buyer's own reference ("Deres referanse", EN 16931 BT-10).
     /// Omitted = the customer's standing reference, if any (#221).
     buyer_reference: Option<String>,
+    /// The document language (#92): "nb" or "en". Absent = the
+    /// customer's own.
+    language: Option<String>,
     /// Selected unbilled hours (docs/timer.md): appended as hour lines
     /// per (prosjekt, sats) group and marked fakturert in the SAME
     /// transaction as the invoice — one invoice can carry products and
@@ -131,7 +134,19 @@ pub async fn create_invoice(
 
     let cash = request.cash_payment_method.filter(|s| !s.trim().is_empty());
     let settlement_account = request.settlement_account;
+    let language = request
+        .language
+        .as_deref()
+        .map(|code| {
+            regnmed_core::language::Language::parse(code).ok_or_else(|| {
+                ApiError::BadRequest(format!(
+                    "ukjent dokumentspråk «{code}» — velg nb (bokmål) eller en (engelsk)"
+                ))
+            })
+        })
+        .transpose()?;
     let draft = regnmed_db::InvoiceDraft {
+        language,
         // create_kontantfaktura sets this itself; the ordinary route
         // never issues one, so a caller cannot turn a credit sale into a
         // "paid" document by passing a flag.
@@ -281,6 +296,7 @@ pub async fn get_invoice(
     out["delivery_date"] = json!(d.delivery_date.map(|x| x.to_string()));
     out["delivery_place"] = json!(d.delivery_place);
     out["buyer_reference"] = json!(d.buyer_reference);
+    out["language"] = json!(d.language);
     out["valuta"] = json!(d.currency);
     out["party_email"] = json!(d.party_email);
     out["credits"] = json!(pair(d.credits));

@@ -701,6 +701,7 @@ pub async fn post_stripe_payment(
     }
 
     let draft = crate::invoice::InvoiceDraft {
+        language: None,
         buyer_reference: None,
         // Paid by card before it exists: the document is a kontantfaktura
         // (§5-3) with no KID or forfall -- an ordinary faktura would tell
@@ -1228,6 +1229,7 @@ pub(crate) fn subscription_draft(
     vat_code: String,
 ) -> crate::invoice::InvoiceDraft {
     crate::invoice::InvoiceDraft {
+        language: None,
         buyer_reference: None,
         cash_payment_method: None,
         party_no,

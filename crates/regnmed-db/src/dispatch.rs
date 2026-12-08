@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result, bail};
 use chrono::NaiveDate;
-use regnmed_core::Ore;
+use regnmed_core::language::Language;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -41,17 +41,22 @@ struct MailFacts {
     invoice_no: i64,
     due_date: NaiveDate,
     kid: String,
+    /// Whether the KID may be given at all: without a KID agreement the
+    /// payer's bank cannot accept it (#104).
+    kid_agreement: bool,
     gross_ore: i64,
     remaining_ore: i64,
     is_credit_note: bool,
     /// A credit note exists for this invoice.
     credited: bool,
+    /// The invoice's language (#92): the mail speaks it too.
+    language: Language,
 }
 
 async fn mail_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Result<MailFacts> {
     let row = sqlx::query(
-        "select c.name as company_name, c.email as company_email,
-                p.email as party_email, i.invoice_no, i.due_date, i.kid,
+        "select c.name as company_name, c.email as company_email, c.kid_avtale,
+                p.email as party_email, i.invoice_no, i.due_date, i.kid, i.language,
                 (i.credits_invoice_id is not null) as is_credit_note,
                 exists(select 1 from invoice k where k.credits_invoice_id = i.id) as credited,
                 e.amount_ore as gross_ore, o.remaining_ore::bigint as remaining_ore
@@ -74,10 +79,13 @@ async fn mail_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Result
         invoice_no: row.get("invoice_no"),
         due_date: row.get("due_date"),
         kid: row.get("kid"),
+        kid_agreement: row.get("kid_avtale"),
         gross_ore: row.get("gross_ore"),
         remaining_ore: row.get("remaining_ore"),
         is_credit_note: row.get("is_credit_note"),
         credited: row.get("credited"),
+        language: Language::parse(row.get("language"))
+            .context("invoice has an unknown language")?,
     })
 }
 
@@ -89,6 +97,92 @@ fn recipient(override_to: Option<&str>, party_email: &Option<String>) -> Result<
             .filter(|e| !e.is_empty())
             .context("kunden mangler e-postadresse — sett den på parten eller oppgi en"),
     }
+}
+
+/// The invoice mail's body, in the invoice's language (#92).
+fn invoice_mail_text(facts: &MailFacts) -> String {
+    let lang = facts.language;
+    let en = lang == Language::En;
+    let pick = |nb: &'static str, english: &'static str| if en { english } else { nb };
+    // "1234,50 kr" in bokmål, "NOK 1234.50" in English.
+    let money = |ore: i64| {
+        if en {
+            format!("NOK {}", lang.amount(ore))
+        } else {
+            format!("{} kr", lang.amount(ore))
+        }
+    };
+    let document = match (en, facts.is_credit_note) {
+        (false, false) => "faktura",
+        (false, true) => "kreditnota",
+        (true, false) => "invoice",
+        (true, true) => "credit note",
+    };
+    let mut text = if en {
+        format!(
+            "Hello,\n\nplease find attached {document} {} from {}.\n\nAmount:   {}\n",
+            facts.invoice_no,
+            facts.company_name,
+            money(facts.gross_ore)
+        )
+    } else {
+        format!(
+            "Hei,\n\nvedlagt følger {document} {} fra {}.\n\nBeløp:   {}\n",
+            facts.invoice_no,
+            facts.company_name,
+            money(facts.gross_ore)
+        )
+    };
+    if !facts.is_credit_note {
+        // A settled invoice still goes out (#223); asking for payment
+        // would be a false instruction. A credit note also brings the
+        // remainder to zero, so "settled" is not the same as "paid".
+        if facts.remaining_ore <= 0 && facts.credited {
+            text.push_str(pick(
+                "\nFakturaen er kreditert, se kreditnotaen. Du trenger ikke å gjøre noe.\n",
+                "\nThe invoice has been credited, see the credit note. No action is needed.\n",
+            ));
+        } else if facts.remaining_ore <= 0 {
+            text.push_str(pick(
+                "\nFakturaen er betalt. Du trenger ikke å gjøre noe.\n",
+                "\nThe invoice has been paid. No action is needed.\n",
+            ));
+        } else {
+            if facts.remaining_ore < facts.gross_ore {
+                text.push_str(&format!(
+                    "{}{}\n",
+                    pick("Gjenstår: ", "Remaining: "),
+                    money(facts.remaining_ore)
+                ));
+            }
+            text.push_str(&format!(
+                "{}{}\n",
+                pick("Forfall: ", "Due date: "),
+                facts.due_date
+            ));
+            // The same rule as the PDF (#104): a KID the bank cannot
+            // accept is a false instruction, so without the agreement
+            // the payer is told what to write instead.
+            if facts.kid_agreement {
+                text.push_str(&format!("KID:     {}\n", facts.kid));
+            } else {
+                text.push_str(&format!(
+                    "{} {}\n",
+                    pick(
+                        "Merk betalingen med fakturanummer",
+                        "Reference the payment with invoice number"
+                    ),
+                    facts.invoice_no
+                ));
+            }
+        }
+    }
+    text.push_str(&format!(
+        "\n{}\n{}\n",
+        pick("Med vennlig hilsen", "Kind regards"),
+        facts.company_name
+    ));
+    text
 }
 
 /// The invoice mail: the stored salgsdokument attached, a short body
@@ -105,48 +199,17 @@ pub async fn invoice_email_payload(
         .context("fakturaen mangler PDF")?;
     let (meta, pdf) = get_attachment(pool, company_id, attachment_id).await?;
 
-    let document = if facts.is_credit_note {
-        "kreditnota"
-    } else {
-        "faktura"
+    let text = invoice_mail_text(&facts);
+    let subject = match (facts.language, facts.is_credit_note) {
+        (Language::Nb, false) => "Faktura",
+        (Language::Nb, true) => "Kreditnota",
+        (Language::En, false) => "Invoice",
+        (Language::En, true) => "Credit note",
     };
-    let subject = format!(
-        "{} {} fra {}",
-        if facts.is_credit_note {
-            "Kreditnota"
-        } else {
-            "Faktura"
-        },
-        facts.invoice_no,
-        facts.company_name
-    );
-    let mut text = format!(
-        "Hei,\n\nvedlagt følger {document} {} fra {}.\n\nBeløp:   {} kr\n",
-        facts.invoice_no,
-        facts.company_name,
-        Ore(facts.gross_ore)
-    );
-    if !facts.is_credit_note {
-        // A settled invoice still goes out (#223); asking for payment
-        // would be a false instruction. A credit note also brings the
-        // remainder to zero, so "settled" is not the same as "paid".
-        if facts.remaining_ore <= 0 && facts.credited {
-            text.push_str(
-                "\nFakturaen er kreditert, se kreditnotaen. Du trenger ikke å gjøre noe.\n",
-            );
-        } else if facts.remaining_ore <= 0 {
-            text.push_str("\nFakturaen er betalt. Du trenger ikke å gjøre noe.\n");
-        } else {
-            if facts.remaining_ore < facts.gross_ore {
-                text.push_str(&format!("Gjenstår: {} kr\n", Ore(facts.remaining_ore)));
-            }
-            text.push_str(&format!(
-                "Forfall: {}\nKID:     {}\n",
-                facts.due_date, facts.kid
-            ));
-        }
-    }
-    text.push_str(&format!("\nMed vennlig hilsen\n{}\n", facts.company_name));
+    let subject = match facts.language {
+        Language::Nb => format!("{subject} {} fra {}", facts.invoice_no, facts.company_name),
+        Language::En => format!("{subject} {} from {}", facts.invoice_no, facts.company_name),
+    };
 
     Ok(EmailPayload {
         to: recipient(override_to, &facts.party_email)?,
@@ -184,24 +247,46 @@ pub async fn reminder_email_payload(
     let document: String = row.get("document");
     let title = regnmed_core::reminders::Step::parse(&step)
         .context("ukjent steg")?
-        .title();
+        .title_in(facts.language);
+    let (subject, text) = match facts.language {
+        Language::Nb => (
+            format!(
+                "{title} — faktura {} fra {}",
+                facts.invoice_no, facts.company_name
+            ),
+            format!(
+                "Hei,\n\nvedlagt følger {} for faktura {} fra {}.\n\nMed vennlig hilsen\n{}\n",
+                title.to_lowercase(),
+                facts.invoice_no,
+                facts.company_name,
+                facts.company_name
+            ),
+        ),
+        Language::En => (
+            format!(
+                "{title} — invoice {} from {}",
+                facts.invoice_no, facts.company_name
+            ),
+            format!(
+                "Hello,\n\nplease find attached a {} for invoice {} from {}.\n\nKind regards\n{}\n",
+                title.to_lowercase(),
+                facts.invoice_no,
+                facts.company_name,
+                facts.company_name
+            ),
+        ),
+    };
 
     Ok(EmailPayload {
         to: recipient(override_to, &facts.party_email)?,
-        subject: format!(
-            "{title} — faktura {} fra {}",
-            facts.invoice_no, facts.company_name
-        ),
-        text: format!(
-            "Hei,\n\nvedlagt følger {} for faktura {} fra {}.\n\nMed vennlig hilsen\n{}\n",
-            title.to_lowercase(),
-            facts.invoice_no,
-            facts.company_name,
-            facts.company_name
-        ),
+        subject,
+        text,
         reply_to: facts.company_email.filter(|e| !e.is_empty()),
         attachment: Some(MailDocument {
-            filename: format!("{step}-faktura-{}.pdf", facts.invoice_no),
+            filename: match facts.language {
+                Language::Nb => format!("{step}-faktura-{}.pdf", facts.invoice_no),
+                Language::En => format!("{step}-invoice-{}.pdf", facts.invoice_no),
+            },
             pdf: regnmed_core::fakturapdf::render_tekst_pdf(&document),
         }),
         invoice_id: Some(invoice_id),

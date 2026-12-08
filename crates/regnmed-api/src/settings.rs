@@ -201,6 +201,8 @@ pub struct PartyContactRequest {
     bank_account: Option<String>,
     /// The customer's standing "Deres referanse" (#221); empty clears it.
     buyer_reference: Option<String>,
+    /// The customer's document language (#92): "nb" or "en".
+    language: Option<String>,
 }
 
 pub async fn update_party_contact(
@@ -210,6 +212,17 @@ pub async fn update_party_contact(
     Json(request): Json<PartyContactRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::ContactWrite).await?;
+    let language = request
+        .language
+        .as_deref()
+        .map(|code| {
+            regnmed_core::language::Language::parse(code).ok_or_else(|| {
+                ApiError::BadRequest(format!(
+                    "ukjent dokumentspråk «{code}» — velg nb (bokmål) eller en (engelsk)"
+                ))
+            })
+        })
+        .transpose()?;
     regnmed_db::update_party_contact_with_reference(
         &state.pool,
         company_id,
@@ -218,6 +231,7 @@ pub async fn update_party_contact(
         request.email.as_deref(),
         request.bank_account.as_deref(),
         request.buyer_reference.as_deref(),
+        language,
     )
     .await
     .map_err(|e| ApiError::BadRequest(e.to_string()))?;
