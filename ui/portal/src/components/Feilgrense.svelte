@@ -3,7 +3,8 @@
   // to report (#109: a duplicate {#each} key, Object.entries(undefined)).
   // This turns that into a message the user can read and send us. It
   // catches errors in rendering and effects, not in event handlers.
-  // `nokkel` is the address: moving to another page clears the error.
+  // `nokkel` is the address, query included: any change of address clears
+  // the error (a reset is a no-op while nothing has failed).
   let { nokkel, children } = $props();
 
   let nullstill = null;

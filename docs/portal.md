@@ -324,7 +324,8 @@ Det som omgir hver side, og som derfor må virke likt overalt:
   Mine selskaper) i en `<svelte:boundary>` som viser «Noe gikk galt i
   denne delen av siden» med feilteksten, «Prøv igjen» og «Last inn siden
   på nytt», og logger detaljen til konsollen. Menyen står utenfor grensen
-  og virker fortsatt, og et bytte av side nullstiller feilen. Grensen
+  og virker fortsatt, og enhver endring av adressen (også `?spørringen`)
+  nullstiller feilen. Grensen
   fanger feil under rendring og i effekter, ikke i klikkhandlere — de
   sier fra med toast som før. Lister med serverens egne tekster
   (advarsler, hindringer) er ikke lenger nøklet på teksten, siden to like

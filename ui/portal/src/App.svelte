@@ -183,7 +183,7 @@
   </div>
 {:else if route.view === "company"}
   <Shell companyId={route.companyId} section={route.section}>
-    <Feilgrense nokkel={page(route)}>
+    <Feilgrense nokkel={page(route) + "?" + route.query}>
       {#if FLYTTET_TIL_ADMIN[route.section]}
         <!-- Gamle bokmerker (#/c/{id}/brukere osv.) lander på riktig fane
              i Administrasjon-konsollen i stedet for en død adresse. -->
@@ -216,22 +216,22 @@
   </Shell>
 {:else if route.view === "byra"}
   {#if Byra.component}
-    <Feilgrense nokkel={page(route)}><Byra.component firmId={route.firmId} /></Feilgrense>
+    <Feilgrense nokkel={page(route) + "?" + route.query}><Byra.component firmId={route.firmId} /></Feilgrense>
   {:else}
     {@render laster(Byra)}
   {/if}
 {:else if route.view === "meldinger"}
   {#if Meldinger.component}
-    <Feilgrense nokkel={page(route)}><Meldinger.component conversationId={route.conversationId} /></Feilgrense>
+    <Feilgrense nokkel={page(route) + "?" + route.query}><Meldinger.component conversationId={route.conversationId} /></Feilgrense>
   {:else}
     {@render laster(Meldinger)}
   {/if}
 {:else if route.view === "plattform"}
   {#if Plattform.component}
-    <Feilgrense nokkel={page(route)}><Plattform.component /></Feilgrense>
+    <Feilgrense nokkel={page(route) + "?" + route.query}><Plattform.component /></Feilgrense>
   {:else}
     {@render laster(Plattform)}
   {/if}
 {:else}
-  <Feilgrense nokkel={page(route)}><Companies /></Feilgrense>
+  <Feilgrense nokkel={page(route) + "?" + route.query}><Companies /></Feilgrense>
 {/if}
