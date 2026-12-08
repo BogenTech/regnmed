@@ -1,6 +1,6 @@
 <script>
   import { session, tokens, refresh, handleCallback } from "./lib/auth.svelte.js";
-  import { route } from "./lib/router.svelte.js";
+  import { route, page } from "./lib/router.svelte.js";
   import { me, loadMe, company } from "./lib/me.svelte.js";
   import { FLYTTET_TIL_ADMIN, seksjonNavn } from "./lib/meny.js";
   import { toast } from "./lib/toast.svelte.js";
@@ -13,6 +13,7 @@
   import Shell from "./components/Shell.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Dialog from "./components/Dialog.svelte";
+  import Feilgrense from "./components/Feilgrense.svelte";
   import Oversikt from "./sections/oversikt/Oversikt.svelte";
   import { lazy, preloadWhenIdle } from "./lib/lazy.svelte.js";
 
@@ -182,53 +183,55 @@
   </div>
 {:else if route.view === "company"}
   <Shell companyId={route.companyId} section={route.section}>
-    {#if FLYTTET_TIL_ADMIN[route.section]}
-      <!-- Gamle bokmerker (#/c/{id}/brukere osv.) lander på riktig fane
-           i Administrasjon-konsollen i stedet for en død adresse. -->
-      {@const Admin = SECTIONS.admin.component}
-      {#if Admin}
-        <Admin companyId={route.companyId} extra={FLYTTET_TIL_ADMIN[route.section]} />
+    <Feilgrense nokkel={page(route)}>
+      {#if FLYTTET_TIL_ADMIN[route.section]}
+        <!-- Gamle bokmerker (#/c/{id}/brukere osv.) lander på riktig fane
+             i Administrasjon-konsollen i stedet for en død adresse. -->
+        {@const Admin = SECTIONS.admin.component}
+        {#if Admin}
+          <Admin companyId={route.companyId} extra={FLYTTET_TIL_ADMIN[route.section]} />
+        {:else}
+          {@render laster(SECTIONS.admin)}
+        {/if}
+      {:else if route.section === "meldinger"}
+        {#if Meldinger.component}
+          <Meldinger.component companyId={route.companyId} conversationId={route.extra} />
+        {:else}
+          {@render laster(Meldinger)}
+        {/if}
+      {:else if SECTIONS[route.section]}
+        {@const Section = SECTIONS[route.section].component}
+        {#if Section}
+          <Section companyId={route.companyId} extra={route.extra} query={route.query} />
+        {:else}
+          {@render laster(SECTIONS[route.section])}
+        {/if}
       {:else}
-        {@render laster(SECTIONS.admin)}
+        <!-- Ukjent seksjonsnavn i adressen: si fra, ikke vis en tom side. -->
+        <div class="alert alert-warning">
+          <span>Ukjent seksjon «{route.section}».</span>
+        </div>
       {/if}
-    {:else if route.section === "meldinger"}
-      {#if Meldinger.component}
-        <Meldinger.component companyId={route.companyId} conversationId={route.extra} />
-      {:else}
-        {@render laster(Meldinger)}
-      {/if}
-    {:else if SECTIONS[route.section]}
-      {@const Section = SECTIONS[route.section].component}
-      {#if Section}
-        <Section companyId={route.companyId} extra={route.extra} query={route.query} />
-      {:else}
-        {@render laster(SECTIONS[route.section])}
-      {/if}
-    {:else}
-      <!-- Ukjent seksjonsnavn i adressen: si fra, ikke vis en tom side. -->
-      <div class="alert alert-warning">
-        <span>Ukjent seksjon «{route.section}».</span>
-      </div>
-    {/if}
+    </Feilgrense>
   </Shell>
 {:else if route.view === "byra"}
   {#if Byra.component}
-    <Byra.component firmId={route.firmId} />
+    <Feilgrense nokkel={page(route)}><Byra.component firmId={route.firmId} /></Feilgrense>
   {:else}
     {@render laster(Byra)}
   {/if}
 {:else if route.view === "meldinger"}
   {#if Meldinger.component}
-    <Meldinger.component conversationId={route.conversationId} />
+    <Feilgrense nokkel={page(route)}><Meldinger.component conversationId={route.conversationId} /></Feilgrense>
   {:else}
     {@render laster(Meldinger)}
   {/if}
 {:else if route.view === "plattform"}
   {#if Plattform.component}
-    <Plattform.component />
+    <Feilgrense nokkel={page(route)}><Plattform.component /></Feilgrense>
   {:else}
     {@render laster(Plattform)}
   {/if}
 {:else}
-  <Companies />
+  <Feilgrense nokkel={page(route)}><Companies /></Feilgrense>
 {/if}

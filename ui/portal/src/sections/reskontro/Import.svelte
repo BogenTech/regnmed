@@ -130,7 +130,7 @@
         <div class="alert alert-success alert-soft" role="status">
           <div>
             <strong>{contacts.lest} rader lest:</strong> {contacts.opprettet} opprettet, {contacts.oppdatert} oppdatert.
-            {#each contacts.warnings as w (w)}<span class="block text-sm">{w}</span>{/each}
+            {#each contacts.warnings as w}<span class="block text-sm">{w}</span>{/each}
             <a class="link block mt-1" href={"#/c/" + companyId + "/" + (kind === "kunde" ? "kunder" : "leverandorer")}>Se {WORD[kind]}</a>
           </div>
         </div>
@@ -138,7 +138,7 @@
         <div class="alert alert-success alert-soft" role="status">
           <div>
             <strong>{posted.antall} åpne poster bokført som bilag {posted.voucher}</strong>, til sammen {kr(posted.sum_ore)} kr.
-            {#each posted.warnings as w (w)}<span class="block text-sm">{w}</span>{/each}
+            {#each posted.warnings as w}<span class="block text-sm">{w}</span>{/each}
             <a class="link block mt-1" href={"#/c/" + companyId + "/reskontro"}>Se om reskontroen stemmer</a>
           </div>
         </div>
@@ -164,7 +164,7 @@
           {#if preview.p.nye_parter.length}
             <p class="text-sm">Opprettes som nye {WORD[preview.kind]}: {preview.p.nye_parter.join(", ")}</p>
           {/if}
-          {#each preview.p.warnings as w (w)}<p class="text-sm text-warning">{w}</p>{/each}
+          {#each preview.p.warnings as w}<p class="text-sm text-warning">{w}</p>{/each}
           <div class="overflow-x-auto max-h-96 my-2">
             <table class="table table-sm table-pin-rows">
               <caption class="sr-only">Postene slik filen ble lest.</caption>
