@@ -215,15 +215,22 @@ async fn main() -> Result<()> {
         regnmed_mail::peppol_events::ensure_stream(js).await?;
     }
 
-    // Filing an mva-melding (docs/mva.md): all of it or none of it.
+    // Filing an mva-melding (docs/mva.md): all of it or none of it. The
+    // issuer is an address, not a switch: deploy/prod sets it on every pod
+    // (gov-addresses.env), so it alone must leave the rail off.
+    let issuer = std::env::var("IDPORTEN_ISSUER").ok();
     let idporten = match (
-        std::env::var("IDPORTEN_ISSUER").ok(),
         std::env::var("IDPORTEN_CLIENT_ID").ok(),
         std::env::var("IDPORTEN_CLIENT_SECRET").ok(),
         std::env::var("IDPORTEN_REDIRECT_URI").ok(),
         std::env::var("IDPORTEN_SEALING_KEY").ok(),
     ) {
-        (Some(issuer), Some(client_id), Some(secret), Some(redirect), Some(key)) => {
+        (Some(client_id), Some(secret), Some(redirect), Some(key)) => {
+            let Some(issuer) = issuer else {
+                anyhow::bail!(
+                    "IDPORTEN_ISSUER must be set with the ID-porten client (docs/mva.md)"
+                );
+            };
             println!("mva-melding can be filed (ID-porten set)");
             Some(Arc::new(regnmed_api::IdportenRail {
                 client: regnmed_gov::idporten::IdportenClient::new(
@@ -240,10 +247,10 @@ async fn main() -> Result<()> {
                 tax_return: regnmed_db::tax_return_filing::Rail::from_env()?.map(Arc::new),
             }))
         }
-        (None, None, None, None, None) => None,
+        (None, None, None, None) => None,
         _ => anyhow::bail!(
-            "IDPORTEN_ISSUER, IDPORTEN_CLIENT_ID, IDPORTEN_CLIENT_SECRET, \
-             IDPORTEN_REDIRECT_URI and IDPORTEN_SEALING_KEY must be set together (docs/mva.md)"
+            "IDPORTEN_CLIENT_ID, IDPORTEN_CLIENT_SECRET, IDPORTEN_REDIRECT_URI and \
+             IDPORTEN_SEALING_KEY must be set together (docs/mva.md)"
         ),
     };
 
