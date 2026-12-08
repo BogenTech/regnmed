@@ -143,7 +143,13 @@ pub struct Grouping {
 // YEAR BEING EXPORTED — exporting 2025 in 2028 must use the list that
 // governed 2025, regardless of what is newest. A year no vendored list
 // covers fails loudly (docs/regelverk.md, yearly regelverksrevisjon:
-// vendor the new list, extend ARGANGER — one reviewed commit).
+// vendor the new list, extend ARGANGER — one reviewed commit), with ONE
+// exception: a SAF-T export of a year AFTER the newest list uses the
+// newest list and says so in the file (`saft_code_list`, #418). The file
+// must be producible on request from the first voucher of a year
+// (bokføringsforskriften § 7-8), Skatteetaten publishes the list late,
+// and a vintage changes little (2024 -> 2025: five codes added, none
+// removed). The tax return keeps the strict lookup.
 struct CodeListVintage {
     label: &'static str,
     first: i32,
@@ -178,6 +184,31 @@ fn vintage_for(income_year: i32) -> Result<&'static CodeListVintage, String> {
                     .join(", ")
             )
         })
+}
+
+/// The list a SAF-T export of `income_year` groups with: the one
+/// governing that year, or the newest when the year is past every
+/// vendored list (`fallback` true). A year BEFORE the oldest list still
+/// fails — that is a missing vintage, not a late one.
+fn saft_vintage(income_year: i32) -> Result<(&'static CodeListVintage, bool), String> {
+    match vintage_for(income_year) {
+        Ok(v) => Ok((v, false)),
+        Err(e) => {
+            let newest = newest();
+            if income_year > newest.last {
+                Ok((newest, true))
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+fn newest() -> &'static CodeListVintage {
+    ARGANGER
+        .iter()
+        .max_by_key(|a| a.last)
+        .expect("at least one vendored list")
 }
 
 impl CodeListVintage {
@@ -252,16 +283,27 @@ pub fn code_list_vintage(income_year: i32) -> Result<&'static str, String> {
     vintage_for(income_year).map(|a| a.label)
 }
 
+/// The vintage label a SAF-T export of `income_year` uses, and whether
+/// it is the newest list standing in for a year Skatteetaten has not
+/// published one for yet (#418).
+pub fn saft_code_list(income_year: i32) -> Result<(&'static str, bool), String> {
+    saft_vintage(income_year).map(|(v, fallback)| (v.label, fallback))
+}
+
+/// [`grouping_for`] with the SAF-T fallback of [`saft_code_list`].
+pub fn saft_grouping_for(
+    account_number: &str,
+    income_year: i32,
+) -> Result<Option<Grouping>, String> {
+    Ok(saft_vintage(income_year)?.0.grouping_for(account_number))
+}
+
 /// The standard accounts (code + Norwegian description) from the NEWEST
 /// vendored list — the vocabulary the kontoplan mapping wizard suggests
 /// from (`crate::kontoplan`); migration mapping happens "now", so the
 /// newest vintage is the right one.
 pub fn standard_accounts() -> &'static [(u32, &'static str)] {
-    ARGANGER
-        .iter()
-        .max_by_key(|a| a.last)
-        .expect("at least one vendored list")
-        .names()
+    newest().names()
 }
 
 /// Maps an account number onto the grouping code list GOVERNING THE
@@ -284,21 +326,31 @@ pub fn schema_version(start: NaiveDate) -> &'static str {
     if start.year() >= 2027 { "1.40" } else { "1.30" }
 }
 
-/// Renders the complete audit file as UTF-8 XML. Fails loudly when no
-/// vendored code list covers the exported inntektsår (the year of the
-/// selection start date).
+/// Renders the complete audit file as UTF-8 XML, grouping with the code
+/// list of the exported inntektsår (the year of the selection start
+/// date). A year past the newest vendored list uses that list and says
+/// so in `HeaderComment` (#418); a year before the oldest fails.
 pub fn render(input: &SaftInput) -> Result<String, String> {
     render_as(input, schema_version(input.start))
 }
 
 fn render_as(input: &SaftInput, version: &str) -> Result<String, String> {
-    let vintage = vintage_for(input.start.year())?;
+    let income_year = input.start.year();
+    let (vintage, fallback) = saft_vintage(income_year)?;
+    let comment = fallback.then(|| {
+        format!(
+            "Grupperingskodene er fra næringsspesifikasjonens kodeliste {}: \
+             Skatteetaten hadde ikke publisert listen for inntektsår {income_year} \
+             da filen ble laget.",
+            vintage.label
+        )
+    });
     let mut x = Xml::new();
     x.raw(r#"<?xml version="1.0" encoding="UTF-8"?>"#);
     x.raw(r#"<AuditFile xmlns="urn:StandardAuditFile-Taxation-Financial:NO">"#);
     x.depth = 1;
 
-    header(&mut x, input, version);
+    header(&mut x, input, version, comment.as_deref());
     master_files(&mut x, input, vintage);
     entries(&mut x, input);
 
@@ -307,7 +359,7 @@ fn render_as(input: &SaftInput, version: &str) -> Result<String, String> {
     Ok(x.out)
 }
 
-fn header(x: &mut Xml, input: &SaftInput, version: &str) {
+fn header(x: &mut Xml, input: &SaftInput, version: &str, comment: Option<&str>) {
     x.open("Header");
     x.leaf("AuditFileVersion", version);
     x.leaf("AuditFileCountry", "NO");
@@ -330,6 +382,9 @@ fn header(x: &mut Xml, input: &SaftInput, version: &str) {
     x.leaf("SelectionStartDate", &input.start.to_string());
     x.leaf("SelectionEndDate", &input.end.to_string());
     x.close("SelectionCriteria");
+    if let Some(comment) = comment {
+        x.leaf("HeaderComment", &trunc(comment, 256));
+    }
     x.leaf("TaxAccountingBasis", "A");
     x.close("Header");
 }
@@ -790,10 +845,9 @@ mod tests {
     /// Validates the rendered file against Skatteetaten's official XSD
     /// for each version we write, with a foreign-currency line so the
     /// amount structure 1.40 retyped (`CurrencyAmount`, `ExchangeRate`)
-    /// is exercised. A 2027 selection cannot render yet (no code list),
-    /// so the 1.40 file is the 2026 fixture written as 1.40 — the same
-    /// path, only the version differs. Skips (with a note) when xmllint
-    /// is not installed.
+    /// is exercised. The 1.40 file is a 2027 selection, so it carries the
+    /// fallback `HeaderComment` (#418) and proves where the schema wants
+    /// it. Skips (with a note) when xmllint is not installed.
     #[test]
     fn validates_against_official_xsd() {
         let mut input = fixture();
@@ -810,7 +864,12 @@ mod tests {
             let dir = std::env::temp_dir().join("regnmed-saft-test");
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join(format!("audit-{version}.xml"));
+            if version == "1.40" {
+                input.start = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+                input.end = NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
+            }
             let xml = render_as(&input, version).unwrap();
+            assert_eq!(xml.contains("<HeaderComment>"), version == "1.40");
             assert!(xml.contains(&format!("<AuditFileVersion>{version}</AuditFileVersion>")));
             assert!(xml.contains("<ExchangeRate>11.574074</ExchangeRate>"));
             std::fs::write(&file, xml).unwrap();
@@ -857,10 +916,35 @@ mod tests {
             assert!(err.contains("2025-2026"), "{err}");
             assert!(grouping_for("1920", uncovered).is_err());
         }
+    }
+
+    /// The one exception (#418): a SAF-T export of a year after the
+    /// newest list uses that list and says so in the header, so the
+    /// file exists from the first voucher of a new year. A year before
+    /// the oldest list is a missing vintage and still fails, and a
+    /// covered year carries no comment.
+    #[test]
+    fn saft_falls_back_to_the_newest_list_only_forwards() {
+        assert_eq!(saft_code_list(2026).unwrap(), ("2025-2026", false));
+        assert_eq!(saft_code_list(2027).unwrap(), ("2025-2026", true));
+        assert_eq!(
+            saft_grouping_for("1920", 2027).unwrap(),
+            grouping_for("1920", 2026).unwrap()
+        );
+        assert!(saft_code_list(2024).is_err());
+        assert!(saft_grouping_for("1920", 2024).is_err());
+
         let mut input = fixture();
+        assert!(!render(&input).unwrap().contains("HeaderComment"));
         input.start = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
         input.end = NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
-        let err = render(&input).unwrap_err();
-        assert!(err.contains("2027"), "{err}");
+        let xml = render(&input).unwrap();
+        assert!(xml.contains("<AuditFileVersion>1.40</AuditFileVersion>"));
+        assert!(xml.contains("<HeaderComment>"), "{xml}");
+        assert!(xml.contains("kodeliste 2025-2026"));
+        assert!(xml.contains("inntektsår 2027"));
+        input.start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        input.end = NaiveDate::from_ymd_opt(2024, 12, 31).unwrap();
+        assert!(render(&input).unwrap_err().contains("2024"));
     }
 }

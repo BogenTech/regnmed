@@ -1202,15 +1202,21 @@ async fn saft_export(
     // review).
     use chrono::Datelike;
     let income_year = start.year();
-    let vintage =
-        regnmed_core::saft::code_list_vintage(income_year).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let (vintage, fallback) =
+        regnmed_core::saft::saft_code_list(income_year).map_err(|e| anyhow::anyhow!("{e}"))?;
     eprintln!("næringsspesifikasjon kodeliste-årgang: {vintage}");
+    if fallback {
+        eprintln!(
+            "warning: no code list for {income_year} is vendored yet; grouping with {vintage} \
+             (said in the file's HeaderComment, #418)"
+        );
+    }
     eprintln!(
         "SAF-T schema version: {}",
         regnmed_core::saft::schema_version(start)
     );
     for account in &input.accounts {
-        match regnmed_core::saft::grouping_for(&account.number, income_year)
+        match regnmed_core::saft::saft_grouping_for(&account.number, income_year)
             .map_err(|e| anyhow::anyhow!("{e}"))?
         {
             Some(g) if !g.exact => eprintln!(

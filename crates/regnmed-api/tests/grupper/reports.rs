@@ -157,6 +157,25 @@ async fn engagement_grants_web_reports() {
     assert!(xml.contains("<FirstName>Kari</FirstName>"));
     assert!(xml.contains("<LastName>Kontrolldame</LastName>"));
     assert!(xml.contains("<NumberOfEntries>1</NumberOfEntries>"));
+    assert!(!xml.contains("<HeaderComment>"));
+
+    // A year past the newest vendored code list still exports (#418): the
+    // newest list groups it, and both the file and the response say so.
+    let request = Request::builder()
+        .uri(format!("/companies/{company}/reports/saft?year=2027"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = router(state.clone()).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-saft-code-list"], "2025-2026");
+    assert_eq!(response.headers()["x-saft-code-list-fallback"], "2027");
+    let body = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    let xml = String::from_utf8(body.to_vec()).unwrap();
+    assert!(xml.contains("<AuditFileVersion>1.40</AuditFileVersion>"));
+    assert!(xml.contains("<HeaderComment>"), "{xml}");
 }
 
 #[tokio::test]
