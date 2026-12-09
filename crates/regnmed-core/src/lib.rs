@@ -35,6 +35,7 @@ pub mod hash;
 pub mod inventory;
 pub mod invoice;
 pub mod kid;
+pub mod language;
 pub mod migration_csv;
 pub mod money;
 pub mod nin;

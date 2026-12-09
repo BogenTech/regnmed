@@ -347,6 +347,10 @@
           <dt class="opacity-70">Deres ref.</dt>
           <dd>{inv.buyer_reference}</dd>
         {/if}
+        {#if inv.language === "en"}
+          <dt class="opacity-70">Språk</dt>
+          <dd>Engelsk</dd>
+        {/if}
         <dt class="opacity-70">Fakturadato</dt>
         <dd>{formatDate(inv.invoice_date)}</dd>
         {#if !inv.is_credit_note}

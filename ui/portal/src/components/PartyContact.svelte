@@ -12,6 +12,7 @@
   let email = $state(untrack(() => party.email || ""));
   let bankAccount = $state(untrack(() => party.bank_account || ""));
   let buyerReference = $state(untrack(() => party.buyer_reference || ""));
+  let language = $state(untrack(() => party.language || "nb"));
   let busy = $state(false);
 
   // What each field is FOR depends on the party: the address and e-mail
@@ -39,7 +40,7 @@
         email,
         bank_account: bankAccount,
         // Only a customer has a standing reference on our invoices.
-        ...(supplier ? {} : { buyer_reference: buyerReference }),
+        ...(supplier ? {} : { buyer_reference: buyerReference, language }),
       });
       toast("Kontaktinfo er lagret", true);
       onSaved();
@@ -67,6 +68,16 @@
       <input class="input w-full" maxlength="70" bind:value={buyerReference} />
       <span class="label whitespace-normal">
         Kundens faste referanse på fakturaene, f.eks. bestillingsnummer eller kontaktperson. Offentlige kunder krever den.
+      </span>
+    </label>
+    <label class="fieldset">
+      <span class="fieldset-legend">Dokumentspråk</span>
+      <select class="select w-full" bind:value={language}>
+        <option value="nb">Norsk</option>
+        <option value="en">Engelsk</option>
+      </select>
+      <span class="label whitespace-normal">
+        Fakturaer, purringer og e-post til kunden skrives på dette språket. Utstedte fakturaer beholder sitt.
       </span>
     </label>
   {/if}

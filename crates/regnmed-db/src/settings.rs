@@ -420,6 +420,7 @@ pub async fn update_party_contact(
         email,
         bank_account,
         None,
+        None,
     )
     .await
 }
@@ -446,7 +447,9 @@ pub fn normalize_buyer_reference(reference: Option<&str>) -> Result<Option<Strin
 /// As [`update_party_contact`], plus the customer's standing reference
 /// ("Deres referanse", #221; `Some("")` clears it). ONE statement, so a
 /// refused reference leaves the address, e-mail and account untouched
-/// too -- the account number is what the payment run pays to.
+/// too -- the account number is what the payment run pays to. The
+/// customer's document language (#92) rides in the same statement.
+#[allow(clippy::too_many_arguments)]
 pub async fn update_party_contact_with_reference(
     pool: &PgPool,
     company_id: Uuid,
@@ -455,7 +458,9 @@ pub async fn update_party_contact_with_reference(
     email: Option<&str>,
     bank_account: Option<&str>,
     buyer_reference: Option<&str>,
+    language: Option<regnmed_core::language::Language>,
 ) -> Result<()> {
+    let customer_only = buyer_reference.is_some() || language.is_some();
     let normalized_account = validate_party_contact(email, bank_account)?;
     let reference = normalize_buyer_reference(buyer_reference)?;
     fn clear(v: Option<&str>) -> Option<&str> {
@@ -466,8 +471,9 @@ pub async fn update_party_contact_with_reference(
              address = case when $3 then $4 else address end,
              email = case when $5 then $6 else email end,
              bank_account = case when $7 then $8 else bank_account end,
-             buyer_reference = case when $9 then $10 else buyer_reference end
-         where id = $1 and company_id = $2 and (not $9 or kind = 'kunde')",
+             buyer_reference = case when $9 then $10 else buyer_reference end,
+             language = coalesce($12, language)
+         where id = $1 and company_id = $2 and (not $11 or kind = 'kunde')",
     )
     .bind(party_id)
     .bind(company_id)
@@ -479,12 +485,14 @@ pub async fn update_party_contact_with_reference(
     .bind(normalized_account)
     .bind(buyer_reference.is_some())
     .bind(reference)
+    .bind(customer_only)
+    .bind(language.map(|l| l.code()))
     .execute(pool)
     .await?;
     ensure!(
         updated.rows_affected() == 1,
-        if buyer_reference.is_some() {
-            "no such customer (only a customer has a «Deres referanse»)"
+        if customer_only {
+            "no such customer (only a customer has a «Deres referanse» or a document language)"
         } else {
             "no such party"
         }

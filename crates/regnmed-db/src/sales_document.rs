@@ -327,6 +327,7 @@ pub async fn order_to_invoice(
 
     let lines = load_lines(pool, order_id).await?;
     let draft = InvoiceDraft {
+        language: None,
         buyer_reference: order.get("buyer_reference"),
         cash_payment_method: None,
         party_no: order.get("party_no"),
@@ -514,6 +515,7 @@ pub async fn salgsdokument_pdf(
 ) -> Result<(String, Vec<u8>)> {
     let doc = sqlx::query(
         "select s.kind, s.doc_no, s.doc_date, p.party_no, p.name as party_name,
+                p.language as party_language,
                 p.orgnr as party_orgnr, p.address as party_address, s.buyer_reference,
                 c.name as company_name, c.orgnr, c.address, c.orgform
          from salgsdokument s
@@ -581,6 +583,10 @@ pub async fn salgsdokument_pdf(
         DocumentType::Ordrebekreftelse
     };
     let pdf = render_invoice_pdf(&InvoicePdfInput {
+        // Rendered on demand, so in the customer's language as it is now
+        // (#92); only the issued invoice fixes its language.
+        language: regnmed_core::language::Language::parse(doc.get("party_language"))
+            .context("party has an unknown language")?,
         payment_method: None,
         document_type,
         credits_number: None,

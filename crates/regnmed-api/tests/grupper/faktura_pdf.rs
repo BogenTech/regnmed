@@ -362,6 +362,7 @@ async fn the_registration_notes_come_from_the_register_not_from_the_document() {
         &state.pool,
         company,
         &regnmed_db::InvoiceDraft {
+            language: None,
             buyer_reference: None,
             cash_payment_method: None,
             party_no,
@@ -484,6 +485,7 @@ async fn a_document_predating_the_registration_carries_no_note() {
         &state.pool,
         company,
         &regnmed_db::InvoiceDraft {
+            language: None,
             buyer_reference: None,
             cash_payment_method: None,
             party_no,
@@ -595,6 +597,7 @@ async fn kid_is_printed_only_when_the_bank_agreement_exists() {
 
     let date = chrono::NaiveDate::from_ymd_opt(2026, 10, 28).unwrap();
     let utsted = |n: i64| regnmed_db::InvoiceDraft {
+        language: None,
         buyer_reference: None,
         cash_payment_method: None,
         party_no: party_no.clone(),
@@ -853,4 +856,263 @@ async fn bad_company_account_and_same_day_registration_change_are_refused() {
         .collect();
     assert_eq!(march.len(), 1);
     assert_eq!(march[0]["mva_registrert"], true, "the first status stands");
+}
+
+/// #92: a customer abroad gets English documents. The language is the
+/// customer's standing choice, can be overridden per invoice, is FIXED on
+/// the invoice at issue, and its credit note, reminders and mails follow
+/// the invoice -- not whatever the customer's setting has become since.
+#[tokio::test]
+async fn an_english_customer_gets_english_documents_fixed_at_issue() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Kari Bokfører"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Export AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (party_id, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Abroad Ltd", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Kari Bokfører");
+    let contact = format!("/companies/{company}/parties/{party_id}/contact");
+
+    // An unknown language is refused before anything is saved.
+    let (status, body) = request(
+        &state,
+        "PUT",
+        &contact,
+        &token,
+        Some(serde_json::json!({ "email": "x@abroad.example", "language": "de" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (_, parties) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/parties"),
+        &token,
+        None,
+    )
+    .await;
+    let party = |parties: &serde_json::Value| {
+        parties
+            .as_array()
+            .or_else(|| parties["parties"].as_array())
+            .unwrap()
+            .iter()
+            .find(|p| p["party_no"] == party_no.as_str())
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(party(&parties)["language"], "nb", "the default is bokmål");
+    assert!(party(&parties)["email"].is_null(), "nothing was saved");
+
+    let (status, _) = request(
+        &state,
+        "PUT",
+        &contact,
+        &token,
+        Some(serde_json::json!({ "email": "ap@abroad.example", "language": "en" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, parties) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/parties"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(party(&parties)["language"], "en");
+
+    let issue = |language: Option<&str>| {
+        let mut body = serde_json::json!({
+            "party_no": party_no,
+            "invoice_date": "2026-01-10",
+            "due_date": "2026-01-24",
+            "lines": [{ "description": "Consulting", "unit_price_ore": 1_000_00, "vat_code": "3" }],
+        });
+        if let Some(language) = language {
+            body["language"] = serde_json::json!(language);
+        }
+        body.to_string()
+    };
+    let invoices = format!("/companies/{company}/invoices");
+    let (status, body) = request(&state, "POST", &invoices, &token, Some(issue(Some("de")))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // No language on the invoice: the customer's.
+    let (status, english) = request(&state, "POST", &invoices, &token, Some(issue(None))).await;
+    assert_eq!(status, StatusCode::OK, "{english}");
+    let english_id = english["invoice_id"].as_str().unwrap().to_string();
+    let pdf_of = |id: String| {
+        let state = state.clone();
+        let token = token.clone();
+        async move {
+            let (status, pdf) = send(
+                &state,
+                "GET",
+                &format!("/companies/{company}/invoices/{id}/pdf"),
+                &token,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            pdf
+        }
+    };
+    let pdf = pdf_of(english_id.clone()).await;
+    assert!(find(&pdf, b"INVOICE").is_some());
+    assert!(find(&pdf, b"1,250.00").is_some(), "English numbers");
+    assert!(find(&pdf, b"FAKTURA").is_none());
+    let (_, detail) = request(
+        &state,
+        "GET",
+        &format!("{invoices}/{english_id}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(detail["language"], "en");
+
+    // Overridden per invoice.
+    let (status, norwegian) =
+        request(&state, "POST", &invoices, &token, Some(issue(Some("nb")))).await;
+    assert_eq!(status, StatusCode::OK, "{norwegian}");
+    let pdf = pdf_of(norwegian["invoice_id"].as_str().unwrap().to_string()).await;
+    assert!(find(&pdf, b"FAKTURA").is_some());
+
+    // The customer goes back to bokmål. The English invoice stays
+    // English, and so does everything that follows it up.
+    let (status, _) = request(
+        &state,
+        "PUT",
+        &contact,
+        &token,
+        Some(serde_json::json!({ "language": "nb" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let pdf = pdf_of(english_id.clone()).await;
+    assert!(
+        find(&pdf, b"INVOICE").is_some(),
+        "the stored PDF never moves"
+    );
+
+    let english_uuid: Uuid = english_id.parse().unwrap();
+    let mail = regnmed_db::invoice_email_payload(&state.pool, company, english_uuid, None)
+        .await
+        .unwrap();
+    assert!(
+        mail.subject.starts_with("Invoice ") && mail.subject.ends_with(" from Export AS"),
+        "{}",
+        mail.subject
+    );
+    assert!(mail.text.contains("Amount:   NOK 1250.00"), "{}", mail.text);
+    assert!(mail.text.contains("Kind regards"));
+    assert_eq!(
+        mail.attachment.as_ref().unwrap().filename,
+        format!("invoice-{}.pdf", english["invoice_no"])
+    );
+    // No KID agreement (the default): the mail must not hand out a KID
+    // the payer's bank cannot accept, but say what to write (#104).
+    assert!(!mail.text.contains("KID:"), "{}", mail.text);
+    assert!(
+        mail.text
+            .contains("Reference the payment with invoice number"),
+        "{}",
+        mail.text
+    );
+    sqlx::query("update company set kid_avtale = true where id = $1")
+        .bind(company)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let mail = regnmed_db::invoice_email_payload(&state.pool, company, english_uuid, None)
+        .await
+        .unwrap();
+    assert!(mail.text.contains("KID:"), "{}", mail.text);
+
+    let today: chrono::NaiveDate = sqlx::query_scalar("select current_date")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    let (status, reminder) = request(
+        &state,
+        "POST",
+        &format!("{invoices}/{english_id}/reminders"),
+        &token,
+        Some(
+            serde_json::json!({
+                "steg": "paminnelse",
+                "frist_date": (today + chrono::Days::new(14)).to_string(),
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reminder}");
+    let reminder_id: Uuid = reminder["reminder_id"].as_str().unwrap().parse().unwrap();
+    let text = regnmed_db::reminder_document(&state.pool, company, english_uuid, reminder_id)
+        .await
+        .unwrap();
+    assert!(text.starts_with("PAYMENT REMINDER\n"), "{text}");
+    assert!(text.contains("Outstanding amount:"));
+    let mail =
+        regnmed_db::reminder_email_payload(&state.pool, company, english_uuid, reminder_id, None)
+            .await
+            .unwrap();
+    assert!(
+        mail.subject.starts_with("Payment reminder — invoice "),
+        "{}",
+        mail.subject
+    );
+    assert_eq!(
+        mail.attachment.as_ref().unwrap().filename,
+        format!("payment-reminder-invoice-{}.pdf", english["invoice_no"])
+    );
+
+    let (status, credit) = request(
+        &state,
+        "POST",
+        &format!("{invoices}/{english_id}/credit-note"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{credit}");
+    let pdf = pdf_of(credit["invoice_id"].as_str().unwrap().to_string()).await;
+    assert!(find(&pdf, b"CREDIT NOTE").is_some(), "follows the invoice");
+
+    // A new invoice now follows the customer's new choice.
+    let (_, fresh) = request(&state, "POST", &invoices, &token, Some(issue(None))).await;
+    let pdf = pdf_of(fresh["invoice_id"].as_str().unwrap().to_string()).await;
+    assert!(find(&pdf, b"FAKTURA").is_some());
 }

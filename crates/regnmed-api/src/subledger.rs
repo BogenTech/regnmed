@@ -48,6 +48,7 @@ fn party_json(p: &regnmed_db::PartyRow) -> serde_json::Value {
         "email": p.email,
         "bank_account": p.bank_account,
         "buyer_reference": p.buyer_reference,
+        "language": p.language,
         "saldo_ore": p.balance_ore,
         "overdue_ore": p.overdue_ore,
     })

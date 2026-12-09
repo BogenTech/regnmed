@@ -10,7 +10,7 @@
 
 use chrono::NaiveDate;
 
-use crate::Ore;
+use crate::language::Language;
 use crate::pdf::{Font, PAGE_HEIGHT, Pdf};
 
 const MARGIN: f32 = 50.0;
@@ -47,30 +47,139 @@ pub enum DocumentType {
 }
 
 impl DocumentType {
-    fn tittel(self) -> &'static str {
-        match self {
-            DocumentType::Invoice => "FAKTURA",
-            DocumentType::CreditNote => "KREDITNOTA",
-            DocumentType::Quote => "TILBUD",
-            DocumentType::Ordrebekreftelse => "ORDREBEKREFTELSE",
-            DocumentType::CashInvoice => "KONTANTFAKTURA",
+    fn tittel(self, language: Language) -> &'static str {
+        match (self, language) {
+            (DocumentType::Invoice, Language::Nb) => "FAKTURA",
+            (DocumentType::CreditNote, Language::Nb) => "KREDITNOTA",
+            (DocumentType::Quote, Language::Nb) => "TILBUD",
+            (DocumentType::Ordrebekreftelse, Language::Nb) => "ORDREBEKREFTELSE",
+            (DocumentType::CashInvoice, Language::Nb) => "KONTANTFAKTURA",
+            (DocumentType::Invoice, Language::En) => "INVOICE",
+            (DocumentType::CreditNote, Language::En) => "CREDIT NOTE",
+            (DocumentType::Quote, Language::En) => "QUOTE",
+            (DocumentType::Ordrebekreftelse, Language::En) => "ORDER CONFIRMATION",
+            (DocumentType::CashInvoice, Language::En) => "CASH INVOICE",
         }
     }
 
-    fn nummerord(self) -> &'static str {
-        match self {
-            DocumentType::Invoice => "Fakturanr",
-            DocumentType::CreditNote => "Kreditnotanr",
-            DocumentType::Quote => "Tilbudsnr",
-            DocumentType::Ordrebekreftelse => "Ordrenr",
-            DocumentType::CashInvoice => "Fakturanr",
+    fn nummerord(self, language: Language) -> &'static str {
+        match (self, language) {
+            (DocumentType::Invoice | DocumentType::CashInvoice, Language::Nb) => "Fakturanr",
+            (DocumentType::CreditNote, Language::Nb) => "Kreditnotanr",
+            (DocumentType::Quote, Language::Nb) => "Tilbudsnr",
+            (DocumentType::Ordrebekreftelse, Language::Nb) => "Ordrenr",
+            (DocumentType::Invoice | DocumentType::CashInvoice, Language::En) => "Invoice no.",
+            (DocumentType::CreditNote, Language::En) => "Credit note no.",
+            (DocumentType::Quote, Language::En) => "Quote no.",
+            (DocumentType::Ordrebekreftelse, Language::En) => "Order no.",
         }
+    }
+}
+
+/// The fixed words of the layout, one set per language (#92). «MVA»
+/// after the orgnr and «Foretaksregisteret» are NOT here: they are the
+/// påtegninger bokføringsforskriften §5-1-2 prescribes, and they read
+/// the same on an English document.
+struct Labels {
+    org_no: &'static str,
+    date: &'static str,
+    due: &'static str,
+    paid: &'static str,
+    yes: &'static str,
+    delivery: &'static str,
+    credits_invoice: &'static str,
+    delivery_place: &'static str,
+    bill_to: &'static str,
+    customer_no: &'static str,
+    your_ref: &'static str,
+    description: &'static str,
+    quantity: &'static str,
+    price: &'static str,
+    vat: &'static str,
+    amount: &'static str,
+    net: &'static str,
+    vat_on: &'static str,
+    to_credit: &'static str,
+    to_pay: &'static str,
+    all_amounts_in: &'static str,
+    equivalent: &'static str,
+    payment_information: &'static str,
+    account_number: &'static str,
+    reference_invoice_number: &'static str,
+    pay_by: &'static str,
+}
+
+const NB: Labels = Labels {
+    org_no: "Org.nr",
+    date: "Dato",
+    due: "Forfall",
+    paid: "Betalt",
+    yes: "Ja",
+    delivery: "Levering",
+    credits_invoice: "Krediterer faktura",
+    delivery_place: "Leveringssted",
+    bill_to: "FAKTURAMOTTAKER",
+    customer_no: "Kundenr",
+    your_ref: "Deres ref.",
+    description: "Beskrivelse",
+    quantity: "Antall",
+    price: "Pris",
+    vat: "Mva",
+    amount: "Beløp",
+    net: "Netto",
+    vat_on: "av",
+    to_credit: "Å godskrive",
+    to_pay: "Å betale",
+    all_amounts_in: "Alle beløp i",
+    equivalent: "Motverdi NOK",
+    payment_information: "BETALINGSINFORMASJON",
+    account_number: "Kontonummer",
+    reference_invoice_number: "Merk betalingen med fakturanummer",
+    pay_by: "Betales innen",
+};
+
+const EN: Labels = Labels {
+    org_no: "Org. no.",
+    date: "Date",
+    due: "Due date",
+    paid: "Paid",
+    yes: "Yes",
+    delivery: "Delivery",
+    credits_invoice: "Credits invoice",
+    delivery_place: "Place of delivery",
+    bill_to: "BILL TO",
+    customer_no: "Customer no.",
+    your_ref: "Your ref.",
+    description: "Description",
+    quantity: "Qty",
+    price: "Price",
+    vat: "VAT",
+    amount: "Amount",
+    net: "Net",
+    vat_on: "on",
+    to_credit: "To be credited",
+    to_pay: "Amount due",
+    all_amounts_in: "All amounts in",
+    equivalent: "Equivalent NOK",
+    payment_information: "PAYMENT INFORMATION",
+    account_number: "Account number",
+    reference_invoice_number: "Reference the payment with invoice number",
+    pay_by: "Pay by",
+};
+
+fn labels(language: Language) -> &'static Labels {
+    match language {
+        Language::Nb => &NB,
+        Language::En => &EN,
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct InvoicePdfInput {
     pub document_type: DocumentType,
+    /// The document's language (#92). Fixed at issue with the rest of
+    /// the stored PDF — a later change on the party never rewrites it.
+    pub language: Language,
     /// The invoice number of the faktura this one credits.
     pub credits_number: Option<i64>,
 
@@ -120,40 +229,16 @@ pub struct InvoicePdfInput {
     pub linjer: Vec<PdfLinje>,
 }
 
-fn kr(ore: i64) -> String {
-    // Kroner with thin thousands grouping: 1234567,89 → "1 234 567,89".
-    let raw = Ore(ore).to_string();
-    let (heltall, rest) = raw.split_once(',').expect("Ore always has decimals");
-    let (sign, digits) = heltall
-        .strip_prefix('-')
-        .map_or(("", heltall), |d| ("-", d));
-    let mut grouped = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            grouped.push(' ');
-        }
-        grouped.push(c);
-    }
-    format!("{sign}{grouped},{rest}")
-}
-
-fn quantity(milli: i64) -> String {
+fn quantity(milli: i64, language: Language) -> String {
     if milli % 1000 == 0 {
         format!("{}", milli / 1000)
     } else {
+        let decimal = if language == Language::En { '.' } else { ',' };
         format!(
-            "{},{}",
+            "{}{decimal}{}",
             milli / 1000,
             format!("{:03}", (milli % 1000).abs()).trim_end_matches('0')
         )
-    }
-}
-
-fn percent(bp: i64) -> String {
-    if bp % 100 == 0 {
-        format!("{} %", bp / 100)
-    } else {
-        format!("{},{:02} %", bp / 100, bp % 100)
     }
 }
 
@@ -173,7 +258,11 @@ fn orgnumber_display(orgnumber: &str) -> String {
 
 pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
     let mut pdf = Pdf::new();
-    let tittel = input.document_type.tittel();
+    let lang = input.language;
+    let l = labels(lang);
+    let kr = |ore: i64| lang.grouped_amount(ore);
+    let percent = |bp: i64| lang.percent(bp);
+    let tittel = input.document_type.tittel(lang);
     let credit_note = input.document_type == DocumentType::CreditNote;
 
     // Seller block, top left.
@@ -183,7 +272,11 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
         pdf.text(MARGIN, y, 9.0, Font::Regular, address);
         y += 12.0;
     }
-    let mut orglinje = format!("Org.nr {}", orgnumber_display(&input.seller_orgnumber));
+    let mut orglinje = format!(
+        "{} {}",
+        l.org_no,
+        orgnumber_display(&input.seller_orgnumber)
+    );
     if input.seller_vat_registered {
         orglinje.push_str(" MVA");
     }
@@ -196,21 +289,21 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
     pdf.text_right(RIGHT, 60.0, 16.0, Font::Bold, tittel);
     let mut facts: Vec<(String, String)> = vec![
         (
-            input.document_type.nummerord().into(),
+            input.document_type.nummerord(lang).into(),
             input.invoice_number.to_string(),
         ),
-        ("Dato".into(), input.invoice_date.to_string()),
+        (l.date.into(), input.invoice_date.to_string()),
     ];
     if input.document_type == DocumentType::Invoice {
-        facts.push(("Forfall".into(), input.due_date.to_string()));
+        facts.push((l.due.into(), input.due_date.to_string()));
     }
     // A kontantfaktura says what settled it, where a faktura says when
     // it falls due. §5-3 wants the salgsdokument to show that the
     // ytelse is paid.
     if input.document_type == DocumentType::CashInvoice {
         facts.push((
-            "Betalt".into(),
-            input.payment_method.clone().unwrap_or_else(|| "Ja".into()),
+            l.paid.into(),
+            input.payment_method.clone().unwrap_or_else(|| l.yes.into()),
         ));
     }
     // Leveringstidspunkt is mandatory on the salgsdokument, so it sits
@@ -218,10 +311,10 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
     // kreditnota it points at the ORIGINAL delivery — the one being
     // credited — not at the day the correction was written.
     if let Some(levering) = input.delivery_date {
-        facts.push(("Levering".into(), levering.to_string()));
+        facts.push((l.delivery.into(), levering.to_string()));
     }
     if let Some(number) = input.credits_number {
-        facts.push(("Krediterer faktura".into(), number.to_string()));
+        facts.push((l.credits_invoice.into(), number.to_string()));
     }
     let mut fy = 82.0;
     for (label, value) in &facts {
@@ -239,12 +332,12 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             fy,
             9.0,
             Font::Regular,
-            &format!("Leveringssted: {sted}"),
+            &format!("{}: {sted}", l.delivery_place),
         );
     }
 
     // Buyer block.
-    pdf.text(MARGIN, 130.0, 8.0, Font::Bold, "FAKTURAMOTTAKER");
+    pdf.text(MARGIN, 130.0, 8.0, Font::Bold, l.bill_to);
     pdf.text(MARGIN, 144.0, 11.0, Font::Regular, &input.buyer_name);
     let mut ky = 158.0;
     if let Some(address) = &input.buyer_address {
@@ -257,7 +350,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             ky,
             9.0,
             Font::Regular,
-            &format!("Org.nr {}", orgnumber_display(orgnumber)),
+            &format!("{} {}", l.org_no, orgnumber_display(orgnumber)),
         );
         ky += 12.0;
     }
@@ -266,7 +359,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
         ky,
         9.0,
         Font::Regular,
-        &format!("Kundenr {}", input.buyer_number),
+        &format!("{} {}", l.customer_no, input.buyer_number),
     );
     if let Some(reference) = &input.buyer_reference {
         pdf.text(
@@ -274,7 +367,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             ky + 12.0,
             9.0,
             Font::Regular,
-            &format!("Deres ref. {reference}"),
+            &format!("{} {reference}", l.your_ref),
         );
     }
 
@@ -285,11 +378,11 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
     let table_top = 210.0;
     let mut ly = table_top;
     let header = |pdf: &mut Pdf, y: f32| {
-        pdf.text(MARGIN, y, 8.0, Font::Bold, "Beskrivelse");
-        pdf.text_right(col_quantity, y, 8.0, Font::Bold, "Antall");
-        pdf.text_right(col_price, y, 8.0, Font::Bold, "Pris");
-        pdf.text_right(col_vat, y, 8.0, Font::Bold, "Mva");
-        pdf.text_right(RIGHT, y, 8.0, Font::Bold, "Beløp");
+        pdf.text(MARGIN, y, 8.0, Font::Bold, l.description);
+        pdf.text_right(col_quantity, y, 8.0, Font::Bold, l.quantity);
+        pdf.text_right(col_price, y, 8.0, Font::Bold, l.price);
+        pdf.text_right(col_vat, y, 8.0, Font::Bold, l.vat);
+        pdf.text_right(RIGHT, y, 8.0, Font::Bold, l.amount);
         pdf.rule(MARGIN, RIGHT, y + 5.0, 0.7);
     };
     header(&mut pdf, ly);
@@ -307,7 +400,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             ly,
             9.0,
             Font::Regular,
-            &quantity(linje.quantity_milli),
+            &quantity(linje.quantity_milli, lang),
         );
         pdf.text_right(col_price, ly, 9.0, Font::Regular, &kr(linje.unit_price_ore));
         if let Some(bp) = linje.vat_rate_bp {
@@ -323,7 +416,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
     let net: i64 = input.linjer.iter().map(|l| l.net_ore).sum();
     let vat: i64 = input.linjer.iter().map(|l| l.vat_ore).sum();
     let gross = net + vat;
-    pdf.text_right(RIGHT - 110.0, ly, 9.0, Font::Regular, "Netto");
+    pdf.text_right(RIGHT - 110.0, ly, 9.0, Font::Regular, l.net);
     pdf.text_right(RIGHT, ly, 9.0, Font::Regular, &kr(net));
     ly += 14.0;
     let mut rates: Vec<i64> = input.linjer.iter().filter_map(|l| l.vat_rate_bp).collect();
@@ -347,25 +440,26 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             ly,
             9.0,
             Font::Regular,
-            &format!("Mva {} av {}", percent(rate), kr(basis)),
+            &format!("{} {} {} {}", l.vat, percent(rate), l.vat_on, kr(basis)),
         );
         pdf.text_right(RIGHT, ly, 9.0, Font::Regular, &kr(avgift));
         ly += 14.0;
     }
     pdf.rule(RIGHT - 220.0, RIGHT, ly - 4.0, 0.7);
     ly += 6.0;
-    let betales = if credit_note {
-        "Å godskrive"
-    } else {
-        "Å betale"
-    };
+    let betales = if credit_note { l.to_credit } else { l.to_pay };
     pdf.text_right(RIGHT - 110.0, ly, 11.0, Font::Bold, betales);
     pdf.text_right(RIGHT, ly, 11.0, Font::Bold, &kr(gross));
     if let Some(currency) = &input.currency {
         ly += 14.0;
         let note = match input.motverdi_nok_ore {
-            Some(nok) => format!("Alle beløp i {currency}. Motverdi NOK {}", kr(nok)),
-            None => format!("Alle beløp i {currency}"),
+            Some(nok) => format!(
+                "{} {currency}. {} {}",
+                l.all_amounts_in,
+                l.equivalent,
+                kr(nok)
+            ),
+            None => format!("{} {currency}", l.all_amounts_in),
         };
         pdf.text_right(RIGHT, ly, 8.0, Font::Regular, &note);
     }
@@ -377,7 +471,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
         ly += 30.0;
         pdf.rule(MARGIN, RIGHT, ly, 0.7);
         ly += 16.0;
-        pdf.text(MARGIN, ly, 8.0, Font::Bold, "BETALINGSINFORMASJON");
+        pdf.text(MARGIN, ly, 8.0, Font::Bold, l.payment_information);
         ly += 14.0;
         if let Some(account) = &input.seller_account_number {
             pdf.text(
@@ -385,7 +479,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
                 ly,
                 9.0,
                 Font::Regular,
-                &format!("Kontonummer: {account}"),
+                &format!("{}: {account}", l.account_number),
             );
             ly += 13.0;
         }
@@ -403,7 +497,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
                     ly,
                     9.0,
                     Font::Regular,
-                    &format!("Merk betalingen med fakturanummer {}", input.invoice_number),
+                    &format!("{} {}", l.reference_invoice_number, input.invoice_number),
                 );
             }
         }
@@ -413,7 +507,7 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             ly,
             9.0,
             Font::Regular,
-            &format!("Betales innen {} — {}", input.due_date, kr(gross)),
+            &format!("{} {} — {}", l.pay_by, input.due_date, kr(gross)),
         );
     }
     pdf.finish()
@@ -449,6 +543,7 @@ mod tests {
     pub(super) fn input() -> InvoicePdfInput {
         InvoicePdfInput {
             document_type: DocumentType::Invoice,
+            language: Language::Nb,
             credits_number: None,
             seller_name: "Demo & Sønn AS".into(),
             seller_orgnumber: "999888777".into(),
@@ -595,14 +690,63 @@ mod tests {
 
     #[test]
     fn formatting_helpers() {
-        assert_eq!(kr(123_456_789), "1 234 567,89");
-        assert_eq!(kr(-50), "-0,50");
-        assert_eq!(kr(100_00), "100,00");
-        assert_eq!(quantity(2500), "2,5");
-        assert_eq!(quantity(1000), "1");
-        assert_eq!(quantity(333), "0,333");
-        assert_eq!(percent(2500), "25 %");
-        assert_eq!(percent(1150), "11,50 %");
+        let nb = Language::Nb;
+        assert_eq!(nb.grouped_amount(123_456_789), "1 234 567,89");
+        assert_eq!(nb.grouped_amount(-50), "-0,50");
+        assert_eq!(nb.grouped_amount(100_00), "100,00");
+        assert_eq!(quantity(2500, nb), "2,5");
+        assert_eq!(quantity(1000, nb), "1");
+        assert_eq!(quantity(333, nb), "0,333");
+        assert_eq!(quantity(2500, Language::En), "2.5");
+        assert_eq!(nb.percent(2500), "25 %");
+        assert_eq!(nb.percent(1150), "11,50 %");
+    }
+
+    /// #92: an English document carries English words and English
+    /// numbers, while the §5-1-2 påtegninger stay as the law writes them.
+    #[test]
+    fn an_english_invoice_reads_in_english() {
+        let mut i = input();
+        i.language = Language::En;
+        i.buyer_reference = Some("PO-4711".into());
+        let bytes = render_invoice_pdf(&i);
+        for expected in [
+            &b"INVOICE"[..],
+            b"Invoice no.",
+            b"Due date",
+            b"BILL TO",
+            b"Customer no. 10000",
+            b"Your ref. PO-4711",
+            b"Org. no. 999 888 777 MVA",
+            b"Foretaksregisteret",
+            b"VAT 25% on 10,000.00",
+            b"13,000.00",
+            b"2.5",
+            b"Amount due",
+            b"PAYMENT INFORMATION",
+            b"Account number: 1234.56.78903",
+            b"KID: 000000071",
+            b"Pay by 2026-08-07",
+        ] {
+            assert!(
+                find(&bytes, expected).is_some(),
+                "missing {:?}",
+                String::from_utf8_lossy(expected)
+            );
+        }
+        for norwegian in [&b"FAKTURA"[..], b"Forfall", b"Kundenr", b"Betales innen"] {
+            assert!(
+                find(&bytes, norwegian).is_none(),
+                "{:?} on an English invoice",
+                String::from_utf8_lossy(norwegian)
+            );
+        }
+        let mut c = i.clone();
+        c.document_type = DocumentType::CreditNote;
+        c.credits_number = Some(7);
+        let bytes = render_invoice_pdf(&c);
+        assert!(find(&bytes, b"CREDIT NOTE").is_some());
+        assert!(find(&bytes, b"Credits invoice").is_some());
     }
 }
 

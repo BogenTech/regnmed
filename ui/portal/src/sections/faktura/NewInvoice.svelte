@@ -87,6 +87,10 @@
   // one, which the server applies; shown as the placeholder so it is
   // visible before issuing.
   let buyerReference = $state("");
+  // "" = the customer's own document language (#92).
+  let language = $state("");
+  const languageNames = { nb: "norsk", en: "engelsk" };
+  const effectiveLanguage = $derived(language || party?.language || "nb");
   let currency = $state("");
   let dueDays = $derived(
     Math.round((Date.parse(dueDate + "T12:00") - Date.parse(invoiceDate + "T12:00")) / 864e5),
@@ -273,6 +277,7 @@
         leveringsdato: deliveryDate,
         leveringssted: deliveryPlace.trim() || null,
         buyer_reference: buyerReference.trim() || null,
+        language: language || null,
         valuta: currency || null,
         lines: lines
           .map((l, i) => [l, parsed[i]])
@@ -425,7 +430,7 @@
 
         <details class="sm:col-span-2">
           <summary class="cursor-pointer text-sm">
-            Levering: {deliveryDate === invoiceDate ? "samme dag som fakturadato" : formatDate(deliveryDate)}{deliveryPlace.trim() ? ", " + deliveryPlace.trim() : ""}{currency ? " · valuta " + currency : ""}
+            Levering: {deliveryDate === invoiceDate ? "samme dag som fakturadato" : formatDate(deliveryDate)}{deliveryPlace.trim() ? ", " + deliveryPlace.trim() : ""}{currency ? " · valuta " + currency : ""}{effectiveLanguage !== "nb" ? " · på " + languageNames[effectiveLanguage] : ""}
           </summary>
           <div class="grid gap-4 sm:grid-cols-3 mt-3">
             <label class="fieldset">
@@ -455,6 +460,15 @@
                 </select>
               </label>
             {/if}
+            <label class="fieldset">
+              <span class="fieldset-legend">Språk på fakturaen</span>
+              <select class="select w-full" bind:value={language}>
+                <option value="">Kundens ({languageNames[party?.language || "nb"]})</option>
+                <option value="nb">Norsk</option>
+                <option value="en">Engelsk</option>
+              </select>
+              <span class="label whitespace-normal">Purringer og e-post følger fakturaens språk</span>
+            </label>
           </div>
         </details>
       </div>

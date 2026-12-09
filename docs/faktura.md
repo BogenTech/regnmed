@@ -116,6 +116,11 @@ registreringsstatusen over. Uten avtale:
   (`FakturaPdfInput.kid` er `Option<String>`),
 - purringen gjentar ingen KID,
 - EHF-en bærer ingen `cbc:PaymentID`.
+- e-posten som sender fakturaen gir ingen KID, men ber betaleren merke
+  betalingen med fakturanummeret, som PDF-en. Den ga KID-en uansett
+  avtale fram til #92 — det ble funnet da e-postteksten ble skrevet om
+  for dokumentspråket. Her gjelder selskapets avtale slik den er NÅR
+  e-posten sendes; den lagrede PDF-en er fortsatt dokumentet.
 
 `invoice.kid` BEREGNES OG LAGRES uansett: OCR-importen slår opp faktura
 *på* KID (#7), så verdien må finnes selv når dokumentet ikke viser den.
@@ -226,6 +231,42 @@ issued before #221 carry no reference and keep that content.
   Firmaopplysninger under Administrasjon, Kontaktinfo on the party page.
 - Purringer/inkassovarsler render their stored text deterministically
   to PDF on demand (`?format=pdf`, docs/purring.md).
+
+### Dokumentspråk (#92)
+
+Mottakeren skal kunne lese hva hun betaler for. En kunde i utlandet kan
+derfor få salgsdokumentene på **engelsk**; bokmål er standarden.
+
+| Hvor | Språk |
+| --- | --- |
+| Kunden | `party.language` (`nb`/`en`, migrasjon 0128) — redigerbar kontaktinfo, aldri hashet, satt med `PUT …/parties/{pid}/contact` (`language`). Bare en kunde har et dokumentspråk |
+| Fakturaen | `language` i `POST …/invoices` overstyrer; uten den gjelder kundens. Lagres i `invoice.language` **ved utstedelse**, sammen med den lagrede PDF-en — app-rollen har ingen UPDATE på fakturaen, så en senere endring hos kunden flytter aldri et utstedt dokument |
+| Kreditnota | **alltid originalens** språk, uansett hva kunden er satt til nå |
+| Purring og inkassovarsel | fakturaens språk; teksten lagres ved registrering som før (docs/purring.md) |
+| E-post med faktura/purring | fakturaens språk |
+| Tilbud og ordrebekreftelse | rendres ved forespørsel, så de følger kundens språk slik det er nå |
+
+To ting oversettes **ikke**, med vilje:
+
+- Påtegningene «MVA» etter organisasjonsnummeret og
+  «Foretaksregisteret» (bokføringsforskriften §5-1-2) står slik
+  forskriften skriver dem, også på et engelsk dokument.
+- Inkassovarselets tekst siterer inkassoloven §9 og gis på norsk. Et
+  engelsk inkassovarsel innleder den med én engelsk setning som sier at
+  den bindende teksten følger på norsk. Lovhenvisningene i purringen
+  (forsinkelsesrenteloven §2, inkassoforskriften §1-2) står også
+  uoversatt.
+
+Tall følger språket: `1 234,50` / `25 %` på bokmål, `1,234.50` / `25%`
+på engelsk. Datoene er ISO (`2026-12-08`) på begge. Bokføringen er den
+samme uansett språk — bare dokumentet endres. EHF-en er strukturert
+data og har ikke språk.
+
+Ingen i18n-rammeverk: `regnmed-core::language::Language` og én
+ordtabell per layout (`fakturapdf::Labels`, purringteksten i
+`reminders::render_document`, e-postteksten i `regnmed-db::dispatch`).
+Portalens eget UI-språk er en annen sak (brukerpreferanse) og hører
+ikke hit.
 
 ## E-postutsendelse (#32)
 
@@ -374,6 +415,17 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
 
 ## Where it is tested
 
+- Dokumentspråket (#92): `regnmed-core::fakturapdf`
+  (`an_english_invoice_reads_in_english` — engelske ord og tall,
+  påtegningene urørt), `regnmed-core::reminders`
+  (`an_english_reminder_reads_in_english_and_keeps_the_law_norwegian`,
+  og `the_bokmal_amount_column_is_unchanged` som fester bokmålskolonnene
+  tegn for tegn) og `regnmed-api/tests/grupper/faktura_pdf.rs`
+  (`an_english_customer_gets_english_documents_fixed_at_issue`: ukjent
+  språk nektes før noe lagres, kundens språk gjelder, overstyring per
+  faktura, PDF-en flytter seg ikke når kunden bytter tilbake, og
+  kreditnota, purring og begge e-postene følger fakturaen. Sett feile
+  med kreditnotaens språkarv fjernet).
 - `regnmed-core/src/invoice.rs` — line/VAT computation, rounding, KID
   validity, voucher balance with party, credit-note sign flip.
 - `regnmed-api/tests/grupper/invoice.rs` (real Postgres, also CI) — the whole
