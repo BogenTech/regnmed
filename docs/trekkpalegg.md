@@ -438,8 +438,7 @@ Alle avgjørelsene forslaget ventet på er tatt:
    på testklienten i Samarbeidsportalen. **Bestilt 2026-11-26, sak
    SSV-6690**, på brukerstøttedesken under Hente data → Søknad om
    tilgang (docs/gov.md), ikke med e-posten dokumentasjonen nevner.
-   **Gitt i test 2026-12-07; ikke sjekket at det er lagt på
-   testklienten ennå.**
+   **Gitt i test 2026-12-07, lagt på testklienten 2026-12-10.**
 2. regnmeds system i Altinns systemregister (TT02) har fått ressursen
    `ske-informasjon-om-trekkpaalegg` (**gjort 2026-11-26**), og
    testselskapets systembruker er godkjent på nytt med den (**gjort
