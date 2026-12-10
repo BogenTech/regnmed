@@ -731,6 +731,11 @@ async fn mock_skatteetaten(
             }),
         )
         .route(
+            // Altinn still has the subscription, so it is not made again.
+            "/events/api/v1/subscriptions/7",
+            axum::routing::get(|| async { axum::Json(json!({"id": 7, "endPoint": "x"})) }),
+        )
+        .route(
             "/dp/enduser/dialogs/{id}",
             axum::routing::get(move |Path(id): Path<String>| async move {
                 read.lock().unwrap().push(format!("dialog {id}"));

@@ -541,7 +541,8 @@ pub async fn awaiting_feedback_for_dialog(
 }
 
 /// Altinn's id for the company's subscription to `type_filter` events on
-/// `resource_filter` delivered to `end_point`, if regnmed has made one.
+/// `resource_filter` delivered to `end_point`, if regnmed has made one: the
+/// newest, since a subscription Altinn lost is replaced by a new row.
 pub async fn event_subscription(
     pool: &PgPool,
     company_id: Uuid,
@@ -552,7 +553,8 @@ pub async fn event_subscription(
     Ok(sqlx::query_scalar(
         "select altinn_id from altinn_event_subscription
          where company_id = $1 and resource_filter = $2 and type_filter = $3
-           and end_point = $4",
+           and end_point = $4
+         order by created_at desc, id desc limit 1",
     )
     .bind(company_id)
     .bind(resource_filter)
@@ -574,8 +576,7 @@ pub async fn record_event_subscription(
     sqlx::query(
         "insert into altinn_event_subscription
              (id, company_id, altinn_id, resource_filter, type_filter, end_point, created_by)
-         values ($1,$2,$3,$4,$5,$6,$7)
-         on conflict (company_id, resource_filter, type_filter, end_point) do nothing",
+         values ($1,$2,$3,$4,$5,$6,$7)",
     )
     .bind(Uuid::new_v4())
     .bind(company_id)
