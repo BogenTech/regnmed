@@ -280,7 +280,12 @@ mod tests {
         let size = |d: &str| o.period_on(date(d)).map(|p| p.size.clone());
         assert_eq!(size("2027-02-16"), Some(Ok(Size::AmountOre(800_000))));
         assert_eq!(size("2027-03-17"), Some(Ok(Size::AmountOre(700_000))));
-        assert_eq!(size("2026-12-25"), None, "every test order starts in 2027");
+        assert!(
+            orders
+                .iter()
+                .all(|o| o.period_on(date("2026-12-25")).is_none()),
+            "every test order starts in 2027"
+        );
         let percent = orders.iter().find(|o| o.id == "21228").unwrap();
         assert_eq!(
             percent.period_on(date("2027-01-25")).unwrap().size,

@@ -448,7 +448,7 @@ Alle avgjørelsene forslaget ventet på er tatt:
 3. Skatteetaten har lagt inn trekkpålegg i testmiljøet for det
    syntetiske selskapet. **Bedt om og lagt inn 2026-12-10** på
    SSV-6690, for Tenor-selskapet 311032240 som trekkpliktig: ni pålegg,
-   lagret ordrett i docs/trekkpalegg/liste-fra-testmiljoet.json.
+   lagret byte for byte i docs/trekkpalegg/liste-fra-testmiljoet.json.
    Alle periodene starter i 2027, så en lønnskjøring må ha
    utbetalingsdato i 2027 for å treffe et av dem.
 4. Testmiljøet har vist det spesifikasjonen ikke sier: om `opprettet`
@@ -458,8 +458,13 @@ Alle avgjørelsene forslaget ventet på er tatt:
    (21231, 21232, 21234). Et token UTEN systembruker for selskapet gir
    `200` med en TOM liste, ikke en feil — et oppsett uten systembruker
    ser altså ut som «ingen pålegg», og regnmeds klient ber derfor
-   alltid om systembrukertokenet. Om `opprettet` gjelder versjonen kan
-   ikke ses, siden listen bare har siste versjon.
+   alltid om systembrukertokenet. Et erstattet pålegg kommer som
+   `avsluttet`, slik §2 steg 3 antar: skyldner 09834496809 har 21234
+   (versjon 2, avsluttet) og 21235 (versjon 1, aktiv, opprettet senere).
+   `opprettet` ser ut til å gjelde **versjonen**: alle versjon 1 bærer
+   tidspunktet de ble lagt inn, mens versjon 2 og 3 bærer senere,
+   syntetiske tidspunkter. Listen har bare siste versjon, så det er en
+   slutning og ikke bevist.
 
 ## 5. Ferdig når
 
