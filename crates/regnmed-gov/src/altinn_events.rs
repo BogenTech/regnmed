@@ -101,13 +101,14 @@ impl EventsClient {
     }
 
     /// The subscription as Altinn has it — `validated` says whether events
-    /// are flowing.
+    /// are flowing. `None` when Altinn answers 404: it no longer has it (or
+    /// it belongs to another consumer), so no events will come from it.
     pub async fn subscription(
         &self,
         tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         id: i64,
-    ) -> Result<Subscription> {
+    ) -> Result<Option<Subscription>> {
         let token = self.altinn_token(tokens, orgnumber).await?;
         let response = self
             .http
@@ -119,11 +120,14 @@ impl EventsClient {
             .send()
             .await?;
         let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
         let body = response.text().await.unwrap_or_default();
         if !status.is_success() {
             bail!("Altinn Events subscription {id} returned {status}: {body}");
         }
-        Ok(serde_json::from_str(&body)?)
+        Ok(Some(serde_json::from_str(&body)?))
     }
 
     pub async fn unsubscribe(

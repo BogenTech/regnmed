@@ -23,8 +23,10 @@ struct Skatteetaten {
     fail_next: bool,
     /// (idempotencyKey, body) per call that reached the API.
     calls: Vec<(String, serde_json::Value)>,
-    /// Bodies of Altinn Events subscriptions created.
+    /// Bodies of Altinn Events subscriptions created; the n-th gets id 42 + n.
     subscriptions: Vec<serde_json::Value>,
+    /// Subscription ids Altinn no longer has (GET answers 404).
+    lost: Vec<i64>,
     /// Times the tilbakemelding itself was fetched.
     feedback_fetches: usize,
     /// The next tilbakemelding, when a test needs a specific one.
@@ -95,11 +97,28 @@ async fn mock_skatteetaten() -> (String, Arc<Mutex<Skatteetaten>>) {
                     // The Events API takes the exchanged token only.
                     assert_eq!(headers["authorization"], "Bearer altinn-token");
                     let end_point = body["endPoint"].clone();
-                    seen.lock().unwrap().subscriptions.push(body);
+                    let mut s = seen.lock().unwrap();
+                    s.subscriptions.push(body);
+                    let id = 41 + s.subscriptions.len() as i64;
                     (
                         StatusCode::CREATED,
-                        Json(serde_json::json!({"id": 42, "endPoint": end_point, "validated": false})),
+                        Json(serde_json::json!({"id": id, "endPoint": end_point, "validated": false})),
                     )
+                },
+            ),
+        )
+        .route(
+            "/events/api/v1/subscriptions/{id}",
+            get(
+                |State(seen): State<Arc<Mutex<Skatteetaten>>>,
+                 Path(id): Path<i64>| async move {
+                    let s = seen.lock().unwrap();
+                    if s.lost.contains(&id) || id < 42 || id > 41 + s.subscriptions.len() as i64 {
+                        return Err(StatusCode::NOT_FOUND);
+                    }
+                    Ok(Json(serde_json::json!({
+                        "id": id, "endPoint": "https://regnmed.test/webhooks/altinn", "validated": true
+                    })))
                 },
             ),
         )
@@ -725,4 +744,15 @@ async fn the_feedback_arrives_as_an_altinn_event() {
     let (code, _) = call(state, "POST", &f.submissions, admin, r#"{"erstatt":true}"#).await;
     assert_eq!(code, StatusCode::OK);
     assert_eq!(f.skatteetaten.lock().unwrap().subscriptions.len(), 1);
+
+    // Altinn loses the subscription while our row stays (311032240 in TT02,
+    // November 2026): the next delivery notices the 404 and subscribes
+    // again, and the one after that keeps the new subscription.
+    f.skatteetaten.lock().unwrap().lost.push(42);
+    let (code, _) = call(state, "POST", &f.submissions, admin, r#"{"erstatt":true}"#).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(f.skatteetaten.lock().unwrap().subscriptions.len(), 2);
+    let (code, _) = call(state, "POST", &f.submissions, admin, r#"{"erstatt":true}"#).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(f.skatteetaten.lock().unwrap().subscriptions.len(), 2);
 }

@@ -248,7 +248,8 @@ async fn altinn_subscribes_us_to_the_answers() {
     let read = events
         .subscription(&tokens, COMPANY, created.id)
         .await
-        .unwrap();
+        .unwrap()
+        .expect("the subscription just made");
     eprintln!("subscription {} validated={}", read.id, read.validated);
     events
         .unsubscribe(&tokens, COMPANY, created.id)

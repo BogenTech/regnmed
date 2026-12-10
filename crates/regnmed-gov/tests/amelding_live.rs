@@ -153,11 +153,21 @@ async fn an_events_subscription_can_be_made_and_removed() {
     let read = events
         .subscription(&tokens, COMPANY, created.id)
         .await
-        .unwrap();
+        .unwrap()
+        .expect("the subscription just made");
     assert_eq!(read.id, created.id);
     eprintln!("subscription {} validated={}", read.id, read.validated);
     events
         .unsubscribe(&tokens, COMPANY, created.id)
         .await
         .unwrap();
+    // A subscription Altinn no longer has reads as None (404): what
+    // `ensure_event_subscription` takes as the sign to subscribe again.
+    assert!(
+        events
+            .subscription(&tokens, COMPANY, created.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

@@ -1058,10 +1058,23 @@ en dialog — også Skatteetatens tilbakemelding. Når API-et har
 `ALTINN_EVENTS_ENDPOINT` (vår offentlige webhook, f.eks.
 `https://api.test.regnmed.no/webhooks/altinn`), abonnerer regnmed
 selskapet på `dialogporten.dialog.transmission.created.v1` for ressursen
-`ske-innrapportering-amelding` første gang en a-melding leveres, én gang
-per selskap (`altinn_event_subscription`, innsettings-bar, unik per
-selskap/filter/endepunkt). Feiler abonnementet, logges det og
-innsendingen står likevel — knappen er reserveveien.
+`ske-innrapportering-amelding` første gang en a-melding leveres
+(`altinn_event_subscription`, innsettings-bar). Feiler abonnementet,
+logges det og innsendingen står likevel — knappen er reserveveien.
+
+**Abonnementet sjekkes ved hver levering** (migration 0129). Altinn kan
+miste det mens vår rad står: i TT02 svarte 311032240s abonnement 404 fra
+slutten av november 2026, så ingen tilbakemelding kom som hendelse etter
+24.11, og regnmed abonnerte aldri på nytt, fordi raden sa at det fantes.
+Sannsynlig årsak, ikke bevist: systembrukeren fikk en ny ressurs
+(trekkpålegg) 26.11, og abonnementet aksjonærregisteroppgaven fikk dagen
+etter, overlevde. Nå leser hver levering abonnementet hos Altinn, og
+svarer Altinn 404, abonneres det på nytt og en ny rad legges inn; den
+nyeste raden gjelder. Andre feil fra oppslaget lar abonnementet stå.
+Testmiljøet bekreftet 2026-12-10 at et fjernet abonnement svarer 404
+(`amelding_live`), og
+`the_feedback_arrives_as_an_altinn_event` fester at et tapt abonnement
+erstattes én gang.
 
 **Events-API-et tar ikke et Maskinporten-token.** Det svarer 401, og
 godtar det samme tokenet etter veksling til et Altinn-token på

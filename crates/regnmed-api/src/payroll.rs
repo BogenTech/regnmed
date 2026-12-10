@@ -811,10 +811,13 @@ async fn fetch_feedback(
 }
 
 /// Subscribes the company to Dialogporten's transmission events for its
-/// dialogs under `resource`, once, so Skatteetaten's answer arrives at
-/// `/webhooks/altinn`. Best effort: without it the fetch button still
-/// works, so a failure is logged, never returned to the person who just
-/// sent.
+/// dialogs under `resource`, so Skatteetaten's answer arrives at
+/// `/webhooks/altinn`. A recorded subscription is checked with Altinn on
+/// every delivery and replaced when Altinn answers 404: it can disappear
+/// there while our row stays (311032240 in TT02, November 2026), and the
+/// row alone would then keep events off for good. Best effort: without it
+/// the fetch button still works, so a failure is logged, never returned to
+/// the person who just sent.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn ensure_event_subscription(
     state: &AppState,
@@ -831,7 +834,7 @@ pub(crate) async fn ensure_event_subscription(
         return;
     };
     let result = async {
-        if regnmed_db::amelding_submission::event_subscription(
+        if let Some(id) = regnmed_db::amelding_submission::event_subscription(
             &state.pool,
             company_id,
             resource,
@@ -839,9 +842,17 @@ pub(crate) async fn ensure_event_subscription(
             endpoint,
         )
         .await?
-        .is_some()
         {
-            return Ok(());
+            // An error here is not a lost subscription: leave it be. A 404
+            // can also mean the route changed (the company accepted its own
+            // system user after a firm's subscribed): one new subscription
+            // then, since `altinn_agent::route` is fixed per company setup.
+            if events.subscription(tokens, orgnumber, id).await?.is_some() {
+                return Ok(());
+            }
+            eprintln!(
+                "altinn events: subscription {id} for company {company_id} is gone at Altinn; subscribing again"
+            );
         }
         let subscription = events
             .subscribe(tokens, orgnumber, endpoint, resource)
