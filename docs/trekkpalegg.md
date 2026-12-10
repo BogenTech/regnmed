@@ -1,15 +1,16 @@
 # Trekkpålegg
 
-**Status** (2026-11-27): begge kildene er bygget. Pålegg **registrert
+**Status** (2026-12-10): begge kildene er bygget. Pålegg **registrert
 for hånd** (§6, #339) trekkes, bokføres, betales fra betalingslisten og
 rapporteres i a-meldingen, bevist i testmiljøet. Pålegg **hentet fra
 Skatteetaten** (§2, #334) går gjennom samme kjerne
 (`regnmed-db::garnishment::Effective`) og er testet mot Skatteetatens
 dokumenterte format og **hentet fra testmiljøet 2026-12-10**: regnmeds
 egen klient leste alle ni testpåleggene Skatteetaten la inn for
-Tenor-selskapet 311032240 (SSV-6690). Hele kjeden — trukket, bokført,
-betalt og rapportert — er ennå ikke kjørt på et hentet pålegg, så §5
-står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
+Tenor-selskapet 311032240 (SSV-6690). Et hentet pålegg er trukket,
+bokført, betalt fra betalingslisten og rapportert i en a-melding
+Skatteetaten tok imot uten avvik (2026-12-10, §5); bare avløsningen av
+et registrert pålegg står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
 (#334)» på slutten av §2.
 
 Et trekkpålegg (utleggstrekk i lønn) pålegger arbeidsgiveren å holde
@@ -478,8 +479,35 @@ hentet og leste listen fra testmiljøet
 (`crates/regnmed-gov/tests/garnishment_live.rs`, kjøres for hånd med
 `TREKKPALEGG_LIVE=1`), og svaret er festet i
 docs/trekkpalegg/liste-fra-testmiljoet.json, som enhetstestene leser.
-**Ikke bevist ennå:** at et hentet pålegg blir trukket, bokført, betalt
-og rapportert i en lønnskjøring.
+**Bevist i testmiljøet 2026-12-10**, unntatt avløsningen. Selskap 311032240
+(Tenor): hentet med «Hent trekkpålegg» i portalen (ni pålegg lagret),
+ny ansatt «Trekk Testperson» med `skyldner` fra pålegg 21229 (5 000 kr
+per måned fra 01.01.2027), 40 000 kr fastlønn og 35 % prosenttrekk,
+januar 2027 (utbetalt 25.01.2027):
+
+1. Forhåndsvisningen trakk 5 000 kr med KID 6487719756, versjon 1,
+   «fra Skatteetaten, trekkpålegg 21229», og viste de fem aktive
+   påleggene uten ansatt som avvik. De tre avsluttede ble ikke nevnt.
+2. Bilag 2027-1 førte 5 000 kr kredit på 2610 med part
+   Innkrevingsmyndigheten (971648199, opprettet som leverandør 50001),
+   og netto ble 21 000 kr. `payroll_garnishment` peker på den hentede
+   versjonen (`fetched_id`), og `verify-ledger` godtok kjeden.
+3. Posten sto under Bank → Betalinger → Å betale med forfall
+   25.01.2027 og KID. Betalingslisten ble laget, godkjent og registrert
+   betalt 25.01.2027: pain.001-filen betaler 5 000,00 kr til
+   70213997155 med KID 6487719756 som SCOR-referanse, og bilag 2027-2
+   førte 1920 mot 2610 med parten, så leverandørposten er lukket.
+   `verify-ledger` godtok kjeden.
+4. A-meldingen for januar 2027 bar `utleggstrekk` med
+   `utleggstrekkSamordnet`, beløp −5 000 og `datoForUtleggstrekk`
+   2027-01-25, og `sumUtleggstrekk` 5 000. Skatteetaten svarte
+   «mottatt», ingen avvik, 38 sekunder etter innsendingen, og
+   tilbakemeldingens `mottattAvgiftOgTrekkTotalt` gjentok
+   `sumUtleggstrekk` 5000.
+
+**Ikke bevist ennå:** avløsningen av et registrert pålegg med samme KID
+(§6). Ingen av de hentede påleggene gjelder den ansatte som har de
+registrerte påleggene i 311032240.
 
 ## 6. Pålegg registrert for hånd (#339) — bygget
 
@@ -668,8 +696,9 @@ avløser det i neste kjøring. Et skattetrekk etter gammel ordning
 rapporteres som `utleggstrekkSkatt` og betales som én samlet post.
 
 **Bevist i testmiljøet 2026-11-27** for alt unntatt avløsningen, som er
-bygget med #334 men venter på at et hentet pålegg finnes i testmiljøet
-(§5). Selskap 311032240 (Tenor), én ansatt med 40 000 kr
+bygget med #334. Hentede pålegg finnes i testmiljøet fra 2026-12-10,
+men ingen av dem gjelder den ansatte med de registrerte påleggene, så
+avløsningen står fortsatt åpen (§5). Selskap 311032240 (Tenor), én ansatt med 40 000 kr
 fastlønn og 35 % prosenttrekk, september 2026 (utbetalt 25.09):
 
 1. To pålegg registrert i portalen, hvert med et brev: samordnet
