@@ -10,7 +10,8 @@ egen klient leste alle ni testpåleggene Skatteetaten la inn for
 Tenor-selskapet 311032240 (SSV-6690). Et hentet pålegg er trukket,
 bokført, betalt fra betalingslisten og rapportert i en a-melding
 Skatteetaten tok imot uten avvik (2026-12-10, §5), og alle åtte
-testscenarioene er kjørt gjennom lønnen februar–august 2027; bare avløsningen av
+testscenarioene er kjørt gjennom lønnen februar–august 2027 (tre av dem
+bare som avsluttede pålegg som ikke trekkes, §5); bare avløsningen av
 et registrert pålegg står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
 (#334)» på slutten av §2.
 
@@ -522,7 +523,7 @@ er bevist for januar (punkt 3).
 | Oppdatert trekk | 21230 v2: 23 % t.o.m. 10.03., så 17 % | feb 9 200, mar–aug 6 800 |
 | Avsluttet etter tre måneder | 21231 v2, avsluttet | ingenting |
 | Avsluttet, siste trekk annerledes pga. restbeløp | 21232 v3, avsluttet | ingenting |
-| Beløpstrekk med mange endringer | 21233 v3: 8 000 / 6 000 fra 17.02. / 7 000 fra 17.03. | feb 6 000, mar–aug 7 000 |
+| Beløpstrekk med mange endringer | 21233 v3: 8 000 fra 01.02., 6 000 fra 17.02., 7 000 fra 17.03. | feb 6 000, mar–aug 7 000 |
 | Avsluttet, samme skyldner får nytt trekk | 21234 v2 avsluttet; 21235: 33 % fra 04.08. | feb–jul ingenting, aug 13 200 |
 | Endret flere ganger innen ti dager | 21236 v2: 3 000 t.o.m. 06.02., så 2 000 | 2 000 kr hver måned |
 
@@ -536,8 +537,9 @@ hvert pålegg, og testpåleggene er laget med endringer langt fram i tid.
 21231, 21232 og 21234 står derfor som `avsluttet` allerede nå, og
 regnmed trekker ikke et avsluttet pålegg — heller ikke for måneder før
 sluttdatoen. Det er riktig for en kjøring i dag, men det betyr at
-trekket de **skulle** hatt i januar–mars (og 21232s siste trekk på
-4 400 kr) aldri ble prøvd. I drift henter regnmed listen daglig og
+trekket de **skulle** hatt mens de gjaldt — 21231 til 09.03., 21232
+til 03.03. (med det siste trekket på 4 400 kr) og 21234 fra 01.02. til
+30.04. — aldri ble prøvd. I drift henter regnmed listen daglig og
 ville sett den aktive versjonen mens den gjaldt. Alle testpåleggene
 har dessuten samme KID (6487719756), selv om veiledningen sier én KID
 per ansatt, og kjøringene over bokførte og rapporterte dem likevel uten
