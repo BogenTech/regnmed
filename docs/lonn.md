@@ -1111,9 +1111,9 @@ Rekkefølgen er omtrent den de bør tas i.
    **selskapet må fortsatt levere a-melding på annet vis.** Dette er
    den viktigste mangelen.
 2. **Trekkpålegg hentet fra Skatteetaten** (#334) er bygget
-   (docs/trekkpalegg.md §2), men ikke prøvd mot testmiljøet: scopet
-   venter (SSV-6690). Til det er tildelt, trekkes bare pålegg
-   registrert for hånd (#339).
+   (docs/trekkpalegg.md §2) og hentet fra testmiljøet 2026-12-10, men
+   ennå ikke kjørt gjennom en lønnskjøring der, og produksjonstilgang
+   er ikke gitt. Til da trekkes bare pålegg registrert for hånd (#339).
 3. **Inntektsmelding til Nav** (#184). Når Nav ber om inntektsmelding
    for en sykmeldt, må selskapet sende den selv, på nav.no eller i et
    annet system. regnmed registrerer ikke fravær. Navs API tar bare
