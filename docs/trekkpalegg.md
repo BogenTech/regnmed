@@ -478,8 +478,25 @@ hentet og leste listen fra testmiljøet
 (`crates/regnmed-gov/tests/garnishment_live.rs`, kjøres for hånd med
 `TREKKPALEGG_LIVE=1`), og svaret er festet i
 docs/trekkpalegg/liste-fra-testmiljoet.json, som enhetstestene leser.
-**Ikke bevist ennå:** at et hentet pålegg blir trukket, bokført, betalt
-og rapportert i en lønnskjøring.
+**Trukket og bokført i testmiljøet 2026-12-10.** Selskap 311032240
+(Tenor): hentet med «Hent trekkpålegg» i portalen (ni pålegg lagret),
+ny ansatt «Trekk Testperson» med `skyldner` fra pålegg 21229 (5 000 kr
+per måned fra 01.01.2027), 40 000 kr fastlønn og 35 % prosenttrekk,
+januar 2027 (utbetalt 25.01.2027):
+
+1. Forhåndsvisningen trakk 5 000 kr med KID 6487719756, versjon 1,
+   «fra Skatteetaten, trekkpålegg 21229», og viste de fem aktive
+   påleggene uten ansatt som avvik. De tre avsluttede ble ikke nevnt.
+2. Bilag 2027-1 førte 5 000 kr kredit på 2610 med part
+   Innkrevingsmyndigheten (971648199, opprettet som leverandør 50001),
+   og netto ble 21 000 kr. `payroll_garnishment` peker på den hentede
+   versjonen (`fetched_id`), og `verify-ledger` godtok kjeden.
+3. Posten står under Bank → Betalinger → Å betale med forfall
+   25.01.2027 og KID.
+
+**Ikke bevist ennå:** at posten betales fra betalingslisten og at
+trekket rapporteres i en a-melding for januar 2027, og avløsningen av et
+registrert pålegg med samme KID (§6).
 
 ## 6. Pålegg registrert for hånd (#339) — bygget
 
@@ -668,8 +685,9 @@ avløser det i neste kjøring. Et skattetrekk etter gammel ordning
 rapporteres som `utleggstrekkSkatt` og betales som én samlet post.
 
 **Bevist i testmiljøet 2026-11-27** for alt unntatt avløsningen, som er
-bygget med #334 men venter på at et hentet pålegg finnes i testmiljøet
-(§5). Selskap 311032240 (Tenor), én ansatt med 40 000 kr
+bygget med #334. Hentede pålegg finnes i testmiljøet fra 2026-12-10,
+men ingen av dem gjelder den ansatte med de registrerte påleggene, så
+avløsningen står fortsatt åpen (§5). Selskap 311032240 (Tenor), én ansatt med 40 000 kr
 fastlønn og 35 % prosenttrekk, september 2026 (utbetalt 25.09):
 
 1. To pålegg registrert i portalen, hvert med et brev: samordnet
