@@ -9,7 +9,9 @@ dokumenterte format og **hentet fra testmiljøet 2026-12-10**: regnmeds
 egen klient leste alle ni testpåleggene Skatteetaten la inn for
 Tenor-selskapet 311032240 (SSV-6690). Et hentet pålegg er trukket,
 bokført, betalt fra betalingslisten og rapportert i en a-melding
-Skatteetaten tok imot uten avvik (2026-12-10, §5); bare avløsningen av
+Skatteetaten tok imot uten avvik (2026-12-10, §5), og alle åtte
+testscenarioene er kjørt gjennom lønnen februar–august 2027 (tre av dem
+bare som avsluttede pålegg som ikke trekkes, §5); bare avløsningen av
 et registrert pålegg står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
 (#334)» på slutten av §2.
 
@@ -504,6 +506,44 @@ januar 2027 (utbetalt 25.01.2027):
    «mottatt», ingen avvik, 38 sekunder etter innsendingen, og
    tilbakemeldingens `mottattAvgiftOgTrekkTotalt` gjentok
    `sumUtleggstrekk` 5000.
+
+**De åtte scenarioene Skatteetaten la inn** (SSV-6690, bekreftet på
+saken 2026-12-10) er kjørt samme dag. Én ny ansatt per `skyldner`, ansatt
+fra 01.02.2027, 40 000 kr fastlønn, og lønnskjøringer for februar til
+og med august 2027, utbetalt den 25. Hver kjøring er bokført, og hver
+a-melding svarte Skatteetaten «mottatt» uten avvik, med
+`sumUtleggstrekk` lik summen kjøringen trakk. `verify-ledger` godtok
+kjeden. Februar–august ble ikke betalt fra betalingslisten; betalingen
+er bevist for januar (punkt 3).
+
+| Scenario (Skatteetatens navn) | Pålegg | Trukket i regnmed |
+| --- | --- | --- |
+| Nyopprettet, ny skyldner — prosenttrekk | 21228: 17 % fra 01.01. | 6 800 kr hver måned |
+| Nyopprettet, ny skyldner — beløpstrekk | 21229: 5 000 kr fra 01.01. | 5 000 kr hver måned |
+| Oppdatert trekk | 21230 v2: 23 % t.o.m. 10.03., så 17 % | feb 9 200, mar–aug 6 800 |
+| Avsluttet etter tre måneder | 21231 v2, avsluttet | ingenting |
+| Avsluttet, siste trekk annerledes pga. restbeløp | 21232 v3, avsluttet | ingenting |
+| Beløpstrekk med mange endringer | 21233 v3: 8 000 fra 01.02., 6 000 fra 17.02., 7 000 fra 17.03. | feb 6 000, mar–aug 7 000 |
+| Avsluttet, samme skyldner får nytt trekk | 21234 v2 avsluttet; 21235: 33 % fra 04.08. | feb–jul ingenting, aug 13 200 |
+| Endret flere ganger innen ti dager | 21236 v2: 3 000 t.o.m. 06.02., så 2 000 | 2 000 kr hver måned |
+
+Perioden som dekker utbetalingsdatoen bestemmer trekket (§1), så en
+endring midt i måneden slår inn i den måneden bare når den gjelder fra
+den 25. eller før. `sumUtleggstrekk`: februar 29 000, mars–juli
+27 600, august 40 800.
+
+**Hva testdataene ikke kan vise.** Listen gir bare **siste** versjon av
+hvert pålegg, og testpåleggene er laget med endringer langt fram i tid.
+21231, 21232 og 21234 står derfor som `avsluttet` allerede nå, og
+regnmed trekker ikke et avsluttet pålegg — heller ikke for måneder før
+sluttdatoen. Det er riktig for en kjøring i dag, men det betyr at
+trekket de **skulle** hatt mens de gjaldt — 21231 til 09.03., 21232
+til 03.03. (med det siste trekket på 4 400 kr) og 21234 fra 01.02. til
+30.04. — aldri ble prøvd. I drift henter regnmed listen daglig og
+ville sett den aktive versjonen mens den gjaldt. Alle testpåleggene
+har dessuten samme KID (6487719756), selv om veiledningen sier én KID
+per ansatt, og kjøringene over bokførte og rapporterte dem likevel uten
+feil.
 
 **Ikke bevist ennå:** avløsningen av et registrert pålegg med samme KID
 (§6). Ingen av de hentede påleggene gjelder den ansatte som har de
