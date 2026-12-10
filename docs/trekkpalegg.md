@@ -5,9 +5,11 @@ for hånd** (§6, #339) trekkes, bokføres, betales fra betalingslisten og
 rapporteres i a-meldingen, bevist i testmiljøet. Pålegg **hentet fra
 Skatteetaten** (§2, #334) går gjennom samme kjerne
 (`regnmed-db::garnishment::Effective`) og er testet mot Skatteetatens
-dokumenterte format, men **ikke prøvd mot testmiljøet**: scopet
-`skatteetaten:trekkpaalegg` ble gitt i test 2026-12-07 (SSV-6690), og
-testdata ble bedt om 2026-12-10, så §5 står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
+dokumenterte format og **hentet fra testmiljøet 2026-12-10**: regnmeds
+egen klient leste alle ni testpåleggene Skatteetaten la inn for
+Tenor-selskapet 311032240 (SSV-6690). Hele kjeden — trukket, bokført,
+betalt og rapportert — er ennå ikke kjørt på et hentet pålegg, så §5
+står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
 (#334)» på slutten av §2.
 
 Et trekkpålegg (utleggstrekk i lønn) pålegger arbeidsgiveren å holde
@@ -444,11 +446,20 @@ Alle avgjørelsene forslaget ventet på er tatt:
    testselskapets systembruker er godkjent på nytt med den (**gjort
    2026-11-26**, endringsforespørsel godkjent med TestID — docs/gov.md).
 3. Skatteetaten har lagt inn trekkpålegg i testmiljøet for det
-   syntetiske selskapet. **Bedt om 2026-12-10** på SSV-6690, for
-   Tenor-selskapet 311032240 som trekkpliktig.
+   syntetiske selskapet. **Bedt om og lagt inn 2026-12-10** på
+   SSV-6690, for Tenor-selskapet 311032240 som trekkpliktig: ni pålegg,
+   lagret ordrett i docs/trekkpalegg/liste-fra-testmiljoet.json.
+   Alle periodene starter i 2027, så en lønnskjøring må ha
+   utbetalingsdato i 2027 for å treffe et av dem.
 4. Testmiljøet har vist det spesifikasjonen ikke sier: om `opprettet`
    gjelder pålegget eller versjonen, at et stoppet pålegg står i
    listen som `avsluttet`, og hvilke feilkoder som faktisk kommer.
+   **Delvis besvart 2026-12-10:** avsluttede pålegg står i listen
+   (21231, 21232, 21234). Et token UTEN systembruker for selskapet gir
+   `200` med en TOM liste, ikke en feil — et oppsett uten systembruker
+   ser altså ut som «ingen pålegg», og regnmeds klient ber derfor
+   alltid om systembrukertokenet. Om `opprettet` gjelder versjonen kan
+   ikke ses, siden listen bare har siste versjon.
 
 ## 5. Ferdig når
 
@@ -457,10 +468,13 @@ lønnskjøring, bokført, betalt fra betalingslisten og rapportert i en
 a-melding som Skatteetaten tar imot uten avvik. Samme beviskrav som for
 a-meldingen og skattekortet i docs/lonn.md.
 
-**Ikke bevist ennå** (2026-11-27): koden er testet mot lister i
-dokumentasjonens form (docs/trekkpalegg/liste-fra-dokumentasjonen.json,
-de siste versjonene av Skatteetatens egne eksempler), ikke mot et
-ekte svar. Det venter på punkt 1 og 3 i §4.
+**Hentingen er bevist** (2026-12-10): `regnmed-gov::garnishment`
+hentet og leste listen fra testmiljøet
+(`crates/regnmed-gov/tests/garnishment_live.rs`, kjøres for hånd med
+`TREKKPALEGG_LIVE=1`), og svaret er festet i
+docs/trekkpalegg/liste-fra-testmiljoet.json, som enhetstestene leser.
+**Ikke bevist ennå:** at et hentet pålegg blir trukket, bokført, betalt
+og rapportert i en lønnskjøring.
 
 ## 6. Pålegg registrert for hånd (#339) — bygget
 

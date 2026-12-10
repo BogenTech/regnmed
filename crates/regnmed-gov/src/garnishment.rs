@@ -8,10 +8,11 @@
 //! orders), so every successful answer is the whole list, and an order
 //! missing from it is an anomaly (§2 step 1).
 //!
-//! [`parse_list`] reads the answer. The shape is the specification's; the
-//! example values are Skatteetaten's own documentation examples
-//! (docs/trekkpalegg/liste-fra-dokumentasjonen.json), not a live answer:
-//! the scope is still on order (SSV-6690).
+//! [`parse_list`] reads the answer. The tests read two lists: the
+//! documentation's examples (docs/trekkpalegg/liste-fra-dokumentasjonen.json)
+//! and the test environment's real answer for 311032240, captured
+//! 2026-12-10 (docs/trekkpalegg/liste-fra-testmiljoet.json, refetched by
+//! tests/garnishment_live.rs).
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -261,6 +262,29 @@ mod tests {
         assert!(
             !orders.iter().find(|o| o.id == "10004").unwrap().active,
             "avsluttet"
+        );
+    }
+
+    #[test]
+    fn the_test_environments_answer_is_read() {
+        let list: Value = serde_json::from_str(include_str!(
+            "../../../docs/trekkpalegg/liste-fra-testmiljoet.json"
+        ))
+        .unwrap();
+        let orders = parse_list(&list).unwrap();
+        assert_eq!(orders.len(), 9);
+        assert!(orders.iter().all(|o| o.employer == "311032240"));
+        assert_eq!(orders.iter().filter(|o| !o.active).count(), 3);
+        let o = orders.iter().find(|o| o.id == "21233").unwrap();
+        assert_eq!(o.version, 3);
+        let size = |d: &str| o.period_on(date(d)).map(|p| p.size.clone());
+        assert_eq!(size("2027-02-16"), Some(Ok(Size::AmountOre(800_000))));
+        assert_eq!(size("2027-03-17"), Some(Ok(Size::AmountOre(700_000))));
+        assert_eq!(size("2026-12-25"), None, "every test order starts in 2027");
+        let percent = orders.iter().find(|o| o.id == "21228").unwrap();
+        assert_eq!(
+            percent.period_on(date("2027-01-25")).unwrap().size,
+            Ok(Size::PercentBp(1700))
         );
     }
 

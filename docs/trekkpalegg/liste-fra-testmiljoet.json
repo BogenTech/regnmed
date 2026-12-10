@@ -1,0 +1,247 @@
+[
+  {
+    "trekkid": "21228",
+    "trekkversjon": 1,
+    "sekvensnummer": 3280,
+    "opprettet": "2026-12-10T11:59:12.02Z",
+    "saksnummer": "TREKK/2026/11228",
+    "trekkpliktig": "311032240",
+    "skyldner": "09833049345",
+    "trekkstatus": "aktiv",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-01-01",
+        "trekkprosent": {
+          "trekkprosent": 17.0
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21229",
+    "trekkversjon": 1,
+    "sekvensnummer": 3281,
+    "opprettet": "2026-12-10T11:59:12.97Z",
+    "saksnummer": "TREKK/2026/11229",
+    "trekkpliktig": "311032240",
+    "skyldner": "22915598491",
+    "trekkstatus": "aktiv",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-01-01",
+        "trekkbeloep": {
+          "trekkbeloep": 5000
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21230",
+    "trekkversjon": 2,
+    "sekvensnummer": 3283,
+    "opprettet": "2027-03-10T11:59:13.08Z",
+    "saksnummer": "TREKK/2026/11230",
+    "trekkpliktig": "311032240",
+    "skyldner": "13855799973",
+    "trekkstatus": "aktiv",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-01-01",
+        "sluttdato": "2027-03-10",
+        "trekkprosent": {
+          "trekkprosent": 23.0
+        }
+      },
+      {
+        "startdato": "2027-03-11",
+        "trekkprosent": {
+          "trekkprosent": 17.0
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21231",
+    "trekkversjon": 2,
+    "sekvensnummer": 3285,
+    "opprettet": "2027-03-10T11:59:13.17Z",
+    "saksnummer": "TREKK/2026/11231",
+    "trekkpliktig": "311032240",
+    "skyldner": "15855498771",
+    "trekkstatus": "avsluttet",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-01-01",
+        "sluttdato": "2027-03-09",
+        "trekkprosent": {
+          "trekkprosent": 17.0
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21232",
+    "trekkversjon": 3,
+    "sekvensnummer": 3288,
+    "opprettet": "2027-03-04T11:59:13.29Z",
+    "saksnummer": "TREKK/2026/11232",
+    "trekkpliktig": "311032240",
+    "skyldner": "24858999738",
+    "trekkstatus": "avsluttet",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-01-01",
+        "sluttdato": "2027-02-10",
+        "trekkprosent": {
+          "trekkprosent": 23.0
+        }
+      },
+      {
+        "startdato": "2027-02-11",
+        "sluttdato": "2027-03-03",
+        "trekkbeloep": {
+          "trekkbeloep": 4400
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21233",
+    "trekkversjon": 3,
+    "sekvensnummer": 3291,
+    "opprettet": "2027-03-25T11:59:13.43Z",
+    "saksnummer": "TREKK/2026/11233",
+    "trekkpliktig": "311032240",
+    "skyldner": "22882649028",
+    "trekkstatus": "aktiv",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-02-01",
+        "sluttdato": "2027-02-16",
+        "trekkbeloep": {
+          "trekkbeloep": 8000
+        }
+      },
+      {
+        "startdato": "2027-02-17",
+        "sluttdato": "2027-03-16",
+        "trekkbeloep": {
+          "trekkbeloep": 6000
+        }
+      },
+      {
+        "startdato": "2027-03-17",
+        "trekkbeloep": {
+          "trekkbeloep": 7000
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21234",
+    "trekkversjon": 2,
+    "sekvensnummer": 3293,
+    "opprettet": "2027-05-01T11:59:13.52Z",
+    "saksnummer": "TREKK/2026/11234",
+    "trekkpliktig": "311032240",
+    "skyldner": "09834496809",
+    "trekkstatus": "avsluttet",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-02-01",
+        "sluttdato": "2027-04-30",
+        "trekkprosent": {
+          "trekkprosent": 32.0
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21235",
+    "trekkversjon": 1,
+    "sekvensnummer": 3294,
+    "opprettet": "2027-07-28T11:59:13.56Z",
+    "saksnummer": "TREKK/2027/11235",
+    "trekkpliktig": "311032240",
+    "skyldner": "09834496809",
+    "trekkstatus": "aktiv",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-08-04",
+        "trekkprosent": {
+          "trekkprosent": 33.0
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  },
+  {
+    "trekkid": "21236",
+    "trekkversjon": 2,
+    "sekvensnummer": 3296,
+    "opprettet": "2027-02-06T11:59:13.64Z",
+    "saksnummer": "TREKK/2026/11236",
+    "trekkpliktig": "311032240",
+    "skyldner": "29927098073",
+    "trekkstatus": "aktiv",
+    "trekkstoerrelseForPeriode": [
+      {
+        "startdato": "2027-02-01",
+        "sluttdato": "2027-02-06",
+        "trekkbeloep": {
+          "trekkbeloep": 3000
+        }
+      },
+      {
+        "startdato": "2027-02-07",
+        "trekkbeloep": {
+          "trekkbeloep": 2000
+        }
+      }
+    ],
+    "betalingsinformasjon": {
+      "betalingsmottaker": "971648199",
+      "kidnummer": "6487719756",
+      "kontonummer": "70213997155"
+    }
+  }
+]
