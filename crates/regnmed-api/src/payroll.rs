@@ -843,7 +843,10 @@ pub(crate) async fn ensure_event_subscription(
         )
         .await?
         {
-            // An error here is not a lost subscription: leave it be.
+            // An error here is not a lost subscription: leave it be. A 404
+            // can also mean the route changed (the company accepted its own
+            // system user after a firm's subscribed): one new subscription
+            // then, since `altinn_agent::route` is fixed per company setup.
             if events.subscription(tokens, orgnumber, id).await?.is_some() {
                 return Ok(());
             }
