@@ -6,8 +6,8 @@ rapporteres i a-meldingen, bevist i testmiljøet. Pålegg **hentet fra
 Skatteetaten** (§2, #334) går gjennom samme kjerne
 (`regnmed-db::garnishment::Effective`) og er testet mot Skatteetatens
 dokumenterte format, men **ikke prøvd mot testmiljøet**: scopet
-`skatteetaten:trekkpaalegg` er ikke tildelt ennå (SSV-6690), så §5 står
-åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
+`skatteetaten:trekkpaalegg` ble gitt i test 2026-12-07 (SSV-6690), og
+testdata ble bedt om 2026-12-10, så §5 står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
 (#334)» på slutten av §2.
 
 Et trekkpålegg (utleggstrekk i lønn) pålegger arbeidsgiveren å holde
@@ -37,9 +37,9 @@ dokumentasjonen ikke gjør, står det under med «spesifikasjonen».
 - Dokumentasjonen sier at test-scopet bestilles med e-post til
   fremtidensinnkreving@skatteetaten.no, men brukerstøttedesken har et
   eget skjema for det (Hente data → Søknad om tilgang, docs/gov.md), og
-  det er der det er bestilt (SSV-6690). Testdata (trekkpålegg på
-  syntetiske personer i et syntetisk selskap) bes om når integrasjonen
-  når tjenesten — på samme sak, eller på adressen over.
+  det er der det ble bestilt og gitt (SSV-6690, gitt i test
+  2026-12-07). Testdata (trekkpålegg på syntetiske personer i et
+  syntetisk selskap) ble bedt om på samme sak 2026-12-10 (§4).
 - Produksjon: Skatteetaten ber om en oppsummering av testen, og
   produksjonstilgang gis ikke før den er levert. Avtalen («vilkår for
   bruk») signeres da.
@@ -438,12 +438,15 @@ Alle avgjørelsene forslaget ventet på er tatt:
    på testklienten i Samarbeidsportalen. **Bestilt 2026-11-26, sak
    SSV-6690**, på brukerstøttedesken under Hente data → Søknad om
    tilgang (docs/gov.md), ikke med e-posten dokumentasjonen nevner.
+   **Gitt i test 2026-12-07; ikke sjekket at det er lagt på
+   testklienten ennå.**
 2. regnmeds system i Altinns systemregister (TT02) har fått ressursen
    `ske-informasjon-om-trekkpaalegg` (**gjort 2026-11-26**), og
    testselskapets systembruker er godkjent på nytt med den (**gjort
    2026-11-26**, endringsforespørsel godkjent med TestID — docs/gov.md).
 3. Skatteetaten har lagt inn trekkpålegg i testmiljøet for det
-   syntetiske selskapet.
+   syntetiske selskapet. **Bedt om 2026-12-10** på SSV-6690, for
+   Tenor-selskapet 311032240 som trekkpliktig.
 4. Testmiljøet har vist det spesifikasjonen ikke sier: om `opprettet`
    gjelder pålegget eller versjonen, at et stoppet pålegg står i
    listen som `avsluttet`, og hvilke feilkoder som faktisk kommer.
