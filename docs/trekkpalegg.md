@@ -438,12 +438,14 @@ Alle avgjørelsene forslaget ventet på er tatt:
    på testklienten i Samarbeidsportalen. **Bestilt 2026-11-26, sak
    SSV-6690**, på brukerstøttedesken under Hente data → Søknad om
    tilgang (docs/gov.md), ikke med e-posten dokumentasjonen nevner.
+   **Gitt i test 2026-12-07.**
 2. regnmeds system i Altinns systemregister (TT02) har fått ressursen
    `ske-informasjon-om-trekkpaalegg` (**gjort 2026-11-26**), og
    testselskapets systembruker er godkjent på nytt med den (**gjort
    2026-11-26**, endringsforespørsel godkjent med TestID — docs/gov.md).
 3. Skatteetaten har lagt inn trekkpålegg i testmiljøet for det
-   syntetiske selskapet.
+   syntetiske selskapet. **Bedt om 2026-12-10** på SSV-6690, for
+   Tenor-selskapet 311032240 som trekkpliktig.
 4. Testmiljøet har vist det spesifikasjonen ikke sier: om `opprettet`
    gjelder pålegget eller versjonen, at et stoppet pålegg står i
    listen som `avsluttet`, og hvilke feilkoder som faktisk kommer.
