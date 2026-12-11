@@ -47,7 +47,11 @@ dokumentasjonen ikke gjør, står det under med «spesifikasjonen».
   syntetisk selskap) ble bedt om på samme sak 2026-12-10 (§4).
 - Produksjon: Skatteetaten ber om en oppsummering av testen, og
   produksjonstilgang gis ikke før den er levert. Avtalen («vilkår for
-  bruk») signeres da.
+  bruk») skal signeres da. Oppsummeringen ble levert på SSV-6690
+  2026-12-10 (§5), og Skatteetaten ga produksjonstilgang 2026-12-11.
+  Ingen avtale ble sendt med svaret. Scopet er ikke prøvd mot
+  Maskinporten i produksjon ennå, og ingen kunde i produksjon har levert
+  en a-melding gjennom regnmed, som tjenestebeskrivelsen krever.
 - Tjenestebeskrivelsen: leverandøren må være integrert mot minst ett
   innrapporterings-API (a-meldingen holder), og kunden må ha
   innrapportert gjennom systemet minst én gang. Data brukes bare til å
