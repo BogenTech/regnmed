@@ -223,7 +223,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each report.lines as l (l.code + "-" + l.rate_bp)}
+                {#each report.lines as l (l.code + "-" + l.rate_bp + "-" + (l.spesifikasjon || ""))}
                   {@const isOpen = open === l.code}
                   {@const rows = postings[l.code]}
                   <tr>

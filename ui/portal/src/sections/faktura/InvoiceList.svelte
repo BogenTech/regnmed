@@ -22,6 +22,7 @@
     ["overdue", "Forfalt", (c) => c.overdue || 0],
     ["paid", "Betalt", (c) => c.paid || 0],
     ["credit", "Kreditnota", (c) => (c.credited || 0) + (c.credit_note || 0)],
+    ["written_off", "Tapsført", (c) => c.written_off || 0],
   ];
   const EMPTY = {
     "": "Ingen fakturaer ennå.",
@@ -29,6 +30,7 @@
     overdue: "Ingen fakturaer er forfalt.",
     paid: "Ingen betalte fakturaer.",
     credit: "Ingen kreditnotaer.",
+    written_off: "Ingen tapsførte fakturaer.",
   };
 
   const initial = new URLSearchParams(untrack(() => query));

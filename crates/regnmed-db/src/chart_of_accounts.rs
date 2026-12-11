@@ -314,6 +314,13 @@ async fn owned_by<'e>(
         "select case
            when exists (select 1 from invoice where voucher_id = $1)
              then 'en faktura — rett den med en kreditnota under Faktura'
+           when exists (select 1 from receivable_loss w
+                        where w.voucher_id = $1 and w.kind = 'write_off'
+                          and exists (select 1 from receivable_loss r
+                                      where r.invoice_id = w.invoice_id and r.kind = 'recovery'
+                                        and not exists (select 1 from voucher x
+                                                        where x.reverses_voucher_id = r.voucher_id)))
+             then 'et tapsført krav som senere er innbetalt — tilbakefør innbetalingen først'
            when exists (select 1 from invoice_reminder where voucher_id = $1)
              then 'en purring — rettes fra fakturaen under Faktura'
            when exists (select 1 from expense where voucher_id = $1 or utbetalt_voucher_id = $1)

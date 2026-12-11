@@ -95,6 +95,7 @@ pub async fn vat_report(
             "grunnlag_ore": l.basis_ore,
             "avgift_ore": l.tax_ore,
             "virkning_ore": effect,
+            "spesifikasjon": l.specification,
             "retning": match direction(&l.code) {
                 Direction::Output => "utgaende",
                 Direction::Input => "inngaende",

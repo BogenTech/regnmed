@@ -36,7 +36,13 @@ pub async fn vat_specification(
 ) -> Result<Vec<SpecLine>> {
     let rows = sqlx::query(
         "select e.vat_code as code, vc.description, r.rate_bp,
-                sum(e.amount_ore)::bigint as grunnlag_ore
+                sum(e.amount_ore)::bigint as grunnlag_ore,
+                -- #83: the input-VAT lines of a write-off, a recovery, or
+                -- the reversal of either are tap på krav (R038).
+                case when e.vat_code in ('1', '11', '12', '13')
+                      and exists (select 1 from receivable_loss l
+                                  where l.voucher_id in (v.id, v.reverses_voucher_id))
+                     then 'tapPåKrav' end as specification
          from entry e
          join voucher v on v.id = e.voucher_id
          join vat_code vc on vc.code = e.vat_code
@@ -48,8 +54,8 @@ pub async fn vat_specification(
          where v.company_id = $1
            and v.voucher_date between $2 and $3
            and e.vat_code is not null
-         group by e.vat_code, vc.description, r.rate_bp
-         order by e.vat_code, r.rate_bp",
+         group by e.vat_code, vc.description, r.rate_bp, specification
+         order by e.vat_code, r.rate_bp, specification nulls first",
     )
     .bind(company_id)
     .bind(start)
@@ -83,9 +89,14 @@ pub async fn vat_specification(
             ) {
                 basis_ore = -basis_ore;
             }
+            let specification: Option<String> = row.get("specification");
             Ok(SpecLine {
                 code,
-                description: row.get("description"),
+                description: match specification {
+                    Some(_) => format!("{} – tap på krav", row.get::<String, _>("description")),
+                    None => row.get("description"),
+                },
+                specification,
                 rate_bp,
                 basis_ore,
                 tax_ore: vat_of_base(basis_ore, rate_bp),

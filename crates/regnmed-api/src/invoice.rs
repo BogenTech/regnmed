@@ -11,6 +11,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
+use regnmed_core::receivable_loss::Ground;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -317,6 +318,31 @@ pub async fn get_invoice(
             }))
             .collect::<Vec<_>>()
     );
+    let losses = regnmed_db::invoice_losses(&state.pool, invoice_id).await?;
+    out["tap"] = json!(
+        losses
+            .iter()
+            .map(|l| json!({
+                "kind": l.kind,
+                "ground": l.ground.map(Ground::as_str),
+                "ground_description": l.ground.map(Ground::description),
+                "note": l.note,
+                "amount_ore": l.amount_ore,
+                "date": l.date.to_string(),
+                "voucher_id": l.voucher_id,
+                "voucher": l.voucher_label,
+                "reversed": l.reversed,
+                "created_by": l.created_by,
+            }))
+            .collect::<Vec<_>>()
+    );
+    // The choices, with the paragraph each one cites, served from the code.
+    out["tapsgrunnlag"] = json!(
+        Ground::ALL
+            .iter()
+            .map(|g| json!({ "ground": g.as_str(), "description": g.description() }))
+            .collect::<Vec<_>>()
+    );
     out["net_ore"] = json!(d.lines.iter().map(|l| l.net_ore).sum::<i64>());
     out["vat_ore"] = json!(d.lines.iter().map(|l| l.vat_ore).sum::<i64>());
     out["lines"] = json!(
@@ -364,6 +390,87 @@ pub async fn register_payment(
     }
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::register_invoice_payment(
+        &state.pool,
+        company_id,
+        invoice_id,
+        request.date,
+        request.amount_ore,
+        request.account.as_deref().unwrap_or("1920"),
+        created_by,
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    Ok(Json(json!({
+        "voucher_id": posted.id,
+        "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct WriteOffRequest {
+    #[serde(rename = "dato")]
+    date: chrono::NaiveDate,
+    /// FMVA § 4-7-1 (1) a-d: `collection_failed`, `unpaid_after_reminders`,
+    /// `insolvency` or `otherwise_clear`.
+    #[serde(rename = "grunnlag")]
+    ground: String,
+    /// What makes the loss final: the documentation at a bokettersyn.
+    #[serde(rename = "notat")]
+    note: String,
+}
+
+/// Tap på krav (#83): writes off everything still open on the invoice,
+/// with the VAT correction mval. § 4-7 allows, and closes the open item.
+/// The same rights as recording a payment, since it settles the claim.
+pub async fn write_off(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, invoice_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<WriteOffRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let access = require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
+    if !access.has(Right::VoucherPost) {
+        return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
+    }
+    let ground = Ground::parse(&request.ground).ok_or_else(|| {
+        ApiError::BadRequest(format!(
+            "ukjent grunnlag «{}»; gyldige er {}",
+            request.ground,
+            Ground::ALL.map(Ground::as_str).join(", ")
+        ))
+    })?;
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let posted = regnmed_db::write_off_invoice(
+        &state.pool,
+        company_id,
+        invoice_id,
+        request.date,
+        ground,
+        &request.note,
+        created_by,
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    Ok(Json(json!({
+        "voucher_id": posted.id,
+        "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
+    })))
+}
+
+/// A payment on a claim already written off: takes the loss and the
+/// deduction back for what was paid (mval. § 4-7). Same body as a payment.
+pub async fn recover(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, invoice_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<PaymentRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let access = require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
+    if !access.has(Right::VoucherPost) {
+        return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
+    }
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let posted = regnmed_db::recover_written_off(
         &state.pool,
         company_id,
         invoice_id,

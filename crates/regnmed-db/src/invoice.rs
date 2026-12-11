@@ -593,7 +593,12 @@ pub async fn credit_invoice(
                 (select e.kurs_micro from entry e where e.id = i.receivable_entry_id)
                     as kurs_micro,
                 (select exists (select 1 from invoice c where c.credits_invoice_id = i.id))
-                    as already_credited
+                    as already_credited,
+                (select exists (select 1 from receivable_loss l
+                                where l.invoice_id = i.id and l.kind = 'write_off'
+                                  and not exists (select 1 from voucher r
+                                                  where r.reverses_voucher_id = l.voucher_id)))
+                    as written_off
          from invoice i
          join party p on p.id = i.party_id
          where i.id = $1 and i.company_id = $2 and i.credits_invoice_id is null",
@@ -606,6 +611,12 @@ pub async fn credit_invoice(
     ensure!(
         !original.get::<bool, _>("already_credited"),
         "invoice is already credited"
+    );
+    // The write-off already took the VAT back (tapPåKrav); a credit note
+    // would correct it a second time.
+    ensure!(
+        !original.get::<bool, _>("written_off"),
+        "fakturaen er tapsført; tilbakefør tapsføringen i Hovedbok før den krediteres"
     );
 
     let line_rows = sqlx::query(
@@ -768,7 +779,12 @@ pub(crate) const INVOICE_STATUS_CTE: &str = "
                            where m.entry_a = e.id), 0)::bigint
                + coalesce((select sum(m.amount_ore) from reskontro_match m
                            where m.entry_b = e.id), 0)::bigint as remaining_ore,
-               (c.id is not null) as credited
+               (c.id is not null) as credited,
+               exists (select 1 from receivable_loss l
+                       where l.invoice_id = i.id and l.kind = 'write_off'
+                         and not exists (select 1 from voucher r
+                                         where r.reverses_voucher_id = l.voucher_id))
+                 as written_off
         from invoice i
         join party p on p.id = i.party_id
         join entry e on e.id = i.receivable_entry_id
@@ -788,6 +804,7 @@ pub(crate) const INVOICE_STATUS_CTE: &str = "
         select base.*,
                case when is_credit_note then 'credit_note'
                     when credited then 'credited'
+                    when written_off then 'written_off'
                     -- Overpaid counts as paid: nothing is owed.
                     when remaining_ore <= 0 then 'paid'
                     when due_date < current_date then 'overdue'
@@ -802,7 +819,10 @@ fn status_matches(filter: Option<&str>) -> Result<&'static str> {
         Some("overdue") => "status = 'overdue'",
         Some("paid") => "status = 'paid'",
         Some("credit") => "status in ('credit_note', 'credited')",
-        Some(other) => bail!("ukjent fakturastatus «{other}» (open, overdue, paid, credit)"),
+        Some("written_off") => "status = 'written_off'",
+        Some(other) => {
+            bail!("ukjent fakturastatus «{other}» (open, overdue, paid, credit, written_off)")
+        }
     })
 }
 
