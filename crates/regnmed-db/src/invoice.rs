@@ -39,6 +39,10 @@ pub struct InvoiceDraft {
     /// "Kontant"). It changes the DOCUMENT — no KID, no forfall — so it
     /// belongs on the draft, not only on the posting.
     pub cash_payment_method: Option<String>,
+    /// Forskudd the customer has paid that this invoice takes back
+    /// (#90, docs/reskontro.md): moved from 2900 to the receivable in the
+    /// issuing transaction, and stated on the PDF and EHF. 0 = none.
+    pub prepaid_ore: i64,
     pub party_no: String,
     /// The buyer's own reference ("Deres referanse", EN 16931 BT-10),
     /// printed on the PDF and carried in the EHF. None = the customer's
@@ -244,6 +248,25 @@ pub async fn create_invoice_in(
     if credits_invoice_id.is_none() && computed.gross_ore <= 0 {
         bail!("invoice total must be positive (use a kreditnota to credit)");
     }
+    ensure!(draft.prepaid_ore >= 0, "forskuddet kan ikke være negativt");
+    if draft.prepaid_ore > 0 {
+        ensure!(
+            credits_invoice_id.is_none() && draft.cash_payment_method.is_none(),
+            "forskudd trekkes bare fra en ordinær faktura"
+        );
+        // shortcut: NOK only; an advance in valuta would need its own
+        // kurs on 2900, and an agio when it meets the invoice.
+        ensure!(
+            draft.currency.is_none(),
+            "forskudd kan bare trekkes fra en faktura i NOK"
+        );
+        ensure!(
+            draft.prepaid_ore <= computed.gross_ore,
+            "forskuddet ({} kr) er større enn fakturaen ({} kr)",
+            regnmed_core::Ore(draft.prepaid_ore),
+            regnmed_core::Ore(computed.gross_ore)
+        );
+    }
 
     let invoice_no: i64 = sqlx::query(
         "insert into invoice_counter (company_id, last_number) values ($1, 1)
@@ -320,12 +343,64 @@ pub async fn create_invoice_in(
             .fetch_one(&mut **tx)
             .await?;
 
+    // The advance moves in this transaction, and its voucher is stored on
+    // the invoice row so it belongs to the invoice (#90) and Hovedbok will
+    // not reverse it: an offset onto this invoice, or, on a credit note,
+    // the release of what the credited invoice took back to 2900 --
+    // nothing was delivered after all, so the money is an advance again.
+    let credited_prepaid: i64 = match credits_invoice_id {
+        Some(id) => {
+            sqlx::query_scalar("select prepaid_ore from invoice where id = $1")
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await?
+        }
+        None => 0,
+    };
+    let advance_voucher_id = if draft.prepaid_ore > 0 {
+        Some(
+            crate::customer_advance::apply_advance_in(
+                tx,
+                company_id,
+                party_id,
+                &draft.party_no,
+                invoice_no,
+                receivable_entry_id,
+                &draft.receivable_account,
+                draft.invoice_date,
+                draft.prepaid_ore,
+                created_by,
+            )
+            .await?,
+        )
+    } else if credited_prepaid > 0 {
+        Some(
+            crate::customer_advance::release_advance_in(
+                tx,
+                company_id,
+                party_id,
+                &draft.party_no,
+                invoice_no,
+                receivable_entry_id,
+                &draft.receivable_account,
+                draft.invoice_date,
+                credited_prepaid,
+                created_by,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+
     let invoice_id = Uuid::now_v7();
     sqlx::query(
         "insert into invoice (id, company_id, party_id, invoice_no, invoice_date, due_date,
                               kid, credits_invoice_id, voucher_id, receivable_entry_id, created_by,
-                              valuta, delivery_date, delivery_place, buyer_reference, language)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                              valuta, delivery_date, delivery_place, buyer_reference, language,
+                              prepaid_ore, advance_voucher_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+                 $18)",
     )
     .bind(invoice_id)
     .bind(company_id)
@@ -343,6 +418,8 @@ pub async fn create_invoice_in(
     .bind(&draft.delivery_place)
     .bind(&buyer_reference)
     .bind(language.code())
+    .bind(draft.prepaid_ore)
+    .bind(advance_voucher_id)
     .execute(&mut **tx)
     .await?;
 
@@ -425,6 +502,7 @@ pub async fn create_invoice_in(
         kid: company.get::<bool, _>("kid_avtale").then(|| kid.clone()),
         currency: draft.currency.clone(),
         motverdi_nok_ore: draft.currency.as_ref().map(|_| gross_nok_ore),
+        prepaid_ore: draft.prepaid_ore,
         linjer: lines
             .iter()
             .zip(&computed.lines)
@@ -588,7 +666,7 @@ pub async fn credit_invoice(
     created_by: &str,
 ) -> Result<IssuedInvoice> {
     let original = sqlx::query(
-        "select i.id, i.invoice_no, i.receivable_entry_id, p.party_no, i.valuta,
+        "select i.id, i.invoice_no, i.receivable_entry_id, p.party_no, i.valuta, i.prepaid_ore,
                 i.invoice_date, i.delivery_date, i.delivery_place, i.buyer_reference, i.language,
                 (select e.kurs_micro from entry e where e.id = i.receivable_entry_id)
                     as kurs_micro,
@@ -645,6 +723,7 @@ pub async fn credit_invoice(
         // whatever the customer's setting has become since.
         language: Language::parse(original.get("language")),
         cash_payment_method: None,
+        prepaid_ore: 0,
         party_no: original.get("party_no"),
         // The buyer matches a credit note to the invoice on the same
         // reference it routed the invoice on.
@@ -682,26 +761,29 @@ pub async fn credit_invoice(
             })
             .collect(),
     };
-    let credit = create_invoice(pool, company_id, &draft, created_by, Some(invoice_id)).await?;
-
-    // Match the credit against whatever is still open on the original.
     let original_entry: Uuid = original.get("receivable_entry_id");
+    let party_id: Uuid = sqlx::query_scalar("select party_id from entry where id = $1")
+        .bind(original_entry)
+        .fetch_one(pool)
+        .await?;
+    // The credit note itself releases what the advance paid back to 2900
+    // and matches that much against its own receivable (#90).
+    let prepaid: i64 = original.get("prepaid_ore");
+    let credit = create_invoice(pool, company_id, &draft, created_by, Some(invoice_id)).await?;
     let credit_entry: Uuid =
         sqlx::query_scalar("select receivable_entry_id from invoice where id = $1")
             .bind(credit.invoice_id)
             .fetch_one(pool)
             .await?;
-    let party_id: Uuid = sqlx::query_scalar("select party_id from entry where id = $1")
-        .bind(original_entry)
-        .fetch_one(pool)
-        .await?;
+
+    // Match the credit against whatever is still open on the original.
     let items = crate::subledger::party_items(pool, company_id, party_id, false).await?;
     let remaining = items
         .iter()
         .find(|i| i.entry_id == original_entry)
         .map(|i| i.remaining_ore)
         .unwrap_or(0);
-    let creditable = remaining.min(-credit.gross_ore);
+    let creditable = remaining.min(-credit.gross_ore - prepaid);
     if creditable > 0 {
         crate::subledger::match_items(
             pool,
@@ -934,6 +1016,8 @@ pub struct InvoiceDetail {
     /// The document language fixed at issue (#92): "nb" or "en".
     pub language: String,
     pub currency: Option<String>,
+    /// Forskudd the invoice took back at issue (#90).
+    pub prepaid_ore: i64,
     pub party_email: Option<String>,
     /// The invoice a kreditnota credits, or the kreditnota that credits
     /// this invoice: (id, number).
@@ -969,7 +1053,7 @@ pub async fn get_invoice(
     let Some(r) = sqlx::query(&format!(
         "{INVOICE_STATUS_CTE}
          select inv.*, i.delivery_date, i.delivery_place, i.buyer_reference, i.language, i.valuta,
-                i.created_by, p.email,
+                i.prepaid_ore, i.created_by, p.email,
                 o.id as credits_id, o.invoice_no as credits_no,
                 c.id as credited_by_id, c.invoice_no as credited_by_no,
                 i.voucher_id, iv.fiscal_year as voucher_year, iv.voucher_number
@@ -1060,6 +1144,7 @@ pub async fn get_invoice(
         buyer_reference: r.get("buyer_reference"),
         language: r.get("language"),
         currency: r.get("valuta"),
+        prepaid_ore: r.get("prepaid_ore"),
         party_email: r.get("email"),
         created_by: r.get("created_by"),
         row: InvoiceRow {
@@ -1408,6 +1493,7 @@ pub async fn create_cash_invoice(
     // money already received.
     let draft = &InvoiceDraft {
         cash_payment_method: Some(payment_method.trim().to_string()),
+        prepaid_ore: 0,
         ..InvoiceDraft::clone(draft)
     };
     let mut tx = pool.begin().await?;

@@ -293,6 +293,7 @@ mod tests {
             delivery_place: None,
             account_number: Some("86011117947".into()),
             kid: Some("1234567897".into()),
+            prepaid_ore: 0,
             linjer: vec![
                 EhfLinje {
                     description: "Varekjøp".into(),

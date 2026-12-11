@@ -143,6 +143,7 @@ async fn a_lost_claim_is_written_off_with_its_vat_and_recovered_in_part() {
             language: None,
             buyer_reference: None,
             cash_payment_method: None,
+            prepaid_ore: 0,
             party_no,
             invoice_date: d(2026, 1, 10),
             due_date: d(2026, 1, 24),

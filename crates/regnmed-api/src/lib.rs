@@ -717,6 +717,10 @@ pub fn router(state: AppState) -> Router {
             get(subledger::party_items),
         )
         .route(
+            "/companies/{company_id}/parties/{party_id}/advances",
+            axum::routing::post(subledger::register_advance),
+        )
+        .route(
             "/companies/{company_id}/reskontro/entries/{entry_id}/terms",
             axum::routing::post(subledger::record_terms),
         )

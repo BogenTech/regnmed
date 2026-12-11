@@ -707,6 +707,7 @@ pub async fn post_stripe_payment(
         // (§5-3) with no KID or forfall -- an ordinary faktura would tell
         // the customer to pay again (#223).
         cash_payment_method: Some("Kort".into()),
+        prepaid_ore: 0,
         party_no,
         invoice_date: today,
         due_date: today,
@@ -1232,6 +1233,7 @@ pub(crate) fn subscription_draft(
         language: None,
         buyer_reference: None,
         cash_payment_method: None,
+        prepaid_ore: 0,
         party_no,
         invoice_date: today,
         due_date: today + chrono::Days::new(14),

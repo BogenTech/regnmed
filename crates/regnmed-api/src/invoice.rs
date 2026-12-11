@@ -53,6 +53,11 @@ pub struct CreateInvoiceRequest {
     /// document carries no KID and no forfall.
     #[serde(rename = "kontant_betalingsmiddel")]
     cash_payment_method: Option<String>,
+    /// Forskudd to take back from the customer's open advances (#90,
+    /// docs/reskontro.md): moved off 2900 in the issuing transaction,
+    /// and only the rest is due. Absent = none.
+    #[serde(default, rename = "forskudd_ore")]
+    prepaid_ore: i64,
     /// Where the money landed — 1900 kontanter, 1920 bank, or the card
     /// acquirer's clearing account. Required with the above; we never
     /// guess how somebody was paid.
@@ -152,6 +157,7 @@ pub async fn create_invoice(
         // never issues one, so a caller cannot turn a credit sale into a
         // "paid" document by passing a flag.
         cash_payment_method: None,
+        prepaid_ore: request.prepaid_ore,
         party_no: request.party_no,
         buyer_reference: request.buyer_reference,
         invoice_date: request.invoice_date,
@@ -299,6 +305,7 @@ pub async fn get_invoice(
     out["buyer_reference"] = json!(d.buyer_reference);
     out["language"] = json!(d.language);
     out["valuta"] = json!(d.currency);
+    out["forskudd_ore"] = json!(d.prepaid_ore);
     out["party_email"] = json!(d.party_email);
     out["credits"] = json!(pair(d.credits));
     out["credited_by"] = json!(pair(d.credited_by));

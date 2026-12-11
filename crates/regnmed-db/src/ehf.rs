@@ -87,7 +87,7 @@ pub(crate) async fn render_invoice_ehf(
     issue: Option<IssueFacts>,
 ) -> Result<String> {
     let head = sqlx::query(
-        "select i.invoice_no, i.invoice_date, i.due_date, i.kid, i.valuta,
+        "select i.invoice_no, i.invoice_date, i.due_date, i.kid, i.valuta, i.prepaid_ore,
                 i.credits_invoice_id, i.delivery_date, i.delivery_place, i.buyer_reference,
                 (select k.invoice_no from invoice k where k.id = i.credits_invoice_id)
                     as krediterer_nr,
@@ -230,6 +230,7 @@ pub(crate) async fn render_invoice_ehf(
         kid: (head.get::<bool, _>("kid_avtale") && !paid_at_issue)
             .then(|| head.get::<Option<String>, _>("kid"))
             .flatten(),
+        prepaid_ore: head.get("prepaid_ore"),
         linjer,
     };
     Ok(regnmed_core::ehf::render(&doc))

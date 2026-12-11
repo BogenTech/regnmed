@@ -47,6 +47,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/parties` | `RESKONTRO_LES` |
 | POST | `/companies/{company_id}/parties` | `RESKONTRO_SKRIV`, `KONTAKT_SKRIV` |
 | GET | `/companies/{company_id}/parties/{party_id}` | `RESKONTRO_LES` |
+| POST | `/companies/{company_id}/parties/{party_id}/advances` | `FAKTURA_SKRIV`, `BILAG_BOKFOR` |
 | PUT | `/companies/{company_id}/parties/{party_id}/contact` | `KONTAKT_SKRIV` |
 | GET | `/companies/{company_id}/parties/{party_id}/items` | `RESKONTRO_LES` |
 | GET | `/companies/{company_id}/parties/{party_id}/matches` | `RESKONTRO_LES` |

@@ -93,7 +93,60 @@ pub async fn get_party(
     };
     let page = regnmed_db::list_parties(&state.pool, company_id, &filter).await?;
     let party = page.rows.first().ok_or(ApiError::NotFound)?;
-    Ok(Json(party_json(party)))
+    let mut out = party_json(party);
+    if party.kind == "kunde" {
+        // Paid before delivery and not yet offset (#90): the portal
+        // suggests it on the customer's next invoice.
+        out["forskudd_ore"] =
+            json!(regnmed_db::open_advance(&state.pool, company_id, party_id).await?);
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub struct AdvanceRequest {
+    #[serde(rename = "dato")]
+    date: chrono::NaiveDate,
+    #[serde(rename = "belop_ore")]
+    amount_ore: i64,
+    /// The money account (19xx); 1920 bank when absent.
+    #[serde(rename = "konto")]
+    account: Option<String>,
+    #[serde(rename = "notat")]
+    note: Option<String>,
+}
+
+/// Registers money a customer paid before delivery (#90): on 2900 with
+/// the customer as party, offset later by the invoice that takes it.
+/// Like a hand-recorded invoice payment: issuing rights plus the right
+/// to post vouchers.
+pub async fn register_advance(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, party_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<AdvanceRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let access = require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
+    if !access.has(Right::VoucherPost) {
+        return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
+    }
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let posted = regnmed_db::register_advance(
+        &state.pool,
+        company_id,
+        party_id,
+        request.date,
+        request.amount_ore,
+        request.account.as_deref().unwrap_or("1920"),
+        request.note.as_deref(),
+        created_by,
+    )
+    .await
+    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    Ok(Json(json!({
+        "voucher_id": posted.id,
+        "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
+    })))
 }
 
 #[derive(Deserialize)]

@@ -508,3 +508,14 @@ kortinnløserens oppgjørskonto. Vi gjetter aldri hvordan noen ble betalt.
 
 `POST /companies/{id}/invoices` med `kontant_betalingsmiddel` +
 `oppgjorskonto` tar denne veien; uten dem er alt som før.
+
+## Forskudd fra kunde (#90)
+
+En faktura kan trekke inn forskudd kunden har betalt før leveringen
+(`forskudd_ore` på `POST /companies/{id}/invoices`). Forskuddet flyttes
+fra 2900 til kundefordringen i transaksjonen som utsteder fakturaen, så
+kunden skylder nøyaktig resten og KID-en gjelder det som gjenstår. PDF-en
+viser «Sum», «Innbetalt forskudd» og «Å betale»; EHF-en bærer
+`cbc:PrepaidAmount`. Mva-en regnes av hele leveransen som før. En
+kreditnota fører forskuddet tilbake til 2900. Registrering, regler og
+skillet mot a-konto i bygg og anlegg: [reskontro.md](reskontro.md#forskudd-fra-kunde-90).

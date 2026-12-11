@@ -420,6 +420,7 @@ async fn an_unregistered_company_cannot_charge_output_vat() {
         language: None,
         buyer_reference: None,
         cash_payment_method: None,
+        prepaid_ore: 0,
         party_no: party_no.clone(),
         invoice_date: today,
         due_date: today,

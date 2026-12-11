@@ -125,6 +125,7 @@ async fn a_cash_invoice_settles_its_own_receivable_through_the_subledger() {
             language: None,
             buyer_reference: None,
             cash_payment_method: None, // create_kontantfaktura sets it
+            prepaid_ore: 0,
             party_no: party_no.clone(),
             invoice_date: date,
             due_date: date,

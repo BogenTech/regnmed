@@ -330,6 +330,7 @@ pub async fn order_to_invoice(
         language: None,
         buyer_reference: order.get("buyer_reference"),
         cash_payment_method: None,
+        prepaid_ore: 0,
         party_no: order.get("party_no"),
         invoice_date,
         due_date,
@@ -612,6 +613,7 @@ pub async fn salgsdokument_pdf(
         kid: None,
         currency: None,
         motverdi_nok_ore: None,
+        prepaid_ore: 0,
         linjer: pdf_linjer,
     });
     let filename = format!("{kind}-{}.pdf", doc.get::<i64, _>("doc_no"));

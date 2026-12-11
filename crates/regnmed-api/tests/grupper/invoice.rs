@@ -879,3 +879,99 @@ async fn a_migrated_company_continues_its_invoice_series() {
     assert_eq!(series["next_number"], 2046);
     assert_eq!(series["first_number"], 2045);
 }
+
+/// #90: an advance registered on the customer is suggested on the
+/// customer card and taken back by the invoice, which then asks only for
+/// the rest; a reader can do neither.
+#[tokio::test]
+async fn an_advance_is_registered_and_taken_back_by_the_invoice() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Forskudd AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    let mut tokens = Vec::new();
+    for role in ["admin", "les"] {
+        let sub = format!("test|{}", Uuid::new_v4());
+        let person = regnmed_db::ensure_person(&state.pool, &sub, Some(role), None)
+            .await
+            .unwrap();
+        regnmed_db::ensure_company_member(&state.pool, company, person, role)
+            .await
+            .unwrap();
+        tokens.push(idp.token(&sub, role));
+    }
+    let (admin, reader) = (&tokens[0], &tokens[1]);
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (party_id, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Byggherre AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+
+    let advance = format!("/companies/{company}/parties/{party_id}/advances");
+    let body =
+        serde_json::json!({"dato": "2026-02-01", "belop_ore": 2_000_00, "notat": "Depositum"})
+            .to_string();
+    let (status, _) = request(&state, "POST", &advance, reader, Some(body.clone()), true).await;
+    assert!(!status.is_success(), "a reader must not register: {status}");
+    let (status, posted) = request(&state, "POST", &advance, admin, Some(body), true).await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+
+    let party = format!("/companies/{company}/parties/{party_id}");
+    let (_, card) = request(&state, "GET", &party, reader, None, false).await;
+    assert_eq!(card["forskudd_ore"], 2_000_00);
+
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        admin,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "invoice_date": "2026-03-01",
+                "due_date": "2026-03-15",
+                "forskudd_ore": 2_000_00,
+                "lines": [{"description": "Arbeid", "unit_price_ore": 4_000_00, "vat_code": "3"}],
+            })
+            .to_string(),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    let (_, detail) = request(
+        &state,
+        "GET",
+        &format!(
+            "/companies/{company}/invoices/{}",
+            issued["invoice_id"].as_str().unwrap()
+        ),
+        reader,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(detail["forskudd_ore"], 2_000_00);
+    assert_eq!(detail["remaining_ore"], 3_000_00, "{detail}");
+    let (_, card) = request(&state, "GET", &party, reader, None, false).await;
+    assert_eq!(card["forskudd_ore"], 0);
+}
