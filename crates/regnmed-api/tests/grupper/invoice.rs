@@ -611,6 +611,144 @@ async fn a_payment_recorded_by_hand_settles_the_invoice() {
     assert_eq!(report.vouchers_checked, 3);
 }
 
+/// Tap på krav (#83) through the API: a reader cannot write a claim off;
+/// the bookkeeper can, the invoice then says so with the ground and its
+/// paragraph, and a later payment is taken back through its own route.
+#[tokio::test]
+async fn a_lost_claim_is_written_off_and_recovered_through_the_api() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Tap AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    let mut tokens = Vec::new();
+    for role in ["admin", "les"] {
+        let sub = format!("test|{}", Uuid::new_v4());
+        let person = regnmed_db::ensure_person(&state.pool, &sub, Some(role), None)
+            .await
+            .unwrap();
+        regnmed_db::ensure_company_member(&state.pool, company, person, role)
+            .await
+            .unwrap();
+        tokens.push(idp.token(&sub, role));
+    }
+    let (admin, reader) = (&tokens[0], &tokens[1]);
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Borte AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        admin,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "invoice_date": "2026-02-01",
+                "due_date": "2026-02-15",
+                "lines": [{"description": "Arbeid", "unit_price_ore": 1_000_00, "vat_code": "3"}],
+            })
+            .to_string(),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    let invoice = format!(
+        "/companies/{company}/invoices/{}",
+        issued["invoice_id"].as_str().unwrap()
+    );
+    let write_off = serde_json::json!({
+        "dato": "2026-06-01", "grunnlag": "collection_failed", "notat": "Inkasso avsluttet uten dekning"
+    })
+    .to_string();
+
+    let (status, _) = request(
+        &state,
+        "POST",
+        &format!("{invoice}/loss"),
+        reader,
+        Some(write_off.clone()),
+        true,
+    )
+    .await;
+    assert!(
+        !status.is_success(),
+        "a reader must not write off: {status}"
+    );
+    let (status, error) = request(
+        &state,
+        "POST",
+        &format!("{invoice}/loss"),
+        admin,
+        Some(serde_json::json!({"dato": "2026-06-01", "grunnlag": "b", "notat": "x"}).to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error.to_string().contains("ukjent grunnlag"), "{error}");
+
+    let (status, posted) = request(
+        &state,
+        "POST",
+        &format!("{invoice}/loss"),
+        admin,
+        Some(write_off),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    let (_, detail) = request(&state, "GET", &invoice, admin, None, false).await;
+    assert_eq!(detail["status"], "written_off");
+    assert_eq!(detail["remaining_ore"], 0);
+    assert_eq!(detail["tapsgrunnlag"].as_array().unwrap().len(), 4);
+    let tap = &detail["tap"][0];
+    assert_eq!(tap["kind"], "write_off");
+    assert_eq!(tap["amount_ore"], 1_250_00);
+    assert!(
+        tap["ground_description"]
+            .as_str()
+            .unwrap()
+            .contains("bokstav a")
+    );
+
+    let (status, recovered) = request(
+        &state,
+        "POST",
+        &format!("{invoice}/loss/recovery"),
+        admin,
+        Some(serde_json::json!({"dato": "2026-07-01", "belop_ore": 250_00}).to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{recovered}");
+    let (_, detail) = request(&state, "GET", &invoice, admin, None, false).await;
+    assert_eq!(detail["tap"][1]["kind"], "recovery");
+    regnmed_db::verify_chain(&state.pool, company)
+        .await
+        .unwrap();
+}
+
 fn rand_7() -> u32 {
     u32::from_be_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap()) % 10_000_000
 }

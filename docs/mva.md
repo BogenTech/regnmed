@@ -126,6 +126,19 @@ Conversion rules — all in one place, tested:
 `fastsattMerverdiavgift` = the sum of all line effects, which is the same
 netto the mva-report shows.
 
+### Tap på krav er en egen fradragslinje (#83)
+
+En tapsføring (docs/reskontro.md, «Tap på krav») bokfører tapet på
+7830 under fradragskoden som speiler salgets utgående kode (3 → 1,
+31 → 11, 32 → 12, 33 → 13). Spesifikasjonen merker de linjene med
+`spesifikasjon = tapPåKrav` når bilaget — eller bilaget det tilbakefører
+— står i `receivable_loss`, og meldingen gir dem en egen
+`mvaSpesifikasjonslinje` med `<spesifikasjon>tapPåKrav</spesifikasjon>`
+rett etter `mvaKode`, slik XSD-en ordner dem og R038 krever. Merkingen
+utledes av hovedboken pluss tapsregisteret, aldri skrevet inn for hånd.
+Positiv `tapPåKrav`-linje (innbetalinger i ettertid veier tyngre enn
+tapet) får en fritekst-`merknad` (R021).
+
 ### Omvendt avgiftsplikt og innførsel er TOSIDIG (#82)
 
 Kjøperen både beregner utgående avgift og fører fradraget for den —

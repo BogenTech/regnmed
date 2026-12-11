@@ -793,6 +793,14 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(invoice::register_payment),
         )
         .route(
+            "/companies/{company_id}/invoices/{invoice_id}/loss",
+            axum::routing::post(invoice::write_off),
+        )
+        .route(
+            "/companies/{company_id}/invoices/{invoice_id}/loss/recovery",
+            axum::routing::post(invoice::recover),
+        )
+        .route(
             "/companies/{company_id}/invoices/{invoice_id}/utsendelser",
             get(dispatch::list_dispatches),
         )

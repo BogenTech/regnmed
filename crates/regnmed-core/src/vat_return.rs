@@ -29,6 +29,9 @@
 use crate::vat::{Direction, Period, PeriodScheme, SpecLine, direction};
 use crate::xml::{Xml, escape, rate};
 
+/// Skatteetaten's `mvaSpesifikasjon` code for tap på krav (R038).
+pub const LOSS_ON_CLAIMS: &str = "tapPåKrav";
+
 pub const NAMESPACE: &str =
     "no:skatteetaten:fastsetting:avgift:mva:skattemeldingformerverdiavgift:v1.0";
 
@@ -51,6 +54,8 @@ pub struct VatReturn {
 #[derive(Debug)]
 pub struct MeldingLine {
     pub code: String,
+    /// `mvaSpesifikasjon` (`tapPåKrav`, #83), straight from the spec line.
+    pub specification: Option<String>,
     pub description: String,
     pub basis_kr: Option<i64>,
     pub rate_bp: Option<i64>,
@@ -106,6 +111,7 @@ pub fn build(
         };
         lines.push(MeldingLine {
             code: line.code.clone(),
+            specification: line.specification.clone(),
             description: line.description.clone(),
             basis_kr: basis,
             rate_bp: rate,
@@ -244,6 +250,9 @@ pub fn render(message: &VatReturn) -> String {
     for line in &message.lines {
         x.open("mvaSpesifikasjonslinje");
         x.leaf("mvaKode", &line.code);
+        if let Some(spec) = &line.specification {
+            x.leaf("spesifikasjon", spec);
+        }
         x.leaf("mvaKodeRegnskapsystem", &line.description);
         if let Some(basis) = line.basis_kr {
             x.leaf("grunnlag", &basis.to_string());
@@ -252,6 +261,18 @@ pub fn render(message: &VatReturn) -> String {
             x.leaf("sats", &rate(bp));
         }
         x.leaf("merverdiavgift", &line.vat_kr.to_string());
+        // A loss line is a deduction, so negative. Positive means later
+        // payments on written-off claims outweigh this period's losses,
+        // which R021 accepts only with a merknad (free text is the valid
+        // one for tapPåKrav in Skatteetaten's merknadTilsvarendeMvaKode).
+        if line.specification.as_deref() == Some(LOSS_ON_CLAIMS) && line.vat_kr > 0 {
+            x.open("merknad");
+            x.leaf(
+                "beskrivelse",
+                "Innbetaling på krav som tidligere er tapsført (mval. § 4-7)",
+            );
+            x.close("merknad");
+        }
         x.close("mvaSpesifikasjonslinje");
     }
     x.close("skattegrunnlagOgBeregnetSkatt");
@@ -279,6 +300,7 @@ mod tests {
                 rate_bp: 2500,
                 basis_ore: 8_000_00,
                 tax_ore: 2_000_00,
+                specification: None,
             },
             SpecLine {
                 code: "3".into(),
@@ -286,6 +308,7 @@ mod tests {
                 rate_bp: 2500,
                 basis_ore: -10_000_49, // odd øre to prove rounding
                 tax_ore: -2_500_12,
+                specification: None,
             },
             SpecLine {
                 code: "0".into(),
@@ -293,6 +316,7 @@ mod tests {
                 rate_bp: 0,
                 basis_ore: 5_000_00,
                 tax_ore: 0,
+                specification: None,
             },
         ]
     }
@@ -391,6 +415,7 @@ mod tests {
                 // purchase is a debit in the ledger; the spec flips it).
                 basis_ore: -100_000_00,
                 tax_ore: -25_000_00,
+                specification: None,
             }]
         };
         let message = |code: &str| {
@@ -526,6 +551,72 @@ mod tests {
                 String::from_utf8_lossy(&output.stderr)
             ),
             Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+    }
+
+    /// Tap på krav (#83) is its own line on the deduction code, marked
+    /// `tapPåKrav` right after `mvaKode` as the XSD orders it, and a
+    /// period where recoveries outweigh losses carries the merknad R021
+    /// demands. Both stay schema-valid. Skips the XSD part without xmllint.
+    #[test]
+    fn loss_on_claims_is_its_own_specified_deduction_line() {
+        let loss = |tax_ore: i64| SpecLine {
+            code: "1".into(),
+            description: "Inngående mva, alminnelig sats".into(),
+            rate_bp: 2500,
+            basis_ore: tax_ore * 4,
+            tax_ore,
+            specification: Some(LOSS_ON_CLAIMS.into()),
+        };
+        let with = |line: SpecLine| {
+            let mut lines = spes();
+            lines.push(line);
+            build(
+                "999888777",
+                Period::new(2026, 1).unwrap(),
+                PeriodScheme::ToManeder,
+                "regnmed-2026-1",
+                "0.1.0",
+                &lines,
+            )
+        };
+        let written_off = with(loss(500_00));
+        assert_eq!(written_off.assessed_kr, message().assessed_kr - 500);
+        let xml = render(&written_off);
+        assert!(
+            xml.contains("<mvaKode>1</mvaKode>\n      <spesifikasjon>tapPåKrav</spesifikasjon>"),
+            "{xml}"
+        );
+        assert_eq!(xml.matches("<mvaKode>1</mvaKode>").count(), 2);
+        assert!(
+            !xml.contains("<merknad>"),
+            "a deduction has the ordinary sign"
+        );
+
+        let recovered = render(&with(loss(-200_00)));
+        assert!(recovered.contains("<merknad>"), "{recovered}");
+
+        let xsd = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/mva-melding/skattemeldingformerverdiavgift.v1.0.xsd"
+        );
+        let dir = std::env::temp_dir().join("regnmed-mvamelding-tap-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, xml) in [("tap.xml", &xml), ("innbetalt.xml", &recovered)] {
+            let file = dir.join(name);
+            std::fs::write(&file, xml).unwrap();
+            match std::process::Command::new("xmllint")
+                .args(["--noout", "--schema", xsd])
+                .arg(&file)
+                .output()
+            {
+                Ok(out) => assert!(
+                    out.status.success(),
+                    "XSD validation failed:\n{}",
+                    String::from_utf8_lossy(&out.stderr)
+                ),
+                Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+            }
         }
     }
 }

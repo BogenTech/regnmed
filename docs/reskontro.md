@@ -139,6 +139,74 @@ open, `?avstem`), *Parter* (the same register for both kinds), *Import*
 (flag or clear an account, with what that means). Old links to
 `#/c/{id}/reskontro/{party}` land on the party's own page.
 
+## Tap på krav (#83)
+
+Et krav som er endelig tapt, føres ut av kundereskontroen fra fakturaen
+(«Tapsfør» på fakturasiden, `POST /companies/{id}/invoices/{iid}/loss`)
+— ikke som et fritt bilag, der bokføreren selv må finne kontoene og
+huske mva-en. Hjemmel: mval. § 4-7 første ledd, FMVA § 4-7-1, rskl. § 5-2.
+
+**Én transaksjon** (`regnmed-db::receivable_loss::write_off_invoice`),
+under partens lås som en innbetaling:
+
+| Linje | Konto | Kode |
+| --- | --- | --- |
+| hele det utestående ut, MED kunden som part | 1500 (fakturaens) | – |
+| tapet, netto | 7830 Tap på fordringer | 1, 11, 12 eller 13 |
+| mva-en som korrigeres | 2710 Inngående mva | – |
+
+Kontoene opprettes om de mangler. Det utestående fordeles på
+fakturaens mva-grupper i forhold til bruttobeløpet
+(`regnmed-core::receivable_loss::split`, største rest, summerer eksakt),
+så en delbetalt faktura med flere satser taper mva i samme blanding som
+den ble solgt i. Linjer uten utgående mva (kode 5, 6, ingen kode) har
+ingenting å korrigere og går til 7830 uten kode. Reskontroposten
+matches til null i samme transaksjon, og fakturaen får status
+`written_off` («Tapsført»).
+
+**Hvorfor fradragskode og ikke negativ utgående.** Skatteetaten
+rapporterer tap på krav som et FRADRAG: regel R038 godtar spesifikasjonen
+`tapPåKrav` bare på kode 1, 11, 12 og 13, og etatens eget eksempel
+(`tappåkrav.xml` i Skatteetaten/mva-meldingen) er en kode 1-linje med
+negativ `merverdiavgift`. Kode 3 → 1, 31 → 11, 32 → 12, 33 → 13.
+
+**Grunnlaget lagres** på raden i `receivable_loss` (migrasjon 0130,
+innsettings-bar): hvilken bokstav i FMVA § 4-7-1 første ledd som er
+oppfylt, og et obligatorisk notat — dokumentasjonen ved et bokettersyn,
+som ellers bare finnes i bokførerens hode. Bokstav b («seks måneder etter
+forfall, minst tre purringer») er den ene regnmed kan etterprøve selv,
+og gjør det: forfallsdato + 6 måneder og antall registrerte purringer.
+De andre grunnlagene bekreftes av brukeren; FMVA § 4-7-1 annet ledd
+(kravet er sikret ved pant/kausjon) og 24-månedersgrensen for nærstående
+står i dialogteksten, men kan ikke kontrolleres herfra.
+
+**Satsen** er fakturaens: spesifikasjonen regner avgiften av grunnlaget
+med satsen på bilagsdatoen, så tapsføringen NEKTER når satsen for
+koden er en annen på tapsdatoen enn på fakturadatoen, og ber om et
+manuelt bilag. Det gir en høylytt feil ved neste satsendring i stedet
+for en stille feil i meldingen.
+
+**Innbetaling i ettertid** (`POST …/loss/recovery`, samme kropp som en
+innbetaling): pengene inn på 19xx, tapet og fradraget for beløpet tas
+tilbake i SAMME blanding, i perioden pengene kom — aldri mer enn det som
+er tapsført og ikke innbetalt. I meldingen blir det en `tapPåKrav`-linje
+med motsatt fortegn; veier innbetalingene tyngre enn terminens tap, får
+linjen en fritekst-`merknad`, som R021 krever og
+`merknadTilsvarendeMvaKode` godtar for `tapPåKrav`.
+
+**Angring** er den vanlige tilbakeføringen i Hovedbok. Speilposten
+åpner kravet igjen på kunden, og spesifikasjonen følger
+tilbakeføringen gjennom `reverses_voucher_id`. En tapsføring med en
+innbetaling som ikke er tilbakeført, kan ikke tilbakeføres (innbetalingen
+først). Merk: som for en tilbakeført innbetaling ligger det gjenåpnede
+kravet på speilposten, ikke på fakturaen, så fakturaen viser «Betalt».
+
+**Ikke dekket:** fakturaer i valuta (føres som manuelt bilag), åpne
+poster som ikke er fakturaer i regnmed (importerte åpne poster, gebyr- og
+renteposter fra purring — de har ingen mva å korrigere og kan føres
+manuelt), og delvis tapsføring (det tapsførte er alltid hele restbeløpet;
+en senere dividende er en innbetaling i ettertid).
+
 ## SAF-T
 
 The export now includes `Customers`/`Suppliers` master data with
@@ -162,6 +230,20 @@ nullstiller det). Revisjonsrapportens **kontroll 4** avstemmer derfor
 - Purring/aldersfordelt saldoliste are queries over åpne poster.
 
 ## Where it is tested
+
+- `regnmed-db/tests/receivable_loss.rs` — tapsføring av en delbetalt
+  faktura med to satser: rett blanding på 7830/2710, posten lukket,
+  status, bokstav b nektet uten seks måneder og purringer, tomt notat
+  nektet, `tapPåKrav`-linjer i tapsperioden og meldingens fradrag;
+  innbetaling i en senere periode med merknad og tak; angring i rett
+  rekkefølge og at alt nuller seg, også spesifikasjonen. Sett feile med
+  markøren fjernet fra spesifikasjonsspørringen.
+- `regnmed-api/tests/grupper/invoice.rs`
+  `a_lost_claim_is_written_off_and_recovered_through_the_api` — en
+  leser kan ikke tapsføre, ukjent grunnlag gir 400, fakturasiden viser
+  tapet med grunnlag og paragraf.
+- `regnmed-core::receivable_loss` og `regnmed-core::vat_return`
+  (`loss_on_claims_is_its_own_specified_deduction_line`, XSD-validert).
 
 - `regnmed-core/src/hash.rs` — golden digests for v1 **and** v2;
   party reassignment changes the v2 hash; v1/v2 never collide.

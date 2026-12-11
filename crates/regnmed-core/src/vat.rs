@@ -198,6 +198,9 @@ pub struct SpecLine {
     /// `vat_of_base(grunnlag, rate)` — beregnet, not posted; comparing it
     /// against the posted VAT accounts is the accountant's control.
     pub tax_ore: i64,
+    /// Skatteetaten's `mvaSpesifikasjon` code (`tapPåKrav`, #83) when the
+    /// line is one; it becomes its own line in the melding.
+    pub specification: Option<String>,
 }
 
 /// How a standard code participates in the mva-oppgjør.
@@ -583,6 +586,7 @@ mod tests {
             rate_bp: 2500,
             basis_ore: tax_ore * 4,
             tax_ore,
+            specification: None,
         };
         // Credit notes outweigh sales (code 3 net debit), a deduction, and
         // reverse charge without deduction right (credit, as specified).

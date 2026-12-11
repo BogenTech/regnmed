@@ -49,6 +49,14 @@
     !!inv && !inv.is_credit_note && !inv.valuta && inv.remaining_ore > 0 && canRecordPayment,
   );
 
+  // Tap på krav (#83): what is written off and not yet paid after all.
+  let lossLeft = $derived(
+    (inv?.tap || [])
+      .filter((t) => !t.reversed)
+      .reduce((sum, t) => sum + (t.kind === "write_off" ? t.amount_ore : -t.amount_ore), 0),
+  );
+  let recoverable = $derived(inv?.status === "written_off" && lossLeft > 0 && canRecordPayment);
+
   let title = $derived(inv ? (inv.is_credit_note ? "Kreditnota " : "Faktura ") + inv.invoice_no : "");
   let neverSent = $derived(sends !== null && sends.length === 0);
 
@@ -72,6 +80,13 @@
       };
     if (inv.status === "paid") return { text: "Fakturaen er betalt.", action: null };
     if (inv.status === "credited") return { text: "Fakturaen er kreditert.", action: null };
+    if (inv.status === "written_off")
+      return {
+        text:
+          "Kravet er tapsført." +
+          (recoverable ? " Kommer det likevel penger, registrer dem her, så tas mva-fradraget tilbake." : ""),
+        action: recoverable ? "recovery" : null,
+      };
     return { text: "Kreditnotaen er ført mot fakturaen den krediterer.", action: null };
   });
 
@@ -119,6 +134,77 @@
         belop_ore: amount,
         konto: answer.konto,
       });
+      toast("Innbetalingen er registrert (bilag " + posted.voucher + ")", true);
+      load();
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
+  async function writeOff() {
+    const answer = await skjema(
+      "Tapsfør faktura " + inv.invoice_no,
+      [
+        { navn: "dato", etikett: "Tapet er endelig konstatert", type: "date", standard: today() },
+        {
+          navn: "grunnlag",
+          etikett: "Hvorfor tapet er endelig",
+          type: "select",
+          standard: inv.tapsgrunnlag[0].ground,
+          valg: inv.tapsgrunnlag.map((g) => [g.ground, g.description]),
+        },
+        {
+          navn: "notat",
+          etikett: "Dokumentasjon",
+          type: "textarea",
+          hjelp: "Hva som viser at kravet er tapt, f.eks. melding fra inkassobyrå eller bostyrer. Dette er det du viser fram ved et bokettersyn.",
+        },
+      ],
+      {
+        ok: "Tapsfør " + kr(inv.remaining_ore) + " kr",
+        farlig: true,
+        melding:
+          "Hele det utestående føres som tap, og mva-en av det føres til fradrag (mval. § 4-7). " +
+          "Kravet mot nærstående kan bare tapsføres innen 24 måneder. Angres med tilbakeføring i Hovedbok.",
+      },
+    );
+    if (!answer) return;
+    try {
+      const posted = await post(base + "/loss", answer);
+      toast("Kravet er tapsført (bilag " + posted.voucher + ")", true);
+      load();
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
+  async function recover() {
+    const answer = await skjema(
+      "Innbetaling på tapsført faktura " + inv.invoice_no,
+      [
+        { navn: "dato", etikett: "Betalt dato", type: "date", standard: today() },
+        {
+          navn: "belop",
+          etikett: "Beløp (kr)",
+          standard: kr(lossLeft),
+          hjelp: "Tapsført og ikke innbetalt: " + kr(lossLeft) + " kr.",
+        },
+      ],
+      {
+        ok: "Registrer innbetaling",
+        melding: "Pengene føres på bank (1920), og tapet og mva-fradraget for beløpet tas tilbake i perioden de kom.",
+      },
+    );
+    if (!answer) return;
+    let amount;
+    try {
+      amount = parseKr(answer.belop);
+    } catch {
+      toast("Skriv beløpet i kroner, f.eks. 1250 eller 99,50", false);
+      return;
+    }
+    try {
+      const posted = await post(base + "/loss/recovery", { dato: answer.dato, belop_ore: amount });
       toast("Innbetalingen er registrert (bilag " + posted.voucher + ")", true);
       load();
     } catch (e) {
@@ -241,6 +327,8 @@
           </button>
         {:else if next.action === "payment"}
           <button class="btn btn-primary" onclick={recordPayment}>Registrer innbetaling</button>
+        {:else if next.action === "recovery"}
+          <button class="btn btn-primary" onclick={recover}>Registrer innbetaling</button>
         {/if}
         {#if payable && next.action !== "payment"}
           <button class="btn" onclick={recordPayment}>Registrer innbetaling</button>
@@ -274,8 +362,13 @@
             Purring
           </button>
         {/if}
-        {#if !inv.is_credit_note && inv.status !== "credited"}
-          <button class="btn btn-ghost text-error sm:ml-auto" onclick={creditNote}>Lag kreditnota</button>
+        {#if payable}
+          <button class="btn btn-ghost sm:ml-auto" onclick={writeOff}>Tapsfør</button>
+        {/if}
+        {#if !inv.is_credit_note && inv.status !== "credited" && inv.status !== "written_off"}
+          <button class="btn btn-ghost text-error {payable ? '' : 'sm:ml-auto'}" onclick={creditNote}>
+            Lag kreditnota
+          </button>
         {/if}
       </div>
       {#if showReminder}
@@ -420,6 +513,26 @@
       </dl>
     </Card>
   </div>
+
+  {#if inv.tap.length}
+    <Card title="Tap på krav">
+      <ul class="grid gap-3">
+        {#each inv.tap as t (t.voucher_id)}
+          <li class:opacity-60={t.reversed}>
+            <div class="flex flex-wrap gap-x-3">
+              <span class="font-medium">{t.kind === "write_off" ? "Tapsført" : "Innbetalt etter tapsføring"}</span>
+              <span class="tabular-nums">{kr(t.amount_ore)} kr</span>
+              <span class="opacity-70">{formatDate(t.date)}</span>
+              <a class="link" href={"#/c/" + companyId + "/hovedbok/" + t.voucher_id}>Bilag {t.voucher}</a>
+              {#if t.reversed}<span class="badge badge-ghost badge-sm">Tilbakeført</span>{/if}
+            </div>
+            {#if t.ground_description}<p class="text-sm">{t.ground_description}</p>{/if}
+            {#if t.note}<p class="text-sm opacity-70 whitespace-pre-line">{t.note}</p>{/if}
+          </li>
+        {/each}
+      </ul>
+    </Card>
+  {/if}
 
   {#if inv.settlements.length}
     <Card title={inv.is_credit_note ? "Ført mot" : "Innbetalinger og kreditering"}>

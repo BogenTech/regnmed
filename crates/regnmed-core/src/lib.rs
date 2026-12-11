@@ -50,6 +50,7 @@ pub mod pdftext;
 pub mod peppol;
 pub mod qr;
 pub mod rates;
+pub mod receivable_loss;
 pub mod reminders;
 pub mod saft;
 pub mod saft_import;
