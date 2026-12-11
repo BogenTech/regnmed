@@ -50,7 +50,7 @@ i klyngen (avsnitt 4). Scopene:
 | `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende, frist 15. februar | Skatteetaten, Innrapportering |
 | `skatteetaten:innleveringkontroll` | SAF-T ved kontroll (#183, levering ikke bygget) | Skatteetaten, Innrapportering |
 | `skatteetaten:frister` | frister på Oversikt | Skatteetaten, Hente data. **Allerede gitt for produksjon** (SSV-6690) |
-| `skatteetaten:trekkpaalegg` | trekkpålegg | Skatteetaten, Hente data; gitt i test 2026-12-07 (SSV-6690), ikke i produksjon |
+| `skatteetaten:trekkpaalegg` | trekkpålegg | Skatteetaten, Hente data; gitt i test 2026-12-07 og i produksjon 2026-12-11 (SSV-6690); ikke prøvd mot Maskinporten i produksjon |
 | `altinn:authentication/systemregister.write`, `altinn:authentication/systemuser.request.read` og `.write` | registrere systemet, og be kundene om systembruker | Digdir, registreringsskjemaet (2.3) |
 | `altinn:accessmanagement/authorizedparties` | klientdelegering for byråer (ikke prøvd i test ennå) | Digdir |
 | `altinn:events.subscribe`, `digdir:dialogporten` | svar fra Skatteetaten som hendelser og dialoger | Digdir |
