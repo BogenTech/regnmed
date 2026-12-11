@@ -12,7 +12,8 @@ bokført, betalt fra betalingslisten og rapportert i en a-melding
 Skatteetaten tok imot uten avvik (2026-12-10, §5), og alle åtte
 testscenarioene er kjørt gjennom lønnen februar–august 2027 (tre av dem
 bare som avsluttede pålegg som ikke trekkes, §5); bare avløsningen av
-et registrert pålegg står åpen. Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
+et registrert pålegg står åpen. Produksjonstilgangen ble gitt
+2026-12-11, men er ikke tatt i bruk (§1). Hva som ble avgjort da koden ble skrevet, står i «Bygget slik
 (#334)» på slutten av §2.
 
 Et trekkpålegg (utleggstrekk i lønn) pålegger arbeidsgiveren å holde
@@ -49,9 +50,12 @@ dokumentasjonen ikke gjør, står det under med «spesifikasjonen».
   produksjonstilgang gis ikke før den er levert. Avtalen («vilkår for
   bruk») skal signeres da. Oppsummeringen ble levert på SSV-6690
   2026-12-10 (§5), og Skatteetaten ga produksjonstilgang 2026-12-11.
-  Ingen avtale ble sendt med svaret. Scopet er ikke prøvd mot
-  Maskinporten i produksjon ennå, og ingen kunde i produksjon har levert
-  en a-melding gjennom regnmed, som tjenestebeskrivelsen krever.
+  Ingen avtale ble sendt med svaret. Åpent før første henting i
+  produksjon: scopet er ikke prøvd mot Maskinporten i produksjon,
+  ressursen `ske-informasjon-om-trekkpaalegg` er bare bekreftet på
+  systemet i TT02 (§4 punkt 2), ikke i produksjonens systemregister, og
+  ingen kunde i produksjon har levert en a-melding gjennom regnmed, som
+  tjenestebeskrivelsen krever.
 - Tjenestebeskrivelsen: leverandøren må være integrert mot minst ett
   innrapporterings-API (a-meldingen holder), og kunden må ha
   innrapportert gjennom systemet minst én gang. Data brukes bare til å
