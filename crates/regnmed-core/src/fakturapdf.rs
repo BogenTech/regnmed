@@ -101,6 +101,8 @@ struct Labels {
     vat_on: &'static str,
     to_credit: &'static str,
     to_pay: &'static str,
+    total: &'static str,
+    prepaid: &'static str,
     all_amounts_in: &'static str,
     equivalent: &'static str,
     payment_information: &'static str,
@@ -130,6 +132,8 @@ const NB: Labels = Labels {
     vat_on: "av",
     to_credit: "Å godskrive",
     to_pay: "Å betale",
+    total: "Sum",
+    prepaid: "Innbetalt forskudd",
     all_amounts_in: "Alle beløp i",
     equivalent: "Motverdi NOK",
     payment_information: "BETALINGSINFORMASJON",
@@ -159,6 +163,8 @@ const EN: Labels = Labels {
     vat_on: "on",
     to_credit: "To be credited",
     to_pay: "Amount due",
+    total: "Total",
+    prepaid: "Advance paid",
     all_amounts_in: "All amounts in",
     equivalent: "Equivalent NOK",
     payment_information: "PAYMENT INFORMATION",
@@ -225,6 +231,9 @@ pub struct InvoicePdfInput {
     pub currency: Option<String>,
     /// NOK gross actually posted, shown as motverdi on valuta invoices.
     pub motverdi_nok_ore: Option<i64>,
+    /// Forskudd already paid that this invoice takes back (#90): the
+    /// totals show the gross, the advance, and only the rest as due.
+    pub prepaid_ore: i64,
 
     pub linjer: Vec<PdfLinje>,
 }
@@ -447,9 +456,17 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
     }
     pdf.rule(RIGHT - 220.0, RIGHT, ly - 4.0, 0.7);
     ly += 6.0;
+    if input.prepaid_ore != 0 {
+        pdf.text_right(RIGHT - 110.0, ly, 9.0, Font::Regular, l.total);
+        pdf.text_right(RIGHT, ly, 9.0, Font::Regular, &kr(gross));
+        ly += 14.0;
+        pdf.text_right(RIGHT - 110.0, ly, 9.0, Font::Regular, l.prepaid);
+        pdf.text_right(RIGHT, ly, 9.0, Font::Regular, &kr(-input.prepaid_ore));
+        ly += 16.0;
+    }
     let betales = if credit_note { l.to_credit } else { l.to_pay };
     pdf.text_right(RIGHT - 110.0, ly, 11.0, Font::Bold, betales);
-    pdf.text_right(RIGHT, ly, 11.0, Font::Bold, &kr(gross));
+    pdf.text_right(RIGHT, ly, 11.0, Font::Bold, &kr(gross - input.prepaid_ore));
     if let Some(currency) = &input.currency {
         ly += 14.0;
         let note = match input.motverdi_nok_ore {
@@ -583,6 +600,7 @@ mod tests {
             ],
             currency: None,
             motverdi_nok_ore: None,
+            prepaid_ore: 0,
         }
     }
 
@@ -700,6 +718,28 @@ mod tests {
         assert_eq!(quantity(2500, Language::En), "2.5");
         assert_eq!(nb.percent(2500), "25 %");
         assert_eq!(nb.percent(1150), "11,50 %");
+    }
+
+    /// #90: the advance is shown, and only the rest is due.
+    #[test]
+    fn an_advance_is_deducted_from_what_is_due() {
+        let mut i = input();
+        i.prepaid_ore = 3_000_00;
+        let bytes = render_invoice_pdf(&i);
+        for expected in [
+            &b"Sum"[..],
+            b"13 000,00",
+            b"Innbetalt forskudd",
+            b"-3 000,00",
+            b"10 000,00",
+        ] {
+            assert!(
+                find(&bytes, expected).is_some(),
+                "missing {:?}",
+                String::from_utf8_lossy(expected)
+            );
+        }
+        assert!(find(&render_invoice_pdf(&input()), b"Innbetalt forskudd").is_none());
     }
 
     /// #92: an English document carries English words and English

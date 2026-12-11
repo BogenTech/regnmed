@@ -2,9 +2,11 @@
   // Kundesiden: hva kunden skylder, kundens fakturaer og kontaktinfoen
   // fakturaene sendes med. Postene i reskontroen (og manuell matching)
   // ligger under, for regnskapsføreren.
-  import { api } from "../../lib/api.js";
-  import { kr } from "../../lib/format.js";
+  import { api, post } from "../../lib/api.js";
+  import { kr, parseKr, today } from "../../lib/format.js";
   import { harRett } from "../../lib/me.svelte.js";
+  import { toast } from "../../lib/toast.svelte.js";
+  import { skjema } from "../../lib/dialog.svelte.js";
   import Card from "../../components/Card.svelte";
   import PartyContact from "../../components/PartyContact.svelte";
   import InvoiceList from "../faktura/InvoiceList.svelte";
@@ -33,6 +35,59 @@
 
   let canEditContact = $derived(harRett(companyId, "KONTAKT_SKRIV"));
   let canInvoice = $derived(harRett(companyId, "FAKTURA_SKRIV"));
+  // An advance posts a voucher, so it needs both rights, like a payment.
+  let canRegisterAdvance = $derived(canInvoice && harRett(companyId, "BILAG_BOKFOR"));
+
+  // Forskudd (#90): money paid before delivery. It is a liability on
+  // 2900 until the invoice that takes it is issued.
+  async function registerAdvance() {
+    const accounts = await api("/companies/" + companyId + "/accounts")
+      .then((a) => (a.kontoer || []).filter((k) => k.active && /^19\d\d$/.test(k.number)))
+      .catch(() => []);
+    const choices = accounts.length
+      ? accounts.map((k) => [k.number, k.number + " " + k.name])
+      : [["1920", "1920 Bankinnskudd"]];
+    const answer = await skjema(
+      "Registrer forskudd fra " + party.name,
+      [
+        { navn: "dato", etikett: "Betalt dato", type: "date", standard: today() },
+        { navn: "belop", etikett: "Beløp (kr)", standard: "" },
+        {
+          navn: "konto",
+          etikett: "Pengene kom inn på",
+          type: "select",
+          standard: choices.some(([n]) => n === "1920") ? "1920" : choices[0][0],
+          valg: choices,
+        },
+        { navn: "notat", etikett: "Notat (valgfritt)", standard: "", hjelp: "F.eks. «Depositum for oppdraget»" },
+      ],
+      {
+        ok: "Registrer forskudd",
+        melding:
+          "Forskuddet bokføres som gjeld til kunden (konto 2900), uten mva. Det trekkes fra når du fakturerer leveransen.",
+      },
+    );
+    if (!answer) return;
+    let amount;
+    try {
+      amount = parseKr(answer.belop);
+    } catch {
+      toast("Skriv beløpet i kroner, f.eks. 1250 eller 99,50", false);
+      return;
+    }
+    try {
+      const posted = await post("/companies/" + companyId + "/parties/" + partyId + "/advances", {
+        dato: answer.dato,
+        belop_ore: amount,
+        konto: answer.konto,
+        notat: answer.notat,
+      });
+      toast("Forskuddet er registrert (bilag " + posted.voucher + ")", true);
+      load();
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
 </script>
 
 <nav class="mb-3">
@@ -56,6 +111,9 @@
         Kunde nr. {party.party_no}{party.orgnr ? ", orgnr " + party.orgnr : ""}
       </p>
     </div>
+    {#if canRegisterAdvance}
+      <button class="btn" onclick={registerAdvance}>Registrer forskudd</button>
+    {/if}
     {#if canInvoice}
       <a class="btn btn-primary" href={"#/c/" + companyId + "/faktura/ny?kunde=" + party.party_no}>
         Ny faktura
@@ -78,7 +136,15 @@
     <div class="stat">
       <div class="stat-title">Utestående</div>
       <div class="stat-value text-2xl tabular-nums">{kr(party.saldo_ore)}</div>
+      {#if party.forskudd_ore}<div class="stat-desc">etter fradrag for forskudd</div>{/if}
     </div>
+    {#if party.forskudd_ore}
+      <div class="stat">
+        <div class="stat-title">Forskudd</div>
+        <div class="stat-value text-2xl tabular-nums">{kr(party.forskudd_ore)}</div>
+        <div class="stat-desc">trekkes fra neste faktura</div>
+      </div>
+    {/if}
     <div class="stat">
       <div class="stat-title">Forfalt</div>
       <div class="stat-value text-2xl tabular-nums {party.overdue_ore ? 'text-error' : ''}">

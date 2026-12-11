@@ -112,6 +112,9 @@ pub struct EhfDocument {
     pub delivery_place: Option<String>,
     pub account_number: Option<String>,
     pub kid: Option<String>,
+    /// Forskudd the invoice takes back (#90): BT-113 PrepaidAmount, and
+    /// PayableAmount is the rest (BR-CO-16).
+    pub prepaid_ore: i64,
     pub linjer: Vec<EhfLinje>,
 }
 
@@ -432,7 +435,14 @@ pub fn render(doc: &EhfDocument) -> String {
     w.leaf_attr("cbc:LineExtensionAmount", &attr, &money(netto_sum));
     w.leaf_attr("cbc:TaxExclusiveAmount", &attr, &money(netto_sum));
     w.leaf_attr("cbc:TaxInclusiveAmount", &attr, &money(netto_sum + vat_sum));
-    w.leaf_attr("cbc:PayableAmount", &attr, &money(netto_sum + vat_sum));
+    if doc.prepaid_ore != 0 {
+        w.leaf_attr("cbc:PrepaidAmount", &attr, &money(doc.prepaid_ore));
+    }
+    w.leaf_attr(
+        "cbc:PayableAmount",
+        &attr,
+        &money(netto_sum + vat_sum - doc.prepaid_ore),
+    );
     w.close("cac:LegalMonetaryTotal");
 
     let line_tag = match doc.document_type {
@@ -511,6 +521,7 @@ mod tests {
             delivery_place: Some("Lagerveien 3, 0666 Oslo".into()),
             account_number: Some("86011117947".into()),
             kid: Some("1234567897".into()),
+            prepaid_ore: 0,
             linjer: vec![
                 EhfLinje {
                     description: "Konsulentbistand".into(),
@@ -686,6 +697,17 @@ mod tests {
         }
     }
 
+    /// #90: the advance is BT-113, and only the rest is payable.
+    #[test]
+    fn an_advance_is_prepaid_and_the_rest_payable() {
+        let mut doc = document(DocumentType::Invoice);
+        doc.prepaid_ore = 1_000_00;
+        let xml = render(&doc);
+        assert!(xml.contains("<cbc:PrepaidAmount currencyID=\"NOK\">1000.00</cbc:PrepaidAmount>"));
+        assert!(xml.contains("<cbc:PayableAmount currencyID=\"NOK\">2625.00</cbc:PayableAmount>"));
+        assert!(!render(&document(DocumentType::Invoice)).contains("PrepaidAmount"));
+    }
+
     #[test]
     fn one_tax_group_per_rate() {
         let xml = render(&document(DocumentType::Invoice));
@@ -737,11 +759,22 @@ mod tests {
     /// The XSD is the authority; xmllint runs it in CI as well.
     #[test]
     fn validates_against_the_ubl_schema() {
-        for (document_type, schema) in [
-            (DocumentType::Invoice, "maindoc/UBL-Invoice-2.1.xsd"),
-            (DocumentType::CreditNote, "maindoc/UBL-CreditNote-2.1.xsd"),
+        for (document_type, schema, prepaid_ore) in [
+            (DocumentType::Invoice, "maindoc/UBL-Invoice-2.1.xsd", 0),
+            (
+                DocumentType::Invoice,
+                "maindoc/UBL-Invoice-2.1.xsd",
+                1_000_00,
+            ),
+            (
+                DocumentType::CreditNote,
+                "maindoc/UBL-CreditNote-2.1.xsd",
+                0,
+            ),
         ] {
-            let xml = render(&document(document_type));
+            let mut doc = document(document_type);
+            doc.prepaid_ore = prepaid_ore;
+            let xml = render(&doc);
             let dir = std::env::temp_dir().join(format!("regnmed-ehf-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join(format!("{}.xml", document_type.root()));

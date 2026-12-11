@@ -236,6 +236,26 @@
     return { net, vat, gross: net + vat, byCode, unknown };
   });
 
+  // ---- Forskudd (#90) ----
+  // What the customer paid before delivery, offered here and never taken
+  // without the box being ticked: a deposit may belong to a later invoice.
+  let advanceOpen = $state(0);
+  let useAdvance = $state(false);
+  $effect(() => {
+    const id = party?.party_id;
+    advanceOpen = 0;
+    useAdvance = false;
+    if (!id) return;
+    api("/companies/" + companyId + "/parties/" + id)
+      .then((p) => {
+        if (party?.party_id === id) advanceOpen = p.forskudd_ore || 0;
+      })
+      .catch(() => {});
+  });
+  let prepaid = $derived(
+    useAdvance && !currency ? Math.min(advanceOpen, Math.max(totals.gross, 0)) : 0,
+  );
+
   // ---- Issue ----
   let submitted = $state(false);
   let busy = $state(false);
@@ -264,7 +284,8 @@
     const ok = await bekreft(
       "Faktura til " + party.name + ", " + count + (count === 1 ? " linje" : " linjer") + ", " +
         kr(totals.gross) + (currency ? " " + currency : " kr") +
-        (totals.unknown ? " pluss mva som regnes ved utstedelse" : " inkl. mva") + ", forfall om " + dueDays + " dager. En utstedt faktura kan ikke endres; feil rettes med kreditnota.",
+        (totals.unknown ? " pluss mva som regnes ved utstedelse" : " inkl. mva") +
+        (prepaid ? ", minus " + kr(prepaid) + " kr i forskudd" : "") + ", forfall om " + dueDays + " dager. En utstedt faktura kan ikke endres; feil rettes med kreditnota.",
       { tittel: "Utstede fakturaen?", ok: "Utsted faktura" },
     );
     if (!ok) return;
@@ -279,6 +300,7 @@
         buyer_reference: buyerReference.trim() || null,
         language: language || null,
         valuta: currency || null,
+        forskudd_ore: prepaid,
         lines: lines
           .map((l, i) => [l, parsed[i]])
           .filter(([, p]) => !p.blank)
@@ -670,12 +692,24 @@
             <dt class="opacity-70">Mva for øvrige koder</dt>
             <dd class="text-right">regnes ved utstedelse</dd>
           {/if}
+          {#if prepaid}
+            <dt class="opacity-70">Sum</dt>
+            <dd class="text-right tabular-nums">{kr(totals.gross)}</dd>
+            <dt class="opacity-70">Innbetalt forskudd</dt>
+            <dd class="text-right tabular-nums">{kr(-prepaid)}</dd>
+          {/if}
           <dt class="font-semibold text-base">Å betale{currency ? " (" + currency + ")" : ""}</dt>
           <dd class="text-right tabular-nums font-bold text-base">
-            {kr(totals.gross)}{totals.unknown ? " + mva" : ""}
+            {kr(totals.gross - prepaid)}{totals.unknown ? " + mva" : ""}
           </dd>
         </dl>
         <div class="flex flex-col gap-2 sm:order-1">
+          {#if advanceOpen > 0 && !currency}
+            <label class="flex items-center gap-2 cursor-pointer text-sm">
+              <input type="checkbox" class="checkbox checkbox-sm" bind:checked={useAdvance} />
+              <span>Trekk fra innbetalt forskudd ({kr(advanceOpen)} kr tilgjengelig)</span>
+            </label>
+          {/if}
           {#if submitted && formErrors.length}
             <div class="text-error text-sm" role="alert">
               {#each formErrors as [id, msg] (id + msg)}

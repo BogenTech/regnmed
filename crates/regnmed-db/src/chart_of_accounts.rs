@@ -312,7 +312,7 @@ async fn owned_by<'e>(
 ) -> Result<Option<String>> {
     let owner: Option<String> = sqlx::query_scalar(
         "select case
-           when exists (select 1 from invoice where voucher_id = $1)
+           when exists (select 1 from invoice where voucher_id = $1 or advance_voucher_id = $1)
              then 'en faktura — rett den med en kreditnota under Faktura'
            when exists (select 1 from receivable_loss w
                         where w.voucher_id = $1 and w.kind = 'write_off'

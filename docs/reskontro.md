@@ -207,6 +207,84 @@ renteposter fra purring — de har ingen mva å korrigere og kan føres
 manuelt), og delvis tapsføring (det tapsførte er alltid hele restbeløpet;
 en senere dividende er en innbetaling i ettertid).
 
+## Forskudd fra kunde (#90)
+
+Penger en kunde betaler FØR noe er levert, er gjeld, ikke inntekt, og
+har ingen mva ennå. Bokføringsforskriften § 5-2-6 første ledd: for andre
+leveranser enn dem paragrafen lister opp (persontransport, servering,
+abonnementer, leie og lignende) kan det ikke utstedes salgsdokument med
+merverdiavgift før varen eller tjenesten er levert. Salgsdokumentet
+kommer da etter leveringen (§ 5-2-2), og avgiften følger det.
+
+**Registrering** («Registrer forskudd» på kundesiden,
+`POST /companies/{id}/parties/{pid}/advances`,
+`regnmed-db::customer_advance::register_advance`): pengekontoen (19xx)
+mot **2900 Forskudd fra kunder MED kunden som part**. Forskuddet ligger
+dermed på kundens reskontro ved siden av fakturaene, og kundesiden viser
+det som en egen tall («Forskudd») — `forskudd_ore` på
+`GET …/parties/{pid}`. Det er et manuelt bilag på linje med en
+innbetaling registrert for hånd: krever `FAKTURA_SKRIV` og
+`BILAG_BOKFOR`, og attesteringspolicyen gjelder.
+
+2900 må være en KUNDEreskontro. Kontoen opprettes flagget om den
+mangler, og flagges om den finnes uten flagg med saldo null. Har den
+saldo uten part (forskudd ført før #90), NEKTES registreringen med
+beløpet: å flagge den da ville gitt en reskontro som ikke stemmer med
+hovedboken (kontroll 4 i revisjonsrapporten).
+
+**Sluttfakturaen trekker forskuddet inn i sin egen transaksjon**
+(`forskudd_ore` på `POST …/invoices`; i portalen et avkrysningsfelt
+«Trekk fra innbetalt forskudd» når kunden har forskudd — aldri automatisk,
+for et depositum kan høre til en senere faktura). I samme transaksjon som
+fakturaen utstedes:
+
+| Linje | Konto |
+| --- | --- |
+| forskuddet ut av gjelden, MED kunden som part | 2900 debet |
+| mot kundefordringen, MED kunden som part | 1500 kredit |
+
+Fordringslinjen matches mot fakturaens fordring, og 2900-debeten lukker
+de eldste åpne forskuddene først. Kunden skylder deretter nøyaktig
+resten, og KID-en gjelder det som faktisk gjenstår. Fakturaen husker
+beløpet (`invoice.prepaid_ore`, migrasjon 0131), og både PDF-en
+(«Sum», «Innbetalt forskudd», «Å betale») og EHF-en (`cbc:PrepaidAmount`,
+BT-113; `PayableAmount` er resten, BR-CO-16) sier det. Mva-en på
+fakturaen er uendret: den regnes av hele leveransen, for det er
+leveransen som er salget.
+
+**Nektes:** mer enn kundens åpne forskudd, mer enn fakturaens brutto,
+og forskudd på kreditnota, kontantfaktura og faktura i valuta (et
+forskudd i valuta ville trengt sin egen kurs på 2900 og agio når det
+møter fakturaen).
+
+**Kreditnota** på en faktura et forskudd har betalt: ingenting ble
+levert likevel, så pengene er igjen et forskudd. `credit_invoice` fører
+samme beløp tilbake til 2900 i transaksjonen som utsteder kreditnotaen,
+og matcher fordringsdebeten mot kreditnotaen. Forskuddet står da åpent
+for neste faktura, og 1500 nuller seg.
+
+**Overføringsbilaget hører til fakturaen.** Bilaget som flytter
+forskuddet (inn på fakturaen, eller tilbake ved kreditnota) lagres på
+fakturaraden (`invoice.advance_voucher_id`), og Hovedbok nekter å
+tilbakeføre det alene — rettes med kreditnota, som fakturabilaget selv.
+Ellers ville `prepaid_ore`, PDF-en og EHF-en påstå et fradrag som ikke
+lenger står i hovedboken, og en senere kreditnota ville ført forskuddet
+tilbake en gang til.
+
+**A-konto i bygg og anlegg er noe annet.** En a-kontofaktura er et
+SALGSDOKUMENT med mva for arbeid som er utført (ved anbudsarbeider kan
+avtalte betalingsplaner legges til grunn, bokføringsforskriften § 5-2-4),
+og føres som en ordinær faktura — ikke som forskudd. Forskudd er penger for noe som
+ennå ikke er levert; a-konto er fakturering av det som er levert så
+langt. Å føre a-konto som forskudd skyver mva-en til sluttfakturaen, og
+det er nettopp feilen skillet finnes for å hindre.
+
+**Ikke dekket:** tilbakebetaling av et forskudd (før det som manuelt
+bilag: 2900 debet MED kunden mot bank, og match posten mot forskuddet
+under Reskontro), registrering rett fra en banklinje (registrer
+forskuddet her; bankimporten avstemmer bilaget som en vanlig postering),
+og forskudd i valuta.
+
 ## SAF-T
 
 The export now includes `Customers`/`Suppliers` master data with
@@ -244,6 +322,21 @@ nullstiller det). Revisjonsrapportens **kontroll 4** avstemmer derfor
   tapet med grunnlag og paragraf.
 - `regnmed-core::receivable_loss` og `regnmed-core::vat_return`
   (`loss_on_claims_is_its_own_specified_deduction_line`, XSD-validert).
+- `regnmed-db/tests/customer_advance.rs` — to forskudd på 2900 uten
+  mva; for stort fradrag (mer enn forskuddet, mer enn fakturaen) nektet
+  uten at noe utstedes; fakturaen med fradrag gir rett rest på 1500 og
+  lukker eldste forskudd først (utstedt gjennom veien som også tar med
+  timer og utlegg, som en gang mistet forskuddet); overføringsbilagene
+  kan ikke tilbakeføres i Hovedbok; kreditnotaen fører forskuddet
+  tilbake og nuller 1500. `an_advance_account_with_partyless_postings_is_refused`:
+  2900 med saldo uten part nektes.
+- `regnmed-api/tests/grupper/invoice.rs`
+  `an_advance_is_registered_and_taken_back_by_the_invoice` — en leser
+  kan ikke registrere, kundesiden viser forskuddet, fakturaen med
+  `forskudd_ore` står med resten utestående og forskuddet brukt opp.
+- `regnmed-core::fakturapdf` (`an_advance_is_deducted_from_what_is_due`)
+  og `regnmed-core::ehf` (`an_advance_is_prepaid_and_the_rest_payable`,
+  og en faktura med forskudd i XSD-valideringen).
 
 - `regnmed-core/src/hash.rs` — golden digests for v1 **and** v2;
   party reassignment changes the v2 hash; v1/v2 never collide.

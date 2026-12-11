@@ -61,6 +61,7 @@ async fn issued_invoice(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
         &regnmed_db::InvoiceDraft {
             language: None,
             cash_payment_method: None,
+            prepaid_ore: 0,
             party_no,
             buyer_reference: Some("TEST".into()),
             invoice_date: day,

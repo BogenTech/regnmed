@@ -129,6 +129,7 @@ async fn seed_browser_demo() {
                 language: None,
                 buyer_reference: None,
                 cash_payment_method: None,
+                prepaid_ore: 0,
                 party_no: party_no.clone(),
                 invoice_date,
                 due_date,

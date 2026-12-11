@@ -631,9 +631,10 @@ pub async fn create_invoice_with_billables(
     lines.extend(groups.iter().map(|g| hour_line(g, vat_code)));
     lines.extend(claim_lines);
     let full = InvoiceDraft {
-        language: None,
+        language: draft.language,
         buyer_reference: draft.buyer_reference.clone(),
         cash_payment_method: None,
+        prepaid_ore: draft.prepaid_ore,
         party_no: draft.party_no.clone(),
         invoice_date: draft.invoice_date,
         due_date: draft.due_date,
@@ -707,6 +708,7 @@ pub async fn bill_hours(
         language: None,
         buyer_reference: None,
         cash_payment_method: None,
+        prepaid_ore: 0,
         party_no: party_no.to_string(),
         invoice_date,
         due_date,

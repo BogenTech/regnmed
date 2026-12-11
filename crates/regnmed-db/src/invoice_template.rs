@@ -400,6 +400,7 @@ pub async fn generate_one(
         language: None,
         buyer_reference: template.get("buyer_reference"),
         cash_payment_method: None,
+        prepaid_ore: 0,
         party_no: template.get("party_no"),
         invoice_date: next_date,
         due_date: next_date + chrono::Days::new(template.get::<i32, _>("forfall_dager") as u64),
