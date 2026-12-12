@@ -36,6 +36,9 @@ pub struct DocLineRequest {
     /// Thousandths (2,5 stk = 2500); defaults to 1000.
     pub quantity_milli: Option<i64>,
     pub unit_price_ore: Option<i64>,
+    /// Line discount in basis points (1000 = 10 %); defaults to none.
+    #[serde(rename = "rabatt_bp")]
+    pub discount_bp: Option<i64>,
     pub vat_code: Option<String>,
     #[serde(rename = "avdeling")]
     pub department: Option<String>,
@@ -59,6 +62,7 @@ pub async fn resolve_lines(
                 account: line.account,
                 quantity_milli: line.quantity_milli.unwrap_or(1000),
                 unit_price_ore: line.unit_price_ore,
+                discount_bp: line.discount_bp.unwrap_or(0),
                 vat_code: line.vat_code,
                 department: line.department,
                 project: line.project,

@@ -141,6 +141,7 @@ async fn a_cash_invoice_settles_its_own_receivable_through_the_subledger() {
                 account_number: "3000".into(),
                 quantity_milli: 1000,
                 unit_price_ore: 200_00,
+                discount_bp: 0,
                 vat_code: Some("3".into()),
                 department: None,
                 project: None,

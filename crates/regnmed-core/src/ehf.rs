@@ -82,6 +82,8 @@ pub struct EhfLinje {
     /// UN/ECE Rec 20 unit code; "EA" (each) by default.
     pub unit: String,
     pub unit_price_ore: i64,
+    /// Line discount in basis points (#94); 0 = none. `net_ore` is after it.
+    pub discount_bp: i64,
     pub net_ore: i64,
     /// Basis points; None = no mva code on the line.
     pub vat_rate_bp: Option<i64>,
@@ -463,6 +465,20 @@ pub fn render(doc: &EhfDocument) -> String {
             &quantity(linje.quantity_milli),
         );
         w.leaf_attr("cbc:LineExtensionAmount", &attr, &money(linje.net_ore));
+        // A line discount is a line-level allowance (BG-27), so the price
+        // stays the agreed list price and quantity × price − allowance =
+        // LineExtensionAmount to the øre (PEPPOL-EN16931-R120).
+        if linje.discount_bp != 0 {
+            let before = crate::invoice::line_net_ore(linje.quantity_milli, linje.unit_price_ore);
+            w.open("cac:AllowanceCharge");
+            w.leaf("cbc:ChargeIndicator", "false");
+            w.leaf("cbc:AllowanceChargeReasonCode", "95");
+            w.leaf("cbc:AllowanceChargeReason", "Rabatt");
+            w.leaf("cbc:MultiplierFactorNumeric", &percent(linje.discount_bp));
+            w.leaf_attr("cbc:Amount", &attr, &money(before - linje.net_ore));
+            w.leaf_attr("cbc:BaseAmount", &attr, &money(before));
+            w.close("cac:AllowanceCharge");
+        }
         w.open("cac:Item");
         w.leaf("cbc:Name", &linje.description);
         w.open("cac:ClassifiedTaxCategory");
@@ -528,6 +544,7 @@ mod tests {
                     quantity_milli: 2_000,
                     unit: "HUR".into(),
                     unit_price_ore: 1_250_00,
+                    discount_bp: 0,
                     net_ore: 2_500_00,
                     vat_rate_bp: Some(2500),
                     vat_ore: 625_00,
@@ -537,12 +554,42 @@ mod tests {
                     quantity_milli: 1_000,
                     unit: "EA".into(),
                     unit_price_ore: 500_00,
+                    discount_bp: 0,
                     net_ore: 500_00,
                     vat_rate_bp: None,
                     vat_ore: 0,
                 },
             ],
         }
+    }
+
+    /// The fixture with 10 % off its first line: 2 × 1 250 = 2 500, so
+    /// 250 off, 2 250 net and 562,50 VAT.
+    fn discounted(document_type: DocumentType) -> EhfDocument {
+        let mut doc = document(document_type);
+        doc.linjer[0].discount_bp = 1_000;
+        doc.linjer[0].net_ore = 2_250_00;
+        doc.linjer[0].vat_ore = 562_50;
+        doc
+    }
+
+    #[test]
+    fn a_line_discount_is_a_line_allowance_on_the_list_price() {
+        let xml = render(&discounted(DocumentType::Invoice));
+        let allowance =
+            "<cac:AllowanceCharge>\n      <cbc:ChargeIndicator>false</cbc:ChargeIndicator>";
+        assert!(xml.contains(allowance), "{xml}");
+        assert!(xml.contains("<cbc:MultiplierFactorNumeric>10.00</cbc:MultiplierFactorNumeric>"));
+        assert!(xml.contains("<cbc:Amount currencyID=\"NOK\">250.00</cbc:Amount>"));
+        assert!(xml.contains("<cbc:BaseAmount currencyID=\"NOK\">2500.00</cbc:BaseAmount>"));
+        assert!(xml.contains("<cbc:PriceAmount currencyID=\"NOK\">1250.00</cbc:PriceAmount>"));
+        assert!(
+            xml.contains(
+                "<cbc:LineExtensionAmount currencyID=\"NOK\">2750.00</cbc:LineExtensionAmount>"
+            ),
+            "the document total is the sum of the discounted lines"
+        );
+        assert!(!render(&document(DocumentType::Invoice)).contains("AllowanceCharge"));
     }
 
     /// Writes one document per shape for scripts/ehf-schematron.sh, which
@@ -558,6 +605,7 @@ mod tests {
             quantity_milli: 1_000,
             unit: "EA".into(),
             unit_price_ore: net_ore,
+            discount_bp: 0,
             net_ore,
             vat_rate_bp,
             vat_ore: vat_rate_bp.map_or(0, |bp| net_ore * bp / 10_000),
@@ -579,6 +627,8 @@ mod tests {
             line(100_000, Some(1200)),
         ];
         matrix.push(("several-rates", rates));
+        matrix.push(("line-discount", discounted(DocumentType::Invoice)));
+        matrix.push(("credit-note-discount", discounted(DocumentType::CreditNote)));
         let mut no_kid = document(DocumentType::Invoice);
         no_kid.kid = None;
         matrix.push(("no-kid", no_kid));
@@ -759,21 +809,35 @@ mod tests {
     /// The XSD is the authority; xmllint runs it in CI as well.
     #[test]
     fn validates_against_the_ubl_schema() {
-        for (document_type, schema, prepaid_ore) in [
-            (DocumentType::Invoice, "maindoc/UBL-Invoice-2.1.xsd", 0),
+        let invoice = "maindoc/UBL-Invoice-2.1.xsd";
+        let credit_note = "maindoc/UBL-CreditNote-2.1.xsd";
+        let mut prepaid = document(DocumentType::Invoice);
+        prepaid.prepaid_ore = 1_000_00;
+        // A line allowance has its own place in the element order, so the
+        // discounted shapes are checked too (#94).
+        for (document_type, schema, doc) in [
             (
                 DocumentType::Invoice,
-                "maindoc/UBL-Invoice-2.1.xsd",
-                1_000_00,
+                invoice,
+                document(DocumentType::Invoice),
+            ),
+            (DocumentType::Invoice, invoice, prepaid),
+            (
+                DocumentType::Invoice,
+                invoice,
+                discounted(DocumentType::Invoice),
             ),
             (
                 DocumentType::CreditNote,
-                "maindoc/UBL-CreditNote-2.1.xsd",
-                0,
+                credit_note,
+                document(DocumentType::CreditNote),
+            ),
+            (
+                DocumentType::CreditNote,
+                credit_note,
+                discounted(DocumentType::CreditNote),
             ),
         ] {
-            let mut doc = document(document_type);
-            doc.prepaid_ore = prepaid_ore;
             let xml = render(&doc);
             let dir = std::env::temp_dir().join(format!("regnmed-ehf-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();

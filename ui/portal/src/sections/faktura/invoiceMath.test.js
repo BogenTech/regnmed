@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lineNetOre, vatOfBase, milliHours } from "./invoiceMath.js";
+import { lineNetOre, vatOfBase, milliHours, discountOre, parseDiscountBp, discountText } from "./invoiceMath.js";
 
 // The same cases regnmed-core rounds; a drift here shows the user a sum
 // the issued invoice will not have.
@@ -22,4 +22,19 @@ test("minutes become thousandths of an hour with the server's rounding", () => {
   assert.equal(milliHours(60), 1000);
   assert.equal(milliHours(1), 17); // 16,67 -> 17
   assert.equal(milliHours(450), 7500);
+});
+
+// regnmed-core::invoice::discount_ore (#94): same rounding as the VAT.
+test("a line discount rounds like regnmed-core and parses as typed", () => {
+  assert.equal(discountOre(1000000, 1250), 125000);
+  assert.equal(discountOre(105, 5000), 53); // 52,5 -> 53
+  assert.equal(discountOre(-105, 5000), -53); // credit note
+  assert.equal(parseDiscountBp("12,5"), 1250);
+  assert.equal(parseDiscountBp("10 %"), 1000);
+  assert.equal(parseDiscountBp(""), 0);
+  assert.equal(parseDiscountBp("101"), null);
+  assert.equal(parseDiscountBp("-1"), null);
+  assert.equal(parseDiscountBp("x"), null);
+  assert.equal(discountText(1250), "12,5");
+  assert.equal(discountText(0), "");
 });

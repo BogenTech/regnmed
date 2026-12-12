@@ -108,7 +108,7 @@ pub(crate) async fn render_invoice_ehf(
 
     let lines = sqlx::query(
         "select l.description, l.quantity_milli, l.unit_price_ore, l.net_ore, l.vat_ore,
-                l.vat_code
+                l.vat_code, l.discount_bp
          from invoice_line l where l.invoice_id = $1 order by l.line_no",
     )
     .bind(invoice_id)
@@ -148,6 +148,7 @@ pub(crate) async fn render_invoice_ehf(
             // Rec 20 code, and "EA" (each) is the honest default.
             unit: "EA".into(),
             unit_price_ore: line.get("unit_price_ore"),
+            discount_bp: line.get("discount_bp"),
             net_ore: line.get("net_ore"),
             vat_rate_bp,
             vat_ore: line.get("vat_ore"),

@@ -203,6 +203,10 @@ pub struct PartyContactRequest {
     buyer_reference: Option<String>,
     /// The customer's document language (#92): "nb" or "en".
     language: Option<String>,
+    /// The customer's standing discount in basis points (#94), suggested
+    /// on new lines; 0 removes it.
+    #[serde(rename = "standard_rabatt_bp")]
+    default_discount_bp: Option<i64>,
 }
 
 pub async fn update_party_contact(
@@ -232,6 +236,7 @@ pub async fn update_party_contact(
         request.bank_account.as_deref(),
         request.buyer_reference.as_deref(),
         language,
+        request.default_discount_bp,
     )
     .await
     .map_err(|e| ApiError::BadRequest(e.to_string()))?;

@@ -11,7 +11,15 @@
   import { vaktUlagret } from "../../lib/ulagret.js";
   import DimSelect from "../../components/DimSelect.svelte";
   import SeriesStart from "./SeriesStart.svelte";
-  import { VAT_CODES, lineNetOre, vatOfBase, milliHours } from "./invoiceMath.js";
+  import {
+    VAT_CODES,
+    lineNetOre,
+    vatOfBase,
+    milliHours,
+    discountOre,
+    discountText,
+    parseDiscountBp,
+  } from "./invoiceMath.js";
 
   // `?kunde=<party number>` (from a customer's page) preselects that
   // customer; otherwise nothing is preselected on purpose.
@@ -104,12 +112,23 @@
     description: "",
     quantity: "1",
     price: "",
+    // The customer's standing discount, suggested on a new line (#94).
+    discount: discountText(party?.standard_rabatt_bp),
     vat: defaultVat,
     avdeling: "",
     prosjekt: "",
   });
   let lines = $state([blankLine()]);
   let descInputs = $state({});
+
+  // Choosing the customer puts its standing discount on the lines not yet
+  // written; a line someone has started keeps what it has.
+  $effect(() => {
+    const text = discountText(party?.standard_rabatt_bp);
+    untrack(() => {
+      for (const l of lines) if (isBlank(l)) l.discount = text;
+    });
+  });
 
   function pickProduct(line) {
     const p = products.find((x) => x.nummer === line.product);
@@ -160,9 +179,20 @@
         errors.price = "Skriv en pris i kroner, f.eks. 1250 eller 99,50";
       }
       if (!l.description.trim()) errors.description = "Skriv hva kunden betaler for";
+      const discountBp = parseDiscountBp(l.discount);
+      if (discountBp === null) errors.discount = "Skriv en rabatt mellom 0 og 100 %";
       const quantityMilli = Math.round(quantity * 1000);
-      const net = errors.quantity || errors.price ? 0 : lineNetOre(quantityMilli, priceOre);
-      return { blank: false, errors, quantityMilli, priceOre, net, vat: vatOfBase(net, VAT_CODES[l.vat]?.bp ?? 0) };
+      const before = errors.quantity || errors.price ? 0 : lineNetOre(quantityMilli, priceOre);
+      const net = before - discountOre(before, discountBp ?? 0);
+      return {
+        blank: false,
+        errors,
+        quantityMilli,
+        priceOre,
+        discountBp,
+        net,
+        vat: vatOfBase(net, VAT_CODES[l.vat]?.bp ?? 0),
+      };
     }),
   );
 
@@ -309,6 +339,7 @@
             description: l.description.trim(),
             quantity_milli: p.quantityMilli,
             unit_price_ore: p.priceOre,
+            rabatt_bp: p.discountBp,
             vat_code: l.vat || null,
             avdeling: l.avdeling || null,
             prosjekt: l.prosjekt || null,
@@ -506,26 +537,27 @@
         <!-- Column headers for wide screens; on a phone each line is its
              own stacked group with visible labels. -->
         <div
-          class="hidden sm:grid gap-2 text-sm opacity-70 px-1 {products.length
-            ? 'sm:grid-cols-[10rem_minmax(0,1fr)_5rem_7rem_8rem_7rem_2.5rem]'
-            : 'sm:grid-cols-[minmax(0,1fr)_5rem_7rem_8rem_7rem_2.5rem]'}"
+          class="hidden xl:grid gap-2 text-sm opacity-70 px-1 {products.length
+            ? 'xl:grid-cols-[10rem_minmax(0,1fr)_5rem_7rem_4.5rem_8rem_7rem_2.5rem]'
+            : 'xl:grid-cols-[minmax(0,1fr)_5rem_7rem_4.5rem_8rem_7rem_2.5rem]'}"
           aria-hidden="true"
         >
           {#if products.length}<span>Produkt</span>{/if}
           <span>Beskrivelse</span><span class="text-right">Antall</span><span class="text-right">Pris (kr)</span>
+          <span class="text-right">Rabatt %</span>
           <span>Mva</span><span class="text-right">Beløp</span><span></span>
         </div>
 
         {#each lines as line, i (line.key)}
           <fieldset
-            class="grid gap-2 border-b border-base-200 sm:border-0 pb-3 sm:pb-0 {products.length
-              ? 'sm:grid-cols-[10rem_minmax(0,1fr)_5rem_7rem_8rem_7rem_2.5rem]'
-              : 'sm:grid-cols-[minmax(0,1fr)_5rem_7rem_8rem_7rem_2.5rem]'} sm:items-start"
+            class="grid gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] border-b border-base-200 xl:border-0 pb-3 xl:pb-0 {products.length
+              ? 'xl:grid-cols-[10rem_minmax(0,1fr)_5rem_7rem_4.5rem_8rem_7rem_2.5rem]'
+              : 'xl:grid-cols-[minmax(0,1fr)_5rem_7rem_4.5rem_8rem_7rem_2.5rem]'} xl:items-start"
           >
-            <legend class="text-sm font-medium sm:sr-only mb-1">Linje {i + 1}</legend>
+            <legend class="text-sm font-medium xl:sr-only mb-1">Linje {i + 1}</legend>
             {#if products.length}
-              <label>
-                <span class="text-xs opacity-70 sm:sr-only">Produkt</span>
+              <label class="col-span-full xl:col-span-1">
+                <span class="text-xs opacity-70 xl:sr-only">Produkt</span>
                 <select class="select w-full" bind:value={line.product} onchange={() => pickProduct(line)}>
                   <option value="">Fritekst</option>
                   {#each products as p (p.nummer)}
@@ -534,8 +566,8 @@
                 </select>
               </label>
             {/if}
-            <label>
-              <span class="text-xs opacity-70 sm:sr-only">Beskrivelse</span>
+            <label class="col-span-full xl:col-span-1">
+              <span class="text-xs opacity-70 xl:sr-only">Beskrivelse</span>
               <input
                 id={"line-" + i + "-description"}
                 class="input w-full {fieldError('line-' + i + '-description') ? 'input-error' : ''}"
@@ -546,7 +578,7 @@
               />
             </label>
             <label>
-              <span class="text-xs opacity-70 sm:sr-only">Antall</span>
+              <span class="text-xs opacity-70 xl:sr-only">Antall</span>
               <input
                 id={"line-" + i + "-quantity"}
                 class="input w-full text-right {fieldError('line-' + i + '-quantity') ? 'input-error' : ''}"
@@ -557,7 +589,7 @@
               />
             </label>
             <label>
-              <span class="text-xs opacity-70 sm:sr-only">Pris (kr)</span>
+              <span class="text-xs opacity-70 xl:sr-only">Pris (kr)</span>
               <input
                 id={"line-" + i + "-price"}
                 class="input w-full text-right {fieldError('line-' + i + '-price') ? 'input-error' : ''}"
@@ -568,7 +600,19 @@
               />
             </label>
             <label>
-              <span class="text-xs opacity-70 sm:sr-only">Mva</span>
+              <span class="text-xs opacity-70 xl:sr-only">Rabatt %</span>
+              <input
+                id={"line-" + i + "-discount"}
+                class="input w-full text-right {fieldError('line-' + i + '-discount') ? 'input-error' : ''}"
+                inputmode="decimal"
+                placeholder="0"
+                bind:value={line.discount}
+                onkeydown={(e) => lineKey(e, i)}
+                aria-invalid={!!fieldError("line-" + i + "-discount")}
+              />
+            </label>
+            <label>
+              <span class="text-xs opacity-70 xl:sr-only">Mva</span>
               <select class="select w-full" bind:value={line.vat}>
                 {#if !VAT_CODES[line.vat]}
                   <option value={line.vat}>Kode {line.vat} (fra produktet)</option>
@@ -591,7 +635,7 @@
               ✕
             </button>
             {#if dims.length}
-              <div class="flex gap-2 sm:col-span-full">
+              <div class="flex gap-2 col-span-full">
                 <DimSelect {dims} kind="avdeling" label={"Avdeling, linje " + (i + 1)} bind:value={line.avdeling} />
                 <DimSelect {dims} kind="prosjekt" label={"Prosjekt, linje " + (i + 1)} bind:value={line.prosjekt} />
               </div>

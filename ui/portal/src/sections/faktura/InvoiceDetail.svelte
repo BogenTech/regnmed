@@ -10,6 +10,7 @@
   import { download } from "../../lib/download.js";
   import { forgetInvoiceRoute, prepareInvoiceSend, sendInvoice } from "../../lib/utsendelse.js";
   import { dispatchStatus } from "../../lib/ehf.js";
+  import { discountText } from "./invoiceMath.js";
   import Card from "../../components/Card.svelte";
   import InvoiceStatus, { daysOverdue } from "./InvoiceStatus.svelte";
   import PurringForm from "./PurringForm.svelte";
@@ -396,7 +397,9 @@
                 <td>
                   {l.description}
                   <span class="block text-sm opacity-70 sm:hidden">
-                    {antallStr(l.quantity_milli)} × {kr(l.unit_price_ore)}
+                    {antallStr(l.quantity_milli)} × {kr(l.unit_price_ore)}{l.rabatt_bp
+                      ? ", " + discountText(l.rabatt_bp) + " % rabatt"
+                      : ""}
                   </span>
                   {#if l.prosjekt || l.avdeling}
                     <span class="block text-xs opacity-60">
@@ -405,8 +408,14 @@
                   {/if}
                 </td>
                 <td class="text-right tabular-nums hidden sm:table-cell">{antallStr(l.quantity_milli)}</td>
-                <td class="text-right tabular-nums hidden sm:table-cell">{kr(l.unit_price_ore)}</td>
-                <td class="text-right tabular-nums hidden sm:table-cell">{kr(l.vat_ore)}</td>
+                <td class="text-right tabular-nums hidden sm:table-cell">
+                  <span class="whitespace-nowrap">{kr(l.unit_price_ore)}</span>
+                  {#if l.rabatt_bp}
+                    <!-- The agreed discount (#94), under the price it reduces. -->
+                    <span class="block text-xs opacity-70 whitespace-nowrap">−{discountText(l.rabatt_bp)} % rabatt</span>
+                  {/if}
+                </td>
+                <td class="text-right tabular-nums hidden sm:table-cell whitespace-nowrap">{kr(l.vat_ore)}</td>
                 <td class="text-right tabular-nums whitespace-nowrap">{kr(l.net_ore)}</td>
               </tr>
             {/each}

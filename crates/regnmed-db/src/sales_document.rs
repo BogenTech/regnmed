@@ -49,8 +49,9 @@ async fn insert_lines(
         sqlx::query(
             "insert into salgsdokument_line
                  (id, dokument_id, line_no, description, account_number,
-                  quantity_milli, unit_price_ore, vat_code, avdeling, prosjekt, product_id)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                  quantity_milli, unit_price_ore, vat_code, avdeling, prosjekt, product_id,
+                  discount_bp)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(Uuid::now_v7())
         .bind(document_id)
@@ -63,6 +64,7 @@ async fn insert_lines(
         .bind(&line.department)
         .bind(&line.project)
         .bind(line.product_id)
+        .bind(line.discount_bp)
         .execute(&mut **tx)
         .await?;
     }
@@ -283,9 +285,9 @@ pub async fn quote_to_order(
     sqlx::query(
         "insert into salgsdokument_line
              (id, dokument_id, line_no, description, account_number, quantity_milli,
-              unit_price_ore, vat_code, avdeling, prosjekt, product_id)
+              unit_price_ore, vat_code, avdeling, prosjekt, product_id, discount_bp)
          select gen_random_uuid(), $2, line_no, description, account_number, quantity_milli,
-                unit_price_ore, vat_code, avdeling, prosjekt, product_id
+                unit_price_ore, vat_code, avdeling, prosjekt, product_id, discount_bp
          from salgsdokument_line where dokument_id = $1",
     )
     .bind(quote_id)
@@ -348,6 +350,7 @@ pub async fn order_to_invoice(
                 account_number: l.account_number.clone(),
                 quantity_milli: l.quantity_milli,
                 unit_price_ore: l.unit_price_ore,
+                discount_bp: l.discount_bp,
                 vat_code: l.vat_code.clone(),
                 department: l.department.clone(),
                 project: l.project.clone(),
@@ -372,7 +375,7 @@ pub async fn order_to_invoice(
 async fn load_lines(pool: &PgPool, document_id: Uuid) -> Result<Vec<SalesLineDraft>> {
     let rows = sqlx::query(
         "select description, account_number, quantity_milli, unit_price_ore,
-                vat_code, avdeling, prosjekt, product_id
+                vat_code, avdeling, prosjekt, product_id, discount_bp
          from salgsdokument_line where dokument_id = $1 order by line_no",
     )
     .bind(document_id)
@@ -386,6 +389,7 @@ async fn load_lines(pool: &PgPool, document_id: Uuid) -> Result<Vec<SalesLineDra
             account_number: r.get("account_number"),
             quantity_milli: r.get("quantity_milli"),
             unit_price_ore: r.get("unit_price_ore"),
+            discount_bp: r.get("discount_bp"),
             vat_code: r.get("vat_code"),
             department: r.get("avdeling"),
             project: r.get("prosjekt"),
@@ -403,6 +407,7 @@ pub struct DocumentLine {
     pub account_number: String,
     pub quantity_milli: i64,
     pub unit_price_ore: i64,
+    pub discount_bp: i64,
     pub vat_code: Option<String>,
     pub department: Option<String>,
     pub project: Option<String>,
@@ -427,7 +432,7 @@ pub async fn document_lines(
     }
     let rows = sqlx::query(
         "select p.nummer, l.description, l.account_number, l.quantity_milli, l.unit_price_ore,
-                l.vat_code, l.avdeling, l.prosjekt
+                l.vat_code, l.avdeling, l.prosjekt, l.discount_bp
          from salgsdokument_line l
          left join product p on p.id = l.product_id
          where l.dokument_id = $1 order by l.line_no",
@@ -443,6 +448,7 @@ pub async fn document_lines(
                 account_number: r.get("account_number"),
                 quantity_milli: r.get("quantity_milli"),
                 unit_price_ore: r.get("unit_price_ore"),
+                discount_bp: r.get("discount_bp"),
                 vat_code: r.get("vat_code"),
                 department: r.get("avdeling"),
                 project: r.get("prosjekt"),
@@ -474,7 +480,9 @@ pub async fn list_sales_documents(
     let rows = sqlx::query(
         "select s.id, s.kind, s.doc_no, p.party_no, p.name as party_name, s.doc_date,
                 s.status, t.doc_no as tilbud_no, i.invoice_no, s.buyer_reference,
-                coalesce((select sum((l.quantity_milli * l.unit_price_ore) / 1000)
+                coalesce((select sum(round(l.quantity_milli * l.unit_price_ore / 1000.0)
+                                     - round(round(l.quantity_milli * l.unit_price_ore / 1000.0)
+                                             * l.discount_bp / 10000.0))
                           from salgsdokument_line l where l.dokument_id = s.id), 0)::bigint
                     as netto_ore
          from salgsdokument s
@@ -555,6 +563,7 @@ pub async fn salgsdokument_pdf(
             account_number: line.account_number.clone(),
             quantity_milli: line.quantity_milli,
             unit_price_ore: line.unit_price_ore,
+            discount_bp: line.discount_bp,
             vat_code: line.vat_code.clone(),
             rate_bp,
             department: None,
@@ -567,6 +576,7 @@ pub async fn salgsdokument_pdf(
             description: line.description.clone(),
             quantity_milli: line.quantity_milli,
             unit_price_ore: line.unit_price_ore,
+            discount_bp: line.discount_bp,
             vat_rate_bp: line.vat_code.as_ref().map(|_| line.rate_bp),
             net_ore: amounts.net_ore,
             vat_ore: amounts.vat_ore,

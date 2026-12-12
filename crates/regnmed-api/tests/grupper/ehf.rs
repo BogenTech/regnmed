@@ -191,6 +191,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
                     account_number: "3000".into(),
                     quantity_milli: 2_000,
                     unit_price_ore: 1_250_00,
+                    discount_bp: 0,
                     vat_code: Some("3".into()),
                     department: None,
                     project: None,
@@ -201,6 +202,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
                     account_number: "3000".into(),
                     quantity_milli: 1_000,
                     unit_price_ore: 500_00,
+                    discount_bp: 0,
                     vat_code: None,
                     department: None,
                     project: None,
@@ -361,6 +363,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
         None,
         Some(" Avd. 12 "),
         None,
+        None,
     )
     .await
     .unwrap();
@@ -387,6 +390,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
                 account_number: "3000".into(),
                 quantity_milli: 1_000,
                 unit_price_ore: 100_00,
+                discount_bp: 0,
                 vat_code: Some("3".into()),
                 department: None,
                 project: None,

@@ -975,3 +975,173 @@ async fn an_advance_is_registered_and_taken_back_by_the_invoice() {
     let (_, card) = request(&state, "GET", &party, reader, None, false).await;
     assert_eq!(card["forskudd_ore"], 0);
 }
+
+/// #94: a line discount is part of the agreed price. It is stored on the
+/// line, shown on the PDF and the EHF, posted as the net amount only, and
+/// a credit note gives back exactly what the invoice charged. The
+/// customer's standing discount is kept on the card for the editor.
+#[tokio::test]
+async fn a_line_discount_is_shown_posted_net_and_mirrored_by_the_credit_note() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Rabatt AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("admin"), None)
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, company, person, "admin")
+        .await
+        .unwrap();
+    let admin = &idp.token(&sub, "admin");
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let buyer_orgnumber = unique_orgnumber();
+    let (party_id, party_no) = regnmed_db::create_party(
+        &state.pool,
+        company,
+        "kunde",
+        "Storkunde AS",
+        Some(&buyer_orgnumber),
+        None,
+    )
+    .await
+    .unwrap();
+    give_parties_address(&state.pool, company).await;
+
+    // The standing discount: kept on the card, refused outside 0–100 %.
+    let contact = format!("/companies/{company}/parties/{party_id}/contact");
+    for (bp, expected) in [(10_001, StatusCode::BAD_REQUEST), (1_500, StatusCode::OK)] {
+        let body = serde_json::json!({"standard_rabatt_bp": bp}).to_string();
+        let (status, reply) = request(&state, "PUT", &contact, admin, Some(body), true).await;
+        assert_eq!(status, expected, "{bp}: {reply}");
+    }
+    let party = format!("/companies/{company}/parties/{party_id}");
+    let (_, card) = request(&state, "GET", &party, admin, None, false).await;
+    assert_eq!(card["standard_rabatt_bp"], 1_500, "{card}");
+
+    let invoices = format!("/companies/{company}/invoices");
+    let invoice = |discount_bp: i64| {
+        serde_json::json!({
+            "party_no": party_no,
+            "invoice_date": "2026-03-01",
+            "due_date": "2026-03-15",
+            "lines": [
+                // 2 × 4 000 = 8 000, 12,5 % off = 7 000, mva 1 750.
+                {"description": "Arbeid", "quantity_milli": 2_000, "unit_price_ore": 4_000_00,
+                 "rabatt_bp": discount_bp, "vat_code": "3"},
+                {"description": "Frakt", "unit_price_ore": 500_00, "vat_code": "3"},
+            ],
+        })
+        .to_string()
+    };
+    let (status, refused) = request(
+        &state,
+        "POST",
+        &invoices,
+        admin,
+        Some(invoice(10_001)),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (status, issued) =
+        request(&state, "POST", &invoices, admin, Some(invoice(1_250)), true).await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    assert_eq!(issued["gross_ore"], 9_375_00, "(7 000 + 500) × 1,25");
+    let invoice_id = issued["invoice_id"].as_str().unwrap();
+
+    let (_, detail) = request(
+        &state,
+        "GET",
+        &format!("{invoices}/{invoice_id}"),
+        admin,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(detail["lines"][0]["rabatt_bp"], 1_250, "{detail}");
+    assert_eq!(
+        detail["lines"][0]["unit_price_ore"], 4_000_00,
+        "list price kept"
+    );
+    assert_eq!(detail["lines"][0]["net_ore"], 7_000_00);
+    assert_eq!(detail["lines"][1]["rabatt_bp"], 0);
+    assert_eq!(detail["remaining_ore"], 9_375_00);
+
+    // Revenue is posted net: the discount is never a cost line of its own.
+    let revenue: i64 = sqlx::query_scalar(
+        "select coalesce(sum(e.amount_ore), 0)::bigint from entry e
+         join account a on a.id = e.account_id
+         join invoice i on i.voucher_id = e.voucher_id
+         where i.id = $1 and a.number = '3000'",
+    )
+    .bind(Uuid::parse_str(invoice_id).unwrap())
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(revenue, -7_500_00);
+
+    let pdf = raw(&state, &format!("{invoices}/{invoice_id}/pdf"), admin).await;
+    assert!(contains(&pdf, b"Rabatt"), "the PDF shows the discount");
+    assert!(contains(&pdf, b"12,50 %"));
+    let ehf = String::from_utf8(raw(&state, &format!("{invoices}/{invoice_id}/ehf"), admin).await)
+        .unwrap();
+    assert!(
+        ehf.contains("<cbc:Amount currencyID=\"NOK\">1000.00</cbc:Amount>"),
+        "the EHF carries the line allowance: {ehf}"
+    );
+
+    // The credit note copies the discount, so it gives back 9 375, not
+    // the undiscounted 11 125.
+    let (status, credit) = request(
+        &state,
+        "POST",
+        &format!("{invoices}/{invoice_id}/credit-note"),
+        admin,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{credit}");
+    assert_eq!(credit["gross_ore"], -9_375_00, "{credit}");
+}
+
+async fn raw(state: &AppState, uri: &str, bearer: &str) -> Vec<u8> {
+    let response = router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(uri)
+                .header("authorization", format!("Bearer {bearer}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{uri}");
+    axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap()
+        .to_vec()
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}

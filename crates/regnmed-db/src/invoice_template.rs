@@ -99,8 +99,9 @@ async fn insert_lines(
         sqlx::query(
             "insert into invoice_template_line
                  (id, template_id, line_no, description, account_number,
-                  quantity_milli, unit_price_ore, vat_code, avdeling, prosjekt, product_id)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                  quantity_milli, unit_price_ore, vat_code, avdeling, prosjekt, product_id,
+                  discount_bp)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(Uuid::now_v7())
         .bind(template_id)
@@ -113,6 +114,7 @@ async fn insert_lines(
         .bind(&line.department)
         .bind(&line.project)
         .bind(line.product_id)
+        .bind(line.discount_bp)
         .execute(&mut **tx)
         .await?;
     }
@@ -143,7 +145,7 @@ pub async fn create_template_from_invoice(
     .context("no such invoice (or it is a kreditnota)")?;
     let lines = sqlx::query(
         "select description, account_number, quantity_milli, unit_price_ore,
-                vat_code, avdeling, prosjekt, product_id
+                vat_code, avdeling, prosjekt, product_id, discount_bp
          from invoice_line where invoice_id = $1 order by line_no",
     )
     .bind(invoice_id)
@@ -155,6 +157,7 @@ pub async fn create_template_from_invoice(
         account_number: r.get("account_number"),
         quantity_milli: r.get("quantity_milli"),
         unit_price_ore: r.get("unit_price_ore"),
+        discount_bp: r.get("discount_bp"),
         vat_code: r.get("vat_code"),
         department: r.get("avdeling"),
         project: r.get("prosjekt"),
@@ -259,7 +262,9 @@ pub async fn list_templates(pool: &PgPool, company_id: Uuid) -> Result<Vec<Templ
     let rows = sqlx::query(
         "select t.id, p.party_no, p.name as party_name, t.intervall, t.neste_dato,
                 t.slutt_dato, t.forfall_dager, t.merk_utsendelse, t.active, t.buyer_reference,
-                coalesce((select sum((l.quantity_milli * l.unit_price_ore) / 1000)
+                coalesce((select sum(round(l.quantity_milli * l.unit_price_ore / 1000.0)
+                                     - round(round(l.quantity_milli * l.unit_price_ore / 1000.0)
+                                             * l.discount_bp / 10000.0))
                           from invoice_template_line l where l.template_id = t.id), 0)::bigint
                     as sum_netto_ore,
                 (select count(*) from invoice_template_run r
@@ -388,7 +393,7 @@ pub async fn generate_one(
 
     let line_rows = sqlx::query(
         "select description, account_number, quantity_milli, unit_price_ore,
-                vat_code, avdeling, prosjekt, product_id
+                vat_code, avdeling, prosjekt, product_id, discount_bp
          from invoice_template_line where template_id = $1 order by line_no",
     )
     .bind(template_id)
@@ -421,6 +426,7 @@ pub async fn generate_one(
                 account_number: r.get("account_number"),
                 quantity_milli: r.get("quantity_milli"),
                 unit_price_ore: r.get("unit_price_ore"),
+                discount_bp: r.get("discount_bp"),
                 vat_code: r.get("vat_code"),
                 department: r.get("avdeling"),
                 project: r.get("prosjekt"),

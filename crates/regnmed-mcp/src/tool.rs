@@ -567,6 +567,7 @@ pub const TOOLS: &[Tool] = &[
                 "account":{"type":"string","description":"Inntektskonto, standard 3000"},
                 "quantity_milli":{"type":"integer","description":"Antall i tusendeler: 1 stk = 1000, 2,5 = 2500"},
                 "unit_price_ore":{"type":"integer","description":"Enhetspris i heltall øre"},
+                "rabatt_bp":{"type":"integer","description":"Avtalt rabatt i basispunkter: 1000 = 10 %. Utelates uten rabatt"},
                 "vat_code":{"type":"string"},
                 "produkt":{"type":"string","description":"Produktnummer; fyller konto og pris fra registeret"},
                 "prosjekt":{"type":"string"}}}}},

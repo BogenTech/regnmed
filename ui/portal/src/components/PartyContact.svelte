@@ -5,6 +5,7 @@
   import { untrack } from "svelte";
   import { send } from "../lib/api.js";
   import { toast } from "../lib/toast.svelte.js";
+  import { discountText, parseDiscountBp } from "../sections/faktura/invoiceMath.js";
 
   let { companyId, party, onSaved = () => {} } = $props();
 
@@ -13,6 +14,8 @@
   let bankAccount = $state(untrack(() => party.bank_account || ""));
   let buyerReference = $state(untrack(() => party.buyer_reference || ""));
   let language = $state(untrack(() => party.language || "nb"));
+  let discount = $state(untrack(() => discountText(party.standard_rabatt_bp)));
+  const discountBp = $derived(parseDiscountBp(discount));
   let busy = $state(false);
 
   // What each field is FOR depends on the party: the address and e-mail
@@ -33,6 +36,10 @@
 
   async function save(event) {
     event.preventDefault();
+    if (!supplier && discountBp === null) {
+      document.getElementById("party-discount")?.focus();
+      return;
+    }
     busy = true;
     try {
       await send("PUT", "/companies/" + companyId + "/parties/" + party.party_id + "/contact", {
@@ -40,7 +47,7 @@
         email,
         bank_account: bankAccount,
         // Only a customer has a standing reference on our invoices.
-        ...(supplier ? {} : { buyer_reference: buyerReference, language }),
+        ...(supplier ? {} : { buyer_reference: buyerReference, language, standard_rabatt_bp: discountBp }),
       });
       toast("Kontaktinfo er lagret", true);
       onSaved();
@@ -78,6 +85,23 @@
       </select>
       <span class="label whitespace-normal">
         Fakturaer, purringer og e-post til kunden skrives på dette språket. Utstedte fakturaer beholder sitt.
+      </span>
+    </label>
+    <label class="fieldset">
+      <span class="fieldset-legend">Standardrabatt (%)</span>
+      <input
+        id="party-discount"
+        class="input w-full {discountBp === null ? 'input-error' : ''}"
+        inputmode="decimal"
+        placeholder="Ingen"
+        bind:value={discount}
+        aria-invalid={discountBp === null}
+        aria-describedby="party-discount-help"
+      />
+      <span id="party-discount-help" class="label whitespace-normal">
+        {discountBp === null
+          ? "Skriv en rabatt mellom 0 og 100 %"
+          : "Foreslås på nye fakturalinjer og tilbud til kunden. Du kan endre den per linje."}
       </span>
     </label>
   {/if}

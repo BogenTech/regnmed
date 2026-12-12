@@ -268,6 +268,30 @@ ordtabell per layout (`fakturapdf::Labels`, purringteksten i
 Portalens eget UI-språk er en annen sak (brukerpreferanse) og hører
 ikke hit.
 
+### Rabatt på linjen (#94, §5-1-1 nr. 5)
+
+Salgsdokumentet skal vise vederlaget, og en avtalt rabatt er en del av
+det. En linje kan derfor bære en **prosentrabatt** (`rabatt_bp` på
+linjen i `POST …/invoices`, tilbud/ordre og repeterende maler) i
+**basispunkter**: 1000 = 10 %, 1250 = 12,5 %, 0–10000. Ingen flyttall.
+
+| Hvor | Hva |
+| --- | --- |
+| Beløpet | listepris × antall, minus rabatten avrundet halvt bort fra null (`regnmed-core::invoice::discount_ore`, samme avrunding som mva-en). Mva regnes av nettoen. Linjenettoen lagres, så summen av linjene er fakturaens netto på øret |
+| Bokføringen | uendret: nettoen posteres på inntektskontoen, slik den ville vært med en lavere pris. Rabatten er ikke en egen postering |
+| PDF-en | kolonnen «Rabatt» (prosenten) mellom pris og mva, **bare når en linje har rabatt** — en faktura uten rabatt ser ut som før. Prisen er listeprisen, beløpet er nettoen |
+| EHF-en | `cac:AllowanceCharge` på linjen (`ChargeIndicator` false, årsakskode 95 «Rabatt», prosent, beløp og grunnlag); `PriceAmount` står som listepris (PEPPOL-EN16931-R120) |
+| Kreditnota | kopierer rabatten fra originalen, så den krediterer nettoen som ble fakturert |
+| Tilbud → ordre → faktura, maler | rabatten følger linjen hele veien |
+
+**Kundens standardrabatt** (`party.default_discount_bp`, migrasjon 0132;
+`standard_rabatt_bp` i `PUT …/parties/{pid}/contact`) er et **forslag**:
+portalen fyller den inn på nye linjer når kunden velges, og brukeren kan
+endre den per linje. Den er redigerbar kontaktinfo, aldri hashet, og
+serveren leser den aldri når en linje lagres — linjen bærer det som ble
+sendt. Å endre standardrabatten flytter derfor ingen utstedt faktura,
+tilbud eller mal. Bare en kunde har standardrabatt.
+
 ## E-postutsendelse (#32)
 
 - **One rail for all outbound mail**: regnmed publishes to the same
@@ -354,6 +378,8 @@ ikke hit.
 - **EHF dispatch** arrives with the Peppol access point (issue #14).
 - Proration and seat-based metering — templates are fixed lines first.
 - Delleveranser/delfakturering — one ordre → one faktura in v1.
+- Rabatt som fast kronebeløp per linje (#94 tilbød det som alternativ) —
+  bare prosent i v1. En kronerabatt kan føres som en negativ linje.
 
 Purring, forsinkelsesrente og inkassovarsel: shipped — docs/purring.md.
 
@@ -428,6 +454,19 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
   med kreditnotaens språkarv fjernet).
 - `regnmed-core/src/invoice.rs` — line/VAT computation, rounding, KID
   validity, voucher balance with party, credit-note sign flip.
+- Linjerabatten (#94): `regnmed-core::invoice`
+  (`a_discount_comes_off_before_vat_and_flips_on_a_credit_note` —
+  avrunding halvt bort fra null, mva av nettoen, kreditnotaen speiler),
+  `fakturapdf` (`a_discount_gets_its_own_column_only_when_a_line_has_one`),
+  `ehf` (`a_line_discount_is_a_line_allowance_on_the_list_price`, og den
+  rabatterte fakturaen og kreditnotaen kjøres mot UBL-XSD-en og
+  Peppol-Schematron-en) og `regnmed-api/tests/grupper/invoice.rs`
+  (`a_line_discount_is_shown_posted_net_and_mirrored_by_the_credit_note`:
+  rabatt over 100 % nektes, standardrabatten lagres på kunden, nettoen
+  posteres, PDF og EHF viser rabatten, kreditnotaen krediterer nettoen).
+  `salgsdokument.rs` og `invoice_template.rs` fester at rabatten følger
+  tilbud → ordre → faktura og malen. Alle tre sett feile med rabatten
+  nullstilt i kopien.
 - `regnmed-api/tests/grupper/invoice.rs` (real Postgres, also CI) — the whole
   loop over HTTP: issue (12 500 kr, valid KID), failed attempt burns no
   number, chain verifies, OCR payment resolves the invoice by KID,

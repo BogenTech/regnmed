@@ -530,6 +530,7 @@ fn hour_line(group: &UnbilledGroup, vat_code: &str) -> InvoiceLineDraft {
         account_number: "3000".into(),
         quantity_milli: milli_hours(group.minutes),
         unit_price_ore: group.hourly_rate_ore,
+        discount_bp: 0,
         vat_code: Some(vat_code.to_string()),
         department: None,
         project: group.project.clone(),

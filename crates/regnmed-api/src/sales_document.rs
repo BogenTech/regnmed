@@ -142,6 +142,7 @@ pub async fn document_lines(
             "account": l.account_number,
             "quantity_milli": l.quantity_milli,
             "unit_price_ore": l.unit_price_ore,
+            "rabatt_bp": l.discount_bp,
             "vat_code": l.vat_code,
             "avdeling": l.department,
             "prosjekt": l.project,

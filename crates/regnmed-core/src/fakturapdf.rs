@@ -22,6 +22,8 @@ pub struct PdfLinje {
     /// Tusendeler: 1 stk = 1000.
     pub quantity_milli: i64,
     pub unit_price_ore: i64,
+    /// Line discount in basis points (#94); 0 = none. `net_ore` is after it.
+    pub discount_bp: i64,
     /// Basis points; None for lines without an mva code.
     pub vat_rate_bp: Option<i64>,
     pub net_ore: i64,
@@ -95,6 +97,7 @@ struct Labels {
     description: &'static str,
     quantity: &'static str,
     price: &'static str,
+    discount: &'static str,
     vat: &'static str,
     amount: &'static str,
     net: &'static str,
@@ -126,6 +129,7 @@ const NB: Labels = Labels {
     description: "Beskrivelse",
     quantity: "Antall",
     price: "Pris",
+    discount: "Rabatt",
     vat: "Mva",
     amount: "Beløp",
     net: "Netto",
@@ -157,6 +161,7 @@ const EN: Labels = Labels {
     description: "Description",
     quantity: "Qty",
     price: "Price",
+    discount: "Discount",
     vat: "VAT",
     amount: "Amount",
     net: "Net",
@@ -380,16 +385,25 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
         );
     }
 
-    // Line table. Columns: description | quantity | price | VAT | amount.
-    let col_quantity = 330.0;
-    let col_price = 405.0;
-    let col_vat = 460.0;
+    // Line table. Columns: description | quantity | price | VAT | amount,
+    // plus a discount column after the price when any line has one
+    // (bokføringsforskriften §5-1-1 nr. 5: the agreed price reduction
+    // shows on the document, not only the net amount — #94).
+    let discounted = input.linjer.iter().any(|l| l.discount_bp != 0);
+    let (col_quantity, col_price, col_discount, col_vat) = if discounted {
+        (300.0, 370.0, 420.0, 465.0)
+    } else {
+        (330.0, 405.0, 0.0, 460.0)
+    };
     let table_top = 210.0;
     let mut ly = table_top;
     let header = |pdf: &mut Pdf, y: f32| {
         pdf.text(MARGIN, y, 8.0, Font::Bold, l.description);
         pdf.text_right(col_quantity, y, 8.0, Font::Bold, l.quantity);
         pdf.text_right(col_price, y, 8.0, Font::Bold, l.price);
+        if discounted {
+            pdf.text_right(col_discount, y, 8.0, Font::Bold, l.discount);
+        }
         pdf.text_right(col_vat, y, 8.0, Font::Bold, l.vat);
         pdf.text_right(RIGHT, y, 8.0, Font::Bold, l.amount);
         pdf.rule(MARGIN, RIGHT, y + 5.0, 0.7);
@@ -412,6 +426,15 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             &quantity(linje.quantity_milli, lang),
         );
         pdf.text_right(col_price, ly, 9.0, Font::Regular, &kr(linje.unit_price_ore));
+        if linje.discount_bp != 0 {
+            pdf.text_right(
+                col_discount,
+                ly,
+                9.0,
+                Font::Regular,
+                &percent(linje.discount_bp),
+            );
+        }
         if let Some(bp) = linje.vat_rate_bp {
             pdf.text_right(col_vat, ly, 9.0, Font::Regular, &percent(bp));
         }
@@ -585,6 +608,7 @@ mod tests {
                     description: "Konsulentbistand".into(),
                     quantity_milli: 2500,
                     unit_price_ore: 4_000_00,
+                    discount_bp: 0,
                     vat_rate_bp: Some(2500),
                     net_ore: 10_000_00,
                     vat_ore: 2_500_00,
@@ -593,6 +617,7 @@ mod tests {
                     description: "Bøker".into(),
                     quantity_milli: 1000,
                     unit_price_ore: 500_00,
+                    discount_bp: 0,
                     vat_rate_bp: None,
                     net_ore: 500_00,
                     vat_ore: 0,
@@ -602,6 +627,24 @@ mod tests {
             motverdi_nok_ore: None,
             prepaid_ore: 0,
         }
+    }
+
+    #[test]
+    fn a_discount_gets_its_own_column_only_when_a_line_has_one() {
+        let plain = render_invoice_pdf(&input());
+        assert!(find(&plain, b"Rabatt").is_none());
+        let mut i = input();
+        i.linjer[0].discount_bp = 1_000;
+        i.linjer[0].net_ore = 9_000_00;
+        i.linjer[0].vat_ore = 2_250_00;
+        let pdf = render_invoice_pdf(&i);
+        assert!(find(&pdf, b"Rabatt").is_some());
+        assert!(find(&pdf, b"10 %").is_some(), "the rate is printed");
+        assert!(
+            find(&pdf, b"4 000,00").is_some(),
+            "the price before the discount"
+        );
+        assert!(find(&pdf, b"9 000,00").is_some(), "the amount after it");
     }
 
     #[test]

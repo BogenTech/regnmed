@@ -381,6 +381,7 @@ async fn the_registration_notes_come_from_the_register_not_from_the_document() {
                 account_number: "3000".into(),
                 quantity_milli: 1_000,
                 unit_price_ore: 10_000_00,
+                discount_bp: 0,
                 vat_code: Some("5".into()),
                 department: None,
                 project: None,
@@ -505,6 +506,7 @@ async fn a_document_predating_the_registration_carries_no_note() {
                 account_number: "3000".into(),
                 quantity_milli: 1_000,
                 unit_price_ore: 5_000_00,
+                discount_bp: 0,
                 // Uncoded, because the seller was not registered yet:
                 // code 5 is a REGISTERED seller's exemption, and using
                 // it here would be the very document #99 refuses. The
@@ -618,6 +620,7 @@ async fn kid_is_printed_only_when_the_bank_agreement_exists() {
             account_number: "3000".into(),
             quantity_milli: 1_000,
             unit_price_ore: 1_000_00,
+            discount_bp: 0,
             vat_code: None,
             department: None,
             project: None,

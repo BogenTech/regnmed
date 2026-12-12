@@ -7,7 +7,7 @@
   import { api, post, send } from "../../lib/api.js";
   import { kr, parseKr, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
-  import { VAT_CODES, lineNetOre, vatOfBase } from "./invoiceMath.js";
+  import { VAT_CODES, lineNetOre, vatOfBase, discountOre, discountText, parseDiscountBp } from "./invoiceMath.js";
 
   // `quote`: null for a new tilbud, else { id, doc_no, party_no, party_name, doc_date, lines }.
   let { companyId, parties, products, quote = null, onDone, onCancel } = $props();
@@ -30,18 +30,37 @@
       })
       .catch(() => {});
   });
-  const blank = () => ({ key: nextKey++, product: "", description: "", quantity: "1", price: "", vat: defaultVat, account: null });
+  // The customer's standing discount is suggested on lines not yet
+  // written (#94); a started line keeps what it has.
+  const standardDiscount = $derived(discountText(parties.find((p) => p.party_no === party)?.standard_rabatt_bp));
+  const blank = () => ({
+    key: nextKey++,
+    product: "",
+    description: "",
+    quantity: "1",
+    price: "",
+    discount: standardDiscount,
+    vat: defaultVat,
+    account: null,
+  });
   const fromServer = (l) => ({
     key: nextKey++,
     product: l.produkt || "",
     description: l.description,
     quantity: String(l.quantity_milli / 1000).replace(".", ","),
     price: kr(l.unit_price_ore),
+    discount: discountText(l.rabatt_bp),
     vat: l.vat_code || "",
     account: l.account,
   });
   let lines = $state(untrack(() => (quote ? quote.lines.map(fromServer) : [blank()])));
   let descInputs = $state({});
+  $effect(() => {
+    const text = standardDiscount;
+    untrack(() => {
+      for (const l of lines) if (isBlank(l)) l.discount = text;
+    });
+  });
 
   function pickProduct(line) {
     const p = products.find((x) => x.nummer === line.product);
@@ -78,9 +97,12 @@
       if (!isFinite(quantity) || quantity === 0) return { error: "Linje: skriv et antall, f.eks. 1 eller 2,5" };
       if (!l.product && (!l.description.trim() || priceOre === null))
         return { error: "En linje uten produkt trenger beskrivelse og pris" };
+      const discountBp = parseDiscountBp(l.discount);
+      if (discountBp === null) return { error: "Linje: skriv en rabatt mellom 0 og 100 %" };
       const quantityMilli = Math.round(quantity * 1000);
-      const net = priceOre === null ? 0 : lineNetOre(quantityMilli, priceOre);
-      return { quantityMilli, priceOre, net, vat: vatOfBase(net, VAT_CODES[l.vat]?.bp ?? 0) };
+      const before = priceOre === null ? 0 : lineNetOre(quantityMilli, priceOre);
+      const net = before - discountOre(before, discountBp);
+      return { quantityMilli, priceOre, discountBp, net, vat: vatOfBase(net, VAT_CODES[l.vat]?.bp ?? 0) };
     }),
   );
   let totals = $derived(
@@ -103,6 +125,7 @@
         account: l.account || null,
         quantity_milli: p.quantityMilli,
         unit_price_ore: p.priceOre,
+        rabatt_bp: p.discountBp,
         vat_code: l.vat || null,
       })),
     };
@@ -182,6 +205,10 @@
       <label class="flex flex-col gap-1 text-xs">
         Pris (kr)
         <input class="input input-sm text-right" inputmode="decimal" bind:value={line.price} />
+      </label>
+      <label class="flex flex-col gap-1 text-xs">
+        Rabatt %
+        <input class="input input-sm text-right" inputmode="decimal" placeholder="0" bind:value={line.discount} />
       </label>
       <label class="flex flex-col gap-1 text-xs">
         Mva

@@ -145,6 +145,7 @@ async fn seed_browser_demo() {
                     account_number: "3000".into(),
                     quantity_milli: 1000,
                     unit_price_ore: price,
+                    discount_bp: 0,
                     vat_code: Some("3".into()),
                     department: None,
                     project: None,

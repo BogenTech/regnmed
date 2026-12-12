@@ -360,6 +360,7 @@ pub async fn get_invoice(
                 "description": l.description,
                 "quantity_milli": l.quantity_milli,
                 "unit_price_ore": l.unit_price_ore,
+                "rabatt_bp": l.discount_bp,
                 "net_ore": l.net_ore,
                 "vat_code": l.vat_code,
                 "vat_ore": l.vat_ore,
