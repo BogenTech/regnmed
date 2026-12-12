@@ -21,6 +21,8 @@ pub struct InvoiceLineDraft {
     /// Thousandths; defaults to 1000 (one unit) at the API layer.
     pub quantity_milli: i64,
     pub unit_price_ore: i64,
+    /// Line discount in basis points (#94): 1 000 = 10 %, 0 = none.
+    pub discount_bp: i64,
     pub vat_code: Option<String>,
     pub department: Option<String>,
     pub project: Option<String>,
@@ -133,6 +135,7 @@ async fn resolve_lines(
             account_number: line.account_number.clone(),
             quantity_milli: line.quantity_milli,
             unit_price_ore: line.unit_price_ore,
+            discount_bp: line.discount_bp,
             vat_code: line.vat_code.clone(),
             rate_bp,
             department: line.department.clone(),
@@ -427,8 +430,8 @@ pub async fn create_invoice_in(
         sqlx::query(
             "insert into invoice_line (id, invoice_id, line_no, description, account_number,
                                        quantity_milli, unit_price_ore, net_ore, vat_code, vat_ore,
-                                       avdeling, prosjekt, product_id)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                                       avdeling, prosjekt, product_id, discount_bp)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(Uuid::now_v7())
         .bind(invoice_id)
@@ -443,6 +446,7 @@ pub async fn create_invoice_in(
         .bind(&line.department)
         .bind(&line.project)
         .bind(draft.lines[i].product_id)
+        .bind(line.discount_bp)
         .execute(&mut **tx)
         .await?;
     }
@@ -510,6 +514,7 @@ pub async fn create_invoice_in(
                 description: line.description.clone(),
                 quantity_milli: line.quantity_milli,
                 unit_price_ore: line.unit_price_ore,
+                discount_bp: line.discount_bp,
                 vat_rate_bp: line.vat_code.as_ref().map(|_| line.rate_bp),
                 net_ore: amounts.net_ore,
                 vat_ore: amounts.vat_ore,
@@ -699,7 +704,7 @@ pub async fn credit_invoice(
 
     let line_rows = sqlx::query(
         "select l.description, l.account_number, l.quantity_milli, l.unit_price_ore, l.vat_code,
-                l.avdeling, l.prosjekt, l.product_id,
+                l.avdeling, l.prosjekt, l.product_id, l.discount_bp,
                 v.voucher_date, i.due_date, j.code as journal_code,
                 (select a.number from entry e join account a on a.id = e.account_id
                  where e.id = i.receivable_entry_id) as receivable_account
@@ -754,6 +759,7 @@ pub async fn credit_invoice(
                 account_number: r.get("account_number"),
                 quantity_milli: -r.get::<i64, _>("quantity_milli"),
                 unit_price_ore: r.get("unit_price_ore"),
+                discount_bp: r.get("discount_bp"),
                 vat_code: r.get("vat_code"),
                 department: r.get("avdeling"),
                 project: r.get("prosjekt"),
@@ -1000,6 +1006,7 @@ pub struct InvoiceLineRow {
     pub description: String,
     pub quantity_milli: i64,
     pub unit_price_ore: i64,
+    pub discount_bp: i64,
     pub net_ore: i64,
     pub vat_code: Option<String>,
     pub vat_ore: i64,
@@ -1076,7 +1083,7 @@ pub async fn get_invoice(
     };
     let lines = sqlx::query(
         "select line_no, description, quantity_milli, unit_price_ore, net_ore, vat_code,
-                vat_ore, avdeling, prosjekt
+                vat_ore, avdeling, prosjekt, discount_bp
          from invoice_line where invoice_id = $1 order by line_no",
     )
     .bind(invoice_id)
@@ -1088,6 +1095,7 @@ pub async fn get_invoice(
         description: l.get("description"),
         quantity_milli: l.get("quantity_milli"),
         unit_price_ore: l.get("unit_price_ore"),
+        discount_bp: l.get("discount_bp"),
         net_ore: l.get("net_ore"),
         vat_code: l.get("vat_code"),
         vat_ore: l.get("vat_ore"),

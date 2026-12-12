@@ -421,6 +421,7 @@ pub async fn update_party_contact(
         bank_account,
         None,
         None,
+        None,
     )
     .await
 }
@@ -448,7 +449,8 @@ pub fn normalize_buyer_reference(reference: Option<&str>) -> Result<Option<Strin
 /// ("Deres referanse", #221; `Some("")` clears it). ONE statement, so a
 /// refused reference leaves the address, e-mail and account untouched
 /// too -- the account number is what the payment run pays to. The
-/// customer's document language (#92) rides in the same statement.
+/// customer's document language (#92) and standing discount (#94) ride
+/// in the same statement.
 #[allow(clippy::too_many_arguments)]
 pub async fn update_party_contact_with_reference(
     pool: &PgPool,
@@ -459,8 +461,14 @@ pub async fn update_party_contact_with_reference(
     bank_account: Option<&str>,
     buyer_reference: Option<&str>,
     language: Option<regnmed_core::language::Language>,
+    default_discount_bp: Option<i64>,
 ) -> Result<()> {
-    let customer_only = buyer_reference.is_some() || language.is_some();
+    let customer_only =
+        buyer_reference.is_some() || language.is_some() || default_discount_bp.is_some();
+    ensure!(
+        default_discount_bp.is_none_or(|bp| (0..=10_000).contains(&bp)),
+        "Standardrabatten må være mellom 0 og 100 %"
+    );
     let normalized_account = validate_party_contact(email, bank_account)?;
     let reference = normalize_buyer_reference(buyer_reference)?;
     fn clear(v: Option<&str>) -> Option<&str> {
@@ -472,7 +480,8 @@ pub async fn update_party_contact_with_reference(
              email = case when $5 then $6 else email end,
              bank_account = case when $7 then $8 else bank_account end,
              buyer_reference = case when $9 then $10 else buyer_reference end,
-             language = coalesce($12, language)
+             language = coalesce($12, language),
+             default_discount_bp = coalesce($13, default_discount_bp)
          where id = $1 and company_id = $2 and (not $11 or kind = 'kunde')",
     )
     .bind(party_id)
@@ -487,12 +496,13 @@ pub async fn update_party_contact_with_reference(
     .bind(reference)
     .bind(customer_only)
     .bind(language.map(|l| l.code()))
+    .bind(default_discount_bp)
     .execute(pool)
     .await?;
     ensure!(
         updated.rows_affected() == 1,
         if customer_only {
-            "no such customer (only a customer has a «Deres referanse» or a document language)"
+            "no such customer (only a customer has a «Deres referanse», a document language or a standing discount)"
         } else {
             "no such party"
         }

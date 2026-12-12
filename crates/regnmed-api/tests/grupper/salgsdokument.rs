@@ -115,7 +115,9 @@ async fn quote_order_invoice_chain() {
     assert_eq!(quote["doc_no"], 1, "own gap-free series");
     let quote_id = quote["id"].as_str().unwrap().to_string();
 
-    // Edit while utkast: price negotiated down.
+    // Edit while utkast: negotiated down with a 10 % discount (#94), so
+    // the list price stays 50 000 and the line is 45 000 -- and every
+    // step below (ordre, faktura) has to carry the discount to get there.
     let (status, _) = request(
         &state,
         "PUT",
@@ -123,7 +125,7 @@ async fn quote_order_invoice_chain() {
         &token,
         Some(
             serde_json::json!({
-                "lines": [{ "description": "Prosjektering", "unit_price_ore": 45_000_00, "vat_code": "3" }],
+                "lines": [{ "description": "Prosjektering", "unit_price_ore": 50_000_00, "rabatt_bp": 1_000, "vat_code": "3" }],
             })
             .to_string(),
         ),
@@ -143,7 +145,8 @@ async fn quote_order_invoice_chain() {
     .await;
     assert_eq!(status, StatusCode::OK, "{read}");
     assert_eq!(read["lines"].as_array().unwrap().len(), 1);
-    assert_eq!(read["lines"][0]["unit_price_ore"], 45_000_00);
+    assert_eq!(read["lines"][0]["unit_price_ore"], 50_000_00);
+    assert_eq!(read["lines"][0]["rabatt_bp"], 1_000);
     assert_eq!(read["lines"][0]["quantity_milli"], 1000);
     assert_eq!(read["lines"][0]["description"], "Prosjektering");
     let (status, _) = request(
@@ -171,8 +174,9 @@ async fn quote_order_invoice_chain() {
     assert!(find(&pdf, b"Tilbudsnr").is_some());
     assert!(
         find(&pdf, b"45 000,00").is_some(),
-        "edited price on the PDF"
+        "the discounted line on the PDF"
     );
+    assert!(find(&pdf, b"Rabatt").is_some(), "and the discount itself");
     assert!(find(&pdf, b"KID").is_none(), "a tilbud is not payable");
     assert!(find(&pdf, b"BETALINGSINFORMASJON").is_none());
 
@@ -261,7 +265,10 @@ async fn quote_order_invoice_chain() {
     .await;
     assert_eq!(status, StatusCode::OK, "body: {issued}");
     assert_eq!(issued["invoice_no"], 1);
-    assert_eq!(issued["gross_ore"], 56_250_00, "45 000 + 25 % mva");
+    assert_eq!(
+        issued["gross_ore"], 56_250_00,
+        "50 000 − 10 % + 25 % mva: the discount travelled tilbud → ordre → faktura"
+    );
     let report = regnmed_db::verify_chain(&state.pool, company)
         .await
         .unwrap();
@@ -341,13 +348,33 @@ async fn quote_order_invoice_chain() {
         Some(
             serde_json::json!({
                 "party_no": party_no,
-                "lines": [{ "description": "Tredje", "unit_price_ore": 100 }],
+                "lines": [
+                    { "description": "Tredje", "unit_price_ore": 103, "rabatt_bp": 1_000 },
+                    { "description": "Fjerde", "unit_price_ore": 5, "rabatt_bp": 1_000 },
+                ],
             })
             .to_string(),
         ),
     )
     .await;
     assert_eq!(third["doc_no"], 3, "rejected tilbud is history, not a hole");
+    // The list is summed in SQL and has to round like core: 93 + 4 øre.
+    // Truncating gives 96, rounding quantity × price × 0,9 gives 98.
+    let (_, quotes) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/quotes"),
+        &token,
+        None,
+    )
+    .await;
+    let row = quotes["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == third["id"])
+        .unwrap();
+    assert_eq!(row["netto_ore"], 97, "rounded like the document");
 
     // A direct ordre (no tilbud) also works.
     let (status, direct) = request(

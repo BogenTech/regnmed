@@ -151,6 +151,7 @@ fn invoice(party_no: &str, price_ore: i64, prepaid_ore: i64) -> regnmed_db::Invo
             account_number: "3000".into(),
             quantity_milli: 1000,
             unit_price_ore: price_ore,
+            discount_bp: 0,
             vat_code: Some("3".into()),
             department: None,
             project: None,

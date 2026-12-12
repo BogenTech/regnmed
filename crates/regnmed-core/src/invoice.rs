@@ -19,6 +19,8 @@ pub struct InvoiceLineInput {
     /// Thousandths: 1 stk = 1000. Negative on kreditnotaer.
     pub quantity_milli: i64,
     pub unit_price_ore: i64,
+    /// Line discount in basis points (#94): 1 000 = 10 %. 0 = none.
+    pub discount_bp: i64,
     pub vat_code: Option<String>,
     /// Rate valid on the invoice date, resolved by the caller from the
     /// dated rate table. 0 for zero-rate/no-VAT codes.
@@ -30,6 +32,10 @@ pub struct InvoiceLineInput {
 
 #[derive(Debug)]
 pub struct ComputedLine {
+    /// What the discount took off `quantity × unit price` — same sign as
+    /// the line, so a kreditnota gives it back.
+    pub discount_ore: i64,
+    /// After the discount: what is posted and what VAT is computed on.
     pub net_ore: i64,
     pub vat_ore: i64,
 }
@@ -40,6 +46,12 @@ pub struct ComputedInvoice {
     pub net_ore: i64,
     pub vat_ore: i64,
     pub gross_ore: i64,
+}
+
+/// The discount on a line amount, rounded half away from zero (the same
+/// basis-point rounding as VAT, so it is the same function).
+pub fn discount_ore(amount_ore: i64, discount_bp: i64) -> i64 {
+    vat_of_base(amount_ore, discount_bp)
 }
 
 /// `quantity × unit price`, rounded half away from zero.
@@ -53,8 +65,11 @@ pub fn compute(lines: &[InvoiceLineInput]) -> ComputedInvoice {
     let computed: Vec<ComputedLine> = lines
         .iter()
         .map(|line| {
-            let net_ore = line_net_ore(line.quantity_milli, line.unit_price_ore);
+            let before = line_net_ore(line.quantity_milli, line.unit_price_ore);
+            let discount_ore = discount_ore(before, line.discount_bp);
+            let net_ore = before - discount_ore;
             ComputedLine {
+                discount_ore,
                 net_ore,
                 vat_ore: vat_of_base(net_ore, line.rate_bp),
             }
@@ -212,6 +227,7 @@ mod tests {
                 account_number: "3000".into(),
                 quantity_milli: 2_500, // 2,5 timer
                 unit_price_ore: 4_000_00,
+                discount_bp: 0,
                 vat_code: Some("3".into()),
                 rate_bp: 2500,
                 department: Some("100".into()),
@@ -222,6 +238,7 @@ mod tests {
                 account_number: "3100".into(),
                 quantity_milli: 1_000,
                 unit_price_ore: 500_00,
+                discount_bp: 0,
                 vat_code: Some("5".into()),
                 rate_bp: 0,
                 department: None,
@@ -238,6 +255,34 @@ mod tests {
         assert_eq!(computed.lines[1].net_ore, 500_00);
         assert_eq!(computed.lines[1].vat_ore, 0, "zero-rate code");
         assert_eq!(computed.gross_ore, 13_000_00);
+    }
+
+    #[test]
+    fn a_discount_comes_off_before_vat_and_flips_on_a_credit_note() {
+        let mut lines = lines();
+        lines[0].discount_bp = 1_250; // 12,5 % av 10 000 kr
+        lines[1].discount_bp = 333; // 3,33 % av 500 kr = 16,65 kr
+        let computed = compute(&lines);
+        assert_eq!(computed.lines[0].discount_ore, 1_250_00);
+        assert_eq!(computed.lines[0].net_ore, 8_750_00);
+        assert_eq!(
+            computed.lines[0].vat_ore, 2_187_50,
+            "VAT on the discounted amount"
+        );
+        assert_eq!(computed.lines[1].discount_ore, 16_65);
+        assert_eq!(computed.lines[1].net_ore, 483_35);
+        assert_eq!(computed.net_ore, 8_750_00 + 483_35);
+
+        // Half away from zero, and a kreditnota mirrors it to the øre.
+        assert_eq!(discount_ore(1_05, 5_000), 53);
+        assert_eq!(discount_ore(-1_05, 5_000), -53);
+        for line in &mut lines {
+            line.quantity_milli = -line.quantity_milli;
+        }
+        let credit = compute(&lines);
+        assert_eq!(credit.lines[1].discount_ore, -16_65);
+        assert_eq!(credit.net_ore, -computed.net_ore);
+        assert_eq!(credit.vat_ore, -computed.vat_ore);
     }
 
     #[test]

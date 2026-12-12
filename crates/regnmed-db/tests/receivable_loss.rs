@@ -66,6 +66,7 @@ fn line(account: &str, price: i64, code: &str) -> regnmed_db::InvoiceLineDraft {
         account_number: account.into(),
         quantity_milli: 1000,
         unit_price_ore: price,
+        discount_bp: 0,
         vat_code: Some(code.into()),
         department: None,
         project: None,

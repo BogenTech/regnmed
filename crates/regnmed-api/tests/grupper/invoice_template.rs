@@ -100,7 +100,10 @@ async fn recurring_invoices_generate_through_the_ordinary_path() {
                 "merk_utsendelse": true,
                 "lines": [{
                     "description": "Husleie {måned} {år}",
-                    "unit_price_ore": 12_000_00,
+                    // 15 000 with 20 % off (#94): every copy below must
+                    // keep the discount to land on 12 000.
+                    "unit_price_ore": 15_000_00,
+                    "rabatt_bp": 2_000,
                     "vat_code": "3",
                 }],
             })
@@ -284,5 +287,46 @@ async fn recurring_invoices_generate_through_the_ordinary_path() {
         .find(|t| t["template_id"] == copied_id)
         .unwrap();
     assert_eq!(copy["intervall"], "arlig");
-    assert_eq!(copy["sum_netto_ore"], 12_000_00);
+    assert_eq!(
+        copy["sum_netto_ore"], 12_000_00,
+        "template → generated invoice → template kept the discount"
+    );
+
+    // The list is summed in SQL and has to round like core: 93 + 4 øre.
+    // Truncating gives 96, rounding quantity × price × 0,9 gives 98.
+    let (status, odd) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoice-templates"),
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "intervall": "arlig",
+                "neste_dato": today.to_string(),
+                "lines": [
+                    { "description": "A", "unit_price_ore": 103, "rabatt_bp": 1_000 },
+                    { "description": "B", "unit_price_ore": 5, "rabatt_bp": 1_000 },
+                ],
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {odd}");
+    let (_, templates) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/invoice-templates"),
+        &token,
+        None,
+    )
+    .await;
+    let row = templates["templates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["template_id"] == odd["template_id"])
+        .unwrap();
+    assert_eq!(row["sum_netto_ore"], 97, "rounded like the invoice");
 }

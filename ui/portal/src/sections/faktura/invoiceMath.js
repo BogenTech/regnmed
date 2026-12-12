@@ -25,6 +25,24 @@ export function vatOfBase(baseOre, rateBp) {
   return roundHalfAway(baseOre * rateBp, 10000);
 }
 
+// regnmed-core::invoice::discount_ore (#94): the same rounding as VAT.
+export function discountOre(amountOre, discountBp) {
+  return vatOfBase(amountOre, discountBp);
+}
+
+// A discount as typed ("10", "12,5", "") to basis points; null when it is
+// not a number from 0 to 100.
+export function parseDiscountBp(text) {
+  const t = String(text ?? "").replace(/[\s%]/g, "").replace(",", ".");
+  if (!t) return 0;
+  const percent = Number(t);
+  if (!isFinite(percent) || percent < 0 || percent > 100) return null;
+  return Math.round(percent * 100);
+}
+
+// Basis points back to what the field shows: 1250 → "12,5", 0 → "".
+export const discountText = (bp) => (bp ? (bp / 100).toLocaleString("nb-NO") : "");
+
 // regnmed-db::timesheet::milli_hours: minutes to thousandths of an hour.
 export function milliHours(minutes) {
   return Math.floor((minutes * 1000 + 30) / 60);

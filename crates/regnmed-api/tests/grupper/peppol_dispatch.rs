@@ -78,6 +78,7 @@ async fn issued_invoice(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
                 account_number: "3000".into(),
                 quantity_milli: 1000,
                 unit_price_ore: 100_000,
+                discount_bp: 0,
                 vat_code: Some("3".into()),
                 department: None,
                 project: None,

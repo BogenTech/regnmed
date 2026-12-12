@@ -66,6 +66,11 @@ Detaljer verdt å vite:
 - Mva-satsen på hver linje er den som gjaldt **på fakturadatoen**
   (samme daterte oppslag som posteringen brukte), så dokumentet kan
   ikke drive fra hovedboken.
+- **Linjerabatt** (#94) er en `cac:AllowanceCharge` på linjen, mellom
+  `LineExtensionAmount` og `Item`: `ChargeIndicator` false, årsakskode
+  95, prosenten, rabattbeløpet og grunnlaget (listepris × antall).
+  `LineExtensionAmount` er nettoen og `PriceAmount` listeprisen
+  (PEPPOL-EN16931-R120). Ingen rabatt, intet element.
 - Ett `TaxSubtotal` per sats; en linje uten mva-kode blir nullsats (Z),
   ikke utelatt. **En selger utenfor Merverdiavgiftsregisteret bruker
   kategori O** («ikke mva-pliktig») med begrunnelse og uten sats, og

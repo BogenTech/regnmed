@@ -84,6 +84,9 @@ pub struct PartyRow {
     pub buyer_reference: Option<String>,
     /// The customer's document language (#92): "nb" or "en".
     pub language: String,
+    /// The customer's standing discount in basis points (#94): what the
+    /// editor suggests on a new line, never applied afterwards.
+    pub default_discount_bp: i64,
     /// SUM(amount_ore) over the party's entries — the reskontro saldo.
     pub balance_ore: i64,
     /// Overdue and unpaid: for a kunde, what remains on its overdue
@@ -172,7 +175,7 @@ pub async fn list_parties(
         "{cte}
          parties as (
              select p.id, p.party_no, p.kind, p.name, p.orgnr, p.address, p.email,
-                    p.bank_account, p.buyer_reference, p.language,
+                    p.bank_account, p.buyer_reference, p.language, p.default_discount_bp,
                     coalesce((select sum(e.amount_ore) from entry e where e.party_id = p.id),
                              0)::bigint as saldo_ore,
                     {overdue_col} as overdue_ore
@@ -223,6 +226,7 @@ pub async fn list_parties(
             bank_account: r.get("bank_account"),
             buyer_reference: r.get("buyer_reference"),
             language: r.get("language"),
+            default_discount_bp: r.get("default_discount_bp"),
             balance_ore: r.get("saldo_ore"),
             overdue_ore: r.get("overdue_ore"),
         })

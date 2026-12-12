@@ -186,6 +186,10 @@ pub struct ProductLineSpec {
     pub account: Option<String>,
     pub quantity_milli: i64,
     pub unit_price_ore: Option<i64>,
+    /// Basis points (#94). Never taken from the product or the customer
+    /// here: the customer's standing discount is a suggestion the editor
+    /// puts on the line, so what arrives is what was agreed.
+    pub discount_bp: i64,
     pub vat_code: Option<String>,
     pub department: Option<String>,
     pub project: Option<String>,
@@ -196,6 +200,10 @@ pub async fn resolve_product_line(
     company_id: Uuid,
     spec: ProductLineSpec,
 ) -> Result<InvoiceLineDraft> {
+    ensure!(
+        (0..=10_000).contains(&spec.discount_bp),
+        "Rabatten må være mellom 0 og 100 %"
+    );
     match &spec.product {
         Some(number) => {
             let product = sqlx::query(
@@ -221,6 +229,7 @@ pub async fn resolve_product_line(
                 unit_price_ore: spec
                     .unit_price_ore
                     .unwrap_or_else(|| product.get("salgspris_ore")),
+                discount_bp: spec.discount_bp,
                 vat_code: spec.vat_code.or_else(|| product.get("vat_code")),
                 department: spec.department,
                 project: spec.project,
@@ -240,6 +249,7 @@ pub async fn resolve_product_line(
                 account_number: spec.account.unwrap_or_else(|| "3000".into()),
                 quantity_milli: spec.quantity_milli,
                 unit_price_ore,
+                discount_bp: spec.discount_bp,
                 vat_code: spec.vat_code,
                 department: spec.department,
                 project: spec.project,
