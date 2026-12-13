@@ -42,6 +42,7 @@ pub mod marketplace;
 pub mod members;
 pub mod migration;
 pub mod ocr;
+pub mod owner_equity;
 pub mod payments;
 pub mod payroll;
 pub mod peppol;
@@ -532,6 +533,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/reports/balanse",
             get(reports::balance_sheet),
+        )
+        .route(
+            "/companies/{company_id}/reports/egenkapital",
+            get(owner_equity::report),
         )
         .route(
             "/companies/{company_id}/reports/arsregnskap",
@@ -1184,6 +1189,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/companies/{company_id}/assets/saldo", get(asset::balance))
         .route(
+            "/companies/{company_id}/owner-equity",
+            axum::routing::post(owner_equity::create),
+        )
+        .route(
             "/companies/{company_id}/arsavslutning",
             get(year_end::list).post(year_end::close),
         )
@@ -1758,6 +1767,7 @@ async fn me(
                 "company_id": a.company_id,
                 "orgnr": a.orgnumber,
                 "name": a.name,
+                "orgform": a.org_form,
                 "access": a.access,
                 "via": a.via,
                 "abonnement": subscription.get(&a.company_id),

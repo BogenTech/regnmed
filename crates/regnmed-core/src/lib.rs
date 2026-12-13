@@ -42,6 +42,7 @@ pub mod nin;
 pub mod occupation;
 pub mod ocr;
 pub mod orgnumber;
+pub mod owner_equity;
 pub mod pain001;
 pub mod payroll;
 pub mod payslip;

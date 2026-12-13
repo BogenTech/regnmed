@@ -49,6 +49,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | POST | `/companies/{company_id}/frister/fetch` | `MVA_SEND` |
 | POST | `/companies/{company_id}/kassaoppgjor` | `BILAG_BOKFOR` |
 | POST | `/companies/{company_id}/kassaoppgjor/rapport` | `BILAG_BOKFOR` |
+| POST | `/companies/{company_id}/owner-equity` | `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/peppol/receiver` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/peppol/receiver` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/peppol/sender` | `SELSKAP_ADMIN` |

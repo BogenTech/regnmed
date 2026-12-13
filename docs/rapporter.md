@@ -20,6 +20,7 @@ The specifications and where they live:
 | Saldobalanse | `GET …/reports/saldobalanse?from=&to=` | per account: inngående, debet, kredit, utgående. Balance accounts (class 1–2) open on all earlier history; income-statement accounts (3–9) on the fiscal year so far, so zero on 1 January ([arsavslutning.md](arsavslutning.md#7-neste-år-starter-resultatkontoene-på-null)). A period across New Year is not refused, but an income account's closing then spans both years; the portal always asks per year |
 | Resultatregnskap | `GET …/reports/resultat?from=&to=` (optional `avdeling=`/`prosjekt=` — resultat per dimensjon, docs/dimensjoner.md) | NS 4102 classes 3–8 |
 | Balanse | `GET …/reports/balanse?date=` | NS 4102 classes 1–2 + udisponert resultat |
+| Egenkapital og spesifikasjon av uttak (bare ENK) | `GET …/reports/egenkapital?from=&to=` | opening + resultat − uttak + innskudd = closing, with every withdrawal listed ([enk.md](enk.md)) |
 
 All endpoints follow the standard guard: any access level may read
 (reports never mutate; revisor read access is the point), no access →

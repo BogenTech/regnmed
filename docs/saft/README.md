@@ -81,7 +81,9 @@ tilleggene i 1.40 er elementer den ikke leser.
 Norsk SAF-T krever en kontaktperson i headeren, og det er ikke stamdata
 regnmed har — derfor er `--contact` obligatorisk. Kontoer som ikke selv er
 standardkontoer, grupperes under nærmeste standardkonto og listes på stderr
-så en regnskapsfører kan se over dem.
+så en regnskapsfører kan se over dem. Unntaket er 2056–2079, der et ENK har
+privatkontoene sine: de grupperes under 2050 «Positiv egenkapital», fordi
+nærmeste nummer er 2055 «Avsatt utbytte - IFRS» ([enk.md](../enk.md)).
 
 ## Levering ved kontroll — kontrollopplysninger-API-et (#183)
 

@@ -12,7 +12,7 @@
   import { untrack } from "svelte";
   import { post, send } from "../../lib/api.js";
   import { formatDate, kr, parseKr } from "../../lib/format.js";
-  import { harRett } from "../../lib/me.svelte.js";
+  import { harRett, loadMe } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
   import { KILDE } from "../admin/admin.js";
@@ -81,6 +81,8 @@
       });
       melding = { ok: true, tekst: "Lagret." };
       toast("Firmaopplysninger lagret", true);
+      // The company form decides what the menus offer.
+      loadMe(true).catch(() => {});
       onDone();
     } catch (error) {
       melding = { ok: false, tekst: error.message };

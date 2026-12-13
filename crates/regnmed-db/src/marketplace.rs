@@ -129,10 +129,16 @@ pub async fn onboard_company(
     }
     set_account_subledger(pool, company_id, "1500", Some("kunde")).await?;
     set_account_subledger(pool, company_id, "2400", Some("leverandor")).await?;
+    // Counted, not assumed: a sole proprietor got its equity accounts
+    // with the company form above.
+    let seeded: i64 = sqlx::query_scalar("select count(*) from account where company_id = $1")
+        .bind(company_id)
+        .fetch_one(pool)
+        .await?;
     Ok(OnboardedCompany {
         company_id,
         name: registry_name.to_string(),
-        seeded_accounts: STARTER_ACCOUNTS.len(),
+        seeded_accounts: seeded as usize,
     })
 }
 

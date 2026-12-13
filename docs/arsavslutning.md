@@ -95,6 +95,10 @@ avgjør, og de midlertidige finnes allerede for anleggsmidler i
 vært å dikte opp en skattemelding. **0 er et gyldig svar som må
 oppgis.**
 
+Et **enkeltpersonforetak** har ingen egen skattekostnad, så der nektes alt
+annet enn 0, og portalen spør ikke. Skatten er innehaverens, og betales
+den fra foretakets konto er den et privatuttak ([enk.md](enk.md)).
+
 Utsatt skatt er bevisst ikke bygget (saken sier det samme).
 
 ## 5. Bilaget

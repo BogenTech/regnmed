@@ -24,6 +24,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/reports/avvik` | `BUDSJETT_LES` |
 | GET | `/companies/{company_id}/reports/balanse` | `RAPPORT_LES` |
 | GET | `/companies/{company_id}/reports/bokforingsspesifikasjon` | `RAPPORT_LES` |
+| GET | `/companies/{company_id}/reports/egenkapital` | `RAPPORT_LES` |
 | GET | `/companies/{company_id}/reports/kontospesifikasjon` | `RAPPORT_LES` |
 | GET | `/companies/{company_id}/reports/kundespesifikasjon` | — |
 | GET | `/companies/{company_id}/reports/leverandorspesifikasjon` | — |

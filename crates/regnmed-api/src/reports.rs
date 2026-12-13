@@ -375,7 +375,7 @@ fn ore(amount: i64) -> String {
     regnmed_core::money::Ore(amount).to_string()
 }
 
-fn check_period(from: NaiveDate, to: NaiveDate) -> Result<(), ApiError> {
+pub(crate) fn check_period(from: NaiveDate, to: NaiveDate) -> Result<(), ApiError> {
     if from > to {
         return Err(ApiError::BadRequest("from must not be after to".into()));
     }

@@ -42,6 +42,19 @@ Knappen er opptatt til svaret kommer, siden et bokført bilag aldri kan slettes.
 
 Reglene som gjelder alle veier inn gjelder også her: perioden må være åpen, kontoene må være aktive, dimensjoner må finnes, og reskontrokontoer krever en part. Har selskapet **aktiv attestering** og bilaget når grensen, nektes manuell føring, og du henvises til innboksen. Et bilag med dokument hører uansett hjemme i innboksen.
 
+## Privatuttak og innskudd (enkeltpersonforetak)
+
+Har du et enkeltpersonforetak, har Hovedbok også fanen **Privat**. Der fører du det du tar ut til deg selv og det du setter inn. Det går mot egenkapitalen, ikke som en kostnad.
+
+1. Velg om du tar ut penger, varer eller tjenester, eller setter inn penger.
+2. Skriv beløpet. For varer og tjenester er det prisen en kunde ville betalt, uten mva.
+3. Er foretaket mva-registrert, svarer du på om uttaket skal ha mva. For varer avhenger det av om du hadde rett til fradrag da du kjøpte dem. Er du i tvil, spør regnskapsføreren.
+4. Trykk **Se over**, kontroller linjene, og trykk **Bokfør**.
+
+Privat skatt betalt fra foretakets konto er et privatuttak. En kvittering du har betalt med egne penger fører du under **Bilag** med valget «Betalt privat av innehaveren».
+
+Under **Rapporter → Egenkapital** ser du hvordan egenkapitalen har endret seg, med en liste over hvert uttak.
+
 ## Bokførte bilag kan aldri endres
 
 Bokføringsloven §9 forbyr å endre eller slette bokførte opplysninger. I regnmed er det ikke bare en regel i portalen:

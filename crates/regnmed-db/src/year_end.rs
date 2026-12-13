@@ -102,6 +102,13 @@ pub async fn close_year(
     let (_, end_of_year) = period(year)?;
 
     let mut tx = pool.begin().await?;
+    // The owner of an ENK is taxed, not the business: tax paid from its
+    // account is a private withdrawal (#97).
+    ensure!(
+        tax_expense_ore == 0 || !crate::is_sole_proprietor(&mut *tx, company_id).await?,
+        "Et enkeltpersonforetak har ingen egen skattekostnad. Skatten er innehaverens; \
+         betales den fra foretakets konto, er det et privatuttak. Oppgi 0."
+    );
     crate::period::lock_period_changes(&mut tx, company_id).await?;
 
     let today: NaiveDate = sqlx::query_scalar("select current_date")

@@ -30,6 +30,15 @@ test("a receipt without VAT paid from the bank is two lines, no party", () => {
   ]);
 });
 
+test("a receipt the owner paid privately is a deposit, not a debt", () => {
+  const lines = simpleLines({ grossOre: 12500, vatCode: "1", costAccount: "6540", payment: "privat" });
+  assert.deepEqual(lines.map((l) => [l.account, l.amount_ore, l.party_no]), [
+    ["6540", 10000, null],
+    ["2710", 2500, null],
+    ["2065", -12500, null],
+  ]);
+});
+
 test("the VAT code is guessed from the suggestion's amounts", () => {
   assert.equal(guessVatCode(100000, 25000), "1");
   assert.equal(guessVatCode(100000, 15000), "11");

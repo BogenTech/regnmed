@@ -60,6 +60,10 @@ avgiften det ikke får fradrag for er en reell kostnad, og skal derfor
 dekkes av prisen — men prisen er bare en pris, og kan ikke føres opp
 som avgift.
 
+Uttak til privat bruk i et enkeltpersonforetak bruker de samme utgående
+kodene som salg. Om et uttak skal ha mva er et spørsmål til innehaveren,
+aldri en antakelse ([enk.md](enk.md)).
+
 ## Dated rates
 
 `vat_rate` (migration 0006) stores rates in **basis points** with

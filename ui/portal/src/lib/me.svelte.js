@@ -45,3 +45,9 @@ export function harRett(companyId, rett) {
   const c = company(companyId);
   return !!c && Array.isArray(c.rettigheter) && c.rettigheter.includes(rett);
 }
+
+// A sole proprietor (enkeltpersonforetak): private withdrawals instead of
+// salary, and no tax cost of its own (docs/enk.md).
+export function isEnk(companyId) {
+  return company(companyId)?.orgform === "ENK";
+}

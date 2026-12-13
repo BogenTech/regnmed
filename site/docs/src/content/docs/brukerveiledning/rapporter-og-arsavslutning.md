@@ -16,6 +16,7 @@ Alle rapportene er spørringer over hovedboken, aldri lagrede rapporter. En rapp
 | Saldobalanse | per konto: inngående, debet, kredit og utgående |
 | Resultat | resultatregnskap, gruppert etter NS 4102 (klasse 3–8), med filter på avdeling eller prosjekt |
 | Balanse | eiendeler og gjeld/egenkapital (klasse 1–2) pluss udisponert resultat, så balansen går i null |
+| Egenkapital | bare for enkeltpersonforetak: resultat, uttak og innskudd fra inngående til utgående egenkapital, med en liste over uttakene |
 | Kontospesifikasjon | alle posteringer per konto med løpende saldo og henvisning til bilaget |
 | Reskontro | kunde- og leverandørspesifikasjon: inngående saldo, posteringer og utgående saldo per part |
 | Bokføringsspesifikasjon | alle bilag i rekkefølgen de ble bokført, med alle linjer |
@@ -60,7 +61,7 @@ Under Administrasjon → Periode ligger kortet **Årsavslutning**. Det bokfører
 Slik bruker du det:
 
 1. Velg år med pilene. Fjoråret er valgt som standard, og resultatet hentes straks.
-2. Oppgi skattekostnaden. Regnmed regner den ikke ut, fordi skattemessig resultat er noe annet enn regnskapsmessig resultat. **0 er et gyldig svar, men må oppgis**: et tomt felt regnes ikke som 0.
+2. Oppgi skattekostnaden. Regnmed regner den ikke ut, fordi skattemessig resultat er noe annet enn regnskapsmessig resultat. **0 er et gyldig svar, men må oppgis**: et tomt felt regnes ikke som 0. Et enkeltpersonforetak får ikke spørsmålet, fordi skatten er innehaverens.
 3. «Se over avslutningen» viser bilaget uten å bokføre det.
 4. «Avslutt {år} og lås året» bokfører det. Bekreftelsen nektes hvis hovedboken har endret seg siden du så oversikten.
 
