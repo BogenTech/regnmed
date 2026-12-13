@@ -61,6 +61,8 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/periodiseringer/{id}/kjor` | `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/periodiseringer/{id}/kjoringer` | `BILAG_LES` |
 | POST | `/companies/{company_id}/periodiseringer/{id}/stopp` | `BILAG_BOKFOR` |
+| GET | `/companies/{company_id}/reminders/automatic` | `PURRING_LES` |
+| PUT | `/companies/{company_id}/reminders/automatic` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/settings` | `SELSKAP_LES` |
 | PUT | `/companies/{company_id}/settings` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/settings/registrering` | `SELSKAP_ADMIN` |

@@ -9,8 +9,9 @@ Everything regelverksstyrt comes from the satsregister
 
 regnmed stops at inkassovarselet: inkasso is bevillingspliktig
 (inkassoloven) and is handed off, stated in the document itself.
-Sending a purring is always an explicit human action — the system
-suggests and computes, a person clicks.
+Sending a purring is an explicit human action — the system suggests and
+computes, a person clicks — with ONE exception that a company must turn on
+itself: [automatisk purring](#automatisk-purring-68).
 
 ## Guarantees
 
@@ -42,6 +43,10 @@ suggests and computes, a person clicks.
   (docs/faktura.md «Dokumentspråk»).
 - **Purretrappen er enveis**: betalingspåminnelse → purring →
   inkassovarsel; a milder skritt after a stronger one is rejected.
+- **Ett skritt om gangen per faktura**: reglene sjekkes mot historikken, og
+  historikken telles på nytt under en lås på fakturaen i samme transaksjon
+  som skrittet registreres. To samtidige registreringer (et dobbeltklikk,
+  eller et menneske og den daglige kjøringen) blir ett skritt og ett gebyr.
 - **The history is evidence**: `invoice_reminder` (migration 0017) is
   insert-only (append-only triggers + INSERT/SELECT-only grants), and
   the **rendered document is stored at registration** — the krav is
@@ -58,6 +63,70 @@ days (kreditnotaer never count), with each invoice's last skritt. The
 portal shows the buckets in the Faktura section and a Forfalt stat on
 Oversikt.
 
+## Automatisk purring (#68)
+
+Regelen i regnmed er at utsendelse er en uttrykkelig menneskelig handling.
+Dette er det bevisste unntaket for kundenes egne fakturaer: en purring er
+det samme brevet hver gang, reglene for når det kan sendes står i loven og
+i satsregisteret, og det som stopper små selskaper er at ingen husker å
+trykke. Unntaket er derfor lov bare når alt dette holder:
+
+- **Av til en administrator slår det på.** `reminder_policy` (migrasjon
+  0133) er innsettings-bar, nyeste rad gjelder, så det er alltid synlig hvem
+  som slapp maskinen til, når og med hvilke grenser. Det krever
+  `SELSKAP_ADMIN`, som ikke kan delegeres til en maskin: en agent kan ikke
+  slå på utsendelse til kundene. Før det slås på viser portalen hvilke
+  purringer som går ut ved første kjøring (`?preview=true`, skriver
+  ingenting).
+- **Selskapet velger trappen.** Dager etter forfall per steg, og et steg kan
+  utelates. Purring tidligst 14 dager etter forfall (inkassoforskriften
+  §1-2), og hvert steg må komme senere enn det forrige.
+- **Neste steg venter på fristen forrige steg ga** (14 dager). En faktura
+  som var gammel da automatikken ble slått på, får det mildeste steget
+  først, ikke tre brev på tre dager.
+- **Gebyret er `purregebyr_maks` på sendedatoen**, aldri
+  standardkompensasjon, og rente kreves ikke. Begge deler er valg et
+  menneske kan ta i skjemaet.
+
+**Dette sender maskinen aldri selv.** Skrittet står i listen «Venter på
+deg» med grunnen, og et menneske tar det fra fakturaen som før:
+
+| Grunn | Hvorfor |
+| --- | --- |
+| Inkassovarsel | Rettslig skritt med lovpålagt tekst (inkassoloven §9). Det finnes ingen innstilling som åpner for det |
+| Utestående over beløpsgrensen | Selskapets egen grense, påkrevd |
+| Unntatt faktura | Et menneske har tatt den ut med en begrunnelse (`reminder_pause`, innsettings-bar). Et krav kunden bestrider med rimelig grunn skal ikke få gebyr |
+| Utestående ikke større enn `purregebyr_maks` | Et gebyr på 38 kr for en rest på 1 kr er ikke et krav noen vil stå for. Ofte er resten en avrunding eller et bankgebyr |
+| Faktura i valuta | Banken mottar kroner til en annen kurs enn fakturaen ble bokført på, så beløpene stemmer ikke overens, og purringen oppgir kravet i kroner |
+| Mulig innbetaling | Kunden har en åpen kreditpost, en importert OCR-betaling på fakturaen er ikke bokført ennå, eller det finnes en uavstemt innbetaling i banken med fakturaens KID (uansett beløp) eller på nøyaktig det utestående beløpet |
+| Bankdata eldre enn tre dager, eller ingen | Da vet ikke regnmed om kunden har betalt. Er kontoen på fakturaen koblet til banken, er det den som teller; ellers den ferskeste bankkontoen, men aldri 1950 (skattetrekk) |
+| Fakturaen er ikke sendt fra regnmed | Samme regel som for abonnementsfakturaene: ingen purring på noe kunden kanskje aldri fikk |
+| Forrige purring er ikke sendt | Som over |
+| Kunden mangler e-postadresse | Purringer går bare på e-post |
+
+Listen **beregnes** hver gang, både for portalen og for kjøringen
+(`regnmed-db::auto_reminders::due`), så det portalen viser er det kjøringen
+gjør.
+
+**Kjøringen** er en tidsplanlagt jobb (`reminder_run`, docs/jobs.md), én
+gang i døgnet mellom 07:00 og 09:59, fem timer etter selskapets nattlige
+bankhenting. Skrittet registreres og gebyret bokføres i én transaksjon,
+som for hånd, og deretter legges e-posten i køen. Purringens id er
+utsendelsens id. Feiler e-posten, sender neste kjøring den samme purringen,
+aldri et nytt steg eller et nytt gebyr; er det gått mer enn tre dager, tar
+et menneske over, fordi fristen i brevet er for nær. Én faktura som feiler
+stopper ikke de andre. Utfallet (sendt, ventende, feilet med grunn) står på
+jobbraden, som er kjøreloggen, og `invoice_reminder.policy_id` sier hvilken
+regel en automatisk purring ble sendt under.
+
+Driftsselskapets abonnementsfakturaer er holdt utenfor: de har sin egen
+trapp (docs/abonnement.md §5.3).
+
+**Kjente grenser:** en uavstemt banklinje uten KID og med et annet beløp
+enn det utestående holder ikke purringen tilbake: ingenting sier da hvem
+den er fra. regnmed får ikke vite at en e-post ble avvist hos mottakeren.
+Helger og helligdager er ikke unntatt.
+
 ## Web API (mutations require bokforing)
 
 | Endpoint | Purpose |
@@ -67,6 +136,10 @@ Oversikt.
 | `POST /companies/{id}/invoices/{iid}/reminders` | register a skritt (steg, frist_date, gebyr_ore?, med_rente?, naeringsdrivende?; accounts overridable). `?preview=true` computes gebyrtak, rente and document without writing |
 | `GET /companies/{id}/invoices/{iid}/reminders/{rid}?format=tekst` | the stored document |
 | `…?format=pdf` | the stored document rendered deterministically to PDF (Courier, docs/faktura.md) |
+
+| `GET /companies/{id}/reminders/automatic` | regelen, skrittene som er forfalt i dag med det som holder dem tilbake, neste og forrige kjøring |
+| `PUT /companies/{id}/reminders/automatic` | ny regel (`SELSKAP_ADMIN`); `?preview=true` viser hva den ville gjort i dag og skriver ingenting |
+| `POST /companies/{id}/invoices/{iid}/reminders/pause` | ta én faktura ut av automatikken (`note` påkrevd), eller inn igjen |
 
 ## Utsendelse
 
@@ -90,3 +163,10 @@ mail rail (`POST …/reminders/{rid}/send`, portal "send" i historikken)
   nothing, purring with gebyr + rente posts one voucher and the chain
   verifies, gebyr over maks / short inkassovarsel-frist / steg tilbake
   rejected, history immutable (UPDATE rejected by trigger).
+- `regnmed-api/tests/grupper/auto_reminders.rs` — automatikken på flyttet
+  klokke: av som standard, hvert steg én gang, gebyret bokført, stopp før
+  inkassovarselet, hver grunn i tabellen over, omsending uten nytt gebyr,
+  to samtidige registreringer blir én, og bare en administrator kan slå den
+  på. Beløpsgrensen, bankdata-regelen, inkassovarsel-sperren, låsen,
+  småbeløp, valuta og alle tegnene på en mulig innbetaling er sett feile
+  uten vakten.

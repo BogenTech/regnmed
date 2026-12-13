@@ -103,6 +103,9 @@ pub struct ReminderDraft {
     pub naeringsdrivende: bool,
     pub fee_account: String,
     pub interest_account: String,
+    /// The automation policy this step is taken under (#68); None for a
+    /// human's.
+    pub policy_id: Option<Uuid>,
 }
 
 #[derive(Debug)]
@@ -335,6 +338,22 @@ pub async fn create_reminder(
     let krav_ore = draft.fee_ore + prepared.interest.sum_ore;
 
     let mut tx = pool.begin().await?;
+    // One step at a time per invoice: the rules were checked against the
+    // history `prepare` read, so a step recorded since then (a double click,
+    // or a person and the daily run at once) must not get a twin with a fee.
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('invoice_reminder:' || $1, 0))")
+        .bind(invoice_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    let steps: i64 =
+        sqlx::query_scalar("select count(*) from invoice_reminder where invoice_id = $1")
+            .bind(invoice_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    ensure!(
+        steps as usize == prepared.facts.history.len(),
+        "det er nettopp registrert en purring på fakturaen. Se historikken før du sender en ny"
+    );
     let posted = if krav_ore > 0 {
         let voucher = build_claim_voucher(
             &prepared.facts.journal_code,
@@ -357,8 +376,8 @@ pub async fn create_reminder(
     sqlx::query(
         "insert into invoice_reminder (id, invoice_id, steg, sent_date, frist_date,
                                        remaining_ore, gebyr_ore, rente_ore, voucher_id,
-                                       document, created_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                                       document, created_by, policy_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(reminder_id)
     .bind(invoice_id)
@@ -371,6 +390,7 @@ pub async fn create_reminder(
     .bind(posted.as_ref().map(|p| p.id))
     .bind(&prepared.document)
     .bind(created_by)
+    .bind(draft.policy_id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

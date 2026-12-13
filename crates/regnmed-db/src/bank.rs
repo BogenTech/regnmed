@@ -360,7 +360,7 @@ pub struct UnmatchedBankRow {
     pub reference: Option<String>,
 }
 
-async fn unmatched_bank_rows(
+pub(crate) async fn unmatched_bank_rows(
     pool: &PgPool,
     company_id: Uuid,
     account_id: Option<Uuid>,
@@ -434,7 +434,7 @@ pub struct KidInvoice {
 /// space it out, but a reference with anything else in it ("Faktura 12")
 /// is free text, not a KID, and is never read as one. A MOD11 KID may end
 /// in `-` (remainder 1), and the dash is part of the stored KID.
-fn kid_digits(reference: &str) -> Option<String> {
+pub(crate) fn kid_digits(reference: &str) -> Option<String> {
     let trimmed = reference.trim_end();
     let (body, dash) = match trimmed.strip_suffix('-') {
         Some(body) => (body, "-"),

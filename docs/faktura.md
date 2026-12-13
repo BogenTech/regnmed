@@ -299,7 +299,8 @@ tilbud eller mal. Bare en kunde har standardrabatt.
   `regnid.mail.send` — a wire contract; regnid's `OutboundMail` gained
   serde-defaulted `reply_to` + base64 `attachments` for it). SMTP/Brevo
   stay configured in exactly one place, the worker.
-- **Sending is an explicit human action** (portal Send buttons, or
+- **Sending is an explicit human action**, except the reminders of a company
+  that has turned on automatisk purring (docs/purring.md) (portal Send buttons, or
   `POST …/invoices/{iid}/send` / `POST …/reminders/{rid}/send`, both
   bokforing+). An invoice send answers `202` with a `job_id`: `regnmed
   work` chooses EHF or e-mail and sends it (docs/efaktura.md §3.1), and

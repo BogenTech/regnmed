@@ -10,6 +10,7 @@
   import Salgsdok from "./Salgsdok.svelte";
   import Repeterende from "./Repeterende.svelte";
   import UfakturerteTimer from "./UfakturerteTimer.svelte";
+  import AutoReminders from "./AutoReminders.svelte";
 
   let { companyId, extra, query } = $props();
 
@@ -18,8 +19,9 @@
     ["tilbud", "Tilbud og ordre"],
     ["repeterende", "Repeterende"],
     ["timer", "Timer"],
+    ["purring", "Purring"],
   ];
-  const HEADINGS = { tilbud: "Tilbud og ordre", repeterende: "Repeterende fakturaer", timer: "Ufakturerte timer" };
+  const HEADINGS = { tilbud: "Tilbud og ordre", repeterende: "Repeterende fakturaer", timer: "Ufakturerte timer", purring: "Purring" };
   const isInvoiceId = (s) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(s || "");
 
   let tab = $derived(TABS.some(([k]) => k === (extra || "")) ? extra || "" : null);
@@ -55,6 +57,9 @@
       ]);
       return { unbilled: unbilled.groups, parties: parties.parties };
     }
+    if (which === "purring") {
+      return { automatic: await api(c + "/reminders/automatic") };
+    }
     return null;
   }
   function reload() {
@@ -74,7 +79,7 @@
   <NewInvoice {companyId} {query} />
 {:else if isInvoiceId(extra)}
   {#key extra}
-    <InvoiceDetail {companyId} invoiceId={extra} />
+    <InvoiceDetail {companyId} invoiceId={extra} {query} />
   {/key}
 {:else if tab === null}
   <div class="alert alert-warning"><span>Ukjent side «{extra}».</span></div>
@@ -125,5 +130,7 @@
     {:else}
       <p class="opacity-70">Ingen ufakturerte timer. Timer som føres som fakturerbare dukker opp her.</p>
     {/if}
+  {:else if tab === "purring"}
+    <AutoReminders {companyId} automatic={data.automatic} onDone={reload} />
   {/if}
 {/if}

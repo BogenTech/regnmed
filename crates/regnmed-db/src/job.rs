@@ -50,6 +50,8 @@ pub enum Kind {
     DeadlineFetch,
     /// Files one approved skattemelding through Altinn (docs/skattemelding.md).
     TaxReturnSubmit,
+    /// The company's daily automatic payment follow-up (docs/purring.md).
+    ReminderRun,
 }
 
 impl Kind {
@@ -67,6 +69,7 @@ impl Kind {
             Kind::PeppolReceiverSetup => "peppol_receiver_setup",
             Kind::DeadlineFetch => "deadline_fetch",
             Kind::TaxReturnSubmit => "tax_return_submit",
+            Kind::ReminderRun => "reminder_run",
         }
     }
     pub fn parse(s: &str) -> Option<Kind> {
@@ -83,6 +86,7 @@ impl Kind {
             "peppol_receiver_setup" => Some(Kind::PeppolReceiverSetup),
             "deadline_fetch" => Some(Kind::DeadlineFetch),
             "tax_return_submit" => Some(Kind::TaxReturnSubmit),
+            "reminder_run" => Some(Kind::ReminderRun),
             _ => None,
         }
     }
@@ -536,6 +540,16 @@ async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Valu
                 "upcoming": view.upcoming.len(),
                 "overdue": view.overdue.len(),
             }))
+        }
+        Some(Kind::ReminderRun) => {
+            let mail = runtime
+                .mail
+                .as_ref()
+                .context("e-postutsendelse er ikke konfigurert (NATS_URL)")?;
+            let today = sqlx::query_scalar("select current_date")
+                .fetch_one(pool)
+                .await?;
+            crate::auto_reminders::run(pool, job.company_id, mail, today).await
         }
         None => bail!("unknown job kind {}", job.kind),
     }

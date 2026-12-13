@@ -11,6 +11,7 @@ pub mod annual_statement;
 pub mod approval;
 pub mod asset;
 pub mod auth;
+pub mod auto_reminders;
 pub mod balance_documentation;
 pub mod bank;
 pub mod bank_feed;
@@ -1404,6 +1405,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/invoices/{invoice_id}/reminders",
             get(reminders::list_reminders).post(reminders::create_reminder),
+        )
+        .route(
+            "/companies/{company_id}/invoices/{invoice_id}/reminders/pause",
+            axum::routing::post(auto_reminders::pause),
+        )
+        .route(
+            "/companies/{company_id}/reminders/automatic",
+            get(auto_reminders::get).put(auto_reminders::set),
         )
         .route(
             "/companies/{company_id}/invoices/{invoice_id}/reminders/{reminder_id}",

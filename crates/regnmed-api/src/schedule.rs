@@ -23,6 +23,7 @@ fn right_to_change(kind: Kind) -> Option<Right> {
         Kind::BankSync => Some(Right::BankReconcile),
         Kind::GarnishmentFetch => Some(Right::PayrollWrite),
         Kind::DeadlineFetch => Some(Right::VatReturnSubmit),
+        Kind::ReminderRun => Some(Right::CompanyAdmin),
         Kind::SaftImport
         | Kind::AuditReport
         | Kind::PeppolLookup
