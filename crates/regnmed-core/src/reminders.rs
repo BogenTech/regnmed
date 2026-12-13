@@ -295,6 +295,68 @@ pub fn next_step(
     }
 }
 
+/// When a company's own automation takes each step (#68): days after the
+/// due date, `None` for a step it does not use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cadence {
+    pub reminder: Option<i32>,
+    pub demand: Option<i32>,
+    pub collection_notice: Option<i32>,
+}
+
+impl Cadence {
+    fn steps(&self) -> impl Iterator<Item = (Step, i32)> {
+        [
+            (Step::Reminder, self.reminder),
+            (Step::Demand, self.demand),
+            (Step::CollectionNotice, self.collection_notice),
+        ]
+        .into_iter()
+        .filter_map(|(step, days)| days.map(|d| (step, d)))
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.reminder.is_none() && self.demand.is_none() {
+            return Err("velg minst ett steg som skal sendes automatisk".into());
+        }
+        let mut previous = 0;
+        for (step, days) in self.steps() {
+            // The fee is what makes a demand wait (inkassoforskriften § 1-2).
+            let earliest = if step == Step::Reminder { 1 } else { 14 };
+            if !(earliest..=365).contains(&days) {
+                return Err(format!(
+                    "{} kan sendes fra {earliest} til 365 dager etter forfall",
+                    step.title().to_lowercase()
+                ));
+            }
+            if days <= previous {
+                return Err("hvert steg må komme senere enn det forrige".into());
+            }
+            previous = days;
+        }
+        Ok(())
+    }
+
+    /// The step due today, if any. `last` is the last step and the deadline
+    /// it gave: the next one always waits until that deadline has passed, so
+    /// an invoice that was old when the automation was turned on climbs the
+    /// ladder from the bottom, one deadline at a time.
+    pub fn due_step(
+        &self,
+        last: Option<(Step, NaiveDate)>,
+        due_date: NaiveDate,
+        today: NaiveDate,
+    ) -> Option<Step> {
+        if last.is_some_and(|(_, deadline)| today <= deadline) {
+            return None;
+        }
+        let (step, days) = self
+            .steps()
+            .find(|(step, _)| last.is_none_or(|(taken, _)| *step > taken))?;
+        (today >= due_date + chrono::Days::new(days as u64)).then_some(step)
+    }
+}
+
 /// The rule check before a new step is recorded. `max_fee_ore` is the
 /// rate valid on the send date (purregebyr_maks or, for
 /// næringsdrivende debtors, standardkompensasjon) — the caller does the
@@ -649,6 +711,43 @@ mod tests {
         assert_eq!(
             calculation.sum_ore, 10_171,
             "periodene summerer til totalen"
+        );
+    }
+
+    #[test]
+    fn a_companys_cadence_climbs_one_deadline_at_a_time() {
+        let due = date(2026, 1, 31);
+        let all = Cadence {
+            reminder: Some(3),
+            demand: Some(17),
+            collection_notice: Some(31),
+        };
+        assert_eq!(all.due_step(None, due, date(2026, 2, 2)), None);
+        assert_eq!(
+            all.due_step(None, due, date(2026, 2, 3)),
+            Some(Step::Reminder)
+        );
+        // Turned on long after the due date: still the mildest step first,
+        // and the next one only when the deadline it gave has passed.
+        let late = date(2026, 6, 1);
+        assert_eq!(all.due_step(None, due, late), Some(Step::Reminder));
+        let deadline = date(2026, 6, 15);
+        let last = Some((Step::Reminder, deadline));
+        assert_eq!(all.due_step(last, due, deadline), None);
+        assert_eq!(
+            all.due_step(last, due, date(2026, 6, 16)),
+            Some(Step::Demand)
+        );
+        // Nothing after the inkassovarsel, and unused steps are skipped.
+        let notice = Some((Step::CollectionNotice, deadline));
+        assert_eq!(all.due_step(notice, due, date(2027, 1, 1)), None);
+        let no_demand = Cadence {
+            demand: None,
+            ..all
+        };
+        assert_eq!(
+            no_demand.due_step(last, due, date(2026, 6, 16)),
+            Some(Step::CollectionNotice)
         );
     }
 

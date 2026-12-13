@@ -325,6 +325,9 @@ pub async fn get_invoice(
             }))
             .collect::<Vec<_>>()
     );
+    let (automatic, paused) =
+        regnmed_db::auto_reminders::invoice_status(&state.pool, company_id, invoice_id).await?;
+    out["auto_reminders"] = json!({ "active": automatic, "paused_note": paused });
     let losses = regnmed_db::invoice_losses(&state.pool, invoice_id).await?;
     out["tap"] = json!(
         losses

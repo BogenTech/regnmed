@@ -68,6 +68,13 @@ pub fn rules(kind: Kind) -> Option<Rules> {
             applies: "exists (select 1 from altinn_system_user s
                         where s.company_id = $1 and s.status = 'Accepted')",
         }),
+        Kind::ReminderRun => Some(Rules {
+            name: "Automatisk purring",
+            max_per_day: 1,
+            applies: "coalesce((select p.active from reminder_policy p
+                        where p.company_id = $1
+                        order by p.created_at desc, p.id desc limit 1), false)",
+        }),
         Kind::SaftImport
         | Kind::AuditReport
         | Kind::PeppolLookup
@@ -85,6 +92,16 @@ pub fn rules(kind: Kind) -> Option<Rules> {
 pub fn default_time(company_id: Uuid) -> NaiveTime {
     let spread = company_id.as_u128() % 180;
     NaiveTime::from_hms_opt(2 + (spread / 60) as u32, (spread % 60) as u32, 0).expect("valid time")
+}
+
+/// The default time of one kind. Reminders go out in the morning, five hours
+/// after the same company's bank fetch, so last night's payments are in.
+fn default_time_for(kind: Kind, company_id: Uuid) -> NaiveTime {
+    let night = default_time(company_id);
+    match kind {
+        Kind::ReminderRun => night + chrono::TimeDelta::hours(5),
+        _ => night,
+    }
 }
 
 /// "03:15" -> a time. Whole minutes only.
@@ -196,7 +213,7 @@ pub async fn ensure(pool: &PgPool, company_id: Uuid, kind: Kind, by: &str) -> Re
     )
     .bind(company_id)
     .bind(kind.as_str())
-    .bind(vec![default_time(company_id)])
+    .bind(vec![default_time_for(kind, company_id)])
     .bind(by)
     .execute(pool)
     .await?;

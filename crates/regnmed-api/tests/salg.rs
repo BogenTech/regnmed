@@ -6,6 +6,8 @@
 
 mod common;
 
+#[path = "grupper/auto_reminders.rs"]
+mod auto_reminders;
 #[path = "grupper/utsendelse.rs"]
 mod dispatch;
 #[path = "grupper/ehf.rs"]

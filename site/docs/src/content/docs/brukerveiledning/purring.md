@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-regnmed regner ut hva som er forfalt, foreslår neste steg og beregner gebyr og rente etter satsene som gjelder. Du bestemmer og sender selv: ingenting purres av seg selv.
+regnmed regner ut hva som er forfalt, foreslår neste steg og beregner gebyr og rente etter satsene som gjelder. Du bestemmer og sender selv, med mindre du slår på [automatisk purring](#automatisk-purring).
 
 ## Se hva som er forfalt
 
@@ -34,6 +34,29 @@ I skjemaet velger du **Steg** og **Betalingsfrist**, og kan huke av for:
 - **Næringsdrivende skyldner (standardkompensasjon)**. Mot næringsdrivende gjelder standardkompensasjon i stedet for det vanlige gebyrtaket.
 
 Trykk **Forhåndsvis** først. Du ser teksten og beløpet som blir registrert. Endrer du et valg etter forhåndsvisningen, forkastes den, og du må forhåndsvise på nytt før «Registrer». Etter registrering tilbys «Send til kunde» (eller «Senere»).
+
+## Automatisk purring
+
+Under Faktura → Purring kan en administrator la regnmed sende purringer på e-post hver morgen. Det er av til du slår det på.
+
+1. Velg stegene og hvor mange dager etter forfall hvert av dem skal komme. Purring med gebyr kan tidligst komme etter 14 dager.
+2. Sett beløpsgrensen. Er mer enn dette utestående på en faktura, må du se over purringen selv.
+3. Trykk **Se hva som blir sendt**. Du ser hvilke fakturaer som purres ved første kjøring, og hvilke som venter på deg. Ingenting er slått på ennå.
+4. Trykk **Slå på automatisk purring**.
+
+Hvert steg gir kunden 14 dagers frist, og neste steg venter til fristen er ute. Purringen får det høyeste vanlige purregebyret som gjelder den dagen, uten rente.
+
+Noen purringer sender regnmed aldri selv. De står under **Venter på deg** med grunnen:
+
+- Inkassovarsel. Det sender du alltid selv.
+- Det er mer utestående enn beløpsgrensen.
+- Det utestående er ikke større enn purregebyret, for eksempel en avrunding.
+- Fakturaen er i valuta.
+- Kunden kan ha betalt: det finnes en innbetaling som ikke er ført mot en faktura. regnmed kjenner den igjen på KID-en eller på beløpet.
+- Bankdataene er eldre enn tre dager, eller mangler. Koble til banken eller last opp en ny kontoutskrift, så går purringene ut neste morgen.
+- Fakturaen eller forrige purring er ikke sendt fra regnmed, eller kunden mangler e-postadresse.
+
+Bestrider en kunde kravet, åpner du fakturaen og trykker **Unnta fra automatisk purring**. Du kan ta den med igjen når som helst.
 
 ## Hva som bokføres
 

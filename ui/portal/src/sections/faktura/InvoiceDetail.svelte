@@ -15,7 +15,10 @@
   import InvoiceStatus, { daysOverdue } from "./InvoiceStatus.svelte";
   import PurringForm from "./PurringForm.svelte";
 
-  let { companyId, invoiceId } = $props();
+  let { companyId, invoiceId, query = "" } = $props();
+
+  // Arriving from the reminder list (#68): the form is open on that step.
+  const suggestedStep = $derived(new URLSearchParams(query || "").get("purring"));
 
   let inv = $state(null);
   let error = $state(null);
@@ -37,7 +40,7 @@
     inv = null;
     error = null;
     sends = null;
-    showReminder = false;
+    showReminder = !!suggestedStep;
     load();
   });
 
@@ -256,6 +259,31 @@
     }
   }
 
+  // Taken out of, or back into, the automatic reminders (#68).
+  let automaticReminders = $derived(
+    !!inv && inv.auto_reminders.active && !inv.is_credit_note && inv.remaining_ore > 0,
+  );
+
+  async function setPaused(paused) {
+    let note = null;
+    if (paused) {
+      const answer = await skjema(
+        "Unnta faktura " + inv.invoice_no + " fra automatisk purring",
+        [{ navn: "notat", etikett: "Hvorfor", hjelp: "F.eks. at kunden bestrider kravet, eller en avtale om utsettelse." }],
+        { ok: "Unnta fakturaen", melding: "Du kan fortsatt purre den selv, og ta den med igjen når som helst." },
+      );
+      if (!answer) return;
+      note = answer.notat;
+    }
+    try {
+      await post(base + "/reminders/pause", { paused, note });
+      toast(paused ? "Fakturaen purres ikke automatisk" : "Fakturaen er med i automatisk purring igjen", true);
+      load();
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
   async function repeat() {
     const answer = await skjema(
       "Gjenta faktura " + inv.invoice_no,
@@ -363,6 +391,9 @@
             Purring
           </button>
         {/if}
+        {#if automaticReminders && !inv.auto_reminders.paused_note && harRett(companyId, "PURRING_SKRIV")}
+          <button class="btn btn-ghost" onclick={() => setPaused(true)}>Unnta fra automatisk purring</button>
+        {/if}
         {#if payable}
           <button class="btn btn-ghost sm:ml-auto" onclick={writeOff}>Tapsfør</button>
         {/if}
@@ -372,8 +403,16 @@
           </button>
         {/if}
       </div>
+      {#if automaticReminders && inv.auto_reminders.paused_note}
+        <p class="text-sm">
+          Unntatt fra automatisk purring: {inv.auto_reminders.paused_note}
+          {#if harRett(companyId, "PURRING_SKRIV")}
+            <button class="btn btn-xs ml-2" onclick={() => setPaused(false)}>Ta med igjen</button>
+          {/if}
+        </p>
+      {/if}
       {#if showReminder}
-        <PurringForm {companyId} invoiceId={inv.invoice_id} onDone={load} />
+        <PurringForm {companyId} invoiceId={inv.invoice_id} suggestedSteg={suggestedStep} onDone={load} />
       {/if}
     </div>
   </div>

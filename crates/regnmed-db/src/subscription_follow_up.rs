@@ -278,6 +278,7 @@ pub async fn purr(
         naeringsdrivende: true,
         fee_account: "3950".into(),
         interest_account: "8050".into(),
+        policy_id: None,
     };
     let result = create_reminder(pool, drift, invoice.invoice_id, &draft, PERFORMED_BY).await?;
     let reminder_id = result.reminder_id.context("purringen fikk ingen id")?;

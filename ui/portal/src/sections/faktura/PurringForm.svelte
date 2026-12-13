@@ -1,5 +1,5 @@
 <script>
-  // Purring (#29): alltid en eksplisitt menneskelig handling —
+  // Purring for hånd (#29; den automatiske er AutoReminders, #68):
   // forhåndsvis kravet (gebyrtak og rente hentes fra satsregisteret),
   // så registrer. Enveis trapp; serveren håndhever reglene.
   import { untrack } from "svelte";
@@ -8,19 +8,19 @@
   import { toast } from "../../lib/toast.svelte.js";
   import { download } from "../../lib/download.js";
   import { sendDocument } from "../../lib/utsendelse.js";
+  import { STEP_LABEL } from "./autoReminders.js";
 
   let { companyId, invoiceId, suggestedSteg = null, onDone } = $props();
 
   // Without a suggestion, the next step after the last one sent.
   const NEXT_STEP = { paminnelse: "purring", purring: "inkassovarsel", inkassovarsel: "inkassovarsel" };
-  const STEP_LABEL = { paminnelse: "Betalingspåminnelse", purring: "Purring", inkassovarsel: "Inkassovarsel" };
 
   let base = $derived("/companies/" + companyId + "/invoices/" + invoiceId + "/reminders");
 
   let history = $state(null);
   let steg = $state(untrack(() => suggestedSteg || "paminnelse"));
   let frist = $state(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
-  let gebyr = $state(false);
+  let gebyr = $state(untrack(() => suggestedSteg === "purring"));
   let rente = $state(false);
   let naering = $state(false);
   let previewed = $state(null);

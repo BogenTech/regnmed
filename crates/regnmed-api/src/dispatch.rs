@@ -8,8 +8,9 @@
 //!
 //! An invoice goes out from `regnmed work`, on the channel the worker
 //! chooses (docs/efaktura.md §3.1): this API never calls the provider.
-//! Sending is always an explicit human action. Recipient defaults to
-//! the party's stored e-mail (overridable per send); replies go to the
+//! Sending here is always an explicit human action (the automatic
+//! reminders, docs/purring.md, are the exception and run in the worker).
+//! Recipient defaults to the party's stored e-mail (overridable per send); replies go to the
 //! company's own address. Requires the mail rail (NATS_URL) — without
 //! it the endpoints answer with a clear message instead of pretending.
 

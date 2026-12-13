@@ -17,6 +17,7 @@ pub mod approval;
 pub mod asset;
 pub mod attachment;
 pub mod audit;
+pub mod auto_reminders;
 pub mod balance_documentation;
 pub mod bank;
 pub mod bank_feed;

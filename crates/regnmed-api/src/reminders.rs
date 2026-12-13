@@ -6,9 +6,10 @@
 //!   (`?preview=true` computes and renders without writing anything)
 //! - GET  /companies/{id}/invoices/{iid}/reminders/{rid}?format=tekst
 //!
-//! Sending a reminder is always an explicit human action — the endpoints
-//! propose and record, nothing is sent automatically. Reading is open to
-//! every access level; recording requires bokforing or admin.
+//! These endpoints propose and record; sending is a separate human action.
+//! The one exception is the company's own opt-in automation
+//! (`auto_reminders`). Reading is open to every access level; recording
+//! requires bokforing or admin.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -149,6 +150,7 @@ pub async fn create_reminder(
         naeringsdrivende: request.naeringsdrivende,
         fee_account: request.fee_account.unwrap_or_else(|| "3950".into()),
         interest_account: request.interest_account.unwrap_or_else(|| "8050".into()),
+        policy_id: None,
     };
     let result = if query.preview {
         regnmed_db::preview_reminder(&state.pool, company_id, invoice_id, &draft).await
