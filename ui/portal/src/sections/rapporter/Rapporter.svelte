@@ -8,6 +8,7 @@
   import Saldobalanse from "./Saldobalanse.svelte";
   import Resultat from "./Resultat.svelte";
   import Balanse from "./Balanse.svelte";
+  import Egenkapital from "./Egenkapital.svelte";
   import Budsjett from "./Budsjett.svelte";
   import Kontospesifikasjon from "./Kontospesifikasjon.svelte";
   import Reskontrospesifikasjon from "./Reskontrospesifikasjon.svelte";
@@ -19,10 +20,13 @@
   import Saft from "./Saft.svelte";
   import Arsregnskap from "./Arsregnskap.svelte";
   import Skattemelding from "./Skattemelding.svelte";
-  import { TABS, buildAddress, defaultYear, parseAddress } from "./reportAddress.js";
+  import { isEnk } from "../../lib/me.svelte.js";
+  import { TABS as ALL_TABS, buildAddress, defaultYear, parseAddress } from "./reportAddress.js";
 
   let { companyId, extra, query = "" } = $props();
 
+  // The equity statement is built for a sole proprietor (#97).
+  let TABS = $derived(ALL_TABS.filter(([key]) => key !== "egenkapital" || isEnk(companyId)));
   const thisYear = new Date().getFullYear();
   const start = untrack(() => parseAddress(extra, query, thisYear));
   let rapport = $state(start.tab);
@@ -89,6 +93,7 @@
       saldobalanse: "Saldobalanse " + year,
       resultat: "Resultatregnskap " + year,
       balanse: "Balanse per 31.12." + year,
+      egenkapital: "Egenkapital " + year,
       budsjett: "Budsjett og avvik " + year,
       prosjekt: "Prosjektlønnsomhet " + year,
       kontospesifikasjon: "Kontospesifikasjon " + year,
@@ -142,6 +147,8 @@
       <Resultat {companyId} {from} {to} {params} />
     {:else if rapport === "balanse"}
       <Balanse {companyId} {to} />
+    {:else if rapport === "egenkapital"}
+      <Egenkapital {companyId} {from} {to} />
     {:else if rapport === "budsjett"}
       <!-- A chosen budget version belongs to one year. -->
       {#key year}<Budsjett {companyId} {year} />{/key}

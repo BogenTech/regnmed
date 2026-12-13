@@ -7,6 +7,7 @@ export const TABS = [
   ["saldobalanse", "Saldobalanse"],
   ["resultat", "Resultat"],
   ["balanse", "Balanse"],
+  ["egenkapital", "Egenkapital"],
   ["budsjett", "Budsjett"],
   ["prosjekt", "Prosjekt"],
   ["kontospesifikasjon", "Kontospesifikasjon"],

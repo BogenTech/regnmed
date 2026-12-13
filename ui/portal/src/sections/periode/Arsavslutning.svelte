@@ -10,7 +10,7 @@
   import { tick } from "svelte";
   import { api, post } from "../../lib/api.js";
   import { formatDate, kr, today } from "../../lib/format.js";
-  import { harRett } from "../../lib/me.svelte.js";
+  import { harRett, isEnk } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
   import LoadError from "../../components/LoadError.svelte";
@@ -33,6 +33,8 @@
   let kanAvslutte = $derived(
     harRett(companyId, "BILAG_BOKFOR") && harRett(companyId, "PERIODE_LAAS"),
   );
+  // The owner is taxed, not the business: no tax cost to state (#97).
+  let enk = $derived(isEnk(companyId));
   let hindring = $derived(
     rader && !rader.error ? kanIkkeAvslutte(ar, iDag, rader, laastTil, erAdmin) : null,
   );
@@ -81,7 +83,7 @@
 
   async function seOver(event) {
     event.preventDefault();
-    const lest = lesSkatt(skatt);
+    const lest = enk ? { ore: 0 } : lesSkatt(skatt);
     if (lest.feil) {
       feil = lest.feil;
       document.getElementById("arsavslutning-skatt")?.focus();
@@ -132,7 +134,7 @@
 
 <Card title="Årsavslutning">
   <p class="text-sm opacity-70 mb-3">
-    Overfører årets resultat til opptjent egenkapital og avsetter skattekostnaden, som ett bilag
+    Overfører årets resultat til {enk ? "" : "opptjent "}egenkapital {enk ? "" : "og avsetter skattekostnaden, "}som ett bilag
     datert 31.12 (rskl. §6-1, §6-2). Avslutningen låser året, og kan ikke gjøres om; en rettelse er
     et reverserende bilag.
   </p>
@@ -152,7 +154,7 @@
             {:else if resultat.error}
               <span class="text-error">{resultat.error}</span>
             {:else}
-              Resultat før skatt {resultat.ar}: <strong>{kr(resultat.ore)} kr</strong>
+              {enk ? "Resultat" : "Resultat før skatt"} {resultat.ar}: <strong>{kr(resultat.ore)} kr</strong>
             {/if}
           </p>
         {/if}
@@ -162,6 +164,12 @@
         <p class="text-sm opacity-80 mb-2">{hindring}</p>
       {:else if resultat && !resultat.error}
         <form class="mb-2" onsubmit={seOver} novalidate>
+          {#if enk}
+            <p class="text-sm opacity-80">
+              Et enkeltpersonforetak har ingen egen skattekostnad. Skatten er din; betaler du den fra foretakets konto,
+              fører du den som <a class="link" href={"#/c/" + companyId + "/hovedbok/privat"}>privatuttak</a>.
+            </p>
+          {:else}
           <fieldset class="fieldset py-0">
             <legend class="fieldset-legend">Skattekostnad for {ar} (kr)</legend>
             <input
@@ -179,6 +187,7 @@
               dikter ikke opp en skattemelding. 0 er et gyldig svar.
             </p>
           </fieldset>
+          {/if}
           {#if feil}<p class="text-error text-sm mt-1" role="alert">{feil}</p>{/if}
           {#if !utkast}
             <button class="btn btn-sm btn-primary mt-2" disabled={lagrer}>

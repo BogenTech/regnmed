@@ -20,6 +20,8 @@ mod hovedbok;
 mod key_figures;
 #[path = "grupper/migrering.rs"]
 mod migrering;
+#[path = "grupper/owner_equity.rs"]
+mod owner_equity;
 #[path = "grupper/reports.rs"]
 mod reports;
 #[path = "grupper/saft_migration.rs"]

@@ -26,6 +26,9 @@ export const PAYMENT = {
   faktura: { account: "2400", label: "Faktura som skal betales" },
   bank: { account: "1920", label: "Betalt fra bankkonto" },
   kontant: { account: "1900", label: "Betalt kontant" },
+  // A sole proprietor paying with private money puts it into the business
+  // (#97); offered to an ENK only.
+  privat: { account: "2065", label: "Betalt privat av innehaveren", enk: true },
 };
 
 /// The voucher lines the simple form posts: cost (net, with the input

@@ -253,6 +253,11 @@ impl CodeListVintage {
 
     fn grouping_for(&self, account_number: &str) -> Option<Grouping> {
         let number: u32 = account_number.parse().ok()?;
+        // A sole proprietor's private accounts (2060, 2065, #97) are
+        // ordinary equity. The nearest code by number is 2055, «Avsatt
+        // utbytte - IFRS», which an ENK can never have.
+        let private = (2056..=2079).contains(&number);
+        let number = if private { 2050 } else { number };
         let table = self.grouping_table();
         let make = |i: usize, exact| Grouping {
             category: table[i].1,
@@ -260,7 +265,7 @@ impl CodeListVintage {
             exact,
         };
         match table.binary_search_by_key(&number, |r| r.0) {
-            Ok(i) => Some(make(i, true)),
+            Ok(i) => Some(make(i, !private)),
             Err(i) => {
                 let below = i.checked_sub(1);
                 let above = (i < table.len()).then_some(i);
@@ -828,6 +833,12 @@ mod tests {
         let near = grouping_for("1921", 2026).unwrap().unwrap();
         assert!(!near.exact);
         assert_eq!(near.code, "1920");
+
+        // A sole proprietor's private account is equity, not the nearer
+        // 2055 «Avsatt utbytte - IFRS».
+        let private = grouping_for("2060", 2026).unwrap().unwrap();
+        assert_eq!((private.code, private.exact), ("2050", false));
+        assert_eq!(grouping_for("2055", 2026).unwrap().unwrap().code, "2055");
 
         assert!(grouping_for("abcd", 2026).unwrap().is_none());
     }

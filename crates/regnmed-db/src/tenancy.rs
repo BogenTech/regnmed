@@ -14,6 +14,8 @@ pub struct CompanyAccess {
     pub company_id: Uuid,
     pub orgnumber: String,
     pub name: String,
+    /// Enhetsregisteret's code, e.g. `AS` or `ENK`; unknown until set.
+    pub org_form: Option<String>,
     /// 'admin', 'bokforing' or 'les'.
     pub access: String,
     /// How the access is granted: 'direkte' or the granting firm's name.
@@ -235,14 +237,14 @@ pub async fn company_access_for_person(
     person_id: Uuid,
 ) -> Result<Vec<CompanyAccess>> {
     let rows = sqlx::query(
-        "select c.id as company_id, c.orgnr, c.name, cm.role as access, 'direkte' as via
+        "select c.id as company_id, c.orgnr, c.name, c.orgform, cm.role as access, 'direkte' as via
          from company_member cm
          join company c on c.id = cm.company_id
          where cm.person_id = $1 and cm.active
 
          union all
 
-         select c.id as company_id, c.orgnr, c.name,
+         select c.id as company_id, c.orgnr, c.name, c.orgform,
                 e.role as access,
                 f.name as via
          from firm_member fm
@@ -260,7 +262,7 @@ pub async fn company_access_for_person(
          -- Maskin-tilgang (docs/integrations.md, #45): en integrasjon er
          -- en prinsipal som alle andre, og tilgangen er et grant med
          -- samme eksklusive valid_to — tilbakekalling virker straks.
-         select c.id as company_id, c.orgnr, c.name, g.access, 'integrasjon' as via
+         select c.id as company_id, c.orgnr, c.name, c.orgform, g.access, 'integrasjon' as via
          from integration i
          join integration_grant g on g.integration_id = i.id
          join company c on c.id = g.company_id
@@ -280,6 +282,7 @@ pub async fn company_access_for_person(
             company_id: r.get("company_id"),
             orgnumber: r.get("orgnr"),
             name: r.get("name"),
+            org_form: r.get("orgform"),
             access: r.get("access"),
             via: r.get("via"),
         })
@@ -295,6 +298,7 @@ mod tests {
             company_id: Uuid::from_u128(company),
             orgnumber: String::new(),
             name: String::new(),
+            org_form: None,
             access: access.into(),
             via: via.into(),
         }

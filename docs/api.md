@@ -333,6 +333,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/tax-return-filings/{filing_id}/files/{name}` | GET |
 | `/companies/{company_id}/reports/avvik` | GET |
 | `/companies/{company_id}/reports/balanse` | GET |
+| `/companies/{company_id}/reports/egenkapital` | GET |
 | `/companies/{company_id}/reports/bokforingsspesifikasjon` | GET |
 | `/companies/{company_id}/reports/kontospesifikasjon` | GET |
 | `/companies/{company_id}/reports/kundespesifikasjon` | GET |
@@ -369,6 +370,7 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/vat-filings/{filing_id}/authorize` | POST |
 | `/companies/{company_id}/vat-filings/{filing_id}/close-unresolved` | POST |
 | `/companies/{company_id}/vat-filings/{filing_id}/documents/{data_type}` | GET |
+| `/companies/{company_id}/owner-equity` | POST |
 | `/companies/{company_id}/vouchers` | GET POST |
 | `/companies/{company_id}/vouchers/{voucher_id}` | GET |
 | `/companies/{company_id}/vouchers/{voucher_id}/attachments` | GET POST |

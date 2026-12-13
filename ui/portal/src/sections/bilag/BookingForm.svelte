@@ -11,6 +11,7 @@
   import { kr, parseKr, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { isValidKid } from "../../lib/kid.js";
+  import { isEnk } from "../../lib/me.svelte.js";
   import DimSelect from "../../components/DimSelect.svelte";
   import KontoVelger from "../../components/KontoVelger.svelte";
   import { INPUT_VAT, PAYMENT, simpleLines, guessVatCode } from "./bookingMath.js";
@@ -193,7 +194,7 @@
     <fieldset class="fieldset">
       <legend class="fieldset-legend">Hvordan ble det betalt?</legend>
       <div class="flex flex-wrap gap-2">
-        {#each Object.entries(PAYMENT) as [key, p] (key)}
+        {#each Object.entries(PAYMENT).filter(([, p]) => !p.enk || (isEnk(companyId) && known(p.account))) as [key, p] (key)}
           <label class="label cursor-pointer gap-2 border border-base-300 rounded-box px-3 py-2 {payment === key ? 'border-primary' : ''}">
             <input type="radio" class="radio radio-sm" name="payment" value={key} bind:group={payment} />
             <span class="text-sm">{p.label}</span>

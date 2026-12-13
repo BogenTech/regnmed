@@ -5,7 +5,8 @@
   // the chart of accounts, accruals and the daily cash settlement each
   // have their own tab and address. A four-digit `extra` is an account's
   // postings for a year. Period locking is here as well as under
-  // Administrasjon: the accountant locks every month (#419).
+  // Administrasjon: the accountant locks every month (#419). «Privat» is
+  // for a sole proprietor only (#97).
   import VoucherList from "./VoucherList.svelte";
   import VoucherPage from "./VoucherPage.svelte";
   import NewVoucher from "./NewVoucher.svelte";
@@ -13,18 +14,21 @@
   import AccountDetail from "./AccountDetail.svelte";
   import Accruals from "./Accruals.svelte";
   import Kassaoppgjor from "./Kassaoppgjor.svelte";
+  import Private from "./Private.svelte";
   import Periode from "../periode/Periode.svelte";
+  import { isEnk } from "../../lib/me.svelte.js";
 
   let { companyId, extra, query = "" } = $props();
 
-  const TABS = [
+  let TABS = $derived([
     ["", "Bilag"],
     ["ny", "Nytt bilag"],
+    ...(isEnk(companyId) ? [["privat", "Privat"]] : []),
     ["kontoplan", "Kontoplan"],
     ["periodisering", "Periodisering"],
     ["kasse", "Kassaoppgjør"],
     ["periode", "Periodelås"],
-  ];
+  ]);
   const isId = (s) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(s || "");
   const isAccount = (s) => /^\d{4}$/.test(s || "");
   let tab = $derived(TABS.some(([k]) => k === (extra || "")) ? extra || "" : null);
@@ -55,6 +59,8 @@
         <VoucherList {companyId} {query} />
       {:else if tab === "ny"}
         <NewVoucher {companyId} />
+      {:else if tab === "privat"}
+        <Private {companyId} />
       {:else if tab === "kontoplan"}
         <ChartOfAccounts {companyId} />
       {:else if tab === "periodisering"}

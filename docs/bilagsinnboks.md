@@ -98,7 +98,8 @@ dokument som venter.
 
 Bokføringsskjemaet spør i den ENKLE formen om det man ser på
 dokumentet — hvordan det ble betalt (faktura som skal betales / betalt
-fra bank / kontant), leverandør, beløp inkl. mva, mva-sats og hva det
+fra bank / kontant, og for et ENK «betalt privat av innehaveren», som er et
+innskudd, [enk.md](enk.md)), leverandør, beløp inkl. mva, mva-sats og hva det
 var (kontovelgeren) — og viser linjene det vil bokføre: kostnad netto,
 inngående mva på 2710 og brutto mot 2400 med leverandøren som part
 (eller mot 1920/1900). Mva-delingen speiler `regnmed-core::vat::

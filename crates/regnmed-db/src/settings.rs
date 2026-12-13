@@ -301,6 +301,18 @@ pub async fn update_company_settings(
     .execute(pool)
     .await?;
     ensure!(updated.rows_affected() == 1, "no such company");
+    // The form decides who owns the equity: a sole proprietor takes
+    // money out of it instead of drawing a salary (#97).
+    use regnmed_core::owner_equity as enk;
+    if clear(org_form) == Some(enk::ORG_FORM) {
+        for (number, name) in [
+            enk::EQUITY_ACCOUNT,
+            enk::WITHDRAWAL_ACCOUNT,
+            enk::DEPOSIT_ACCOUNT,
+        ] {
+            crate::ensure_account(pool, company_id, number, name).await?;
+        }
+    }
     Ok(())
 }
 
