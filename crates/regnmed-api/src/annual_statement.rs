@@ -30,10 +30,6 @@ pub struct YearQuery {
     year: i32,
 }
 
-fn bad(e: anyhow::Error) -> ApiError {
-    ApiError::BadRequest(format!("{e:#}"))
-}
-
 /// The year as this person may read it: everyone's statements, or only
 /// their own employee's (and then no list of unreported runs).
 async fn readable(
@@ -43,7 +39,9 @@ async fn readable(
     year: i32,
 ) -> Result<db::YearStatements, ApiError> {
     let role = require(state, person.person_id, company_id, Right::PayslipReadOwn).await?;
-    let mut y = db::year(&state.pool, company_id, year).await.map_err(bad)?;
+    let mut y = db::year(&state.pool, company_id, year)
+        .await
+        .map_err(ApiError::domain)?;
     if role.has(Right::PayslipReadAll) {
         return Ok(y);
     }
@@ -133,10 +131,10 @@ pub async fn send(
     };
     let s = db::statement(&state.pool, company_id, year, employee_id)
         .await
-        .map_err(bad)?
+        .map_err(ApiError::domain)?
         .ok_or(ApiError::NotFound)?;
     let settings = regnmed_db::company_settings(&state.pool, company_id).await?;
-    let payload = db::email_payload(&s, settings.email).map_err(bad)?;
+    let payload = db::email_payload(&s, settings.email).map_err(ApiError::domain)?;
     let id = Uuid::now_v7();
     publish(js, &OutboundMail::from_payload(id, &payload))
         .await

@@ -76,7 +76,7 @@ pub async fn create(
         query.preview,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     // A previewed voucher was rolled back: it has no number to show.
     let kept = !query.preview;
     Ok(Json(json!({
@@ -125,7 +125,7 @@ pub async fn report(
     crate::reports::check_period(query.from, query.to)?;
     let r = regnmed_db::equity_report(&state.pool, company_id, query.from, query.to)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     let s = &r.statement;
     Ok(Json(json!({
         "inngaende_ore": s.opening_ore,

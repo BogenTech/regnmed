@@ -36,7 +36,7 @@ pub async fn import_file(
     let summary =
         regnmed_db::import_ocr_file(&state.pool, company_id, &query.account, &file, imported_by)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
 
     Ok(Json(json!({
         "transmission_number": file.transmission_number,

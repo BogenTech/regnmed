@@ -75,7 +75,7 @@ pub async fn set_role(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -87,7 +87,7 @@ pub async fn revoke_access(
     require_firm_admin(&state, person.person_id, firm_id).await?;
     regnmed_db::firm_members::set_active(&state.pool, firm_id, person_id, false, person.person_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -99,7 +99,7 @@ pub async fn restore_access(
     require_firm_admin(&state, person.person_id, firm_id).await?;
     regnmed_db::firm_members::set_active(&state.pool, firm_id, person_id, true, person.person_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -169,7 +169,7 @@ pub async fn invite(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
 
     let error = try_send_firm_invitation(&state, &person, firm_id, id)
         .await
@@ -194,7 +194,7 @@ pub async fn revoke_invitation(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 

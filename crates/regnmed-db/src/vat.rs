@@ -266,6 +266,6 @@ pub async fn set_period_scheme(
     .bind(created_by)
     .execute(pool)
     .await
-    .map_err(|e| anyhow::anyhow!("kunne ikke registrere terminordning: {e}"))?;
+    .context("kunne ikke registrere terminordning")?;
     Ok(())
 }

@@ -88,7 +88,7 @@ pub async fn invite(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     let error = try_send(&state, &person, firm_id, id).await.err();
     Ok(Json(json!({
         "invitasjon_id": id,
@@ -106,7 +106,7 @@ pub async fn revoke(
     require_firm_admin(&state, person.person_id, firm_id).await?;
     db::revoke(&state.pool, firm_id, invitation_id, person.person_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -201,7 +201,7 @@ pub async fn accept(
                 &facts,
             )
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
             (onboarded.company_id, true)
         }
     };
@@ -238,6 +238,6 @@ pub async fn decline(
     }
     db::decline(&state.pool, invitation_id, person.person_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }

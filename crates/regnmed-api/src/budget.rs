@@ -94,7 +94,7 @@ pub async fn create_budget(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "budget_id": budget_id })))
 }
 
@@ -151,7 +151,7 @@ pub async fn set_lines(
         .collect();
     regnmed_db::set_budget_lines(&state.pool, company_id, budget_id, &lines)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "lines": lines.len() })))
 }
 
@@ -164,7 +164,7 @@ pub async fn fastsett(
     let by = person.name.as_deref().unwrap_or(&person.sub);
     regnmed_db::fastsett_budget(&state.pool, company_id, budget_id, by)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "status": "fastsatt" })))
 }
 
@@ -176,7 +176,7 @@ pub async fn delete_budget(
     require(&state, person.person_id, company_id, Right::BudgetWrite).await?;
     regnmed_db::delete_budget(&state.pool, company_id, budget_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -209,7 +209,7 @@ pub async fn variance(
     });
     let result = regnmed_db::avviksrapport(&state.pool, company_id, year, query.budget_id, t_o_m)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     let r = &result.rapport;
     Ok(Json(json!({
         "year": year,

@@ -108,7 +108,9 @@ export async function request(path, options, store = null) {
     } catch (e) {
       /* ikke json */
     }
-    throw new Error(detail || "feil (" + response.status + ")");
+    throw Object.assign(new Error(detail || "feil (" + response.status + ")"), {
+      status: response.status,
+    });
   }
   const type = response.headers.get("content-type") || "";
   if (!type.includes("application/json")) return response;
@@ -117,6 +119,12 @@ export async function request(path, options, store = null) {
   store(text);
   return text;
 }
+
+// The server read the request and said no, so the same request will never
+// succeed. Everything else (no network, an expired session, a fault on the
+// server, too many calls) can succeed later.
+export const refused = (error) =>
+  error.status >= 400 && error.status < 500 && error.status !== 429;
 
 export function post(path, body) {
   return api(path, {

@@ -578,8 +578,10 @@ serveren:
 - avviser en hash som ikke stemmer med bytene den mottok, som betyr at
   bildet ble skadet underveis.
 
-Køen fjerner et bilde når serveren avviser det (det blir ikke bedre av
-å prøve igjen) og lar det ligge når det er nettet som svikter.
+Køen fjerner et bilde bare når serveren avviser det (`4xx` — det blir
+ikke bedre av å prøve igjen). Det blir liggende når nettet svikter, når
+økten er utløpt, og når feilen er vår (`5xx`): en database som er nede
+skal ikke koste noen en kvittering.
 
 **Responsivt**: menyen legger seg vannrett over innholdet under `sm`
 og er sidestilt fra `sm` og opp; kortkroppene ruller sine egne brede

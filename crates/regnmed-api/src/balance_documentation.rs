@@ -109,7 +109,7 @@ pub async fn reconcile(
         today,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -156,7 +156,7 @@ pub async fn reconcile_with_attachment(
         today,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -169,7 +169,7 @@ pub async fn attachment(
     let (name, content_type, bytes) =
         regnmed_db::balance_documentation::fetch_attachment(&state.pool, company_id, id)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     Ok((
         [
             (header::CONTENT_TYPE, content_type),

@@ -809,7 +809,7 @@ pub async fn change_plan(
         name,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "plan": request.plan,
         "fra": change.from.to_string(),
@@ -927,7 +927,7 @@ pub async fn set_firm_billing(
         },
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     let contact = regnmed_db::firm_billing::billing_contact(&state.pool, firm_id).await?;
     Ok(Json(
         json!({ "epost": contact.email, "adresse": contact.address }),
@@ -988,7 +988,7 @@ pub async fn take_over(
         name,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "fra": from.to_string() })))
 }
 

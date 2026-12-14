@@ -73,7 +73,7 @@ pub async fn list_parties(
     };
     let page = regnmed_db::list_parties(&state.pool, company_id, &filter)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "parties": page.rows.iter().map(party_json).collect::<Vec<_>>(),
         "total": page.total,
@@ -143,7 +143,7 @@ pub async fn register_advance(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
@@ -186,7 +186,7 @@ pub async fn record_terms(
     let by = person.name.as_deref().unwrap_or(&person.sub);
     regnmed_db::record_payable_terms(&state.pool, company_id, entry_id, &terms, by)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -206,7 +206,7 @@ pub async fn create_party(
             request.email.as_deref(),
             request.bank_account.as_deref(),
         )
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     }
     let (party_id, party_no) = regnmed_db::create_party(
         &state.pool,
@@ -217,7 +217,7 @@ pub async fn create_party(
         request.party_no.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     if contact {
         regnmed_db::update_party_contact(
             &state.pool,
@@ -228,7 +228,7 @@ pub async fn create_party(
             request.bank_account.as_deref(),
         )
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     }
     Ok(Json(json!({ "party_id": party_id, "party_no": party_no })))
 }
@@ -304,7 +304,7 @@ pub async fn create_match(
             matched_by,
         )
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
         return Ok(Json(json!({ "matched": true, "agio_ore": agio_ore })));
     }
     if let Some(account) = &request.difference_account {
@@ -317,7 +317,7 @@ pub async fn create_match(
             matched_by,
         )
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
         return Ok(Json(json!({
             "matched": true,
             "difference_ore": done.difference_ore,
@@ -336,7 +336,7 @@ pub async fn create_match(
         matched_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "match_id": match_id })))
 }
 
@@ -348,7 +348,7 @@ pub async fn delete_match(
     require(&state, person.person_id, company_id, Right::SubledgerWrite).await?;
     regnmed_db::unmatch_items(&state.pool, company_id, match_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "matched": false })))
 }
 
@@ -372,7 +372,7 @@ pub async fn set_account_subledger(
         request.kind.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(
         json!({ "account": account_number, "reskontro_kind": request.kind }),
     ))

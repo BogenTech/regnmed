@@ -92,7 +92,7 @@ pub async fn send_invoice(
         request.email.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     let job_id = job::create_deduped(
         &state.pool,
         company_id,
@@ -130,7 +130,7 @@ pub async fn delivery_check(
     }
     regnmed_db::peppol_worker::check_invoice(&state.pool, company_id, invoice_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     let job_id = job::create_deduped(
         &state.pool,
         company_id,
@@ -164,7 +164,7 @@ pub async fn send_reminder(
         request.email.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     send_payload(&state, &person, company_id, payload).await
 }
 

@@ -157,7 +157,7 @@ pub async fn grant(
         &by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "integration_id": id })))
 }
 
@@ -226,7 +226,7 @@ async fn provision_identity(state: &AppState, name: &str) -> Result<(String, Str
         state.verifier.audience().unwrap_or_default(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok((client.client_id, client.client_secret))
 }
 
@@ -286,7 +286,7 @@ pub async fn create_agent(
         &by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
 
     // The face and the instructions are one update, and a failure here
     // is not worth losing the agent over: it is editable afterwards
@@ -325,7 +325,7 @@ pub async fn create_agent(
             &secret,
         )
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     }
 
     // The model, when the form carried one. Partial model fields are a
@@ -361,7 +361,7 @@ pub async fn create_agent(
                 &by,
             )
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
         }
         (None, None) => {}
         _ => {
@@ -424,7 +424,7 @@ pub async fn endre(
         request.system_prompt.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "navn": request.name.trim() })))
 }
 
@@ -458,7 +458,7 @@ pub async fn role(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "access": request.access.trim() })))
 }
 
@@ -477,7 +477,7 @@ pub async fn revoke(
     let by = person.display().to_string();
     regnmed_db::revoke_integration(&state.pool, company_id, integration_id, &by)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "revoked": true })))
 }
 
@@ -568,7 +568,7 @@ async fn set_model(
         by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))
+    .map_err(ApiError::domain)
 }
 
 /// Records the provider and seals the key. Takes `IntegrasjonAdmin`:
@@ -618,7 +618,7 @@ pub async fn sett_llm(
             person.display(),
         )
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
         // Everything after the new grant either completes or ends that
         // grant again: a model the provider check refuses (a bad
         // address, say) must not leave a second, half-made agent.
@@ -634,7 +634,7 @@ pub async fn sett_llm(
                 old.system_prompt.as_deref(),
             )
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
             regnmed_db::agentllm::sett_klienthemmelighet(
                 &state.pool,
                 key,
@@ -643,7 +643,7 @@ pub async fn sett_llm(
                 &secret,
             )
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
             set_model(&state, key, company_id, new_id, &request, person.display()).await?;
             Ok::<(), ApiError>(())
         }
@@ -656,7 +656,7 @@ pub async fn sett_llm(
         }
         regnmed_db::revoke_integration(&state.pool, company_id, integration_id, person.display())
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
         integration_id = new_id;
     } else {
         set_model(
@@ -690,6 +690,6 @@ pub async fn fjern_llm(
     .await?;
     regnmed_db::agentllm::fjern_llm(&state.pool, company_id, integration_id, person.display())
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "aktiv": false })))
 }

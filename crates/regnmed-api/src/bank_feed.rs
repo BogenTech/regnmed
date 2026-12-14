@@ -177,7 +177,7 @@ pub async fn connect(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     let url = provider(feeds, offer.provider)?
         .start_auth(&AuthRequest {
             bank: &offer.bank.name,

@@ -95,7 +95,7 @@ pub async fn create(
         person.name.as_deref().unwrap_or(&person.sub),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -111,7 +111,7 @@ pub async fn stopp(
         .map_err(anyhow::Error::from)?;
     regnmed_db::accrual::stop_accrual(&state.pool, company_id, id, today)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "stoppet": today.to_string() })))
 }
 
@@ -129,7 +129,7 @@ pub async fn run(
         .map_err(anyhow::Error::from)?;
     let outcome = regnmed_db::accrual::accrue_plan(&state.pool, company_id, id, today)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "kjort": outcome.iter().map(|u| json!({
             "period": u.period.to_string(),
@@ -148,7 +148,7 @@ pub async fn runs(
     require(&state, person.person_id, company_id, Right::VoucherRead).await?;
     let rader = regnmed_db::accrual::list_runs(&state.pool, company_id, id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "kjoringer": rader.iter().map(|(period, amount, detail)| json!({
             "period": period.to_string(),

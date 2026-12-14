@@ -86,7 +86,7 @@ pub async fn create_expense(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "expense_id": id })))
 }
 
@@ -123,7 +123,7 @@ pub async fn mileage_rate(
         query.vehicle.as_deref().unwrap_or("bil"),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "sats_ore_per_km": rates.rate,
         "trekkfri_ore_per_km": rates.tax_free,
@@ -153,7 +153,7 @@ pub async fn create_expense_run(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "expense_id": id,
         "belop_ore": amount_ore,
@@ -320,7 +320,7 @@ pub async fn travel_preview(
         scheme,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "scheme": scheme.slug(),
         "belop_ore": allowance.amount_ore,
@@ -349,7 +349,7 @@ pub async fn travel_days(
     require(&state, person.person_id, company_id, Right::ExpenseWriteOwn).await?;
     let count =
         regnmed_core::travel::day_count(query.departure_at, query.return_at, query.overnight)
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     Ok(Json(json!({ "days": count })))
 }
 
@@ -382,7 +382,7 @@ pub async fn list(
         },
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "expenses": page.rows.iter().map(expense_json).collect::<Vec<_>>(),
         "total": page.total,
@@ -441,7 +441,7 @@ async fn readable_receipt(
     }
     regnmed_db::expense_receipt(&state.pool, company_id, expense_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))
+        .map_err(ApiError::domain)
 }
 
 pub async fn receipt(
@@ -582,7 +582,7 @@ pub async fn approve(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher": format!("{}-{}", approved.fiscal_year, approved.voucher_number),
         "warning": approved.warning,
@@ -617,7 +617,7 @@ pub async fn reject(
         decided_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "status": "avvist" })))
 }
 
@@ -660,7 +660,7 @@ pub async fn pay(
         paid_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher": format!("{}-{}", paid.fiscal_year, paid.voucher_number),
     })))
@@ -750,7 +750,7 @@ async fn may_use_card(
         (_, Some(line)) => Some(
             regnmed_db::company_card::card_line(&state.pool, company_id, line, None)
                 .await
-                .map_err(|e| ApiError::BadRequest(e.to_string()))?
+                .map_err(ApiError::domain)?
                 .card_id,
         ),
         (card, None) => card,
@@ -846,7 +846,7 @@ pub async fn create_receipt_draft(
             may_use_card(&state, &person, company_id, None, Some(line_id)).await?;
             let line = regnmed_db::company_card::card_line(&state.pool, company_id, line_id, None)
                 .await
-                .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+                .map_err(ApiError::domain)?;
             draft.date = Some(line.date);
             draft.amount_ore = Some(line.amount_ore);
             draft.description = line.description.clone();
@@ -884,7 +884,7 @@ pub async fn create_receipt_draft(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "expense_id": id })))
 }
 
@@ -933,7 +933,7 @@ pub async fn create_draft(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "expense_id": id })))
 }
 
@@ -947,7 +947,7 @@ pub async fn update_draft(
     may_use_card(&state, &person, company_id, request.company_card_id, None).await?;
     regnmed_db::update_draft(&state.pool, company_id, expense_id, &request.draft())
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -976,7 +976,7 @@ pub async fn replace_receipt(
         },
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -988,7 +988,7 @@ pub async fn submit(
     may_write(&state, &person, company_id, expense_id).await?;
     let done = regnmed_db::submit_expense(&state.pool, company_id, expense_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "belop_ore": done.amount_ore,
         "trekkpliktig_ore": done.taxable_ore,
@@ -1005,7 +1005,7 @@ pub async fn discard(
     may_write(&state, &person, company_id, expense_id).await?;
     regnmed_db::discard_expense(&state.pool, company_id, expense_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "status": "forkastet" })))
 }
 
@@ -1216,6 +1216,6 @@ pub async fn from_inbox(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "expense_id": id })))
 }

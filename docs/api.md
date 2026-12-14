@@ -22,6 +22,11 @@ endepunkt er dokumentert i sitt eget fagdokument — kolonnen «Covers» i
 - **Datoer er `YYYY-MM-DD`**, tidspunkter er RFC 3339.
 - **Feil** har formen `{"error": "..."}` med en melding ment for et
   menneske. Meldingene er på norsk der de er ment for sluttbrukeren.
+  `4xx` betyr at kallet må endres; `500` betyr at feilen er vår
+  (databasen eller dokumentlageret svikter), og svaret er da alltid
+  `internal error` uten detaljer. Skillet settes ett sted,
+  `regnmed-api::auth::ApiError::domain`, og testes i
+  `tests/grupper/api_errors.rs`.
 - **Ratebegrensning** gjelder integrasjoner (`429` over grensen);
   innlogget bruk begrenses ikke.
 

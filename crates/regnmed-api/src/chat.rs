@@ -152,7 +152,7 @@ pub async fn conversations(
         };
         db::open(&state.pool, person.person_id, c.person_id, Some(company))
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
         latest.insert((c.person_id, company), last);
     }
     let rows = reachable(&state, person.person_id).await?;
@@ -215,7 +215,7 @@ pub async fn open(
         other.company_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "conversation_id": id })))
 }
 
@@ -411,7 +411,7 @@ pub async fn post(
         agent.as_ref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     let message_id = posted.message_id;
     announce(&state, posted).await;
     if let (Some(task_id), Some(company_id)) = (task, company) {
@@ -546,6 +546,6 @@ pub async fn set_firm_contacts(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }

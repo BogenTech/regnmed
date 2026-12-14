@@ -99,7 +99,7 @@ pub use asset::*;
 pub use attachment::*;
 pub use audit::*;
 pub use bank::*;
-pub use blob::Blobs;
+pub use blob::{Blobs, StoreFault};
 pub use budget::*;
 pub use chart_of_accounts::*;
 pub use currency::*;

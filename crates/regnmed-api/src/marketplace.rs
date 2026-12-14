@@ -43,7 +43,7 @@ pub async fn registry_preview(
     let unit = regnmed_gov::brreg::BrregClient::from_env()
         .entity(&orgnumber)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?
+        .map_err(ApiError::domain)?
         .ok_or(ApiError::NotFound)?;
 
     let authorisation = if query.authorisations.unwrap_or(true) {
@@ -99,7 +99,7 @@ pub async fn onboard_company(
         &facts,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "company_id": onboarded.company_id,
         "orgnr": request.orgnumber,
@@ -119,7 +119,7 @@ pub(crate) async fn onboardable(
     let unit = regnmed_gov::brreg::BrregClient::from_env()
         .entity(orgnumber)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?
+        .map_err(ApiError::domain)?
         .ok_or_else(|| ApiError::BadRequest("orgnr finnes ikke i Enhetsregisteret".into()))?;
     if unit.deleted_date.is_some() {
         return Err(ApiError::BadRequest(
@@ -177,7 +177,7 @@ pub async fn create_firm(
     let unit = regnmed_gov::brreg::BrregClient::from_env()
         .entity(&request.orgnumber)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?
+        .map_err(ApiError::domain)?
         .ok_or_else(|| ApiError::BadRequest("orgnr finnes ikke i Enhetsregisteret".into()))?;
     // Same registry facts gate as company onboarding: a deleted,
     // bankrupt or liquidating enhet cannot become a firm either.
@@ -230,7 +230,7 @@ pub async fn create_firm(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "firm_id": firm_id,
         "orgnr": request.orgnumber,
@@ -274,7 +274,7 @@ pub async fn import_saft(
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let report = regnmed_db::import_saft(&state.pool, company_id, &file, &source_xml, created_by)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "accounts": report.accounts,
         "customers": report.customers,
@@ -297,7 +297,7 @@ pub async fn saft_import_log(
     require(&state, person.person_id, company_id, Right::VoucherRead).await?;
     let rows = regnmed_db::saft_import_log(&state.pool, company_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "imports": rows.iter().map(|r| json!({
             "sha256": r.sha256_hex,
@@ -326,7 +326,7 @@ pub async fn analyze_saft(
     // Caught at upload, before anyone maps a chart for the wrong company.
     regnmed_db::require_same_company(&state.pool, company_id, &file)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     let accounts: Vec<(String, String)> = file
         .accounts
         .iter()
@@ -378,7 +378,7 @@ pub async fn opening_balance(
     let report =
         regnmed_db::post_opening_balance(&state.pool, company_id, request.date, &lines, created_by)
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher": format!("{}-{}", report.posted.fiscal_year, report.posted.voucher_number),
         "warnings": report.warnings,

@@ -58,7 +58,7 @@ pub async fn import_statement(
         imported_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
 
     Ok(Json(json!({
         "statement_id": summary.statement_id,
@@ -107,7 +107,7 @@ pub async fn reconciliation(
 
     let status = regnmed_db::reconciliation_status(&state.pool, company_id, &query.account)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
 
     Ok(Json(json!({
         "account": status.account_number,
@@ -171,7 +171,7 @@ pub async fn search_entries(
     require(&state, person.person_id, company_id, Right::BankRead).await?;
     let rows = regnmed_db::search_open_entries(&state.pool, company_id, &query.account, &query.q)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "entries": rows.iter().map(entry_json).collect::<Vec<_>>(),
     })))
@@ -208,7 +208,7 @@ pub async fn post_line(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
     })))
@@ -241,7 +241,7 @@ pub async fn settle_invoice(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
@@ -270,7 +270,7 @@ pub async fn create_match(
         matched_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "matched": true })))
 }
 
@@ -282,6 +282,6 @@ pub async fn delete_match(
     require(&state, person.person_id, company_id, Right::BankReconcile).await?;
     regnmed_db::unmatch(&state.pool, company_id, bank_transaction_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "matched": false })))
 }

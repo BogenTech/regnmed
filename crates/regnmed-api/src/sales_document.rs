@@ -62,7 +62,7 @@ async fn create_kind(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": id, "doc_no": doc_no })))
 }
 
@@ -178,7 +178,7 @@ pub async fn update_quote(
         request.buyer_reference.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -196,7 +196,7 @@ pub async fn quote_status(
     require(&state, person.person_id, company_id, Right::QuoteWrite).await?;
     regnmed_db::set_quote_status(&state.pool, company_id, quote_id, &request.status)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "status": request.status })))
 }
 
@@ -224,7 +224,7 @@ pub async fn quote_to_order(
     let (order_id, doc_no) =
         regnmed_db::quote_to_order(&state.pool, company_id, quote_id, doc_date, created_by)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     Ok(Json(json!({ "order_id": order_id, "doc_no": doc_no })))
 }
 
@@ -267,7 +267,7 @@ pub async fn order_to_invoice(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "invoice_id": issued.invoice_id,
         "invoice_no": issued.invoice_no,
@@ -287,7 +287,7 @@ pub async fn pdf(
     require(&state, person.person_id, company_id, Right::QuoteRead).await?;
     let (filename, pdf) = regnmed_db::salgsdokument_pdf(&state.pool, company_id, document_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(file_response(
         Vis::Inline,
         &filename,

@@ -185,7 +185,7 @@ pub async fn update_withholding(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -334,7 +334,7 @@ pub async fn create_employee(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "employee_id": id })))
 }
 
@@ -355,7 +355,7 @@ pub async fn update_employment(
         &request.into_details(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -391,7 +391,7 @@ pub async fn end_employment(
     };
     regnmed_db::payroll::end_employment(&state.pool, company_id, employee_id, end)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -416,7 +416,7 @@ pub async fn update_holiday_rate(
         request.holiday_pay_bp,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -446,7 +446,7 @@ pub async fn amelding(
     let draft =
         regnmed_db::payroll::amelding_for_run(&state.pool, company_id, run_id, chrono::Utc::now())
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     amelding_response(draft, q)
 }
 
@@ -467,7 +467,7 @@ pub async fn amelding_month(
         chrono::Utc::now(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     amelding_response(draft, q)
 }
 
@@ -733,7 +733,7 @@ async fn submit(
         by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
@@ -990,7 +990,7 @@ async fn feedback(
     let (s, status) =
         regnmed_db::amelding_submission::submission(&state.pool, company_id, submission_id)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     if matches!(status, S::Delivered { .. }) {
         let Some(rail) = state.amelding.clone() else {
             return Err(ApiError::BadRequest(
@@ -1007,7 +1007,7 @@ async fn feedback(
             regnmed_db::altinn_agent::Acting::Person(person.person_id),
         )
         .await
-        .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente tilbakemeldingen: {e}")))?;
+        .map_err(|e| ApiError::domain(e.context("kunne ikke hente tilbakemeldingen")))?;
     }
     let (s, status) =
         regnmed_db::amelding_submission::submission(&state.pool, company_id, submission_id).await?;
@@ -1213,7 +1213,7 @@ pub async fn run_payroll(
         )
         .await
     }
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
 
     Ok(Json(json!({
         "kjoring": run_json(&run),
@@ -1338,7 +1338,7 @@ pub async fn payroll_hours(
     require(&state, person.person_id, company_id, Right::PayrollRead).await?;
     let g = regnmed_db::payroll::hour_basis(&state.pool, company_id, employee_id, q.year, q.month)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "minutter": g.minutes,
         "timesats_ore": g.hourly_rate_ore,
@@ -1372,7 +1372,7 @@ pub async fn link_employee(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "koblet": true })))
 }
 
@@ -1390,7 +1390,7 @@ pub async fn unlink_employee(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "frakoblet": true })))
 }
 

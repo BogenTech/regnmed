@@ -87,7 +87,7 @@ pub async fn set_role(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -106,7 +106,7 @@ pub async fn revoke_access(
         "admin",
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -125,7 +125,7 @@ pub async fn restore_access(
         "admin",
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -207,7 +207,7 @@ pub async fn invite(
         request.employee_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
 
     // The invitation stands whether or not the e-mail went out: the
     // invitation IS the grant, the mail only announces it. A queue that
@@ -236,6 +236,6 @@ pub async fn revoke_invitation(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }

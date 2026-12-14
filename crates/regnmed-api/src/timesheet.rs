@@ -83,7 +83,7 @@ pub async fn create(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "entry_id": id })))
 }
 
@@ -104,7 +104,7 @@ pub async fn update(
         access.has(Right::TimesheetRateWrite),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -122,7 +122,7 @@ pub async fn delete(
         !access.has(Right::TimesheetWriteAll),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -287,7 +287,7 @@ pub async fn bill(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "invoice_id": issued.invoice_id,
         "invoice_no": issued.invoice_no,

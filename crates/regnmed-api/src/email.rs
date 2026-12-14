@@ -78,7 +78,7 @@ pub async fn rotate_address(
     let by = person.name.as_deref().unwrap_or(&person.sub);
     let local = regnmed_db::rotate_mail_address(&state.pool, company_id, by)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "local_part": local,
         "adresse": full_address(&local),
@@ -113,7 +113,7 @@ pub async fn add_sender(
         by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -131,7 +131,7 @@ pub async fn remove_sender(
     .await?;
     regnmed_db::revoke_sender(&state.pool, company_id, sender_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -194,7 +194,7 @@ pub async fn release(
         by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "dokumenter": count })))
 }
 
@@ -219,6 +219,6 @@ pub async fn reject(
     let by = person.name.as_deref().unwrap_or(&person.sub);
     regnmed_db::reject_mail(&state.pool, company_id, mail_id, &request.note, by)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "avvist": true })))
 }

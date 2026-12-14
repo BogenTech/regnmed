@@ -6,6 +6,8 @@
 
 mod common;
 
+#[path = "grupper/api_errors.rs"]
+mod api_errors;
 #[path = "grupper/panikk.rs"]
 mod panikk;
 #[path = "grupper/portal.rs"]

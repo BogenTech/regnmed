@@ -108,7 +108,7 @@ pub async fn update_settings(
             request.kid_check.as_deref(),
         )
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     }
     regnmed_db::update_company_settings(
         &state.pool,
@@ -120,7 +120,7 @@ pub async fn update_settings(
         request.kid_agreement,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     if kid_format {
         regnmed_db::set_kid_format(
             &state.pool,
@@ -129,17 +129,17 @@ pub async fn update_settings(
             request.kid_check.as_deref(),
         )
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     }
     if let Some(limit) = request.match_difference_limit_ore {
         regnmed_db::set_match_difference_limit(&state.pool, company_id, limit)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     }
     if let Some(scheme) = &request.travel_rate_scheme {
         regnmed_db::travel::set_travel_scheme(&state.pool, company_id, scheme)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     }
     Ok(Json(json!({ "updated": true })))
 }
@@ -189,7 +189,7 @@ pub async fn set_registrering(
         person.name.as_deref().unwrap_or(&person.sub),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "valid_from": valid_from.to_string() })))
 }
 
@@ -239,6 +239,6 @@ pub async fn update_party_contact(
         request.default_discount_bp,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }

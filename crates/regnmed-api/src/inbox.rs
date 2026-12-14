@@ -61,7 +61,7 @@ pub async fn upload(
         query.reuse_pending,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "document_id": id, "existing": existing })))
 }
 
@@ -114,7 +114,7 @@ pub async fn download(
     let (filename, content_type, content) =
         regnmed_db::get_inbox_document(&state.pool, company_id, document_id)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     // The uploader does not decide what we say the bytes are (#64).
     Ok(file_response(
         Vis::Attachment,
@@ -191,7 +191,7 @@ pub async fn bokfor(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
@@ -220,7 +220,7 @@ pub async fn avvis(
         decided_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "avvist": true })))
 }
 
@@ -235,7 +235,7 @@ pub async fn ehf_suggestion(
     require(&state, person.person_id, company_id, Right::VoucherRead).await?;
     let suggestion = regnmed_db::inbox_ehf_suggestion(&state.pool, company_id, document_id)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     let m = &suggestion.received;
     Ok(Json(json!({
         "er_kreditnota": m.is_credit_note,
@@ -302,7 +302,7 @@ pub(crate) async fn read_document(
     let mut f =
         regnmed_db::document_suggestion(&state.pool, company_id, content_type, content, image_text)
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
     f.warnings.extend(failed.map(String::from));
     Ok(f)
 }
@@ -322,7 +322,7 @@ pub async fn suggestion(
     let (_, content_type, content) =
         regnmed_db::get_inbox_document(&state.pool, company_id, document_id)
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
     let f = read_document(&state, company_id, &content_type, &content).await?;
     Ok(Json(json!({
         "kilde": f.source,

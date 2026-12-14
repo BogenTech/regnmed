@@ -69,7 +69,7 @@ pub async fn resolve_lines(
             },
         )
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
         resolved.push(draft);
     }
     Ok(resolved)
@@ -111,7 +111,7 @@ pub async fn create(
         },
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "product_id": id })))
 }
 
@@ -179,7 +179,7 @@ pub async fn update(
         request.stocked,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -265,7 +265,7 @@ pub async fn register_movement(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "registered": true })))
 }
 
@@ -335,7 +335,7 @@ pub async fn count(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "justeringer": result.justeringer.iter().map(|j| json!({
             "produkt": j.number,

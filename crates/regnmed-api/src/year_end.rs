@@ -68,7 +68,7 @@ pub async fn suggestion(
     require(&state, person.person_id, company_id, Right::ReportRead).await?;
     let result = regnmed_db::year_end::result_for_the_year(&state.pool, company_id, year)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "ar": year,
         "resultat_for_skatt_ore": result,
@@ -97,7 +97,7 @@ pub async fn close(
         request.expected_result_ore,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     let a = &c.closing;
     Ok(Json(json!({
         "ar": a.year,

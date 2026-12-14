@@ -119,7 +119,7 @@ pub async fn create_role(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "role_id": id })))
 }
 
@@ -139,7 +139,7 @@ pub async fn set_rights(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -151,7 +151,7 @@ pub async fn deactivate(
     require(&state, person.person_id, company_id, Right::MemberAdmin).await?;
     regnmed_db::roles::set_active(&state.pool, company_id, role_id, false, person.person_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -163,7 +163,7 @@ pub async fn restore(
     require(&state, person.person_id, company_id, Right::MemberAdmin).await?;
     regnmed_db::roles::set_active(&state.pool, company_id, role_id, true, person.person_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 

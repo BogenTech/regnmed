@@ -133,7 +133,7 @@ pub async fn create(
         Some(person.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     nudge(&state, company_id, id, id).await;
     Ok(Json(json!({ "oppgave_id": id })))
 }
@@ -206,7 +206,7 @@ pub async fn answer(
         person.integration.as_ref().map(|i| i.id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     match mirrored {
         Some(posted) => crate::chat::announce(&state, posted).await,
         // An agent on the customer's own machine asked: tell the person

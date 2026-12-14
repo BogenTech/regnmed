@@ -76,7 +76,7 @@ pub async fn set_policy(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -120,7 +120,7 @@ pub async fn attester(
         display,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "decision": if request.godkjent { "godkjent" } else { "avvist" },
     })))
