@@ -238,6 +238,8 @@ fn verify_id_token(
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_issuer(&[issuer]);
     validation.set_audience(&[client_id]);
+    // A missing claim, or one of the wrong type, is otherwise not checked.
+    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
     let claims = decode::<IdClaims>(token, &key, &validation)
         .context("id_token failed verification")?
         .claims;
@@ -310,6 +312,9 @@ mod tests {
             json!({ "nonce": "other" }),
             json!({ "aud": "someone-else" }),
             json!({ "iss": "https://evil.invalid" }),
+            json!({ "aud": null }),
+            json!({ "aud": 1 }),
+            json!({ "iss": null }),
             json!({ "acr": "idporten-loa-substantial" }),
             json!({ "exp": Utc::now().timestamp() - 3600 }),
             json!({ "auth_time": started.timestamp() - AUTH_TIME_SKEW_SECS - 1 }),

@@ -186,5 +186,11 @@ selskapene. De inneholder bare en intern id og en hash.
 | samme fil | Et avsluttet selskap tar ikke imot noe nytt, heller ikke utenom vakten; det som må stoppes først; det faktureres aldri igjen; avslutning samtidig med en bokføring; gjenåpning og uforanderlig historikk |
 | `regnmed-core::zip` | Zip-filen leses av `unzip`, har riktige hasher, og en avkortet fil avvises. Filer over 4 GB prøves for hånd (`cargo test -p regnmed-core zip64 -- --ignored`) |
 
-Ikke prøvd: et uttak fra dokumentlageret i skyen. Testene og målingen har
-dokumentene i databasen.
+Prøvd i testmiljøet 2026-12-14, med dokumentene i dokumentlageret i skyen og
+gjennom Traefik: tre uttak var hele og alle kontrollsummer stemte, også ett på
+114 MB som ble hentet så sakte at det tok nesten fire minutter.
+
+**Kjent svakhet:** to uttak med dokumenter på mer enn 8 MB får ikke plass i
+minnet samtidig. I samme prøve, med dokumenter på 9 MB, tok et raskt uttak
+185 sekunder ved siden av det trege, mot 11 sekunder alene. Det ble helt, bare
+sent, og resten av regnmed svarte som vanlig. Det er godtatt slik.

@@ -54,7 +54,7 @@ pub async fn ensure_stream(js: &jetstream::Context) -> Result<()> {
 pub async fn announce(js: &jetstream::Context, event: &ChatEvent) -> Result<()> {
     let headers = async_nats::HeaderMap::from_iter([(
         async_nats::header::NATS_MESSAGE_ID,
-        async_nats::HeaderValue::from(event.message_id.to_string().as_str()),
+        event.message_id.to_string().parse()?,
     )]);
     js.publish_with_headers(
         format!("regnmed.chat.{}", event.conversation_id),

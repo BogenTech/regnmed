@@ -14,6 +14,7 @@
 //!
 //! Amounts are integer øre until [`kroner`]; the schema wants whole kroner.
 
+use crate::xml_read::{Node, XmlReader};
 use crate::{nin, orgnumber};
 
 /// How the recipient is identified: fødselsnummer (or D-nummer) for a
@@ -420,19 +421,14 @@ pub struct Feedback {
 /// (`leveransetilbakemelding:v2`). Only what a person must act on is
 /// kept; `verdiavvik` is left out, since it can repeat a fødselsnummer.
 pub fn parse_feedback(xml: &str) -> Result<Feedback, String> {
-    use quick_xml::Reader;
-    use quick_xml::events::Event;
-
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    let mut reader = XmlReader::new(xml);
     let mut path: Vec<String> = Vec::new();
     let mut feedback = Feedback::default();
     let mut deviation = Deviation::default();
     let mut record = RecordDeviations::default();
     loop {
-        match reader.read_event().map_err(|e| e.to_string())? {
-            Event::Start(start) => {
-                let local = String::from_utf8_lossy(start.local_name().as_ref()).into_owned();
+        match reader.next()? {
+            Node::Start(local) => {
                 match local.as_str() {
                     "avvik" => deviation = Deviation::default(),
                     "oppgave" => record = RecordDeviations::default(),
@@ -440,8 +436,7 @@ pub fn parse_feedback(xml: &str) -> Result<Feedback, String> {
                 }
                 path.push(local);
             }
-            Event::Text(text) => {
-                let value = text.unescape().map_err(|e| e.to_string())?.into_owned();
+            Node::Text(value) => {
                 let parent = path.len().checked_sub(2).map(|i| path[i].as_str());
                 match (parent, path.last().map(String::as_str)) {
                     (Some("leveranseoppsummering"), Some("leveransestatus")) => {
@@ -456,7 +451,7 @@ pub fn parse_feedback(xml: &str) -> Result<Feedback, String> {
                     _ => {}
                 }
             }
-            Event::End(_) => {
+            Node::End(_) => {
                 let local = path.pop().unwrap_or_default();
                 let parent = path.last().map(String::as_str);
                 match (local.as_str(), parent) {
@@ -475,8 +470,7 @@ pub fn parse_feedback(xml: &str) -> Result<Feedback, String> {
                     _ => {}
                 }
             }
-            Event::Eof => break,
-            _ => {}
+            Node::Eof => break,
         }
     }
     if feedback.status.is_empty() {

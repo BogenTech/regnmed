@@ -69,6 +69,7 @@ pub mod voucher;
 pub mod voucher_hints;
 pub mod withholding_table;
 pub(crate) mod xml;
+mod xml_read;
 pub mod zip;
 
 pub use error::LedgerError;

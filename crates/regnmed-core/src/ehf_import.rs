@@ -12,6 +12,7 @@
 //! original is preserved, and the rest is recomputed every time it is
 //! asked for.
 
+use crate::xml_read::{Node, XmlReader};
 use chrono::NaiveDate;
 use thiserror::Error;
 
@@ -103,11 +104,7 @@ fn ends_with(path: &[String], tail: &[&str]) -> bool {
 }
 
 pub fn parse(xml: &str) -> Result<ReceivedInvoice, EhfImportError> {
-    use quick_xml::Reader;
-    use quick_xml::events::Event;
-
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    let mut reader = XmlReader::new(xml);
 
     let mut path: Vec<String> = Vec::new();
     let mut invoice = ReceivedInvoice {
@@ -134,12 +131,9 @@ pub fn parse(xml: &str) -> Result<ReceivedInvoice, EhfImportError> {
     let mut supplier_name_from_legal = false;
 
     loop {
-        let event = reader
-            .read_event()
-            .map_err(|e| EhfImportError::Xml(e.to_string()))?;
+        let event = reader.next().map_err(EhfImportError::Xml)?;
         match event {
-            Event::Start(start) => {
-                let local = String::from_utf8_lossy(start.local_name().as_ref()).into_owned();
+            Node::Start(local) => {
                 if !root_seen {
                     match local.as_str() {
                         "Invoice" => {
@@ -160,8 +154,7 @@ pub fn parse(xml: &str) -> Result<ReceivedInvoice, EhfImportError> {
                 }
                 path.push(local);
             }
-            Event::End(end) => {
-                let local = String::from_utf8_lossy(end.local_name().as_ref()).into_owned();
+            Node::End(local) => {
                 if local == "InvoiceLine" || local == "CreditNoteLine" {
                     invoice.linjer.push(MottattLinje {
                         description: std::mem::take(&mut line_name),
@@ -172,11 +165,7 @@ pub fn parse(xml: &str) -> Result<ReceivedInvoice, EhfImportError> {
                 }
                 path.pop();
             }
-            Event::Text(text) => {
-                let value = text
-                    .unescape()
-                    .map_err(|e| EhfImportError::Xml(e.to_string()))?
-                    .into_owned();
+            Node::Text(value) => {
                 let value = value.trim().to_string();
                 if value.is_empty() || path.is_empty() {
                     continue;
@@ -242,8 +231,7 @@ pub fn parse(xml: &str) -> Result<ReceivedInvoice, EhfImportError> {
                     _ => {}
                 }
             }
-            Event::Eof => break,
-            _ => {}
+            Node::Eof => break,
         }
     }
 

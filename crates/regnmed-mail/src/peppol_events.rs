@@ -30,7 +30,7 @@ pub async fn ensure_stream(js: &jetstream::Context) -> Result<()> {
 pub async fn publish(js: &jetstream::Context, message_id: &str, body: Vec<u8>) -> Result<()> {
     let headers = async_nats::HeaderMap::from_iter([(
         async_nats::header::NATS_MESSAGE_ID,
-        async_nats::HeaderValue::from(message_id),
+        message_id.parse()?,
     )]);
     js.publish_with_headers(SUBJECT, headers, body.into())
         .await
