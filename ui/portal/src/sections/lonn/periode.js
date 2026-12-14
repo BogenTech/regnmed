@@ -25,6 +25,18 @@ export function startingZone(runs) {
   return latestRun(runs)?.sone ?? "";
 }
 
+// Whether this is the last monthly payday before the employee leaves, when
+// all holiday pay falls due (ferieloven § 11 nr. 3). The server's own rule,
+// next_monthly_payday in regnmed-core: a payday on the last of a month
+// stays on the last.
+export function leavesBeforeNextPayday(endIso, paidIso) {
+  if (!endIso || !paidIso) return false;
+  const [y, m, d] = paidIso.split("-").map(Number);
+  const lastOf = (month) => new Date(Date.UTC(y, month, 0)).getUTCDate();
+  const day = d === lastOf(m) ? lastOf(m + 1) : Math.min(d, lastOf(m + 1));
+  return endIso < new Date(Date.UTC(y, m, day)).toISOString().slice(0, 10);
+}
+
 function slugOf(name) {
   return name
     .toLowerCase()

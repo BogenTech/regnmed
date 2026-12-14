@@ -117,6 +117,7 @@ async fn the_income_preview_follows_8_28_for_payroll_roles_only() {
                 holiday_pay_supplement_ore: None,
                 from_timesheet: false,
                 holiday_pay_exempt: false,
+                settle_holiday_pay: false,
             }],
             "Test",
         )

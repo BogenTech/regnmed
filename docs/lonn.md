@@ -122,6 +122,37 @@ måneder nettopp for at de skal gå opp, så det er *riktig* å anvende dem
   annen måned enn den gjelder, så dette er vår lesing av ordlyden og bør
   bekreftes med Skatteetaten.
 
+### Sluttoppgjør (#46)
+
+Den som slutter, skal ha alle opptjente feriepenger siste vanlige
+lønningsdag før fratreden (ferieloven § 11 nr. 3). Det gjelder både det som
+står igjen fra i fjor, og det som er opptjent i år, medregnet lønnen i samme
+kjøring. Beløpet er altså ikke kjent før kjøringen er regnet ut, så serveren
+regner det:
+
+- **`feriepenger_alt: true`** på linjen betaler ut alt som er opptjent og ikke
+  utbetalt. I portalen heter valget «Sluttoppgjør: betal ut alt opptjent», og
+  det er krysset av for den som slutter før neste lønningsdag. Det nektes for
+  alle andre: årets feriepenger til en som blir værende, ville gått ut uten
+  trekket § 5-6-1 krever.
+- **Uten valget advarer kjøringen** med beløpet som mangler.
+- **Oppgjøret kan komme etter siste måned.** En som alt har sluttet, kan være
+  med i en senere kjøring, men brutto må oppgis uttrykkelig (0 når det bare
+  er feriepenger). Månedslønnen brukes aldri av seg selv for en måned ingen
+  har arbeidet. Portalen viser den som har sluttet med feriepenger til gode
+  (`feriepenger_til_gode_ore` i ansattlisten) uten hake, til de er betalt.
+  Den som bare har feriepenger fra en åpningsbalanse til gode, vises ikke
+  etter siste måned; da går betalingen gjennom API-et.
+
+Trekket er det samme som når beløpet skrives inn for hånd, se neste punkt.
+**Regnmed ser bare sin egen lønnshistorikk:** feriepengegjeld fra en
+åpningsbalanse er ikke med i «alt opptjent» og må skrives inn som beløp. Er
+det alt utbetalt mer enn det som er opptjent i regnmed, nektes valget;
+ellers sier kjøringen fra om at 2940 og lønnshistorikken ikke stemmer.
+Feriepenger betalt utenom lønnskjøringen ser av samme grunn fortsatt ubetalt ut.
+Lønn for en del av måneden, sluttvederlag og trekk for ferie tatt på forskudd
+regnes ikke ut; brutto skrives inn for hånd.
+
 ### Feriepenger det likevel skal trekkes i
 
 Fritaket i skattebetalingsforskriften § 5-7-1 (1) gjelder utbetaling i
@@ -744,6 +775,7 @@ en melding som aldri sendes.
 | `arbeidsforhold/arbeidsforholdId` | `employee.id` (stabil på tvers av måneder, F108) |
 | `arbeidsforhold/typeArbeidsforhold` | alltid `ordinaertArbeidsforhold` |
 | `arbeidsforhold/startdato`, `sluttdato` | `employee.ansatt_fra`, `ansatt_til` |
+| `arbeidsforhold/aarsakTilSluttdato` | `employee.end_reason` (migration 0135), bare sammen med `sluttdato` (F297) |
 | `inntekt` `fastloenn` / `timeloenn` / `feriepenger` | `payroll_line.brutto_ore`, `feriepenger_ore` — kombinasjon 111: `kontantytelse`, utløser aga, inngår i trekkgrunnlaget |
 | `inntekt` kjøregodtgjørelse (`utgiftsgodtgjoerelse`, `antall` = km) | `payroll_expense` — trekkfri del (gammel kode 711), del over trekkfri sats (153, utløser aga og trekk), passasjertillegg og andre kjøretøy (714). Se docs/utlegg.md «Utbetaling» |
 | `inntekt` diett (`utgiftsgodtgjoerelse`, `antall` = døgn på de trekkfrie) | `payroll_travel` — trekkfri kost per overnattingstype og dagreise, trekkfritt nattillegg, og `reiseKost`/`reiseAnnet` for det over trekkfri sats (utløser aga og trekk, uten `antall`). Se docs/utlegg.md «Reise og diett» |
@@ -863,13 +895,29 @@ kalendermåneden: marslønn utbetalt 2. april er aprils melding, så den
 som begynte 1. april er med og den som sluttet 31. mars er ikke.
 
 **Sluttdatoen** settes med `PUT /companies/{id}/employees/{eid}/end`
-(`LONN_SKRIV`, `{"ansatt_til": "2026-04-30"}`; `null` fjerner en
-feilført dato, og nøkkelen er påkrevd så en feilstavet nøkkel ikke kan
+(`LONN_SKRIV`, `{"ansatt_til": "2026-04-30", "sluttarsak":
+"arbeidstakerHarSagtOppSelv"}`; `null` for begge fjerner en
+feilført dato, og `ansatt_til` er påkrevd så en feilstavet nøkkel ikke kan
 fjerne den) — i portalen «Sluttdato …» i ansattlisten. Uten den ville en
 som har sluttet, blitt rapportert som ansatt hver måned. Sluttdatoen kan
-ikke ligge før startdatoen. Lønn etter sluttdatoen — feriepenger året
-etter — kjøres og rapporteres som før, med sluttdatoen på
-arbeidsforholdet.
+ikke ligge før startdatoen. Lønn etter sluttdatoen, for eksempel et
+sluttoppgjør som ble glemt, kjøres og rapporteres med det samme
+arbeidsforholdet, sluttdatoen og årsaken. Det er alternativ 2 i Skatteetatens
+[veiledning om lønn til ansatte som har sluttet](https://www.skatteetaten.no/bedrift-og-organisasjon/arbeidsgiver/a-meldingen/veiledning/arbeidsforholdet/spesielle-forhold/lonn-til-ansatte-som-har-sluttet-feriepenger/).
+
+**Årsak til sluttdato** er påkrevd for ordinære arbeidsforhold når sluttdato
+oppgis, og forbudt uten
+([F297](https://www.skatteetaten.no/nn/bedrift-og-organisasjon/arbeidsgiver/a-meldinga/rettleiinga-til-a-meldinga/feilmeldingar-magnetedag-og-tilbakemelding/oversikt-over-feilmeldingar-magnetedag/det-manglar-opplysningar-om-arbeidsforholdet-f297),
+alvorlighetsgrad «Omgående»). Derfor settes de sammen eller ikke i det hele
+tatt. Pensjon og dødsfall meldes som «arbeidstaker har sagt opp selv»
+([veiledningen](https://www.skatteetaten.no/bedrift-og-organisasjon/arbeidsgiver/a-meldingen/veiledning/arbeidsforholdet/opplysninger-om-arbeidsforholdet/arsak-til-sluttdato/)).
+En sluttdato ført før migration 0135 har ingen årsak: regnmed gjetter ikke,
+og meldingen hindres til noen har valgt den. Var en slik sluttdato alt
+meldt, rettes årsaken i neste a-melding.
+De seks kodene (`END_REASONS` i `regnmed-core::amelding`) er hentet fra
+[Navs kodeverk for Aa-registeret](https://navikt.github.io/aareg/domene/kodeverk.html),
+som tar imot arbeidsforholdene fra a-meldingen. De er ikke sjekket mot
+Skatteetatens eget regneark (Kodeliste R2 2026) eller prøvd i testmiljøet.
 
 **En sluttdato som føres for sent** fanges også. Sluttet en ansatt i
 januar, men februars melding rapporterte arbeidsforholdet uten
@@ -1434,10 +1482,10 @@ til neste måned.
 Ansatte med timesats og uten månedslønn starter med «Fra låste timer»
 krysset av; serveren nekter hvis måneden ikke er låst.
 
-Skjemaet viser alle som var ansatt i den valgte måneden, også etter
-sluttdatoen, slik at et sluttoppgjør kan kjøres. Den som alt har sluttet,
-står uten hake og med 0 kr i brutto, så en vanlig kjøring aldri betaler
-vedkommende ved et uhell. Det som er skrevet inn, beholdes når måneden endres.
+Skjemaet viser alle som var ansatt i den valgte måneden, og den som sluttet
+tidligere med feriepenger til gode, slik at et sluttoppgjør kan kjøres. Den
+som alt har sluttet, står uten hake og med 0 kr i brutto, så en vanlig
+kjøring aldri betaler vedkommende ved et uhell. Det som er skrevet inn, beholdes når måneden endres.
 
 **Lønnskjøringer og a-melding** viser hver kjøring med brutto,
 **utbetalte feriepenger**, trekk, kjøregodtgjørelse, netto og
@@ -1494,6 +1542,14 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
   at året ender på 10,2 % + 2,3 % av 6 G, at avtalte satser ikke bruker opp
   taket, at gamle lønnsslipper beholder satsen sin, og at endringen holder
   seg innenfor selskapet. Tilgangsvakten er festet i `grupper/access.rs`.
+- Sluttoppgjøret (`crates/regnmed-db/tests/payroll.rs`, ekte Postgres): at
+  valget betaler fjorårets, årets og kjøringens egen opptjening og
+  etterlater null på 2940, med samme trekk som et inntastet beløp; at det
+  nektes for en som blir, og sammen med et beløp; at kjøringen advarer med
+  beløpet når det mangler; og at oppgjøret kan komme etter siste måned, men
+  aldri med månedslønnen som standard. Årsaken til sluttdato: enhetstester i
+  `regnmed-core::amelding` validerer alle seks mot XSD-en og nekter en dato
+  uten årsak, og en rad fra før migration 0135 hindrer meldingen ved navn.
 - Trekk i feriepenger utenfor fritaket: enhetstester i `regnmed-core::payroll`
   for fratreden, grensen på 21 % (også utbetalt i to deler), åpningsbalanser,
   at årets feriepenger ikke trekkes to ganger, kortets prosent på tabellkort

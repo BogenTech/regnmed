@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextPeriod, slipFilename, startingZone, statementFilename } from "./periode.js";
+import {
+  leavesBeforeNextPayday,
+  nextPeriod,
+  slipFilename,
+  startingZone,
+  statementFilename,
+} from "./periode.js";
 
 test("the form offers the month after the latest run", () => {
   const runs = [
@@ -29,6 +35,18 @@ test("a later run inherits the zone of the latest run", () => {
     { ar: 2025, maned: 12, sone: "II" },
   ];
   assert.equal(startingZone(runs), "IV");
+});
+
+test("holiday pay falls due on the last payday before leaving", () => {
+  assert.equal(leavesBeforeNextPayday("2026-04-30", "2026-04-20"), true);
+  assert.equal(leavesBeforeNextPayday("2026-10-31", "2026-06-20"), false);
+  assert.equal(leavesBeforeNextPayday("2027-01-05", "2026-12-20"), true);
+  assert.equal(leavesBeforeNextPayday("2027-01-20", "2026-12-20"), false);
+  // Month-end payers: 28 February is followed by 31 March.
+  assert.equal(leavesBeforeNextPayday("2026-03-30", "2026-02-28"), true);
+  assert.equal(leavesBeforeNextPayday("2026-03-31", "2026-02-28"), false);
+  assert.equal(leavesBeforeNextPayday("2026-02-27", "2026-01-30"), true);
+  assert.equal(leavesBeforeNextPayday(null, "2026-01-30"), false);
 });
 
 test("payslip files are named by month and person", () => {

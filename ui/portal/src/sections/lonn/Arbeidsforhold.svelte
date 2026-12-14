@@ -13,6 +13,13 @@
     fastAnsattUtleid: "Fast ansatt for utleie",
     midlertidigAnsattUtleid: "Midlertidig ansatt for utleie",
     midlertidigAnsattSomTilkallingsvikar: "Midlertidig, tilkallingsvikar",
+    arbeidstakerHarSagtOppSelv: "Den ansatte sa opp selv (også pensjon og dødsfall)",
+    arbeidsgiverHarSagtOppArbeidstaker: "Arbeidsgiver sa opp den ansatte",
+    kontraktEngasjementEllerVikariatErUtloept: "Kontrakt, engasjement eller vikariat er utløpt",
+    endringIOrganisasjonsstrukturEllerByttetJobbInternt:
+      "Endring i organisasjonen, eller byttet jobb internt",
+    byttetLoenssystemEllerRegnskapsfoerer: "Byttet lønnssystem eller regnskapsfører",
+    arbeidsforholdetSkulleAldriVaertRapportert: "Arbeidsforholdet skulle aldri vært rapportert",
   };
   export const navn = (kode) => NAVN[kode] || kode;
 </script>

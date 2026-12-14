@@ -4,12 +4,12 @@
   // samme som bokføres, uten bilag og uten bilagsnummer. Bokfør-knappen
   // finnes bare mens forhåndsvisningen svarer til det som står i skjemaet.
   import { post } from "../../lib/api.js";
-  import { kr, parseKr, today } from "../../lib/format.js";
+  import { formatDate, kr, parseKr, today } from "../../lib/format.js";
   import { download } from "../../lib/download.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
   import { AGA_SONER, MANEDER } from "./konstanter.js";
-  import { nextPeriod, startingZone } from "./periode.js";
+  import { leavesBeforeNextPayday, nextPeriod, startingZone } from "./periode.js";
   import { untrack } from "svelte";
 
   let { companyId, ansatte, kjoringer, onDone } = $props();
@@ -33,31 +33,47 @@
   const krTekst = (ore) => (ore == null ? "" : (ore / 100).toFixed(2).replace(".", ","));
 
   // One line per employee, so changing the period keeps what was typed.
+  // med, brutto, fra_timer and settle are null until touched: their defaults depend on
+  // whether the employee has left by the chosen month.
   let linjer = $state([]);
   $effect(() => {
     linjer = ansatte.map((a) => {
-      // A final settlement is a deliberate choice: nothing is due by default.
-      const hasLeft = !!a.ansatt_til && a.ansatt_til < iDag;
       return {
         employee_id: a.id,
         navn: a.navn,
         endDate: a.ansatt_til,
-        brutto: hasLeft ? "0,00" : krTekst(a.manedslonn_ore),
+        owed: a.feriepenger_til_gode_ore,
+        salary: krTekst(a.manedslonn_ore),
+        brutto: null,
         fp: "",
+        settle: null,
         canMarkExempt: !!a.ansatt_til && !a.trekk_12_maneder,
         holidayPayExempt: false,
         supplement: "",
         birthYear: a.fodselsdato ? Number(a.fodselsdato.slice(0, 4)) : null,
         timelonn: !!a.timelonn_ore,
         // Paid by the hour only: the hours are the pay, so start there.
-        fra_timer: !!a.timelonn_ore && a.manedslonn_ore == null,
-        med: !hasLeft,
+        hourlyOnly: !!a.timelonn_ore && a.manedslonn_ore == null,
+        fra_timer: null,
+        med: null,
       };
     });
   });
   // Everyone employed in the month, so a final settlement can run after the end date.
   let monthStart = $derived(`${year}-${String(maned).padStart(2, "0")}-01`);
-  let aktive = $derived(linjer.filter((l) => !l.endDate || l.endDate >= monthStart));
+  let aktive = $derived(
+    linjer.filter((l) => !l.endDate || l.endDate >= monthStart || l.owed > 0),
+  );
+  // Someone who has left is in the run only when chosen, and with no pay.
+  const hasLeft = (l) => !!l.endDate && (l.endDate < iDag || l.endDate < monthStart);
+  const med = (l) => l.med ?? !hasLeft(l);
+  const fromHours = (l) => l.fra_timer ?? (l.hourlyOnly && !(l.endDate && l.endDate < monthStart));
+  const brutto = (l) => l.brutto ?? (hasLeft(l) ? "0,00" : l.salary);
+  // More paid than earned here means holiday pay from before regnmed, so
+  // only a typed amount can be the whole of it (the server refuses too).
+  const canSettle = (l) => leavesBeforeNextPayday(l.endDate, dato) && l.owed >= 0;
+  const settle = (l) => canSettle(l) && (l.settle ?? true);
+  const paysHoliday = (l) => settle(l) || !!l.fp.trim();
 
   // The server asks for the supplement from the earning year the employee
   // turns 59, whatever the rate says today.
@@ -71,26 +87,27 @@
       utbetalt_dato: dato,
       sone,
       linjer: aktive
-        .filter((l) => l.med)
+        .filter(med)
         .map((l) => ({
           employee_id: l.employee_id,
           // Timelønn overstyrer et eventuelt bruttobeløp: serveren
           // regner det fra de låste timene.
-          brutto_ore: l.fra_timer ? null : l.brutto.trim() ? parseKr(l.brutto.trim()) : null,
-          feriepenger_ore: l.fp.trim() ? parseKr(l.fp.trim()) : 0,
+          brutto_ore: fromHours(l) ? null : brutto(l).trim() ? parseKr(brutto(l).trim()) : null,
+          feriepenger_ore: !settle(l) && l.fp.trim() ? parseKr(l.fp.trim()) : 0,
+          feriepenger_alt: settle(l),
           feriepenger_trekkfri: l.canMarkExempt && l.holidayPayExempt,
           holiday_pay_supplement_ore:
-            mayCarrySupplement(l) && l.fp.trim() && l.supplement.trim()
+            mayCarrySupplement(l) && paysHoliday(l) && l.supplement.trim()
               ? parseKr(l.supplement.trim())
               : null,
-          fra_timer: l.fra_timer,
+          fra_timer: fromHours(l),
         })),
     };
   }
 
   // The form as text: a preview is valid only while this is unchanged.
   let skjemaNokkel = $derived(
-    JSON.stringify([year, maned, dato, sone, aktive.map((l) => [l.employee_id, l.brutto, l.fp, l.supplement, l.holidayPayExempt, l.fra_timer, l.med, mayCarrySupplement(l)])]),
+    JSON.stringify([year, maned, dato, sone, aktive.map((l) => [l.employee_id, brutto(l), l.fp, settle(l), l.supplement, l.holidayPayExempt, fromHours(l), med(l), mayCarrySupplement(l)])]),
   );
   let forhand = $state(null); // { nokkel, svar }
   let gyldig = $derived(forhand && forhand.nokkel === skjemaNokkel);
@@ -237,41 +254,63 @@
         </thead>
         <tbody>
           {#each aktive as l (l.employee_id)}
-            <tr class={l.med ? "" : "opacity-50"}>
+            <tr class={med(l) ? "" : "opacity-50"}>
               <td>
                 <input
                   type="checkbox"
                   class="checkbox checkbox-sm"
                   aria-label={"Ta med " + l.navn}
-                  bind:checked={l.med}
+                  bind:checked={() => med(l), (v) => (l.med = v)}
                 />
               </td>
-              <td class="whitespace-nowrap">{l.navn}</td>
+              <td class="whitespace-nowrap">
+                {l.navn}
+                {#if l.endDate}
+                  <div class="text-xs opacity-70">sluttdato {formatDate(l.endDate)}</div>
+                {/if}
+              </td>
               <td>
                 <input
                   class="input input-sm w-32 text-right"
                   inputmode="decimal"
                   aria-label={"Brutto for " + l.navn + " i kroner"}
-                  disabled={l.fra_timer || !l.med}
-                  bind:value={l.brutto}
+                  disabled={fromHours(l) || !med(l)}
+                  bind:value={() => brutto(l), (v) => (l.brutto = v)}
                 />
               </td>
               <td>
                 <input
                   class="input input-sm w-32 text-right"
                   inputmode="decimal"
-                  placeholder="0"
+                  placeholder={settle(l) ? "alt opptjent" : "0"}
                   aria-label={"Feriepenger utbetalt til " + l.navn + " i kroner"}
-                  disabled={!l.med}
-                  bind:value={l.fp}
+                  disabled={!med(l) || settle(l)}
+                  bind:value={() => (settle(l) ? "" : l.fp), (v) => (l.fp = v)}
                 />
-                {#if l.canMarkExempt && l.fp.trim()}
+                {#if leavesBeforeNextPayday(l.endDate, dato) && !canSettle(l)}
+                  <div class="text-xs opacity-70">
+                    Siste lønn: skriv inn alle feriepenger til gode. En del av dem er opptjent før
+                    regnmed, så beløpet kan ikke regnes ut her.
+                  </div>
+                {:else if canSettle(l)}
+                  <label class="label cursor-pointer justify-start gap-2 text-xs mt-1">
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-xs"
+                      disabled={!med(l)}
+                      bind:checked={() => settle(l), (v) => (l.settle = v)}
+                    />
+                    Sluttoppgjør: betal ut alt opptjent
+                  </label>
+                  <div class="text-xs opacity-70">{kr(l.owed)} kr til gode før denne kjøringen</div>
+                {/if}
+                {#if l.canMarkExempt && paysHoliday(l)}
                   <label class="label cursor-pointer justify-start gap-2 text-xs mt-1">
                     <input type="checkbox" class="checkbox checkbox-xs" bind:checked={l.holidayPayExempt} />
                     Trekkfri: dødsfall eller løpende utbetaling
                   </label>
                 {/if}
-                {#if mayCarrySupplement(l) && l.fp.trim()}
+                {#if mayCarrySupplement(l) && paysHoliday(l)}
                   <label class="block mt-1 text-xs">
                     <span class="block opacity-70">Herav tillegg over 60 (kr)</span>
                     <input
@@ -279,7 +318,7 @@
                       inputmode="decimal"
                       placeholder="beregnes"
                       aria-label={"Tillegg for over 60 år i feriepengene til " + l.navn + " i kroner"}
-                      disabled={!l.med}
+                      disabled={!med(l)}
                       bind:value={l.supplement}
                     />
                   </label>
@@ -288,7 +327,7 @@
               <td>
                 {#if l.timelonn}
                   <label class="label cursor-pointer gap-2 text-sm">
-                    <input type="checkbox" class="checkbox checkbox-sm" bind:checked={l.fra_timer} />
+                    <input type="checkbox" class="checkbox checkbox-sm" bind:checked={() => fromHours(l), (v) => (l.fra_timer = v)} />
                     Fra låste timer
                   </label>
                 {:else}
@@ -315,6 +354,13 @@
           opptjenes (<b>5405</b> mot <b>2780</b>) og føres tilbake når de utbetales. Beløpet er
           alltid satsen av det som faktisk skyldes, så en utbetaling, en satsendring eller en gjeld
           uten avsetning retter seg selv ved neste kjøring.
+        </p>
+        <p>
+          Den som slutter før neste lønningsdag, skal ha <b>alle opptjente feriepenger</b> i siste
+          lønn (ferieloven § 11). Sluttoppgjør er derfor valgt for vedkommende, og tar med det som
+          opptjenes i denne kjøringen. Feriepenger fra et tidligere lønnssystem kjenner ikke
+          regnmed: fjern haken og skriv inn hele beløpet. Den som har sluttet uten å få alt, står i
+          listen til det er betalt.
         </p>
         <p>
           Timelønn hentes fra timeføringen, men bare når <b>måneden er låst</b> i Timer — ulåste

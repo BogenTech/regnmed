@@ -282,6 +282,8 @@ pub struct Employee {
     pub birth_date: Option<NaiveDate>,
     pub employed_from: NaiveDate,
     pub employed_to: Option<NaiveDate>,
+    /// Why it ended, one of `amelding::END_REASONS` (migration 0135).
+    pub end_reason: Option<String>,
     pub monthly_salary_ore: Option<i64>,
     pub hourly_wage_ore: Option<i64>,
     pub withholding_type: String,
@@ -323,6 +325,7 @@ impl Employee {
             id: self.id.to_string(),
             start_date: self.employed_from,
             end_date: self.employed_to,
+            end_reason: self.end_reason.clone(),
             full_time_hours_per_week_hundredths: d
                 .full_time_hours_per_week_hundredths
                 .map(i64::from),
@@ -479,12 +482,13 @@ pub async fn update_holiday_rate(
 /// sluttdato is reported (F108), so without this an employee who left
 /// would be reported as employed forever. Pay after the end date --
 /// feriepenger paid the year after, say -- still runs and is reported
-/// with the sluttdato.
+/// with the sluttdato. The last day and its reason are one value because
+/// the a-melding takes neither without the other (F297).
 pub async fn end_employment(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
-    end: Option<NaiveDate>,
+    end: Option<(NaiveDate, &str)>,
 ) -> Result<()> {
     let from: Option<NaiveDate> =
         sqlx::query_scalar("select ansatt_fra from employee where id = $1 and company_id = $2")
@@ -493,24 +497,31 @@ pub async fn end_employment(
             .fetch_optional(pool)
             .await?;
     let from = from.context("ukjent ansatt")?;
-    if let Some(end) = end {
+    if let Some((end, reason)) = end {
         ensure!(
             end >= from,
             "sluttdatoen ({end}) kan ikke være før arbeidsforholdet startet ({from})"
         );
+        ensure!(
+            regnmed_core::amelding::END_REASONS.contains(&reason),
+            "ukjent årsak til sluttdato «{reason}»"
+        );
     }
-    sqlx::query("update employee set ansatt_til = $3 where id = $1 and company_id = $2")
-        .bind(employee_id)
-        .bind(company_id)
-        .bind(end)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "update employee set ansatt_til = $3, end_reason = $4 where id = $1 and company_id = $2",
+    )
+    .bind(employee_id)
+    .bind(company_id)
+    .bind(end.map(|(date, _)| date))
+    .bind(end.map(|(_, reason)| reason))
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 pub async fn list_ansatte(pool: &PgPool, company_id: Uuid) -> Result<Vec<Employee>> {
     let rows = sqlx::query(
-        "select e.id, e.fodselsnummer, e.navn, e.stilling, e.ansatt_fra, e.ansatt_til,
+        "select e.id, e.fodselsnummer, e.navn, e.stilling, e.ansatt_fra, e.ansatt_til, e.end_reason,
                 e.manedslonn_ore, e.timelonn_ore, e.trekk_type, e.trekk_prosent_bp,
                 e.trekk_tabell, e.feriepenger_bp, e.bank_account, e.note,
                 e.withholding_twelve_months, e.tax_free_card_limit_ore,
@@ -541,6 +552,7 @@ fn employee_from_row(r: &sqlx::postgres::PgRow) -> Employee {
             .pipe_birth_date(),
         employed_from: r.get("ansatt_fra"),
         employed_to: r.get("ansatt_til"),
+        end_reason: r.get("end_reason"),
         monthly_salary_ore: r.get("manedslonn_ore"),
         hourly_wage_ore: r.get("timelonn_ore"),
         withholding_type: r.get("trekk_type"),
@@ -594,6 +606,10 @@ pub struct PayrollEntry {
     /// on death, or paid regularly with each wage payment under an
     /// agreement (skattebetalingsforskriften § 5-7-1 (1) c and d).
     pub holiday_pay_exempt: bool,
+    /// Final settlement: pay everything owed, this run's own accrual
+    /// included, instead of `holiday_pay_ore`. Only for someone who leaves
+    /// before the next payday (ferieloven § 11 nr. 3).
+    pub settle_holiday_pay: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -663,6 +679,19 @@ pub struct Withheld {
 struct Feriepengehistorikk {
     skyldig_ore: i64,
     avsatt_aga_ore: i64,
+}
+
+/// Holiday pay each employee has earned in regnmed and not been paid.
+/// An opening balance is not in it: the history cannot see one.
+pub async fn holiday_pay_owed(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<std::collections::HashMap<Uuid, i64>> {
+    Ok(feriepengehistorikk(pool, company_id)
+        .await?
+        .into_iter()
+        .map(|(id, h)| (id, h.skyldig_ore))
+        .collect())
 }
 
 async fn feriepengehistorikk(
@@ -1236,8 +1265,16 @@ async fn payroll_run(
             .find(|a| a.id == post.employee_id)
             .with_context(|| format!("ukjent ansatt {}", post.employee_id))?;
         ensure!(
-            employee.employed_in(month_end, maned_start),
+            employee.employed_from <= month_end,
             "{} var ikke ansatt i {month}/{year}",
+            employee.name
+        );
+        // A settlement can come after the last month, but ordinary pay for
+        // a month nobody worked must be someone's explicit figure.
+        ensure!(
+            employee.employed_in(month_end, maned_start) || post.gross_ore.is_some(),
+            "{} sluttet før {month:02}/{year} — oppgi brutto, eller 0 når bare feriepenger \
+             skal utbetales",
             employee.name
         );
         // Decided here, where it is known, and stored: inferring it later
@@ -1436,18 +1473,54 @@ async fn payroll_run(
         let avsetning = payroll::holiday_pay_accrual(gross, holiday_rate) - cap_cut;
 
         let leaving = employee.employed_to.is_some_and(|d| d < next_payday);
+        let owed_before_run_ore = history.get(&employee.id).map_or(0, |h| h.skyldig_ore);
+        let owed_before_payout_ore = owed_before_run_ore + avsetning;
+        let holiday_pay_ore = if post.settle_holiday_pay {
+            ensure!(
+                leaving,
+                "{}: alle feriepenger kan bare gjøres opp for den som slutter før neste \
+                 lønningsdag",
+                employee.name
+            );
+            ensure!(
+                post.holiday_pay_ore == 0,
+                "{}: velg enten et beløp eller alle feriepenger",
+                employee.name
+            );
+            // More paid than earned here: the rest was earned before regnmed,
+            // and how much of it remains is not something to guess.
+            ensure!(
+                owed_before_run_ore >= 0,
+                "{}: det er utbetalt {} kr mer i feriepenger enn det som er opptjent i regnmed, \
+                 så resten kan ikke regnes ut — oppgi beløpet",
+                employee.name,
+                kroner(-owed_before_run_ore),
+            );
+            owed_before_payout_ore.max(0)
+        } else {
+            post.holiday_pay_ore
+        };
+        if leaving && owed_before_payout_ore > holiday_pay_ore {
+            holiday_pay_warnings.push(format!(
+                "{}: har {} kr i opptjente feriepenger som ikke er med i denne kjøringen. Den \
+                 som slutter, skal ha alle feriepenger siste vanlige lønningsdag før fratreden \
+                 (ferieloven § 11 nr. 3).",
+                employee.name,
+                kroner(owed_before_payout_ore - holiday_pay_ore),
+            ));
+        }
         let card_counts_all = payroll::counts_all_holiday_pay(&withholding)
             .map_err(|e| anyhow::anyhow!("{}: {e}", employee.name))?;
         // A 12-month card and a frikort withhold on all holiday pay, so the
         // mark would state an exemption the run does not apply.
-        let exempt = post.holiday_pay_exempt && post.holiday_pay_ore > 0 && !card_counts_all;
+        let exempt = post.holiday_pay_exempt && holiday_pay_ore > 0 && !card_counts_all;
         let mut split = payroll::split_holiday_pay(
             holiday_years
                 .get(&employee.id)
                 .map_or(&[][..], Vec::as_slice),
             paid_date.year(),
             avsetning,
-            post.holiday_pay_ore,
+            holiday_pay_ore,
             leaving,
         );
         // Only a card that exempts holiday pay needs the supplement; on the
@@ -1498,7 +1571,7 @@ async fn payroll_run(
         let mut calculation = payroll::calculate(
             &PayrollBasis {
                 gross_ore: gross,
-                holiday_pay_ore: post.holiday_pay_ore,
+                holiday_pay_ore,
                 holiday_pay_card_percent_ore: split.card_percent_ore(),
                 holiday_pay_supplement_ore: supplement,
                 table_percent_bp: employee.withholding_percent_bp.map(i64::from),
@@ -1563,7 +1636,7 @@ async fn payroll_run(
                 ", feriepenger merket trekkfrie"
             });
         }
-        if post.holiday_pay_exempt && post.holiday_pay_ore > 0 && card_counts_all {
+        if post.holiday_pay_exempt && holiday_pay_ore > 0 && card_counts_all {
             holiday_pay_warnings.push(format!(
                 "{}: skattekortet gir trekk i alle feriepenger, så merkingen som trekkfri har \
                  ingen virkning.",
@@ -1609,7 +1682,7 @@ async fn payroll_run(
         // trekkfri allowances (docs/trekkpalegg.md §3).
         let basis = regnmed_core::garnishment::Basis {
             pay_ore: gross,
-            holiday_pay_ore: post.holiday_pay_ore,
+            holiday_pay_ore,
             taxable_allowance_ore: taxable_allowance,
             benefits_in_kind_ore: 0,
         };
@@ -1650,7 +1723,7 @@ async fn payroll_run(
 
         // The avgift falls on what is actually paid out, and is computed
         // once on the run's whole basis below.
-        contribution_basis_ore += gross + post.holiday_pay_ore + taxable_allowance;
+        contribution_basis_ore += gross + holiday_pay_ore + taxable_allowance;
 
         sum.gross_ore += calculation.gross_ore;
         sum.holiday_pay_paid_ore += calculation.holiday_pay_ore;
@@ -1664,7 +1737,7 @@ async fn payroll_run(
         // liability earned before this function existed is caught up on
         // the first run instead of standing uncovered.
         let hist = history.get(&employee.id).copied().unwrap_or_default();
-        let owed_after = hist.skyldig_ore + avsetning - post.holiday_pay_ore;
+        let owed_after = owed_before_payout_ore - holiday_pay_ore;
         let employer_contribution_holiday_pay =
             payroll::employer_contribution_accrual_target(owed_after, aga_bp) - hist.avsatt_aga_ore;
 

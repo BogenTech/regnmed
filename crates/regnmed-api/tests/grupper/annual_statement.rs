@@ -76,6 +76,7 @@ async fn run_and_report(
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         })
         .collect();
     let run = regnmed_db::payroll::run_payroll(
@@ -239,7 +240,7 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
         "PUT",
         &format!("/companies/{company}/employees/{ola}/end"),
         admin,
-        r#"{"ansatt_til":"2026-03-31"}"#,
+        r#"{"ansatt_til":"2026-03-31","sluttarsak":"arbeidstakerHarSagtOppSelv"}"#,
     )
     .await;
     assert_eq!(code, StatusCode::OK, "{}", String::from_utf8_lossy(&ended));

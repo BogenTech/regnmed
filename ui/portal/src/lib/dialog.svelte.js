@@ -26,7 +26,8 @@ export function bekreft(melding, valg = {}) {
 
 // One or more fields in a single modal. Resolves an object keyed by each
 // field's `navn` (string values trimmed), or null on cancel. A field is
-// required unless `valgfri`; OK stays disabled until every required
+// required unless `valgfri` (a select too: an empty choice like "Velg …"
+// is no answer); OK stays disabled until every required
 // field has content — validation prompt() never had.
 // felt: { navn, etikett, standard, valgfri, hjelp,
 //         type: text|password|date|textarea|select|checkbox,

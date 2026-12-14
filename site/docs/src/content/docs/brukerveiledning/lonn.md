@@ -29,7 +29,7 @@ Under **Ansatte** registrerer du hver ansatt med «Registrer ansatt». Listen vi
 
 For at a-meldingen skal kunne lages må arbeidsforholdet være komplett: virksomhet (underenhet), yrkeskode, stillingsprosent, timer per uke for en full stilling, arbeidstidsordning, ansettelsesform og siste lønnsendring. Listen viser «mangler N» per ansatt, og et skjema lar deg fylle ut feltene. Regnmed fyller aldri inn noe for deg. Det som mangler, mangler synlig.
 
-Når en ansatt slutter, setter du sluttdato i ansattlisten. Uten den rapporteres vedkommende som ansatt hver måned.
+Når en ansatt slutter, setter du sluttdato og årsak i ansattlisten. Uten sluttdato rapporteres vedkommende som ansatt hver måned, og a-meldingen krever årsaken sammen med datoen. Ved pensjon og dødsfall velger du «Den ansatte sa opp selv».
 
 **Koble til portalbruker.** En ansatt leser egen lønnsslipp når personen er koblet til en bruker. Det skjer ved at du inviterer den ansatte fra ansattlisten med e-postadressen vedkommende logger inn med. Koblingen settes når invitasjonen løses inn. Du velger aldri fra en liste, og regnmed gjetter aldri på navn.
 
@@ -92,6 +92,8 @@ Satsen hentes fra satsregisteret per sone, med kilde på hver rad. Avgiften regn
 ## Feriepenger
 
 Feriepengesatsen settes per ansatt (lovens minimum 10,2 %, eller 12,5 % fra og med opptjeningsåret den ansatte fyller 59). Tillegget på 2,3 prosentpoeng gjelder bare opp til 6G av årets lønn, mens 10,2 % gjelder all lønn. Hver kjøring avsetter feriepenger og avgift på dem. Utbetalte feriepenger trekker ned gjelden. De er ingen ny kostnad.
+
+**Sluttoppgjør.** Den som slutter, skal ha alle opptjente feriepenger i siste lønn. Sett sluttdatoen først. Da er «Sluttoppgjør: betal ut alt opptjent» huket av i lønnskjøringen, og regnmed regner ut beløpet, også det som opptjenes i samme kjøring. Ble det glemt, står den ansatte i listen i senere måneder til feriepengene er betalt. Feriepenger opptjent før dere tok i bruk regnmed må du skrive inn selv, og de holder ikke den ansatte i listen: betal dem i siste lønn.
 
 Hvis feriepengegjeld stammer fra noe annet enn lønnskjøringene (åpningsbalanse, import, manuelt bilag), kan regnmed ikke knytte den til en ansatt. Kjøringen sier fra med beløpet. Den delen må avsettes manuelt.
 

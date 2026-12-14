@@ -57,7 +57,7 @@
     const d = dialog.aktiv;
     if (!d || d.type !== "skjema") return false;
     return d.felter.some((f) => {
-      if (f.valgfri || f.type === "checkbox" || f.type === "select") return false;
+      if (f.valgfri || f.type === "checkbox") return false;
       return String(verdier[f.navn] ?? "").trim() === "";
     });
   });
