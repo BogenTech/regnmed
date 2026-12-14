@@ -94,6 +94,7 @@ bygges ikke to ganger.
   after)`: neste av klokkeslettene, strengt etter `after`, i `Europe/Oslo` (så
   03:15 er 03:15 sommer som vinter). Brukt både når planen lagres og når den
   forfaller.
+- **Avsluttede selskaper hoppes over** i alle de planlagte kjøringene (docs/personvern.md §5).
 - **Hver replika spør ved hvert feiebrett** (`schedule::enqueue_due`, hvert 30.
   sekund). I ÉN transaksjon flyttes planen til neste tidspunkt og jobbraden
   skrives, eller ingen av delene. Replikaer som spør samtidig tar ulike planer

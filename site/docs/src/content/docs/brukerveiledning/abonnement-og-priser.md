@@ -36,7 +36,7 @@ Statusen beregnes alltid ut fra datoene og lagres aldri:
 Bokføringsloven pålegger deg å oppbevare regnskapet, og hele poenget med regnmed er at du kan verifisere det og ta det med deg. Derfor:
 
 - **Lesing virker alltid.** Rapporter, spesifikasjoner og nedlastinger.
-- **Eksport virker alltid.** SAF-T-eksporten er veien ut, og den er åpen nettopp når du er misfornøyd nok til å dra.
+- **Eksport virker alltid.** Du kan ta med alt i én fil, også når abonnementet er sperret. Se [Ta med data og avslutte](/brukerveiledning/ta-med-data-og-avslutte/).
 - **Styring av selskapet virker alltid:** tilgang, oppdrag, integrasjoner og firmaopplysninger, så du kan slippe inn den som skal rydde opp.
 - **Å dokumentere det som allerede er bokført virker alltid.** Du kan legge ved dokumentasjon på bokførte bilag.
 

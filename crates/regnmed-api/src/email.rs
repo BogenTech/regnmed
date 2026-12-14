@@ -74,6 +74,7 @@ pub async fn rotate_address(
         Right::InboundMailAdmin,
     )
     .await?;
+    crate::access::refuse_if_closed(&state, company_id).await?;
     let by = person.name.as_deref().unwrap_or(&person.sub);
     let local = regnmed_db::rotate_mail_address(&state.pool, company_id, by)
         .await

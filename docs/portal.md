@@ -412,6 +412,11 @@ Revidert 2026-11-15 (gjennomgang mot grunnreglene):
   rettighetene i `/me` FØR kallet; et kall som feiler sier «kunne ikke
   hentes» med Prøv igjen. Før så et nettverksbrudd ut som manglende
   tilgang på alle flisene.
+- **«Data og avslutning»** (2026-12-13, docs/personvern.md §4–5): last ned
+  alt i én zip-fil, se hvem som har tatt ut data før, avslutt selskapet
+  eller åpne det igjen. Det som må stoppes først, står med lenke dit det
+  stoppes. Er selskapet avsluttet, sier skallets banner det i stedet for
+  abonnementsbanneret, og «Å gjøre» er tom.
 - **Hver fane henter sitt**: dashbordets kall går bare på Oversikt;
   Firmaopplysninger og Abonnement henter bare det de viser.
 - Fanelinjen er en `nav` med `aria-current="page"`, ikke en tablist uten

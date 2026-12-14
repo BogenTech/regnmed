@@ -40,11 +40,15 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/balansedokumentasjon/historikk` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/balansedokumentasjon/vedlegg` | `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/balansedokumentasjon/{id}/vedlegg` | `RAPPORT_LES` |
+| GET | `/companies/{company_id}/closure` | `SELSKAP_LES` |
+| POST | `/companies/{company_id}/closure` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/dimensions` | `DIMENSJON_LES` |
 | POST | `/companies/{company_id}/dimensions` | `DIMENSJON_SKRIV` |
 | GET | `/companies/{company_id}/dimensions/prosjekt/{code}/satser` | `TIMER_SATS_SKRIV` |
 | POST | `/companies/{company_id}/dimensions/prosjekt/{code}/satser` | `TIMER_SATS_SKRIV` |
 | PUT | `/companies/{company_id}/dimensions/{kind}/{code}` | `DIMENSJON_SKRIV` |
+| GET | `/companies/{company_id}/export` | `SELSKAP_ADMIN` |
+| GET | `/companies/{company_id}/exports` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/frister` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/frister/fetch` | `MVA_SEND` |
 | POST | `/companies/{company_id}/kassaoppgjor` | `BILAG_BOKFOR` |

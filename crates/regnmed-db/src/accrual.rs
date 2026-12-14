@@ -241,13 +241,15 @@ pub struct AccrualOutcome {
 /// Posts every month that has ended and is not yet posted, for every
 /// company. The monthly CronJob's entry point.
 pub async fn accrue_all(pool: &PgPool, through: NaiveDate) -> Result<Vec<AccrualOutcome>> {
-    let planer: Vec<(Uuid, Uuid)> =
-        sqlx::query("select id, company_id from periodisering order by company_id, created_at")
-            .fetch_all(pool)
-            .await?
-            .iter()
-            .map(|r| (r.get("id"), r.get("company_id")))
-            .collect();
+    let planer: Vec<(Uuid, Uuid)> = sqlx::query(
+        "select id, company_id from periodisering where not company_closed(company_id)
+             order by company_id, created_at",
+    )
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|r| (r.get("id"), r.get("company_id")))
+    .collect();
     let mut outcome = Vec::new();
     for (id, company_id) in planer {
         outcome.extend(accrue_plan(pool, company_id, id, through).await?);

@@ -43,6 +43,7 @@ pub mod marketplace;
 pub mod members;
 pub mod migration;
 pub mod ocr;
+pub mod offboarding;
 pub mod owner_equity;
 pub mod payments;
 pub mod payroll;
@@ -502,6 +503,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/reports/mva-melding",
             get(reports::vat_return),
+        )
+        .route(
+            "/companies/{company_id}/closure",
+            get(offboarding::closure).post(offboarding::set_closure),
+        )
+        .route(
+            "/companies/{company_id}/export",
+            get(offboarding::export),
+        )
+        .route(
+            "/companies/{company_id}/exports",
+            get(offboarding::exports),
         )
         .route(
             "/companies/{company_id}/reports/saft",
@@ -1735,6 +1748,8 @@ async fn me(
             e.insert(json!({ "status": status.slug(), "dato": date.map(|d| d.to_string()) }));
         }
     }
+    let ids: Vec<uuid::Uuid> = subscription.keys().copied().collect();
+    let closed = regnmed_db::company_closure::closed_among(&state.pool, &ids).await?;
 
     // Rettighetene per selskap, so the portal can show only controls
     // that will succeed. DISPLAY ONLY — the server's guard decides, the
@@ -1780,6 +1795,8 @@ async fn me(
                 "access": a.access,
                 "via": a.via,
                 "abonnement": subscription.get(&a.company_id),
+                // Closed (#72): reading and export only.
+                "closed": closed.contains(&a.company_id),
                 "rettigheter": rights.get(&a.company_id),
             }))
             .collect::<Vec<_>>(),

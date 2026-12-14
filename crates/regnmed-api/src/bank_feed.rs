@@ -360,19 +360,9 @@ pub async fn end(
     Path((company_id, connection_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     require(&state, person.person_id, company_id, Right::BankReconcile).await?;
-    // Ending works without the add-on and without a provider: nobody is
-    // ever stuck with a connection they cannot remove.
-    if let Some(live) = bank_feed::live(&state.pool, company_id, connection_id).await?
-        && let Some(client) = state
-            .bank_feed
-            .as_deref()
-            .and_then(|f| f.get(&live.provider))
-        && let Err(e) = client.end_session(&live.session_id).await
-    {
-        eprintln!(
-            "bank feed: could not close the session at {}: {e}",
-            live.provider
-        );
+    let live = bank_feed::live(&state.pool, company_id, connection_id).await?;
+    if let Some(live) = live {
+        end_session(&state, &live.provider, &live.session_id).await;
     }
     bank_feed::end(
         &state.pool,
@@ -382,4 +372,15 @@ pub async fn end(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tells the provider to drop the consent. Best effort: ending works without
+/// the add-on and without a provider, so nobody is ever stuck with a
+/// connection they cannot remove.
+pub(crate) async fn end_session(state: &AppState, provider: &str, session_id: &str) {
+    if let Some(client) = state.bank_feed.as_deref().and_then(|f| f.get(provider))
+        && let Err(e) = client.end_session(session_id).await
+    {
+        eprintln!("bank feed: could not close the session at {provider}: {e}");
+    }
 }

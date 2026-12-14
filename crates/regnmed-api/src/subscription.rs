@@ -244,6 +244,7 @@ pub async fn start_subscription(
     Json(request): Json<StartRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    crate::access::refuse_if_closed(&state, company_id).await?;
     let today = chrono::Utc::now().date_naive();
     let interval = request.interval.as_deref().unwrap_or("month");
     if interval != "month" && interval != "year" {
@@ -751,6 +752,7 @@ pub async fn change_plan(
     Json(request): Json<ChangeRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    crate::access::refuse_if_closed(&state, company_id).await?;
     let today = chrono::Utc::now().date_naive();
     if !choosable_plans(&state, today, None)
         .await?
@@ -947,6 +949,7 @@ pub async fn take_over(
     Json(request): Json<TakeOverRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     crate::firm_members::require_firm_admin(&state, person.person_id, firm_id).await?;
+    crate::access::refuse_if_closed(&state, company_id).await?;
     let today = chrono::Utc::now().date_naive();
     // The invoice cannot be issued without these, so they are asked for
     // before the firm takes on anything.

@@ -98,6 +98,13 @@ lære at selskapet finnes. `403` betyr «du har tilgang, men ikke nok».
 Samme regel gjelder innenfor et selskap der omfanget er «egne data»:
 kollegaens lønnsslipp og kvittering svarer 404.
 
+**Avsluttet selskap.** Vakten avviser også endringer i et selskap som er
+avsluttet (docs/personvern.md §5), med samme skille (`Right::mutates`) som et
+sperret abonnement. De få styringshandlingene som ville satt i gang noe nytt
+(abonnement, EHF-mottak, ny e-postadresse, byrå som overtar betalingen) spør
+selv med `access::refuse_if_closed`. Databasen nekter i tillegg hvert nytt
+bilag.
+
 **Hvorfor én vakt.** Fram til #56 hadde hver modul sin egen
 `require_access` — 22 kopier i tre ulike former (`write: bool`,
 `admin: bool`, et nivå som streng, og noen uten parameter i det hele
@@ -646,6 +653,10 @@ skriftlig samtykke med referanse gjelder begge veier.
 
 ### Det som ellers ikke finnes
 
+- **Ingen vei som sletter et selskap.** Å avslutte (docs/personvern.md §5) er
+  en skrivesperre som kan åpnes igjen. Sletting finnes verken i API-et, CLI-et
+  eller for plattformrollene, og når den skal skje, er ikke avgjort (samme
+  dokument §6).
 - **Ingen tilgang i tokenet.** Tokenet beviser identitet, ingenting
   annet. Derfor virker en tilbakekalling straks, uten å vente på at et
   token løper ut.
@@ -809,6 +820,7 @@ annet som fanger.
 
 | Fil | Hva den fester |
 | --- | --- |
+| `tests/grupper/offboarding.rs` | Uttaket av alle data er administratorens alene og virker når abonnementet er sperret og selskapet er avsluttet; et avsluttet selskap avviser endringer |
 | `tests/grupper/me_endpoint.rs` | Identiteten: lokalt generert JWKS signerer ekte RS256-tokens, et byrå-med-oppdrag pluss et direkte medlemskap løses til nøyaktig forventet selskapsliste, og forfalskede/utløpte/feil-audience-tokens avvises |
 | `tests/grupper/access.rs` | Tilgangsmatrisen mot en ekte server: at `les` ikke får endre noe, at `bokforing` ikke får administrere, at en ansatt ikke kommer til hovedboken, at lønn ikke er allmenn lesning, at en egendefinert rolle gir akkurat det den sier, at en utenforstående får 404 og ikke 403 — og at admin i ett selskap er en fullstendig fremmed i et annet (§8), inkludert at nødprosedyren krever referanse og navngir seg selv i sporet |
 | `tests/grupper/medlemmer.rs` | Hele livsløpet: invitasjon → innlogging → medlemskap, at svaret ikke røper om brukeren finnes, at siste admin ikke kan fjerne seg selv, at oppdragstilgang ikke kan endres herfra, og at sporet navngir hvem som ga hvem tilgang |

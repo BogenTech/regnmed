@@ -297,12 +297,12 @@ impl S3 {
             Failure::Retry(why)
         };
         match outcome {
-            Ok(resp) if resp.status().is_success() => match resp.bytes().await {
+            Ok(resp) if resp.status().is_success() => match body_of(resp).await {
                 Ok(bytes) => {
                     if started.elapsed() > SLOW {
                         note(&format!("slow, {} bytes", bytes.len()));
                     }
-                    Ok(bytes.to_vec())
+                    Ok(bytes)
                 }
                 Err(e) => Err(retry(format!(
                     "reading the body: {:#}",
@@ -359,6 +359,17 @@ impl S3 {
         out.push(("authorization".to_string(), auth));
         out
     }
+}
+
+/// The body into a buffer of its own size: `bytes()` holds it twice while
+/// joining the pieces, and a document can be a third of the API's memory.
+async fn body_of(mut resp: reqwest::Response) -> reqwest::Result<Vec<u8>> {
+    let size = resp.content_length().unwrap_or(0).min(64 << 20) as usize;
+    let mut body = Vec::with_capacity(size);
+    while let Some(piece) = resp.chunk().await? {
+        body.extend_from_slice(&piece);
+    }
+    Ok(body)
 }
 
 /// Why one request failed: worth another attempt, or not.

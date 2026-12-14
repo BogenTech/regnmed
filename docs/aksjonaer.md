@@ -89,12 +89,13 @@ Dette er en bevisst personvernavgjørelse, ikke en tilfeldighet:
 | --- | --- | --- |
 | Aksjeeierboken (§4-5) | **fødselsdato** | portalen, API-listingen |
 | RF-1086 | **fødselsnummer** | kun innsendingsfilen |
+| Uttak av alle data (docs/personvern.md §4) | **fødselsnummer** | zip-filen, bare til en administrator |
 
 Aksjeeierboken skal etter §4-5 være tilgjengelig for enhver. Loven ber
 der om fødselsdato, ikke fødselsnummer. Derfor lagrer vi nummeret fordi
 innrapporteringen krever det, mens `Aksjonaer`-strukturen som portalen
 og API-et ser bare bærer **fødselsdatoen**, utledet av
-`regnmed-core::nin`. Nummeret leses ett sted — når oppgaven bygges — og
+`regnmed-core::nin`. Nummeret leses når oppgaven bygges og ved uttak av alle data, og
 integrasjonstesten fester det: aksjeeierbok-svaret skal ikke inneholde
 nummeret, innsendingen skal.
 

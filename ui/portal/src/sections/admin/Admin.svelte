@@ -11,7 +11,7 @@
   // the dashboard, not before every tab.
   import { api } from "../../lib/api.js";
   import { formatDate } from "../../lib/format.js";
-  import { harRett } from "../../lib/me.svelte.js";
+  import { company, harRett } from "../../lib/me.svelte.js";
   import Ikon from "../../components/Ikon.svelte";
   import LoadError from "../../components/LoadError.svelte";
   import Firmaopplysninger from "../oversikt/Firmaopplysninger.svelte";
@@ -22,6 +22,7 @@
   import Oppdrag from "../oppdrag/Oppdrag.svelte";
   import Periode from "../periode/Periode.svelte";
   import Kundevilkar from "./Kundevilkar.svelte";
+  import Avslutning from "./Avslutning.svelte";
   import { gjoremal } from "./admin.js";
 
   let { companyId, extra } = $props();
@@ -35,6 +36,7 @@
     ["brukere", "Brukere og roller", "brukere"],
     ["oppdrag", "Oppdrag og integrasjoner", "oppdrag"],
     ["periode", "Periode", "periode"],
+    ["avslutning", "Data og avslutning", "eksport"],
   ];
 
   let fane = $derived(extra || "");
@@ -107,7 +109,7 @@
   };
 
   let oppgaver = $derived(
-    data
+    data && !company(companyId)?.closed
       ? gjoremal({
           settings: brukbar(data.settings) ? data.settings : null,
           terms: brukbar(data.terms) ? data.terms : null,
@@ -256,6 +258,8 @@
   <Oppdrag {companyId} />
 {:else if fane === "periode"}
   <Periode {companyId} />
+{:else if fane === "avslutning"}
+  <Avslutning {companyId} />
 {:else}
   <div class="alert alert-warning"><span>Ukjent fane «{fane}».</span></div>
 {/if}

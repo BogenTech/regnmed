@@ -111,6 +111,10 @@ export const IKONER = {
     emoji: "💼",
     d: '<rect x="3" y="7.5" width="18" height="13" rx="2"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5"/><path d="M3 13h18"/>',
   },
+  eksport: {
+    emoji: "📤",
+    d: '<path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 16v4h16v-4"/>',
+  },
   // Plattformkonsollen (docs/auth.md §8).
   selskaper: {
     emoji: "🏢",
