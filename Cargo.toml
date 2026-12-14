@@ -117,5 +117,5 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 # dev-dependencies (test-only)
 base64 = "0.22"
 rand = "0.8"
-rsa = "0.9"
+rsa = "0.10"
 tower = { version = "0.5", features = ["util"] }
