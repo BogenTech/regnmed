@@ -127,6 +127,9 @@ pub async fn set_receiver(
     Json(request): Json<ReceiverRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    if request.mottar {
+        crate::access::refuse_if_closed(&state, company_id).await?;
+    }
     if state.peppol_webhook_secret.is_none() {
         return Err(ApiError::BadRequest(
             "EHF-mottak er ikke slått på ennå.".into(),

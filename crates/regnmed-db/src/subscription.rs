@@ -1083,6 +1083,9 @@ pub async fn invoice_month(
          from company c
          join abonnement a on a.company_id = c.id
          where c.id <> $1
+           -- Closed (#72): a coverage row that outlived the closing, such as a
+           -- downgrade waiting for the 1st, is not billed.
+           and not company_closed(c.id)
            and a.valid_from <= $2
            and (a.valid_to is null or a.valid_to > $2)
            and ($3::uuid is null or c.id = $3)

@@ -14,7 +14,7 @@ Nei. Hovedboken kan bare utvides, og det er sikret i regelverket, i databasen og
 Bilagsnummer er sammenhengende per journal og regnskapsår. En ikke-bokført forhåndsvisning bruker aldri opp et nummer.
 
 **Kan jeg ta regnskapet med meg ut?**
-Ja, når som helst. SAF-T-eksport finnes under Rapporter → SAF-T og virker også om abonnementet er sperret. Se [Abonnement og priser](/brukerveiledning/abonnement-og-priser/).
+Ja, når som helst. SAF-T-eksport finnes under Rapporter → SAF-T. Vil du ha alt, også bilag, lønn og aksjeeierbok, finner du én samlet fil under Administrasjon → Data og avslutning. Begge virker også om abonnementet er sperret. Se [Abonnement og priser](/brukerveiledning/abonnement-og-priser/).
 
 **Hvordan kommer jeg fra et annet system?**
 Med SAF-T-import, pluss CSV for kontakter og åpne poster. Se [Migrering](/brukerveiledning/migrering/).
@@ -57,6 +57,9 @@ Det kommer an på pakken, som følger størrelsen på regnskapet. Den gjeldende 
 
 **Hva skjer hvis jeg slutter å betale?**
 Etter prøvetid, frist og sperre stopper det som endrer regnskapet. Lesing, eksport og styring virker alltid.
+
+**Hvordan slutter jeg?**
+Ta ut alle data og avslutt selskapet under Administrasjon → Data og avslutning. Se [Ta med data og avslutte](/brukerveiledning/ta-med-data-og-avslutte/).
 
 **Kan jeg kjøre regnmed selv?**
 Ja. Kildekoden er åpen under AGPL-3.0. Kjører du den selv, gjelder lisensen. Kunder av den hostede tjenesten trenger ingen lisens.

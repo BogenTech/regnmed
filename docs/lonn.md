@@ -670,7 +670,9 @@ linjen ble kjørt med.
 Ansattlisten bærer **fødselsdato**, ikke fødselsnummer — samme valg som i
 aksjeeierboken. Nummeret lagres fordi a-meldingen vil kreve det, men
 leses bare der det trengs. Testene fester det: nummeret skal ikke være i
-listingen.
+listingen. Det ene unntaket er uttaket av alle data (docs/personvern.md §4),
+som bare en administrator får: en arbeidsgiver som bytter system, må ha
+numrene med seg.
 
 ## Endepunkter
 

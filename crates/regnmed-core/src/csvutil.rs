@@ -188,3 +188,30 @@ pub(crate) fn read_header(text: &str) -> Option<(CsvHeader, std::str::Lines<'_>)
         .collect();
     Some((CsvHeader { delimiter, headers }, lines))
 }
+
+/// One CSV cell, semicolon-separated. A text a spreadsheet would read as a
+/// formula (a supplier's line text can say anything) is written as text
+/// with a leading apostrophe; our own negative numbers start with '-' too
+/// and stay numbers.
+pub fn csv_field(raw: &str) -> String {
+    let formula = raw.starts_with(['=', '+', '@', '\t', '\r'])
+        || raw.strip_prefix('-').is_some_and(|rest| !is_number(rest));
+    let raw = if formula {
+        format!("'{raw}")
+    } else {
+        raw.to_string()
+    };
+    if raw.contains([';', '"', '\n', '\r']) {
+        format!("\"{}\"", raw.replace('"', "\"\""))
+    } else {
+        raw
+    }
+}
+
+/// `1234`, `1234,56` or `1234.56`.
+fn is_number(raw: &str) -> bool {
+    let (whole, decimals) = raw.split_once([',', '.']).unwrap_or((raw, "0"));
+    [whole, decimals]
+        .iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}

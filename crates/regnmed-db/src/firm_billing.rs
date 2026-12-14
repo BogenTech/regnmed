@@ -18,7 +18,7 @@ use crate::subscription::{
 };
 
 /// The first day of the month after `date`.
-fn next_first(date: NaiveDate) -> NaiveDate {
+pub(crate) fn next_first(date: NaiveDate) -> NaiveDate {
     let (y, m) = if date.month() == 12 {
         (date.year() + 1, 1)
     } else {

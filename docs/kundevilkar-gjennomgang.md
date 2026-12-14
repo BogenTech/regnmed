@@ -53,7 +53,11 @@ holder. Hvert av dem er en vurdering, ikke en sannhet.
    den seg riktig til foreldelsesloven?
 4. **Sletting etter opphør (§14.6).** Vi legger oppbevaringsplikten etter
    bokføringsloven §13 fullt på kunden og sletter etter 90 dager. Er det
-   forsvarlig, og er varselet tilstrekkelig?
+   forsvarlig, og er varselet tilstrekkelig? Kunden kan i dag ta ut alt i
+   én fil og avslutte selskapet, men ingenting slettes før dette er
+   avgjort (docs/personvern.md §6). Filen inneholder også fødselsnumrene;
+   bilag 1 punkt 6 sier at de brukes bare der innsendingen krever det.
+   Bør teksten nevne uttaket?
 5. **Byråets fullmakt (§1.2).** Er det nok at byrået står inne for
    fullmakten, eller må klienten selv akseptere?
 6. **Skadesløsholdelsen (§12.6)** — rekkevidde og om den bør speile

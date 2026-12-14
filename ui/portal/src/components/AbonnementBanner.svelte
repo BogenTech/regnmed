@@ -23,7 +23,16 @@
   });
 </script>
 
-{#if overBilag}
+{#if company?.closed}
+  <div class="alert alert-warning mb-4 text-sm" role="status">
+    <span>
+      Selskapet er avsluttet. Lesing og eksport virker som før.
+      <a class="link" href={"#/c/" + company.company_id + "/admin/avslutning"}>Ta ut data eller åpne igjen</a>
+    </span>
+  </div>
+{/if}
+
+{#if overBilag && !company?.closed}
   <div class="alert alert-info mb-4 text-sm" role="status">
     <span>
       Selskapet har flere bilag i år enn pakken er laget for. Alt virker som før.
@@ -32,7 +41,7 @@
   </div>
 {/if}
 
-{#if a && a.status !== "aktiv"}
+{#if a && a.status !== "aktiv" && !company?.closed}
   {#if a.status === "prove"}
     <div class="alert alert-info mb-4 text-sm">
       <span>Prøvetid til {formatDate(a.dato) || ""}. Alt virker som normalt.</span>

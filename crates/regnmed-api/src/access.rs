@@ -1059,12 +1059,28 @@ pub async fn require(
     // check, so an outsider still gets 404 and never learns anything
     // about the company's abonnement. Only changing rettigheter
     // costs the lookup; reading and export always go through.
+    if right.mutates() {
+        refuse_if_closed(state, company_id).await?;
+    }
     if right.mutates() && regnmed_db::subscription::blocked(&state.pool, company_id).await? {
         return Err(ApiError::Forbidden(
             "abonnementet er utløpt — lesing og eksport virker som før, men endringer er sperret til abonnementet er i orden (docs/abonnement.md)",
         ));
     }
     Ok(access)
+}
+
+/// A closed company (#72, docs/personvern.md §5) takes nothing new. Same
+/// line as the block above: reading, export and governance stay open. The
+/// few governance actions that would START something again — a subscription,
+/// EHF reception, a mail address — ask here themselves.
+pub async fn refuse_if_closed(state: &AppState, company_id: Uuid) -> Result<(), ApiError> {
+    if regnmed_db::company_closure::closed(&state.pool, company_id).await? {
+        return Err(ApiError::Forbidden(
+            "selskapet er avsluttet — lesing og eksport virker som før. En administrator kan åpne det igjen under Administrasjon",
+        ));
+    }
+    Ok(())
 }
 
 /// The error message names the missing rettighet. Whoever gets a 403

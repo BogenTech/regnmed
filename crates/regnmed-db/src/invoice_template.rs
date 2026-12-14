@@ -319,6 +319,7 @@ pub async fn generate_due(pool: &PgPool, today: NaiveDate) -> Result<Vec<Generat
             "select id, company_id from invoice_template
              where active and neste_dato <= $1
                and (slutt_dato is null or neste_dato <= slutt_dato)
+               and not company_closed(company_id)
              order by neste_dato",
         )
         .bind(today)

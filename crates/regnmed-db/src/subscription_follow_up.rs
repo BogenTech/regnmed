@@ -361,14 +361,19 @@ pub async fn restore_if_paid(
     company_id: Uuid,
     today: NaiveDate,
 ) -> Result<bool> {
-    let last: Option<String> = sqlx::query_scalar(
-        "select aksjon from abonnement_oppfolging
+    // Closing the company (#72) is the customer leaving: the block from
+    // before it is not undone by the last payment, nor after a reopening.
+    let blocked_by_us: Option<bool> = sqlx::query_scalar(
+        "select aksjon = 'sperret' and not company_closed($1)
+                and not exists (select 1 from company_closure c
+                                 where c.company_id = $1 and c.created_at > o.created_at)
+         from abonnement_oppfolging o
          where company_id = $1 order by created_at desc limit 1",
     )
     .bind(company_id)
     .fetch_optional(pool)
     .await?;
-    if last.as_deref() != Some("sperret") {
+    if blocked_by_us != Some(true) {
         return Ok(false);
     }
     // Covered again some other way meanwhile (a firm took over, #423): a

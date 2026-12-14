@@ -256,9 +256,9 @@ pub async fn set(
 /// previous job has not finished gets no second one on top of it.
 ///
 /// Two things make a due schedule move on WITHOUT a job: the kind says there
-/// is nothing to run (`Rules::applies`), and a blocked subscription — a
-/// blocked company's data is not changed by hand, so it is not changed by a
-/// schedule either (docs/abonnement.md).
+/// is nothing to run (`Rules::applies`), and a closed company or a blocked
+/// subscription — data that is not changed by hand is not changed by a
+/// schedule either (docs/personvern.md, docs/abonnement.md).
 pub async fn enqueue_due(pool: &PgPool) -> Result<Vec<Uuid>> {
     let mut tx = pool.begin().await?;
     let due = sqlx::query(
@@ -282,7 +282,10 @@ pub async fn enqueue_due(pool: &PgPool) -> Result<Vec<Uuid>> {
             .bind(company_id)
             .fetch_one(&mut *tx)
             .await?;
-        if !applies || crate::subscription::blocked(&mut *tx, company_id).await? {
+        if !applies
+            || crate::company_closure::closed(&mut *tx, company_id).await?
+            || crate::subscription::blocked(&mut *tx, company_id).await?
+        {
             continue;
         }
         let job_id = Uuid::now_v7();

@@ -467,10 +467,13 @@ async fn depreciate_next(
 
 /// All companies (the monthly CronJob).
 pub async fn depreciate_all(pool: &PgPool, through: NaiveDate) -> Result<Vec<DepreciationOutcome>> {
-    let companies: Vec<Uuid> =
-        sqlx::query_scalar("select distinct company_id from asset order by company_id")
-            .fetch_all(pool)
-            .await?;
+    let companies: Vec<Uuid> = sqlx::query_scalar(
+        "select id from company c
+         where exists (select 1 from asset where company_id = c.id) and not company_closed(id)
+         order by id",
+    )
+    .fetch_all(pool)
+    .await?;
     let mut outcomes = Vec::new();
     for company_id in companies {
         outcomes.extend(depreciate_due(pool, company_id, through, "system (avskrivning)").await?);

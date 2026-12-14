@@ -28,6 +28,15 @@ og tas med ut. Derfor:
   `BILAG_LAST_OPP` (innboksen) er bevisst fortsatt sperret: der kommer
   det inn NYE dokumenter som skal bokføres.
 
+Et selskap som er **avsluttet** (docs/personvern.md §5) sperres langs samme
+linje, men uavhengig av abonnementet: betaling åpner det ikke, og et nytt
+abonnement kan ikke startes før en administrator har åpnet selskapet igjen.
+Avslutningen stopper månedsfaktureringen ved neste månedsskifte, og
+månedskjøringen hopper over avsluttede selskaper uansett hvilke dekningsrader
+de har. Pakkebytte avvises, og en innbetaling gjenoppretter ikke et abonnement
+som var sperret før avslutningen (§5.3), heller ikke etter at selskapet er
+åpnet igjen. Et kortabonnement må kunden si opp først.
+
 Sperren håndheves i tilgangsvakten (docs/auth.md §3) — én søm, ingen
 endepunkter kan glemme den. Skillet mellom «endrer» og «leser» er en
 uttømmende match i koden ([`Right::mutates`]), så en ny rettighet tvinges

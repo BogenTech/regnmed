@@ -21,7 +21,7 @@ pub mod camt053;
 pub mod cash_register;
 pub mod chart_of_accounts;
 pub mod contractor_payments;
-pub(crate) mod csvutil;
+pub mod csvutil;
 pub mod currency;
 pub mod ehf;
 pub mod ehf_import;
@@ -69,6 +69,7 @@ pub mod voucher;
 pub mod voucher_hints;
 pub mod withholding_table;
 pub(crate) mod xml;
+pub mod zip;
 
 pub use error::LedgerError;
 pub use money::Ore;

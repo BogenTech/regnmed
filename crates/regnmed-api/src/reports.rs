@@ -331,44 +331,13 @@ fn csv_response(filename: &str, header: &[&str], rows: Vec<Vec<String>>) -> Resp
         out.push_str(
             &line
                 .iter()
-                .map(|f| csv_field(f))
+                .map(|f| regnmed_core::csvutil::csv_field(f))
                 .collect::<Vec<_>>()
                 .join(";"),
         );
         out.push_str("\r\n");
     }
     file_response(Vis::Attachment, filename, "text/csv", out)
-}
-
-/// One CSV cell. A text a spreadsheet would read as a formula (a
-/// supplier's line text can say anything) is written as text with a
-/// leading apostrophe; our own negative amounts start with '-' too and
-/// stay numbers.
-fn csv_field(raw: &str) -> String {
-    let formula =
-        raw.starts_with(['=', '+', '@', '\t', '\r']) || (raw.starts_with('-') && !is_ore_text(raw));
-    let raw = if formula {
-        format!("'{raw}")
-    } else {
-        raw.to_string()
-    };
-    if raw.contains([';', '"', '\n', '\r']) {
-        format!("\"{}\"", raw.replace('"', "\"\""))
-    } else {
-        raw
-    }
-}
-
-/// `-1234,56`, as [`ore`] writes a negative amount.
-fn is_ore_text(raw: &str) -> bool {
-    let digits = raw.trim_start_matches('-');
-    let Some((kroner, ore)) = digits.split_once(',') else {
-        return false;
-    };
-    !kroner.is_empty()
-        && kroner.bytes().all(|b| b.is_ascii_digit())
-        && ore.len() == 2
-        && ore.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn ore(amount: i64) -> String {
@@ -992,7 +961,8 @@ pub async fn key_figures(
 
 #[cfg(test)]
 mod csv_tests {
-    use super::{csv_field, ore};
+    use super::ore;
+    use regnmed_core::csvutil::csv_field;
 
     #[test]
     fn formulas_become_text_and_amounts_stay_numbers() {

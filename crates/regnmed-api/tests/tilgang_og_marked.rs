@@ -30,6 +30,8 @@ mod me_endpoint;
 mod meldinger;
 #[path = "grupper/medlemmer.rs"]
 mod members;
+#[path = "grupper/offboarding.rs"]
+mod offboarding;
 #[path = "grupper/plattform.rs"]
 mod plattform;
 #[path = "grupper/subscription.rs"]
