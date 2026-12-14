@@ -4,9 +4,10 @@
 # The Rust compiler is not listed: it is not pinned anywhere. ci.yml and
 # images.yml install the newest stable release on every run.
 #
-# One grouped pull request per ecosystem and week. `cooldown` holds a new
-# version back for a week, since a hijacked release is usually withdrawn
-# within days. It does not delay security updates.
+# One grouped pull request per ecosystem and week. A major version of a Rust
+# or npm library gets its own, since it usually needs code changes. `cooldown`
+# holds a new version back for a week, since a hijacked release is usually
+# withdrawn within days. It does not delay security updates.
 #
 # A portal update that changes the built files fails CI's `portal` job until
 # scripts/build-portal.sh has been run on the branch.
@@ -45,6 +46,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
     open-pull-requests-limit: 3
     commit-message:
       prefix: "build"
