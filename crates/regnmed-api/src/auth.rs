@@ -177,9 +177,18 @@ impl Verifier {
 
         let mut validation = Validation::new(header.alg);
         validation.set_issuer(&[&self.issuer]);
+        // Required, not only compared: the library lets a token through when a
+        // claim it should check is missing or of the wrong type
+        // (GHSA-h395-gr6q-cpjc).
         match &self.audience {
-            Some(aud) => validation.set_audience(&[aud]),
-            None => validation.validate_aud = false,
+            Some(aud) => {
+                validation.set_audience(&[aud]);
+                validation.set_required_spec_claims(&["exp", "iss", "aud"]);
+            }
+            None => {
+                validation.validate_aud = false;
+                validation.set_required_spec_claims(&["exp", "iss"]);
+            }
         }
 
         let data = decode::<TokenClaims>(token, &key, &validation).context("token rejected")?;

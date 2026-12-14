@@ -193,4 +193,4 @@ gjennom Traefik: tre uttak var hele og alle kontrollsummer stemte, også ett på
 **Kjent svakhet:** to uttak med dokumenter på mer enn 8 MB får ikke plass i
 minnet samtidig. I samme prøve, med dokumenter på 9 MB, tok et raskt uttak
 185 sekunder ved siden av det trege, mot 11 sekunder alene. Det ble helt, bare
-sent, og resten av regnmed svarte som vanlig.
+sent, og resten av regnmed svarte som vanlig. Det er godtatt slik.

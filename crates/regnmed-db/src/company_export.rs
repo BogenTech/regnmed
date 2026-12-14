@@ -508,8 +508,8 @@ static ROOM: Semaphore = Semaphore::const_new(ROOM_KB as usize);
 /// room the others need.
 /// shortcut: a document larger than the share takes what it needs, so a slow
 /// receiver of 9 MB documents made another export take 185 s instead of 11
-/// (test cluster, 2026-12-14). Send documents in pieces, with ZIP data
-/// descriptors, when customers have such documents.
+/// (test cluster, 2026-12-14). Accepted; to fix it, send documents in pieces,
+/// with ZIP data descriptors.
 const SHARE_KB: u32 = ROOM_KB / 4;
 /// The ledger is read one export at a time: a year of SAF-T is built whole,
 /// and three at once took most of the 64 MB. Never held while sending.

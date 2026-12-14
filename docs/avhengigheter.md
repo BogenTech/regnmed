@@ -17,7 +17,7 @@ rullet ut, endres ikke før neste slipp.
 | Nøyaktige versjoner | `Cargo.lock` og `package-lock.json`. Images bygges med `--locked` |
 | Nye versjoner | Dependabot åpner én samlet pull request i uken for Rust, npm og GitHub Actions (`.github/dependabot.yml`). CI tester den, og en person ser på den før den flettes |
 | Ferske versjoner | Holdes tilbake i en uke for Rust og npm. Det gjelder ikke sikkerhetsrettelser |
-| Sårbarheter | Dependabot alerts varsler når en sårbarhet i noe vi bruker blir kjent, og foreslår rettelsen. **Må slås på i repoets innstillinger, og er av per 2026-12-14** |
+| Sårbarheter | Dependabot alerts varsler når en sårbarhet i noe vi bruker blir kjent, og åpner en pull request med rettelsen når det finnes en. Slått på 2026-12-14 |
 | Kontroll for hånd | `cargo deny check advisories` og `npm audit` |
 
 Dekkes ikke: PostgreSQL og NATS i clusterne. De følger egne images og må
@@ -30,6 +30,7 @@ Gjennomgått 2026-12-14. Alt med en rettelse vi kan ta i bruk, er oppgradert.
 | Funn | Hvorfor det står |
 | --- | --- |
 | `rsa` (RUSTSEC-2023-0071) | Brukes bare i tester, til å lage nøkler. Signering i drift går gjennom `ring` |
+| `jsonwebtoken` (GHSA-h395-gr6q-cpjc) | Biblioteket slipper gjennom et token der et felt som skal kontrolleres, mangler eller har feil type. regnmed krever derfor feltene uttrykkelig (`auth.rs` og `idporten.rs`, testet begge steder). Den rettede versjonen bytter kryptobibliotek, og er en egen vurdering |
 | `chrono` (RUSTSEC-2026-0543) | Ingen kjent feil, men biblioteket vedlikeholdes ikke lenger. Det brukes overalt, så et bytte er en egen jobb |
 | `css-what` (npm) | Brukes bare når nettsidene bygges, på vår egen tekst. Ingen rettelse finnes uten å gå tilbake til en eldre Astro |
 
