@@ -69,9 +69,9 @@ async fn jobs(pool: &sqlx::PgPool, company: Uuid) -> i64 {
 }
 
 async fn make_due(pool: &sqlx::PgPool, company: Uuid, ago: &str) {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "update schedule set next_run_at = now() - interval '{ago}' where company_id = $1"
-    ))
+    )))
     .bind(company)
     .execute(pool)
     .await
@@ -109,9 +109,9 @@ async fn the_next_run_is_the_next_of_the_times_in_norwegian_time() {
     let next = |times: &'static str, after: &'static str| {
         let pool = pool.clone();
         async move {
-            sqlx::query_scalar::<_, DateTime<Utc>>(&format!(
+            sqlx::query_scalar::<_, DateTime<Utc>>(sqlx::AssertSqlSafe(format!(
                 "select schedule_next('{times}'::time[], '{after}'::timestamptz)"
-            ))
+            )))
             .fetch_one(&pool)
             .await
             .unwrap()

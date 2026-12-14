@@ -822,7 +822,7 @@ async fn tables(pool: &PgPool, company_id: Uuid) -> Result<Vec<ZipEntry>> {
             &columns.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
             [],
         );
-        let mut found = sqlx::query_scalar::<_, Vec<Option<String>>>(&sql)
+        let mut found = sqlx::query_scalar::<_, Vec<Option<String>>>(sqlx::AssertSqlSafe(sql))
             .bind(company_id)
             .fetch(&mut *tx);
         while let Some(row) = found
@@ -851,11 +851,12 @@ async fn load(
     sha: Option<Vec<u8>>,
 ) -> Result<Vec<u8>> {
     let (column, row) = source.content;
-    let size: Option<i32> =
-        sqlx::query_scalar(&format!("select octet_length({column}) from {row}"))
-            .bind(id)
-            .fetch_one(pool)
-            .await?;
+    let size: Option<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select octet_length({column}) from {row}"
+    )))
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
     let in_row = match size {
         None => None,
         Some(size) => {
@@ -865,7 +866,7 @@ async fn load(
             let sql = format!("select substring({column} from $2 for {PIECE}) from {row}");
             let mut bytes = Vec::with_capacity(size as usize);
             while bytes.len() < size as usize {
-                let piece: Vec<u8> = sqlx::query_scalar(&sql)
+                let piece: Vec<u8> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
                     .bind(id)
                     .bind(bytes.len() as i32 + 1)
                     .fetch_one(pool)

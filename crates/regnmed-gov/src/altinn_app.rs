@@ -473,27 +473,33 @@ fn parse_instance(body: String) -> Result<Instance, FilingError> {
 /// When a JWT expires, read without verifying it: we hold it as issued
 /// and only need to know when to stop trying it.
 pub fn token_expiry(token: &str) -> Option<DateTime<Utc>> {
-    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
-    validation.insecure_disable_signature_validation();
-    validation.validate_exp = false;
-    validation.validate_aud = false;
-    validation.required_spec_claims.clear();
     #[derive(Deserialize)]
     struct Claims {
         exp: i64,
     }
-    let data = jsonwebtoken::decode::<Claims>(
-        token,
-        &jsonwebtoken::DecodingKey::from_secret(&[]),
-        &validation,
-    )
-    .ok()?;
-    DateTime::from_timestamp(data.claims.exp, 0)
+    let claims: Claims = jsonwebtoken::dangerous::insecure_decode_claims(token).ok()?;
+    DateTime::from_timestamp(claims.exp, 0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_expiry_is_read_from_any_token_that_has_one() {
+        use base64::Engine;
+        let token = |claims: &str| {
+            let part = |p: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(p);
+            format!("{}.{}.c2ln", part(r#"{"alg":"RS256"}"#), part(claims))
+        };
+        // Long expired, with an audience: still read, never judged.
+        assert_eq!(
+            token_expiry(&token(r#"{"exp":1700000000,"aud":"x"}"#)),
+            DateTime::from_timestamp(1_700_000_000, 0)
+        );
+        assert_eq!(token_expiry(&token(r#"{"aud":"x"}"#)), None);
+        assert_eq!(token_expiry("not a token"), None);
+    }
 
     #[test]
     fn a_profile_yields_the_name_and_never_the_national_id() {

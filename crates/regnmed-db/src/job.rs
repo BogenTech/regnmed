@@ -292,12 +292,12 @@ const CLAIMABLE: &str = "attempts < $3
 /// Claims one specific job (the queue's path). `None`: somebody else has
 /// it, it is finished, or it has used up its attempts.
 pub async fn claim(pool: &PgPool, job_id: Uuid, worker: &str) -> Result<Option<Claimed>> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "update job set status = 'running', claimed_by = $2, attempts = attempts + 1,
                         started_at = coalesce(started_at, now()), heartbeat_at = now()
          where id = $1 and {CLAIMABLE}
          returning id, company_id, kind, created_by"
-    ))
+    )))
     .bind(job_id)
     .bind(worker)
     .bind(MAX_ATTEMPTS)
@@ -311,14 +311,14 @@ pub async fn claim(pool: &PgPool, job_id: Uuid, worker: &str) -> Result<Option<C
 /// lets any number of sweeping workers run this at once without queueing
 /// behind each other or taking the same job.
 pub async fn claim_next(pool: &PgPool, worker: &str) -> Result<Option<Claimed>> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "update job set status = 'running', claimed_by = $2, attempts = attempts + 1,
                         started_at = coalesce(started_at, now()), heartbeat_at = now()
          where id = (select id from job where {CLAIMABLE}
                      order by created_at for update skip locked limit 1)
            and {CLAIMABLE} and $1::int = 0
          returning id, company_id, kind, created_by"
-    ))
+    )))
     // $1 is a placeholder so CLAIMABLE's parameter numbers match `claim`.
     .bind(0i32)
     .bind(worker)

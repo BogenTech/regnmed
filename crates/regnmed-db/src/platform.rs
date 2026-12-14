@@ -219,7 +219,10 @@ async fn access_log(pool: &PgPool, column: &str, id: Uuid) -> Result<Vec<Platfor
          order by l.created_at desc
          limit 200"
     );
-    let rows = sqlx::query(&sql).bind(id).fetch_all(pool).await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .iter()
         .map(|r| PlatformAccessLog {

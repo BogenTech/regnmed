@@ -10,7 +10,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use rsa::pkcs1::EncodeRsaPrivateKey;
 use rsa::traits::PublicKeyParts;
 use serde_json::json;
@@ -30,7 +30,7 @@ pub struct TestIdp {
 
 impl TestIdp {
     pub fn new() -> Self {
-        let private = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).expect("generate RSA key");
+        let private = PrivateKey::new(&mut rand::rng(), 2048).expect("generate RSA key");
         let pem = private
             .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
             .expect("encode PEM");
@@ -42,8 +42,8 @@ impl TestIdp {
                 "use": "sig",
                 "alg": "RS256",
                 "kid": KID,
-                "n": URL_SAFE_NO_PAD.encode(private.n().to_bytes_be()),
-                "e": URL_SAFE_NO_PAD.encode(private.e().to_bytes_be()),
+                "n": URL_SAFE_NO_PAD.encode(private.n_bytes()),
+                "e": URL_SAFE_NO_PAD.encode(private.e_bytes()),
             }]
         }))
         .expect("build JWKS");

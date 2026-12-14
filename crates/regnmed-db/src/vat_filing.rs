@@ -286,9 +286,9 @@ const COLUMNS: &str =
     "id, company_id, year, period, melding_xml, assessed_kr, requested_by, created_at";
 
 pub async fn get(pool: &PgPool, company_id: Uuid, id: Uuid) -> Result<Option<Filing>> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from vat_filing where id = $1 and company_id = $2"
-    ))
+    )))
     .bind(id)
     .bind(company_id)
     .fetch_optional(pool)
@@ -297,11 +297,11 @@ pub async fn get(pool: &PgPool, company_id: Uuid, id: Uuid) -> Result<Option<Fil
 }
 
 pub async fn list(pool: &PgPool, company_id: Uuid, year: i32, period: i32) -> Result<Vec<Filing>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from vat_filing
          where company_id = $1 and year = $2 and period = $3
          order by created_at desc"
-    ))
+    )))
     .bind(company_id)
     .bind(year)
     .bind(period)
@@ -420,11 +420,11 @@ pub async fn prepare(
     let mut tx = pool.begin().await?;
     // Two clicks at once must not store two filings for the same period.
     lock_period(&mut tx, company_id, year, period).await?;
-    let latest = sqlx::query(&format!(
+    let latest = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from vat_filing
          where company_id = $1 and year = $2 and period = $3
          order by created_at desc limit 1"
-    ))
+    )))
     .bind(company_id)
     .bind(year)
     .bind(period)

@@ -3701,9 +3701,9 @@ async fn a_preview_books_nothing_and_matches_the_run() {
     let count = |table: &'static str| {
         let pool = pool.clone();
         async move {
-            sqlx::query_scalar::<_, i64>(&format!(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
                 "select count(*) from {table} where company_id = $1"
-            ))
+            )))
             .bind(company)
             .fetch_one(&pool)
             .await

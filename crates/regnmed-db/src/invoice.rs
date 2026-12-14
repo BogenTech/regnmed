@@ -928,7 +928,7 @@ pub async fn list_invoices(
     };
     // One pass: the CTE is referenced twice, so Postgres materializes it
     // once, and the per-status counts ride along on every row.
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{INVOICE_STATUS_CTE}, counted as (select status, count(*) as n from inv group by status)
          select * from (
              select inv.*, count(*) over () as total,
@@ -940,7 +940,7 @@ pub async fn list_invoices(
          where ($6::bigint is null or invoice_no < $6)
          order by {order}
          limit $4 offset $5"
-    ))
+    )))
     .bind(company_id)
     .bind(search)
     .bind(filter.party_no)
@@ -960,12 +960,12 @@ pub async fn list_invoices(
         // An empty page (no match, or an offset past the end) still owes
         // the caller true totals and counts.
         None => {
-            let r = sqlx::query(&format!(
+            let r = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{INVOICE_STATUS_CTE}
                  select (select count(*) from inv where {status_sql}) as total,
                         array_agg(status) as count_status, array_agg(n) as count_n
                  from (select status, count(*) as n from inv group by status) x"
-            ))
+            )))
             .bind(company_id)
             .bind(search)
             .bind(filter.party_no)
@@ -1057,7 +1057,7 @@ pub async fn get_invoice(
     company_id: Uuid,
     invoice_id: Uuid,
 ) -> Result<Option<InvoiceDetail>> {
-    let Some(r) = sqlx::query(&format!(
+    let Some(r) = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{INVOICE_STATUS_CTE}
          select inv.*, i.delivery_date, i.delivery_place, i.buyer_reference, i.language, i.valuta,
                 i.prepaid_ore, i.created_by, p.email,
@@ -1071,7 +1071,7 @@ pub async fn get_invoice(
          left join invoice o on o.id = i.credits_invoice_id
          left join invoice c on c.credits_invoice_id = i.id
          where inv.id = $4"
-    ))
+    )))
     .bind(company_id)
     .bind(None::<&str>)
     .bind(None::<&str>)

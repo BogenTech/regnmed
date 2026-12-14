@@ -58,10 +58,12 @@ const SELECT: &str = "select i.id, i.person_id, p.oidc_sub as client_id, i.navn,
 /// The integration behind a token subject, if that subject is one.
 /// Cheap enough to run per request: one indexed lookup.
 pub async fn integration_by_sub(pool: &PgPool, sub: &str) -> Result<Option<Integration>> {
-    let row = sqlx::query(&format!("{SELECT} where p.oidc_sub = $1"))
-        .bind(sub)
-        .fetch_optional(pool)
-        .await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SELECT} where p.oidc_sub = $1"
+    )))
+    .bind(sub)
+    .fetch_optional(pool)
+    .await?;
     Ok(row.as_ref().map(from_row))
 }
 

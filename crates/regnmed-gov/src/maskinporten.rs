@@ -284,18 +284,18 @@ pub(crate) mod tests {
     use super::*;
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
     use rsa::pkcs1::EncodeRsaPrivateKey;
     use rsa::traits::PublicKeyParts;
 
     pub(crate) fn test_config(
         token_endpoint: &str,
     ) -> (MaskinportenConfig, jsonwebtoken::DecodingKey) {
-        let private = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let private = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
         let pem = private.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
         let decoding = jsonwebtoken::DecodingKey::from_rsa_components(
-            &URL_SAFE_NO_PAD.encode(private.n().to_bytes_be()),
-            &URL_SAFE_NO_PAD.encode(private.e().to_bytes_be()),
+            &URL_SAFE_NO_PAD.encode(private.n_bytes()),
+            &URL_SAFE_NO_PAD.encode(private.e_bytes()),
         )
         .unwrap();
         let config = MaskinportenConfig {
@@ -311,21 +311,25 @@ pub(crate) mod tests {
 
     /// The key Samarbeidsportalen/openssl actually hands you is PKCS#8
     /// (`BEGIN PRIVATE KEY`), not PKCS#1 (`BEGIN RSA PRIVATE KEY`) which
-    /// the other tests here generate. Both must load, or the first live
-    /// token request fails on a format nobody thought to check.
+    /// the other tests here generate. Both must sign, not only load: the
+    /// library reads the key inside first when it signs.
     #[test]
     fn accepts_both_pkcs1_and_pkcs8_private_keys() {
         use rsa::pkcs8::EncodePrivateKey;
-        let private = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let private = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
+        let sign = |pem: &str| {
+            let key = EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap();
+            jsonwebtoken::encode(&Header::new(Algorithm::RS256), &"grant", &key).unwrap()
+        };
 
         let pkcs1 = private.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
         assert!(pkcs1.contains("BEGIN RSA PRIVATE KEY"));
-        assert!(EncodingKey::from_rsa_pem(pkcs1.as_bytes()).is_ok());
 
         let pkcs8 = private.to_pkcs8_pem(rsa::pkcs8::LineEnding::LF).unwrap();
         assert!(pkcs8.contains("BEGIN PRIVATE KEY"));
-        assert!(
-            EncodingKey::from_rsa_pem(pkcs8.as_bytes()).is_ok(),
+        assert_eq!(
+            sign(&pkcs8),
+            sign(&pkcs1),
             "PKCS#8 is the format the real Maskinporten key is stored in"
         );
     }

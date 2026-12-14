@@ -213,12 +213,12 @@ pub async fn list_oppgaver(
     for_integration: Option<Uuid>,
     only_open: bool,
 ) -> Result<Vec<Task>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{SELECT} where o.company_id = $1
            and ($2::uuid is null or o.integration_id is null or o.integration_id = $2)
            and (not $3 or coalesce(h.status, 'ny') not in ('utfort', 'avvist'))
          order by o.created_at desc limit 200"
-    ))
+    )))
     .bind(company_id)
     .bind(for_integration)
     .bind(only_open)
@@ -228,11 +228,13 @@ pub async fn list_oppgaver(
 }
 
 pub async fn fetch_task(pool: &PgPool, company_id: Uuid, id: Uuid) -> Result<Option<Task>> {
-    let row = sqlx::query(&format!("{SELECT} where o.company_id = $1 and o.id = $2"))
-        .bind(company_id)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SELECT} where o.company_id = $1 and o.id = $2"
+    )))
+    .bind(company_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
     Ok(row.as_ref().map(from_row))
 }
 

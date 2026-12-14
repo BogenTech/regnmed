@@ -176,25 +176,27 @@ fn row(r: &sqlx::postgres::PgRow) -> ScheduleRow {
 }
 
 pub async fn for_company(pool: &PgPool, company_id: Uuid) -> Result<Vec<ScheduleRow>> {
-    Ok(
-        sqlx::query(&format!("{SELECT} where s.company_id = $1 order by s.kind"))
-            .bind(company_id)
-            .fetch_all(pool)
-            .await?
-            .iter()
-            .map(row)
-            .collect(),
-    )
+    Ok(sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SELECT} where s.company_id = $1 order by s.kind"
+    )))
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(row)
+    .collect())
 }
 
 /// Every schedule, for the platform console.
 pub async fn all(pool: &PgPool) -> Result<Vec<ScheduleRow>> {
-    Ok(sqlx::query(&format!("{SELECT} order by c.name, s.kind"))
-        .fetch_all(pool)
-        .await?
-        .iter()
-        .map(row)
-        .collect())
+    Ok(sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SELECT} order by c.name, s.kind"
+    )))
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(row)
+    .collect())
 }
 
 /// Makes sure a company has a schedule of this kind, at the default time if
@@ -278,10 +280,11 @@ pub async fn enqueue_due(pool: &PgPool) -> Result<Vec<Uuid>> {
         let Some(rules) = Kind::parse(&kind).and_then(rules) else {
             continue;
         };
-        let applies: bool = sqlx::query_scalar(&format!("select {}", rules.applies))
-            .bind(company_id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let applies: bool =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("select {}", rules.applies)))
+                .bind(company_id)
+                .fetch_one(&mut *tx)
+                .await?;
         if !applies
             || crate::company_closure::closed(&mut *tx, company_id).await?
             || crate::subscription::blocked(&mut *tx, company_id).await?

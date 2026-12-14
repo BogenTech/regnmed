@@ -44,7 +44,12 @@ API_BIN_BUDGET_MB=28
 # 12 -> 14 on 2026-11-30, deliberately: main sat at exactly 12 MB and the
 # årsregnskap filing worker (#12) measured 13 MB. Growth is the worker's
 # own code again, not a dependency. 14 is ~1.1x, so a jump still fails.
-CLI_BIN_BUDGET_MB=14
+# Raised 14 -> 16 on 2026-12-14, deliberately: closing the rsa and
+# jsonwebtoken alerts (#469) took it from 13 to 15 MB. On the same build,
+# RustCrypto under jsonwebtoken adds 0.9 MB and sqlx 0.9 adds 0.3. Our own
+# glue to ring would save the 0.9, but it is code we would own in the
+# sign-in path.
+CLI_BIN_BUDGET_MB=16
 # The hosted agent worker (docs/agent.md §8.3). It runs in the cluster as
 # its own CronJob, so it gets a budget like the other two — measured
 # 5,4 MB on 2026-10-29, and the gap is for the provider client, not for

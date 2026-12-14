@@ -343,7 +343,10 @@ async fn engagements(pool: &PgPool, filter: &str, id: Uuid) -> Result<Vec<Engage
          where {filter}
          order by e.valid_to is not null, e.valid_from desc"
     );
-    let rows = sqlx::query(&sql).bind(id).fetch_all(pool).await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .iter()
         .map(|r| EngagementRow {

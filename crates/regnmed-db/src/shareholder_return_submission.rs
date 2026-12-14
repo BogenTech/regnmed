@@ -146,14 +146,14 @@ pub async fn prepare_submission(
         .execute(&mut *tx)
         .await?;
 
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS},
                 exists (select 1 from shareholder_return_submission_event e
                         where e.submission_id = s.id and e.kind = 'receipt') as delivered
          from shareholder_return_submission s
          where s.company_id = $1 and s.income_year = $2
          order by s.created_at desc"
-    ))
+    )))
     .bind(company_id)
     .bind(year)
     .fetch_all(&mut *tx)
@@ -331,10 +331,10 @@ pub async fn list_submissions(
     company_id: Uuid,
     year: i32,
 ) -> Result<Vec<(Submission, SubmissionStatus)>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from shareholder_return_submission
          where company_id = $1 and income_year = $2 order by created_at desc"
-    ))
+    )))
     .bind(company_id)
     .bind(year)
     .fetch_all(pool)
@@ -353,9 +353,9 @@ pub async fn submission(
     company_id: Uuid,
     submission_id: Uuid,
 ) -> Result<(Submission, SubmissionStatus)> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from shareholder_return_submission where id = $1 and company_id = $2"
-    ))
+    )))
     .bind(submission_id)
     .bind(company_id)
     .fetch_optional(pool)

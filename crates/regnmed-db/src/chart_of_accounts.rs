@@ -174,24 +174,26 @@ pub async fn list_vouchers_paged(
               and not exists (select 1 from journal ji
                               where ji.id = v.journal_id and ji.code = 'IMP')))";
 
-    let total: i64 = sqlx::query_scalar(&format!("select count(*) from voucher v where {filter}"))
-        .bind(company_id)
-        .bind(from)
-        .bind(to)
-        .bind(sok)
-        .bind(limit)
-        .bind(offset)
-        .bind(without_attachment)
-        .fetch_one(pool)
-        .await?;
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select count(*) from voucher v where {filter}"
+    )))
+    .bind(company_id)
+    .bind(from)
+    .bind(to)
+    .bind(sok)
+    .bind(limit)
+    .bind(offset)
+    .bind(without_attachment)
+    .fetch_one(pool)
+    .await?;
 
-    let headers = sqlx::query(&format!(
+    let headers = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select v.id, j.code as journal_code, v.fiscal_year, v.voucher_number,
                 v.voucher_date, v.description
          from voucher v join journal j on j.id = v.journal_id
          where {filter}
          order by v.chain_seq desc limit $5 offset $6"
-    ))
+    )))
     .bind(company_id)
     .bind(from)
     .bind(to)

@@ -551,11 +551,11 @@ pub async fn settings_on(
     company_id: Uuid,
     date: NaiveDate,
 ) -> Result<Option<Settings>> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {SETTINGS_COLUMNS} from payroll_garnishment_setting
          where company_id = $1 and valid_from <= $2
          order by created_at desc, id desc limit 1"
-    ))
+    )))
     .bind(company_id)
     .bind(date)
     .fetch_optional(conn)
@@ -565,10 +565,10 @@ pub async fn settings_on(
 
 /// Every settings row, newest first: who chose which account, when.
 pub async fn settings_history(pool: &PgPool, company_id: Uuid) -> Result<Vec<Settings>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {SETTINGS_COLUMNS} from payroll_garnishment_setting
          where company_id = $1 order by created_at desc, id desc"
-    ))
+    )))
     .bind(company_id)
     .fetch_all(pool)
     .await?;

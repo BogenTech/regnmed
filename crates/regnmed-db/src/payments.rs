@@ -257,7 +257,7 @@ pub async fn payable_items(pool: &PgPool, company_id: Uuid) -> Result<Vec<Payabl
 /// employee register (the only place regnmed keeps a person's
 /// kontonummer). A claim is paid whole: its status flips to utbetalt.
 async fn payable_claims(pool: &PgPool, company_id: Uuid) -> Result<Vec<PayableItem>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select x.id, x.dato, x.beskrivelse, x.belop_ore, v.fiscal_year, v.voucher_number,
                 coalesce(p.name, '') as name, emp.bank_account, {in_run} as i_kjoring
          from expense x
@@ -267,7 +267,7 @@ async fn payable_claims(pool: &PgPool, company_id: Uuid) -> Result<Vec<PayableIt
          where x.company_id = $1 and x.kind = 'utlegg' and x.status = 'godkjent'
          order by x.dato, x.id",
         in_run = crate::expenses::in_open_run("x"),
-    ))
+    )))
     .bind(company_id)
     .fetch_all(pool)
     .await?;

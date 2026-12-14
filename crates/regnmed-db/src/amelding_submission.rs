@@ -150,14 +150,14 @@ pub async fn prepare_submission(
         }
     }
 
-    let latest = sqlx::query(&format!(
+    let latest = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS},
                 exists (select 1 from amelding_submission_event e
                         where e.submission_id = s.id and e.kind = 'receipt') as delivered
          from amelding_submission s
          where {FOR_SOURCE}
          order by s.created_at desc limit 1"
-    ))
+    )))
     .bind(company_id)
     .bind(source.run_id())
     .bind(source.period())
@@ -248,13 +248,13 @@ pub async fn prepare_submission(
     let body =
         regnmed_core::amelding::render_json(&draft.melding).map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "insert into amelding_submission
              (id, company_id, run_id, melding_id, idempotency_key, period,
               replaces_melding_id, body, created_by)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
          returning {COLUMNS}"
-    ))
+    )))
     .bind(Uuid::new_v4())
     .bind(company_id)
     .bind(source.run_id())
@@ -363,10 +363,10 @@ pub async fn list_submissions(
     company_id: Uuid,
     source: Source,
 ) -> Result<Vec<(Submission, SubmissionStatus)>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from amelding_submission s
          where {FOR_SOURCE} order by created_at desc"
-    ))
+    )))
     .bind(company_id)
     .bind(source.run_id())
     .bind(source.period())
@@ -386,9 +386,9 @@ pub async fn submission(
     company_id: Uuid,
     submission_id: Uuid,
 ) -> Result<(Submission, SubmissionStatus)> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from amelding_submission where id = $1 and company_id = $2"
-    ))
+    )))
     .bind(submission_id)
     .bind(company_id)
     .fetch_optional(pool)
@@ -519,7 +519,7 @@ pub async fn awaiting_feedback_for_dialog(
     pool: &PgPool,
     dialog_id: &str,
 ) -> Result<Vec<(Uuid, Submission)>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select s.company_id, {} from amelding_submission s
          join amelding_submission_event r
            on r.submission_id = s.id and r.kind = 'receipt' and r.dialog_id = $1
@@ -530,7 +530,7 @@ pub async fn awaiting_feedback_for_dialog(
             .map(|c| format!("s.{}", c.trim()))
             .collect::<Vec<_>>()
             .join(", ")
-    ))
+    )))
     .bind(dialog_id)
     .fetch_all(pool)
     .await?;
