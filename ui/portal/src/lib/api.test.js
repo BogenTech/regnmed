@@ -27,7 +27,7 @@ globalThis.fetch = async (_path, options) => {
     headers: { "content-type": "application/json" },
   });
 };
-const { api } = await import(file);
+const { api, refused } = await import(file);
 
 test("a repeated read is served from the cache, as a fresh copy", async () => {
   calls = 0;
@@ -77,4 +77,29 @@ test("a job's status is never cached: it is polled until it changes", async () =
   await api("/companies/x/jobs/1");
   await api("/companies/x/jobs/1");
   assert.equal(calls, 2);
+});
+
+test("only a request the server refused is given up on", async () => {
+  const answer = globalThis.fetch;
+  const failure = async (reply) => {
+    globalThis.fetch = reply;
+    try {
+      return await api("/upload", { method: "POST" }).catch((e) => e);
+    } finally {
+      globalThis.fetch = answer;
+    }
+  };
+  const status = (code) => failure(async () => new Response('{"error":"x"}', { status: code }));
+  assert.equal(refused(await status(400)), true);
+  assert.equal(refused(await status(413)), true);
+  // A receipt photo in the queue must outlive all of these.
+  for (const code of [401, 429, 500, 502, 503]) assert.equal(refused(await status(code)), false, code);
+  assert.equal(
+    refused(
+      await failure(async () => {
+        throw new TypeError("Load failed");
+      }),
+    ),
+    false,
+  );
 });

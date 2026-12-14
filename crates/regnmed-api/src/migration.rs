@@ -44,13 +44,13 @@ pub async fn import_contacts(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::MigrationAdmin).await?;
     let kind = kind_from(query.kind.as_deref())?;
-    let rader = parse_contacts(&body, kind).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let rader = parse_contacts(&body, kind).map_err(ApiError::domain)?;
     if rader.is_empty() {
         return Err(ApiError::BadRequest("filen inneholder ingen rader".into()));
     }
     let report = regnmed_db::import_contacts(&state.pool, company_id, &rader)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "lest": rader.len(),
         "opprettet": report.created,
@@ -90,7 +90,7 @@ pub async fn import_open_items(
         }
         .to_string()
     });
-    let rader = parse_open_items(&body).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let rader = parse_open_items(&body).map_err(ApiError::domain)?;
     if rader.is_empty() {
         return Err(ApiError::BadRequest(
             "filen inneholder ingen åpne poster".into(),
@@ -99,7 +99,7 @@ pub async fn import_open_items(
 
     let plan = regnmed_db::plan_open_items(&state.pool, company_id, kind, &account, &rader)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     if query.preview.unwrap_or(false) {
         return Ok(Json(json!({
             "preview": true,
@@ -145,7 +145,7 @@ pub async fn import_open_items(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher": format!("{}-{}", report.posted.fiscal_year, report.posted.voucher_number),
         "antall": report.count,

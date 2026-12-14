@@ -60,6 +60,17 @@ const ENV: [&str; 6] = [
     "BLOB_S3_SECRET_KEY",
 ];
 
+/// Marks an error as the object store's, so the API answers it as a fault
+/// of ours and not as something the user did.
+#[derive(Debug)]
+pub struct StoreFault;
+
+impl std::fmt::Display for StoreFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the document store failed")
+    }
+}
+
 impl Blobs {
     /// All six `BLOB_S3_*` variables, or none (bytes stay in the row). Half
     /// a configuration is refused: it would put new documents in the
@@ -117,7 +128,7 @@ impl Blobs {
         match self {
             Blobs::Db => Ok(Some(bytes)),
             Blobs::S3(s) => {
-                s.put(&sha256(bytes), bytes).await?;
+                s.put(&sha256(bytes), bytes).await.context(StoreFault)?;
                 Ok(None)
             }
         }
@@ -128,7 +139,7 @@ impl Blobs {
     pub async fn load(&self, in_row: Option<Vec<u8>>, stored_hash: &[u8]) -> Result<Vec<u8>> {
         let bytes = match (in_row, self) {
             (Some(bytes), _) => bytes,
-            (None, Blobs::S3(s)) => s.get(stored_hash).await?,
+            (None, Blobs::S3(s)) => s.get(stored_hash).await.context(StoreFault)?,
             (None, Blobs::Db) => bail!(
                 "document {} is in the object store, but none is configured (BLOB_S3_*)",
                 hex::encode(stored_hash)

@@ -344,6 +344,52 @@ pub enum ApiError {
     Internal(anyhow::Error),
 }
 
+impl ApiError {
+    /// What a failed domain call means to the caller (#63). The messages
+    /// regnmed-db and regnmed-core write (`bail!`, `ensure!`, a trigger's
+    /// `raise exception`) are for the user: a 400 with the text. A fault in
+    /// the database or the document store is ours: logged, and answered
+    /// with a 500 that says nothing about tables or hosts.
+    pub fn domain(err: impl Into<anyhow::Error>) -> Self {
+        let err = err.into();
+        if err.downcast_ref::<regnmed_db::StoreFault>().is_some() {
+            return ApiError::Internal(err);
+        }
+        // What our own code said on top of the database's error, if anything.
+        let mut said = Vec::new();
+        for cause in err.chain() {
+            let Some(sql) = cause.downcast_ref::<sqlx::Error>() else {
+                said.push(cause.to_string());
+                continue;
+            };
+            if matches!(sql, sqlx::Error::RowNotFound) {
+                return ApiError::NotFound;
+            }
+            let Some(db) = sql.as_database_error() else {
+                return ApiError::Internal(err);
+            };
+            match db.code().as_deref() {
+                // raise_exception: a rule of ours, in our words.
+                Some("P0001") => said.push(db.message().to_string()),
+                // A constraint the code foresaw and put into words.
+                Some(code) if code.starts_with("23") && !said.is_empty() => {}
+                // A value no check caught earlier (check_violation), or a code
+                // that does not exist (foreign_key_violation): still the
+                // caller's input, but the constraint's name is for the log.
+                Some("23514" | "23503") => {
+                    eprintln!("input refused by a constraint: {err:#}");
+                    said.push(
+                        "en av verdiene er ikke gyldig — se over feltene og prøv igjen".into(),
+                    );
+                }
+                _ => return ApiError::Internal(err),
+            }
+            return ApiError::BadRequest(said.join(": "));
+        }
+        ApiError::BadRequest(said.join(": "))
+    }
+}
+
 impl From<anyhow::Error> for ApiError {
     fn from(err: anyhow::Error) -> Self {
         ApiError::Internal(err)

@@ -98,7 +98,7 @@ pub async fn create(
             .await
         }
     };
-    let template_id = result.map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let template_id = result.map_err(ApiError::domain)?;
     Ok(Json(json!({ "template_id": template_id })))
 }
 
@@ -197,7 +197,7 @@ pub async fn update(
         request.buyer_reference.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -223,7 +223,7 @@ pub async fn generate(
     loop {
         match regnmed_db::generate_one(&state.pool, company_id, template_id, today)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?
+            .map_err(ApiError::domain)?
         {
             Some(outcome) => {
                 let failed = outcome.invoice_no.is_none();

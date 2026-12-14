@@ -32,10 +32,6 @@ use crate::auth::{ApiError, AuthPerson};
 use crate::herding::{Vis, file_response};
 use crate::mailq::{OutboundMail, publish};
 
-fn bad(e: anyhow::Error) -> ApiError {
-    ApiError::BadRequest(e.to_string())
-}
-
 fn birth_date(nin: &Option<String>) -> serde_json::Value {
     json!(
         nin.as_deref()
@@ -71,7 +67,7 @@ pub async fn assessment(
     require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
     let history = db::assessments(&state.pool, company_id, party_id)
         .await
-        .map_err(bad)?;
+        .map_err(ApiError::domain)?;
     let json = |a: &db::Assessment| {
         json!({
             "selvstendig": a.self_employed,
@@ -112,7 +108,7 @@ pub async fn assess(
         person.display(),
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     assessment(State(state), person, Path((company_id, party_id))).await
 }
 
@@ -135,7 +131,7 @@ pub async fn report(
         // own delivery, stored so its recipients' copies match it.
         let doc = db::download(&state.pool, company_id, q.year, person.display())
             .await
-            .map_err(bad)?;
+            .map_err(ApiError::domain)?;
         return Ok(Json(json!({
             "filnavn": format!("betalinger-selvstendig-{}.json", q.year),
             "dokument": doc,
@@ -143,7 +139,7 @@ pub async fn report(
     }
     let r = db::report(&state.pool, company_id, q.year)
         .await
-        .map_err(bad)?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "inntektsar": r.income_year,
         "mottakere": r.recipients.iter().map(line_json).collect::<Vec<_>>(),
@@ -179,7 +175,7 @@ pub async fn list_submissions(
     require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
     let rows = db::submissions(&state.pool, company_id, q.year)
         .await
-        .map_err(bad)?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "innsending_mulig": state.contractor_payments.is_some(),
         "innsendinger": rows,
@@ -204,7 +200,7 @@ pub async fn submit(
         regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!(s)))
 }
 
@@ -224,7 +220,7 @@ pub async fn outcome(
         regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente svaret: {e:#}")))?;
+    .map_err(|e| ApiError::domain(e.context("kunne ikke hente svaret")))?;
     if !found {
         return Err(ApiError::NotFound);
     }
@@ -251,7 +247,7 @@ pub async fn document(
         regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente dokumentet: {e:#}")))?
+    .map_err(|e| ApiError::domain(e.context("kunne ikke hente dokumentet")))?
     .ok_or(ApiError::NotFound)?;
     // Downloaded, not shown: Skatteetaten's bytes, not ours (herding.rs).
     Ok(file_response(
@@ -281,7 +277,7 @@ pub async fn deviations(
         regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente avvikene: {e:#}")))?
+    .map_err(|e| ApiError::domain(e.context("kunne ikke hente avvikene")))?
     .ok_or(ApiError::NotFound)?;
     let deviation = |d: &regnmed_core::contractor_payments::Deviation| {
         json!({
@@ -320,7 +316,7 @@ pub async fn copies(
     require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
     let copies = db::copies(&state.pool, company_id, submission_id)
         .await
-        .map_err(bad)?
+        .map_err(ApiError::domain)?
         .ok_or(ApiError::NotFound)?;
     let rows: Vec<_> = copies
         .iter()
@@ -359,7 +355,7 @@ pub async fn copy_pdf(
     require(&state, person.person_id, company_id, Right::SubledgerRead).await?;
     let (filename, pdf) = db::copy_pdf(&state.pool, company_id, submission_id, record)
         .await
-        .map_err(bad)?
+        .map_err(ApiError::domain)?
         .ok_or(ApiError::NotFound)?;
     Ok(file_response(
         Vis::Inline,
@@ -384,7 +380,7 @@ pub async fn send_copy(
     };
     let payload = db::copy_email_payload(&state.pool, company_id, submission_id, record)
         .await
-        .map_err(bad)?
+        .map_err(ApiError::domain)?
         .ok_or(ApiError::NotFound)?;
     let id = Uuid::now_v7();
     publish(js, &OutboundMail::from_payload(id, &payload))

@@ -101,7 +101,7 @@ pub async fn daily_settlement(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(response(posted))
 }
 
@@ -144,6 +144,6 @@ pub async fn daily_settlement_with_report(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(response(posted))
 }

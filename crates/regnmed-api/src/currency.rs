@@ -73,7 +73,7 @@ pub async fn add_rate(
             .unwrap_or(&format!("manuell ({registered_by})")),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "registered": true })))
 }
 
@@ -147,7 +147,7 @@ pub async fn regulate(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(match result {
         None => json!({ "diff_ore": 0, "voucher": null, "reversal": null }),
         Some((diff, voucher, reversal)) => json!({

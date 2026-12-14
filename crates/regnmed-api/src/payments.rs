@@ -108,7 +108,7 @@ pub async fn create_run(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "run_id": run_id })))
 }
 
@@ -148,7 +148,7 @@ pub async fn approve(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "status": "godkjent",
         "file_sha256": hex::encode(digest),
@@ -163,7 +163,7 @@ pub async fn file(
     require(&state, person.person_id, company_id, Right::PaymentRead).await?;
     let (filename, content) = regnmed_db::run_file(&state.pool, company_id, run_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(file_response(
         Vis::Attachment,
         &filename,
@@ -206,7 +206,7 @@ pub async fn settle(
         settled_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher": format!("{}-{}", settled.fiscal_year, settled.voucher_number),
     })))
@@ -221,6 +221,6 @@ pub async fn cancel(
     let cancelled_by = person.name.as_deref().unwrap_or(&person.sub);
     regnmed_db::cancel_run(&state.pool, company_id, run_id, cancelled_by)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "status": "annullert" })))
 }

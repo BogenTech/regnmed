@@ -862,7 +862,7 @@ pub async fn set_period_scheme(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(
         json!({ "ordning": scheme.as_str(), "valid_from": request.valid_from.to_string() }),
     ))

@@ -15,7 +15,7 @@
       toast(
         utfall === "sendt"
           ? "Kvitteringen ligger i innboksen"
-          : "Uten dekning — kvitteringen er lagret og sendes automatisk",
+          : "Fikk ikke sendt nå — kvitteringen er lagret og sendes automatisk",
         utfall === "sendt",
       );
     } catch (error) {

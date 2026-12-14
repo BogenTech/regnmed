@@ -67,7 +67,7 @@ pub async fn create(
         request.customer.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "kind": request.kind, "code": request.code })))
 }
 
@@ -103,7 +103,7 @@ pub async fn update(
         request.billable_default,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "kind": kind, "code": code })))
 }
 
@@ -173,7 +173,7 @@ pub async fn set_sats(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(
         json!({ "code": code, "valid_from": valid_from.to_string() }),
     ))

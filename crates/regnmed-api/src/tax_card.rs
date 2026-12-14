@@ -281,7 +281,7 @@ async fn fetch_answer(
         .client
         .answer(&rail.tokens.via(&route), &orgnumber, reference)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("henting av skattekortsvaret feilet: {e:#}")))?
+        .map_err(|e| ApiError::domain(e.context("henting av skattekortsvaret feilet")))?
     else {
         return Ok(Poll::NotReady);
     };

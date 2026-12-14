@@ -222,7 +222,7 @@ async fn grant_member(
     ctx.require_systemadmin()?;
     let person_id = regnmed_db::person_by_email(&state.pool, &body.email)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?
+        .map_err(ApiError::domain)?
         .ok_or_else(|| {
             ApiError::BadRequest(
                 "ingen bruker med den adressen — personen må ha logget inn først".into(),
@@ -237,7 +237,7 @@ async fn grant_member(
         Some(ctx.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -249,7 +249,7 @@ async fn end_member(
     ctx.require_systemadmin()?;
     regnmed_db::end_platform_member(&state.pool, member_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "avsluttet": true })))
 }
 
@@ -576,7 +576,7 @@ async fn put_company_settings(
         None,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
 }
 
@@ -598,7 +598,7 @@ async fn deactivate_member(
         "plattform",
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "deaktivert": true })))
 }
 
@@ -617,7 +617,7 @@ async fn restore_member(
         "plattform",
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "reaktivert": true })))
 }
 
@@ -655,7 +655,7 @@ async fn start_coverage(
         &format!("plattform:{}", ctx.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "startet": true })))
 }
 
@@ -672,7 +672,7 @@ async fn end_coverage(
     let today = chrono::Utc::now().date_naive();
     regnmed_db::subscription::close_coverage(&state.pool, company_id, today)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "avsluttet": true })))
 }
 
@@ -697,7 +697,7 @@ async fn assign_company(
         ctx.er_systemadmin(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "tildelt": true })))
 }
 
@@ -716,7 +716,7 @@ async fn assign_firm(
         ctx.er_systemadmin(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "tildelt": true })))
 }
 
@@ -913,7 +913,7 @@ async fn grant_addon(
         &format!("plattform:{}", ctx.person_id),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    .map_err(ApiError::domain)?;
     Ok(StatusCode::CREATED)
 }
 
@@ -925,6 +925,6 @@ async fn end_addon(
     ctx.require_systemadmin()?;
     regnmed_db::bank_feed::end_addon(&state.pool, company_id, &addon)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     Ok(StatusCode::NO_CONTENT)
 }

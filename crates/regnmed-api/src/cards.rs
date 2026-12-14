@@ -86,7 +86,7 @@ pub async fn create(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "card_id": id })))
 }
 
@@ -113,7 +113,7 @@ pub async fn update(
         request.active,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 

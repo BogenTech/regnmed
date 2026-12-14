@@ -69,7 +69,7 @@ pub async fn create(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "asset_id": id, "warning": warning })))
 }
 
@@ -123,7 +123,7 @@ pub async fn depreciate(
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let outcomes = regnmed_db::depreciate_due(&state.pool, company_id, through, created_by)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "generated": outcomes.iter().filter(|o| o.voucher.is_some()).count(),
         "failed": outcomes.iter().filter(|o| o.voucher.is_none()).count(),
@@ -185,7 +185,7 @@ pub async fn dispose(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "bokfort_ore": disposal.posted_ore,
         "gevinst_ore": disposal.gain_ore,
@@ -233,7 +233,7 @@ pub async fn balance(
     require(&state, person.person_id, company_id, Right::AssetRead).await?;
     let rapport = regnmed_db::balance_report(&state.pool, company_id, query.year)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "year": rapport.year,
         "grupper": rapport.groups.iter().map(|g| json!({

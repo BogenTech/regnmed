@@ -30,7 +30,7 @@ pub async fn list_accounts(
     require(&state, person.person_id, company_id, Right::VoucherRead).await?;
     let accounts = regnmed_db::list_accounts(&state.pool, company_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     let standard: Vec<_> = regnmed_core::saft::standard_accounts()
         .iter()
         .map(|(number, name)| json!({ "number": format!("{number}"), "name": name }))
@@ -77,7 +77,7 @@ pub async fn create_account(
     };
     regnmed_db::create_account(&state.pool, company_id, number, &name)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "number": number, "name": name })))
 }
 
@@ -102,7 +102,7 @@ pub async fn update_account(
         request.active,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "number": number })))
 }
 
@@ -169,7 +169,7 @@ pub async fn post_manual_voucher(
     // hides the actual refusal (locked period, unknown account, …).
     let posted = regnmed_db::post_manual_voucher(&state.pool, company_id, &draft, created_by)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),

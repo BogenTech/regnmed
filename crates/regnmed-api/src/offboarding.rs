@@ -63,14 +63,13 @@ pub async fn set_closure(
 ) -> Result<Json<Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
     let by = person.display();
-    let refused = |e: anyhow::Error| ApiError::BadRequest(e.to_string());
     if request.closed {
         let today = chrono::Utc::now().date_naive();
         let note = &request.note;
         let sessions =
             company_closure::close(&state.pool, company_id, note, person.person_id, by, today)
                 .await
-                .map_err(refused)?;
+                .map_err(ApiError::domain)?;
         // On its own, so a closed browser tab does not leave a bank untold.
         tokio::spawn(async move {
             for (provider, session_id) in sessions {
@@ -80,7 +79,7 @@ pub async fn set_closure(
     } else {
         company_closure::reopen(&state.pool, company_id, &request.note, person.person_id, by)
             .await
-            .map_err(refused)?;
+            .map_err(ApiError::domain)?;
     }
     Ok(Json(json!({ "closed": request.closed })))
 }

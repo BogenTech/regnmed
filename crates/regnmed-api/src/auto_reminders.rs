@@ -116,9 +116,9 @@ pub async fn set(
         demand: request.demand_days,
         collection_notice: request.collection_notice_days,
     };
-    let bad = |e: anyhow::Error| ApiError::BadRequest(e.to_string());
     if query.preview {
-        auto_reminders::validate_policy(&cadence, request.max_amount_ore).map_err(bad)?;
+        auto_reminders::validate_policy(&cadence, request.max_amount_ore)
+            .map_err(ApiError::domain)?;
         let policy = ReminderPolicy {
             id: None,
             active: request.active,
@@ -139,7 +139,7 @@ pub async fn set(
         person.display(),
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -166,6 +166,6 @@ pub async fn pause(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }

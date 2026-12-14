@@ -158,7 +158,7 @@ pub async fn create_reminder(
         let created_by = person.name.as_deref().unwrap_or(&person.sub);
         regnmed_db::create_reminder(&state.pool, company_id, invoice_id, &draft, created_by).await
     }
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(result_json(&result)))
 }
 

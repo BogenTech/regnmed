@@ -65,7 +65,7 @@ pub async fn set_period_lock(
         role.is_admin(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(
         json!({ "locked_through": request.locked_through.to_string() }),
     ))
@@ -115,7 +115,7 @@ pub async fn list_vouchers(
         query.without_attachment.unwrap_or(false),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "total": side.total,
         "vouchers": side.vouchers.iter().map(|v| {
@@ -173,7 +173,7 @@ pub async fn upload_attachment(
         uploaded_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "attachment_id": meta.id,
         "sha256": meta.sha256_hex,
@@ -208,7 +208,7 @@ pub async fn download_attachment(
     require(&state, person.person_id, company_id, Right::VoucherRead).await?;
     let (meta, content) = regnmed_db::get_attachment(&state.pool, company_id, attachment_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     // The uploader does not decide what we say the bytes are (#64).
     Ok(file_response(
         Vis::Attachment,
@@ -288,7 +288,7 @@ pub async fn reverse_voucher(
     let reversal =
         regnmed_db::reverse_voucher(&state.pool, company_id, voucher_id, date, created_by)
             .await
-            .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+            .map_err(ApiError::domain)?;
     let posted = &reversal.posted;
     Ok(Json(json!({
         "voucher_id": posted.id,

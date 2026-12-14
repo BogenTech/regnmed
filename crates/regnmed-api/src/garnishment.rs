@@ -30,10 +30,6 @@ use crate::access::{Right, require};
 use crate::auth::{ApiError, AuthPerson};
 use crate::herding::{Vis, file_response};
 
-fn bad(e: anyhow::Error) -> ApiError {
-    ApiError::BadRequest(e.to_string())
-}
-
 fn size_json(size: Size) -> serde_json::Value {
     match size {
         Size::AmountOre(a) => json!({ "belop_ore": a, "prosent_bp": null }),
@@ -135,7 +131,7 @@ pub async fn fetch(
         regnmed_db::altinn_agent::Acting::Person(person.person_id),
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     regnmed_db::schedule::ensure(
         &state.pool,
         company_id,
@@ -225,7 +221,7 @@ pub async fn upload_letter(
         person.display(),
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "brev_id": id })))
 }
 
@@ -325,7 +321,7 @@ pub async fn register(
         },
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": id, "versjon": version })))
 }
 
@@ -347,7 +343,7 @@ pub async fn change(
         },
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": order_id, "versjon": version })))
 }
 
@@ -375,7 +371,7 @@ pub async fn stop(
         },
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "id": order_id, "versjon": version })))
 }
 
@@ -407,7 +403,7 @@ pub async fn attest(
         },
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "decision": if request.godkjent { "godkjent" } else { "avvist" },
     })))
@@ -448,6 +444,6 @@ pub async fn set_settings(
         },
     )
     .await
-    .map_err(bad)?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }

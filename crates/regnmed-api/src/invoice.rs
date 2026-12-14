@@ -198,7 +198,7 @@ pub async fn create_invoice(
             created_by,
         )
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
         return Ok(Json(issued_json(&issued)));
     }
 
@@ -216,7 +216,7 @@ pub async fn create_invoice(
         )
         .await
     }
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(issued_json(&issued)))
 }
 
@@ -275,7 +275,7 @@ pub async fn list_invoices(
     };
     let page = regnmed_db::list_invoices(&state.pool, company_id, &filter)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     let rows = page
         .rows
         .iter()
@@ -410,7 +410,7 @@ pub async fn register_payment(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
@@ -461,7 +461,7 @@ pub async fn write_off(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
@@ -491,7 +491,7 @@ pub async fn recover(
         created_by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher_id": posted.id,
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
@@ -507,7 +507,7 @@ pub async fn credit_note(
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let credit = regnmed_db::credit_invoice(&state.pool, company_id, invoice_id, created_by)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(issued_json(&credit)))
 }
 
@@ -525,7 +525,7 @@ pub async fn invoice_pdf(
         .ok_or(ApiError::NotFound)?;
     let (meta, content) = regnmed_db::get_attachment(&state.pool, company_id, attachment_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(file_response(
         Vis::Inline,
         &meta.filename,
@@ -546,7 +546,7 @@ pub async fn invoice_ehf(
     require(&state, person.person_id, company_id, Right::InvoiceRead).await?;
     let xml = regnmed_db::invoice_ehf(&state.pool, company_id, invoice_id)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+        .map_err(ApiError::domain)?;
     Ok(file_response(
         Vis::Attachment,
         &format!("ehf-{invoice_id}.xml"),
@@ -596,6 +596,6 @@ pub async fn set_series(
     let series =
         regnmed_db::set_invoice_series_start(&state.pool, company_id, request.first_number, set_by)
             .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            .map_err(ApiError::domain)?;
     Ok(Json(series_json(&series)))
 }

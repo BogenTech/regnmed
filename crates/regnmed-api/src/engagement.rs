@@ -166,7 +166,7 @@ pub async fn decide_request(
         request.accept,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "accepted": request.accept })))
 }
 
@@ -303,7 +303,7 @@ pub async fn request_engagement(
         person.person_id,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "request_id": request_id })))
 }
 
@@ -338,7 +338,7 @@ pub async fn withdraw_request(
     require(&state, person.person_id, company_id, Right::EngagementAdmin).await?;
     regnmed_db::withdraw_request(&state.pool, company_id, request_id, person.person_id)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "withdrawn": true })))
 }
 
@@ -350,7 +350,7 @@ pub async fn end_engagement(
     require(&state, person.person_id, company_id, Right::EngagementAdmin).await?;
     regnmed_db::end_engagement(&state.pool, engagement_id, Some(company_id), None)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ended": true })))
 }
 
@@ -380,6 +380,6 @@ pub async fn change_engagement_role(
         engagement_role(&state, Some(company_id), &engagement.kind, Some(&body.role)).await?;
     let id = regnmed_db::change_engagement_role(&state.pool, company_id, engagement_id, &role)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "engagement_id": id, "role": role })))
 }

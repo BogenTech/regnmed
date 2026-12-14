@@ -70,7 +70,7 @@ pub async fn list_shareholders(
     let date = q.date.unwrap_or_else(|| chrono::Utc::now().date_naive());
     let book = regnmed_db::share_register::aksjeeierbok(&state.pool, company_id, date)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
     let total: i64 = book.iter().map(|a| a.share_count).sum();
     Ok(Json(json!({
         "dato": date,
@@ -132,7 +132,7 @@ pub async fn create_shareholder(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "shareholder_id": id })))
 }
 
@@ -174,7 +174,7 @@ pub async fn update_contact(
         request.country_code.as_deref(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -292,7 +292,7 @@ pub async fn create_event(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({ "event_id": id })))
 }
 
@@ -367,7 +367,7 @@ pub async fn create_dividend(
         person.display(),
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "dividend_id": (!query.preview).then_some(vedtak.id),
         "totalt_ore": vedtak.total_ore,
@@ -412,7 +412,7 @@ pub async fn tax_return(
     .await?;
     let sett = regnmed_db::share_register::build_return(&state.pool, company_id, q.year)
         .await
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(ApiError::domain)?;
 
     // Always rendered, but an error is only fatal when somebody actually
     // asks for the file. The preview must SHOW what is blocking the
@@ -586,7 +586,7 @@ pub async fn submit_tax_return(
         by,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    .map_err(ApiError::domain)?;
     let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
         .await?
         .orgnumber;
@@ -722,7 +722,7 @@ pub async fn tax_return_outcome(
         acting,
     )
     .await
-    .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente svaret: {e:#}")))?;
+    .map_err(|e| ApiError::domain(e.context("kunne ikke hente svaret")))?;
     let (s, status) = db::submission(&state.pool, company_id, submission_id).await?;
     Ok(Json(submission_json(&s, &status)))
 }
@@ -755,7 +755,7 @@ pub async fn tax_return_document(
         return Err(ApiError::NotFound);
     };
     let outcome: regnmed_gov::shareholder_return::Outcome =
-        serde_json::from_value(outcome).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        serde_json::from_value(outcome).map_err(ApiError::domain)?;
     let (name, url) = outcome
         .documents
         .into_iter()
@@ -783,7 +783,7 @@ pub async fn tax_return_document(
         .client
         .document(&rail.tokens.via(&route), &orgnumber, s.income_year, &url)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("kunne ikke hente dokumentet: {e:#}")))?;
+        .map_err(|e| ApiError::domain(e.context("kunne ikke hente dokumentet")))?;
     Ok(crate::herding::file_response(
         crate::herding::Vis::Attachment,
         &name,

@@ -6,7 +6,7 @@
 // bildet sendt to ganger — nettverk gjentar seg, og et bilag skal
 // ikke bli to.
 
-import { api } from "./api.js";
+import { api, refused } from "./api.js";
 import { toast } from "./toast.svelte.js";
 
 const KO_DB = "regnmed-ko";
@@ -64,8 +64,8 @@ async function filHash(buffer) {
     .join("");
 }
 
-/// Sender ett bilde. Returnerer false når det er nettet som svikter —
-/// da hører bildet hjemme i køen, ikke i en feilmelding.
+/// Sends one photo. Returns false when it may work later (no network, a
+/// fault on the server): the photo then belongs in the queue.
 async function sendBilde(companyId, filnavn, type, buffer, sha256) {
   try {
     await api(
@@ -82,8 +82,8 @@ async function sendBilde(companyId, filnavn, type, buffer, sha256) {
     );
     return true;
   } catch (error) {
-    if (!navigator.onLine || /nettverk|network|failed|fetch/i.test(error.message)) return false;
-    throw error;
+    if (refused(error)) throw error;
+    return false;
   }
 }
 
@@ -103,8 +103,6 @@ export async function koSend() {
       if (await sendBilde(rad.company, rad.filnavn, rad.type, rad.buffer, rad.sha256)) {
         await koFjern(rad.id);
         sendt++;
-      } else {
-        break; // fortsatt uten dekning; resten venter
       }
     } catch (error) {
       // Serveren avviste bildet (f.eks. duplikat). Da hører det ikke
