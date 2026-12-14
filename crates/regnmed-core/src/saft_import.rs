@@ -10,6 +10,7 @@
 //! parsed file — chain-posted vouchers in one transaction — lives in
 //! regnmed-db.
 
+use crate::xml_read::{Node, XmlReader};
 use chrono::NaiveDate;
 use thiserror::Error;
 
@@ -71,11 +72,7 @@ pub struct ImportLine {
 }
 
 pub fn parse(xml: &str) -> Result<SaftFile, SaftImportError> {
-    use quick_xml::Reader;
-    use quick_xml::events::Event;
-
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    let mut reader = XmlReader::new(xml);
 
     let mut path: Vec<String> = Vec::new();
     let mut file = SaftFile::default();
@@ -101,18 +98,15 @@ pub fn parse(xml: &str) -> Result<SaftFile, SaftImportError> {
     let mut line_no = 1;
     let mut counted_to = 0;
     loop {
-        let event = reader
-            .read_event()
-            .map_err(|e| SaftImportError::Xml(e.to_string()))?;
-        let position = reader.buffer_position() as usize;
+        let event = reader.next().map_err(SaftImportError::Xml)?;
+        let position = reader.position();
         line_no += xml.as_bytes()[counted_to..position]
             .iter()
             .filter(|&&b| b == b'\n')
             .count();
         counted_to = position;
         match event {
-            Event::Start(start) => {
-                let local = String::from_utf8_lossy(start.local_name().as_ref()).into_owned();
+            Node::Start(local) => {
                 match local.as_str() {
                     "Account" if in_path(&path, "GeneralLedgerAccounts") => {
                         account = (String::new(), String::new(), 0, true);
@@ -137,8 +131,7 @@ pub fn parse(xml: &str) -> Result<SaftFile, SaftImportError> {
                 }
                 path.push(local);
             }
-            Event::End(end) => {
-                let local = String::from_utf8_lossy(end.local_name().as_ref()).into_owned();
+            Node::End(local) => {
                 match local.as_str() {
                     "Account" if in_path(&path, "GeneralLedgerAccounts") => {
                         file.accounts.push(ImportAccount {
@@ -190,11 +183,7 @@ pub fn parse(xml: &str) -> Result<SaftFile, SaftImportError> {
                 }
                 path.pop();
             }
-            Event::Text(text) => {
-                let value = text
-                    .unescape()
-                    .map_err(|e| SaftImportError::Xml(e.to_string()))?
-                    .into_owned();
+            Node::Text(value) => {
                 let p: Vec<&str> = path.iter().map(String::as_str).collect();
                 match p.as_slice() {
                     [.., "Header", "Company", "RegistrationNumber"] => {
@@ -244,8 +233,7 @@ pub fn parse(xml: &str) -> Result<SaftFile, SaftImportError> {
                     _ => {}
                 }
             }
-            Event::Eof => break,
-            _ => {}
+            Node::Eof => break,
         }
     }
 

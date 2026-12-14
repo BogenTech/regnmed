@@ -62,7 +62,17 @@ opt-level = 3
 opt-level = 3
 
 [workspace.dependencies]
-async-nats = "0.42"
+# Without the default nkeys login, which we do not use and which brings in an
+# elliptic-curve library of its own.
+async-nats = { version = "0.53", default-features = false, features = [
+    "jetstream",
+    "nuid",
+    "ring",
+    "server_2_10",
+    "server_2_11",
+    "server_2_12",
+    "server_2_14",
+] }
 futures-util = "0.3"
 regnmed-core = { path = "crates/regnmed-core" }
 regnmed-db = { path = "crates/regnmed-db" }
@@ -90,7 +100,7 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = [
 # binary — hashed asset filenames make per-file include_str! impractical.
 include_dir = "0.7"
 jsonwebtoken = "9"
-quick-xml = "0.37"
+quick-xml = "0.42"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -43,7 +43,7 @@ pub async fn ensure_stream(js: &jetstream::Context) -> Result<()> {
 pub async fn nudge(js: &jetstream::Context, job_id: Uuid) -> Result<()> {
     let headers = async_nats::HeaderMap::from_iter([(
         async_nats::header::NATS_MESSAGE_ID,
-        async_nats::HeaderValue::from(job_id.to_string().as_str()),
+        job_id.to_string().parse()?,
     )]);
     js.publish_with_headers(
         SUBJECT,

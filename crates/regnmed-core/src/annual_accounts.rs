@@ -1110,25 +1110,28 @@ mod tests {
         loop {
             match reader.read_event().unwrap() {
                 Event::Start(e) => stack.push(Elem {
-                    name: String::from_utf8(e.name().as_ref().to_vec()).unwrap(),
+                    name: e.name().as_ref().to_string(),
                     attrs: e
                         .attributes()
                         .map(|a| {
                             let a = a.unwrap();
                             (
-                                String::from_utf8(a.key.as_ref().to_vec()).unwrap(),
-                                a.unescape_value().unwrap().into_owned(),
+                                a.key.as_ref().to_string(),
+                                a.normalized_value(quick_xml::XmlVersion::Explicit1_0)
+                                    .unwrap()
+                                    .into_owned(),
                             )
                         })
                         .collect(),
                     children: vec![],
                     text: String::new(),
                 }),
-                Event::Text(t) => stack
+                Event::Text(t) => stack.last_mut().unwrap().text.push_str(&t),
+                Event::GeneralRef(name) => stack
                     .last_mut()
                     .unwrap()
                     .text
-                    .push_str(&t.unescape().unwrap()),
+                    .push_str(&quick_xml::escape::unescape(&format!("&{};", &*name)).unwrap()),
                 Event::End(_) => {
                     let done = stack.pop().unwrap();
                     stack.last_mut().unwrap().children.push(done);

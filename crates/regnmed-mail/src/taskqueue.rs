@@ -88,7 +88,7 @@ pub async fn nudge(
     })?;
     let message = async_nats::HeaderMap::from_iter([(
         async_nats::header::NATS_MESSAGE_ID,
-        async_nats::HeaderValue::from(format!("{task_id}:{cause}").as_str()),
+        format!("{task_id}:{cause}").parse()?,
     )]);
     js.publish_with_headers(SUBJECT, message, payload.into())
         .await

@@ -12,6 +12,7 @@
 //! = negative — so a bank transaction and its ledger entry match when the
 //! amounts are *equal*.
 
+use crate::xml_read::{Node, XmlReader};
 use chrono::NaiveDate;
 use thiserror::Error;
 
@@ -84,11 +85,7 @@ fn parse_date(text: &str) -> Result<NaiveDate, CamtError> {
 }
 
 pub fn parse(xml: &str) -> Result<Camt053Statement, CamtError> {
-    use quick_xml::Reader;
-    use quick_xml::events::Event;
-
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    let mut reader = XmlReader::new(xml);
 
     // Element path of local names, e.g. ["Document","BkToCstmrStmt","Stmt","Ntry","Amt"].
     let mut path: Vec<String> = Vec::new();
@@ -113,12 +110,9 @@ pub fn parse(xml: &str) -> Result<Camt053Statement, CamtError> {
     let (mut ntry_description, mut ntry_reference) = (String::new(), None::<String>);
 
     loop {
-        let event = reader
-            .read_event()
-            .map_err(|e| CamtError::Xml(e.to_string()))?;
+        let event = reader.next().map_err(CamtError::Xml)?;
         match event {
-            Event::Start(start) => {
-                let local = String::from_utf8_lossy(start.local_name().as_ref()).into_owned();
+            Node::Start(local) => {
                 if local == "Stmt" && seen_statement {
                     // One statement per import keeps idempotency simple;
                     // banks emit one file per account anyway.
@@ -135,8 +129,7 @@ pub fn parse(xml: &str) -> Result<Camt053Statement, CamtError> {
                 }
                 path.push(local);
             }
-            Event::End(end) => {
-                let local = String::from_utf8_lossy(end.local_name().as_ref()).into_owned();
+            Node::End(local) => {
                 if local == "Bal" && in_stmt(&path) {
                     let signed = if bal_credit { bal_amount } else { -bal_amount };
                     match bal_code.as_str() {
@@ -172,11 +165,7 @@ pub fn parse(xml: &str) -> Result<Camt053Statement, CamtError> {
                 }
                 path.pop();
             }
-            Event::Text(text) => {
-                let value = text
-                    .unescape()
-                    .map_err(|e| CamtError::Xml(e.to_string()))?
-                    .into_owned();
+            Node::Text(value) => {
                 let p: Vec<&str> = path.iter().map(String::as_str).collect();
                 match p.as_slice() {
                     [.., "Stmt", "Id"] => statement.statement_ref = value,
@@ -207,8 +196,7 @@ pub fn parse(xml: &str) -> Result<Camt053Statement, CamtError> {
                     _ => {}
                 }
             }
-            Event::Eof => break,
-            _ => {}
+            Node::Eof => break,
         }
     }
 
