@@ -574,6 +574,7 @@ async fn an_employee_gets_only_their_own_payslip() {
                 holiday_pay_supplement_ore: None,
                 from_timesheet: false,
                 holiday_pay_exempt: false,
+                settle_holiday_pay: false,
             })
             .collect::<Vec<_>>(),
         "Test",

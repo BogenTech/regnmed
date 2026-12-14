@@ -32,7 +32,10 @@ use crate::auth::{ApiError, AuthPerson};
 use crate::herding::{Vis, file_response};
 use regnmed_db::amelding_submission::Source;
 
-fn employee_json(a: &regnmed_db::payroll::Employee) -> serde_json::Value {
+fn employee_json(
+    a: &regnmed_db::payroll::Employee,
+    holiday_pay_owed_ore: i64,
+) -> serde_json::Value {
     let year = chrono::Utc::now().year();
     json!({
         "id": a.id,
@@ -42,6 +45,7 @@ fn employee_json(a: &regnmed_db::payroll::Employee) -> serde_json::Value {
         "fodselsdato": a.birth_date,
         "ansatt_fra": a.employed_from,
         "ansatt_til": a.employed_to,
+        "sluttarsak": a.end_reason,
         "manedslonn_ore": a.monthly_salary_ore,
         "timelonn_ore": a.hourly_wage_ore,
         "trekk_type": a.withholding_type,
@@ -57,6 +61,8 @@ fn employee_json(a: &regnmed_db::payroll::Employee) -> serde_json::Value {
             .and_then(|b| {
                 regnmed_core::payroll::over_60_rate_due(a.holiday_pay_bp as i64, b.year(), year)
             }),
+        // Earned here and not paid: what a final settlement has to cover.
+        "feriepenger_til_gode_ore": holiday_pay_owed_ore,
         "bank_account": a.bank_account,
         "note": a.note,
         // The arbeidsforhold facts the a-melding requires (0073), and
@@ -129,13 +135,18 @@ pub async fn list_employees(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::PayrollRead).await?;
     let employees = regnmed_db::payroll::list_ansatte(&state.pool, company_id).await?;
+    let owed = regnmed_db::payroll::holiday_pay_owed(&state.pool, company_id).await?;
     Ok(Json(json!({
-        "ansatte": employees.iter().map(employee_json).collect::<Vec<_>>(),
+        "ansatte": employees
+            .iter()
+            .map(|e| employee_json(e, owed.get(&e.id).copied().unwrap_or(0)))
+            .collect::<Vec<_>>(),
         // The kodeliste values the a-melding accepts, served from the one
         // copy the renderer checks against.
         "koder": {
             "arbeidstidsordning": regnmed_core::amelding::WORKING_HOURS_SCHEMES,
             "ansettelsesform": regnmed_core::amelding::EMPLOYMENT_FORMS,
+            "sluttarsak": regnmed_core::amelding::END_REASONS,
         },
         "can_fetch_tax_card": state.tax_card.is_some(),
     })))
@@ -355,6 +366,9 @@ pub struct EndEmploymentRequest {
     /// Option default), so a misspelt key cannot clear an end date.
     #[serde(rename = "ansatt_til", deserialize_with = "Option::deserialize")]
     end: Option<chrono::NaiveDate>,
+    /// Required with a date: the a-melding takes neither alone (F297).
+    #[serde(rename = "sluttarsak")]
+    reason: Option<String>,
 }
 
 /// Ends (or corrects the end of) an employment -- what stops the
@@ -366,7 +380,16 @@ pub async fn end_employment(
     Json(request): Json<EndEmploymentRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::PayrollWrite).await?;
-    regnmed_db::payroll::end_employment(&state.pool, company_id, employee_id, request.end)
+    let end = match (request.end, request.reason.as_deref()) {
+        (Some(date), Some(reason)) => Some((date, reason)),
+        (None, None) => None,
+        _ => {
+            return Err(ApiError::BadRequest(
+                "sluttdato og årsak til sluttdato må oppgis sammen".into(),
+            ));
+        }
+    };
+    regnmed_db::payroll::end_employment(&state.pool, company_id, employee_id, end)
         .await
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     Ok(Json(json!({ "updated": true })))
@@ -1056,6 +1079,11 @@ pub struct PayrollLine {
     #[serde(default)]
     #[serde(rename = "feriepenger_trekkfri")]
     holiday_pay_exempt: bool,
+    /// Final settlement: pay all earned holiday pay, this run's included,
+    /// instead of `feriepenger_ore` (ferieloven § 11 nr. 3).
+    #[serde(default)]
+    #[serde(rename = "feriepenger_alt")]
+    settle_holiday_pay: bool,
 }
 
 #[derive(Deserialize)]
@@ -1153,6 +1181,7 @@ pub async fn run_payroll(
             holiday_pay_supplement_ore: l.holiday_pay_supplement_ore,
             from_timesheet: l.from_timesheet,
             holiday_pay_exempt: l.holiday_pay_exempt,
+            settle_holiday_pay: l.settle_holiday_pay,
         })
         .collect();
     let run = if q.preview {

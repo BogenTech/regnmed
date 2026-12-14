@@ -423,6 +423,7 @@ mod tests {
                     id: "3f1c2a9e-7b4d-4e8a-9c0f-1a2b3c4d5e6f".into(),
                     start_date: d(2024, 8, 1),
                     end_date: None,
+                    end_reason: None,
                     full_time_hours_per_week_hundredths: Some(3750),
                     occupation_code: Some("2512101".into()),
                     working_hours_scheme: Some("ikkeSkift".into()),

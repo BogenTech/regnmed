@@ -66,10 +66,11 @@
       navn: "avatar_farge",
       etikett: "Farge",
       type: "select",
+      valgfri: true,
       standard: i.avatar_farge || "",
       valg: [["", "Standard"], ...farger.map((f) => [f, f])],
     },
-    { navn: "avatar_ikon", etikett: "Ansikt", type: "select", standard: i.avatar_ikon || "", valg: IKONVALG },
+    { navn: "avatar_ikon", etikett: "Ansikt", type: "select", valgfri: true, standard: i.avatar_ikon || "", valg: IKONVALG },
   ];
   // Instruksene hører sammen med rollen, ikke med ansiktet: de to
   // avgjør hva agenten gjør, resten er utseende.

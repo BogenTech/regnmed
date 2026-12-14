@@ -352,6 +352,7 @@ async fn seed_browser_demo() {
                 holiday_pay_supplement_ore: None,
                 from_timesheet: false,
                 holiday_pay_exempt: false,
+                settle_holiday_pay: false,
             })
             .collect::<Vec<_>>(),
         "Demo Bruker",
@@ -375,6 +376,7 @@ async fn seed_browser_demo() {
                 holiday_pay_supplement_ore: None,
                 from_timesheet: false,
                 holiday_pay_exempt: false,
+                settle_holiday_pay: false,
             })
             .collect::<Vec<_>>(),
         "Demo Bruker",

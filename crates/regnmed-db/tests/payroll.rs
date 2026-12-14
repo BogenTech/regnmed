@@ -13,6 +13,9 @@ use regnmed_db::payroll::{self, NewEmployee, PayrollEntry};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// An ordinary reason for an end date, where the test is about the date.
+const LEFT: &str = "arbeidstakerHarSagtOppSelv";
+
 async fn pool() -> Option<PgPool> {
     dotenvy::dotenv().ok();
     let Ok(url) = std::env::var("DATABASE_URL") else {
@@ -135,6 +138,7 @@ async fn a_payroll_run_posts_as_one_balanced_bilag() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -206,6 +210,7 @@ async fn a_run_names_every_missing_account_before_posting() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -246,6 +251,7 @@ async fn holiday_pay_paid_out_reduces_the_liability_and_carries_no_withholding()
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -327,6 +333,7 @@ async fn the_over_60_addition_is_capped_at_6g_across_the_earning_year() {
                 holiday_pay_supplement_ore: None,
                 from_timesheet: false,
                 holiday_pay_exempt: false,
+                settle_holiday_pay: false,
             })
             .collect();
         let run = payroll::run_payroll(&pool, company, 2026, month, paid, "I", &entries, "Test")
@@ -384,6 +391,7 @@ async fn raising_the_rate_mid_year_catches_up_the_addition_and_keeps_old_payslip
                     holiday_pay_supplement_ore: None,
                     from_timesheet: false,
                     holiday_pay_exempt: false,
+                    settle_holiday_pay: false,
                 }],
                 "Test",
             )
@@ -473,6 +481,7 @@ async fn simultaneous_runs_cannot_both_post_the_catch_up() {
                     holiday_pay_supplement_ore: None,
                     from_timesheet: false,
                     holiday_pay_exempt: false,
+                    settle_holiday_pay: false,
                 }],
                 "Test",
             )
@@ -595,6 +604,7 @@ async fn over_60_holiday_pay_withholds_only_the_supplement() {
         holiday_pay_supplement_ore: stated,
         from_timesheet: false,
         holiday_pay_exempt: false,
+        settle_holiday_pay: false,
     };
     // 1 000 000 kr in 2026, above 6 G (819 294 kr).
     let earned: Vec<_> = all
@@ -679,6 +689,7 @@ async fn over_60_holiday_pay_withholds_only_the_supplement() {
     // Marked exempt: the supplement is withheld all the same.
     let marked = preview(vec![PayrollEntry {
         holiday_pay_exempt: true,
+        settle_holiday_pay: false,
         ..entry(statutory, 0, accrual(statutory), None)
     }])
     .await
@@ -752,6 +763,7 @@ async fn the_over_60_supplement_is_withheld_on_leaving_and_when_marked_exempt() 
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         };
         payroll::run_payroll(
             &pool,
@@ -766,7 +778,7 @@ async fn the_over_60_supplement_is_withheld_on_leaving_and_when_marked_exempt() 
         .await
         .unwrap();
     }
-    payroll::end_employment(&pool, company, id, Some(date(2027, 3, 31)))
+    payroll::end_employment(&pool, company, id, Some((date(2027, 3, 31), LEFT)))
         .await
         .unwrap();
     let payout = |stated, exempt| {
@@ -780,6 +792,7 @@ async fn the_over_60_supplement_is_withheld_on_leaving_and_when_marked_exempt() 
                 holiday_pay_supplement_ore: stated,
                 from_timesheet: false,
                 holiday_pay_exempt: exempt,
+                settle_holiday_pay: false,
             };
             payroll::preview_payroll(&pool, company, 2027, 3, date(2027, 3, 20), "I", &[entry])
                 .await
@@ -822,6 +835,7 @@ async fn a_leaver_is_capped_at_the_g_on_the_leaving_date_and_earlier_cuts_are_ne
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }]
     };
 
@@ -841,7 +855,7 @@ async fn a_leaver_is_capped_at_the_g_on_the_leaving_date_and_earlier_cuts_are_ne
     assert_eq!(first.lines[0].holiday_pay_cap_cut_ore, 70_624);
 
     // Leaving before 1 May moves the cap to 6 × 130 160 = 780 960 kr.
-    payroll::end_employment(&pool, company, id, Some(date(2026, 3, 31)))
+    payroll::end_employment(&pool, company, id, Some((date(2026, 3, 31), LEFT)))
         .await
         .unwrap();
     let last = payroll::run_payroll(
@@ -873,6 +887,7 @@ fn holiday_entry(id: Uuid, gross: i64, holiday: i64, exempt: bool) -> [PayrollEn
         holiday_pay_supplement_ore: None,
         from_timesheet: false,
         holiday_pay_exempt: exempt,
+        settle_holiday_pay: false,
     }]
 }
 
@@ -905,7 +920,7 @@ async fn a_leaver_is_withheld_on_holiday_pay_earned_in_the_leaving_year() {
     let id = employee_at_rate(&pool, company, "08888797336", 1020).await;
     run_in(&pool, company, id, (2025, 3), 10_000_000, 0).await;
     run_in(&pool, company, id, (2026, 3), 10_000_000, 0).await;
-    payroll::end_employment(&pool, company, id, Some(date(2026, 4, 30)))
+    payroll::end_employment(&pool, company, id, Some((date(2026, 4, 30), LEFT)))
         .await
         .unwrap();
 
@@ -939,6 +954,187 @@ async fn a_leaver_is_withheld_on_holiday_pay_earned_in_the_leaving_year() {
     .await
     .unwrap();
     assert_eq!(stored, 1_122_000);
+}
+
+fn settlement(id: Uuid, gross: Option<i64>) -> [PayrollEntry; 1] {
+    [PayrollEntry {
+        employee_id: id,
+        gross_ore: gross,
+        holiday_pay_ore: 0,
+        holiday_pay_supplement_ore: None,
+        from_timesheet: false,
+        holiday_pay_exempt: false,
+        settle_holiday_pay: true,
+    }]
+}
+
+async fn owed(pool: &PgPool, company: Uuid, id: Uuid) -> i64 {
+    payroll::holiday_pay_owed(pool, company).await.unwrap()[&id]
+}
+
+#[tokio::test]
+async fn a_final_settlement_pays_everything_owed_and_leaves_nothing() {
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let id = employee_at_rate(&pool, company, "08888797336", 1020).await;
+    run_in(&pool, company, id, (2025, 3), 10_000_000, 0).await;
+    run_in(&pool, company, id, (2026, 3), 10_000_000, 0).await;
+    let preview = |entry: [PayrollEntry; 1]| {
+        let pool = pool.clone();
+        async move {
+            payroll::preview_payroll(&pool, company, 2026, 4, date(2026, 4, 20), "I", &entry).await
+        }
+    };
+
+    // Someone who stays cannot be settled: this year's holiday pay would
+    // go out without the trekk § 5-6-1 demands only of a leaver.
+    let err = preview(settlement(id, Some(1_000_000))).await.unwrap_err();
+    assert!(err.to_string().contains("slutter før neste"), "{err}");
+
+    payroll::end_employment(&pool, company, id, Some((date(2026, 4, 30), LEFT)))
+        .await
+        .unwrap();
+    // Left out, the run names the amount: 10 200 + 10 200 + 1 020 kr.
+    let unpaid = preview(holiday_entry(id, 1_000_000, 0, false))
+        .await
+        .unwrap();
+    assert!(
+        unpaid
+            .warnings
+            .iter()
+            .any(|w| w.contains("21420,00 kr i opptjente")),
+        "{:?}",
+        unpaid.warnings
+    );
+    let mut both = settlement(id, Some(1_000_000));
+    both[0].holiday_pay_ore = 1;
+    assert!(preview(both).await.is_err());
+
+    let last = payroll::run_payroll(
+        &pool,
+        company,
+        2026,
+        4,
+        date(2026, 4, 20),
+        "I",
+        &settlement(id, Some(1_000_000)),
+        "Test",
+    )
+    .await
+    .unwrap();
+    assert_eq!(last.lines[0].calculation.holiday_pay_ore, 2_142_000);
+    // The same trekk as typing the amount: 2025's part stays exempt.
+    assert_eq!(last.lines[0].calculation.withholding_ore, 742_700);
+    assert!(!last.warnings.iter().any(|w| w.contains("i opptjente")));
+    assert_eq!(owed(&pool, company, id).await, 0);
+    let liability: i64 = sqlx::query_scalar(
+        "select sum(e.amount_ore)::bigint from entry e join account a on a.id = e.account_id
+         where a.company_id = $1 and a.number = '2940'",
+    )
+    .bind(company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(liability, 0);
+}
+
+/// Holiday pay from before regnmed (an opening balance) is invisible to the
+/// history, so "everything owed" would be too little.
+#[tokio::test]
+async fn a_final_settlement_is_refused_when_part_was_earned_before_regnmed() {
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let id = employee_at_rate(&pool, company, "08888797336", 1020).await;
+    run_in(&pool, company, id, (2026, 3), 1_000_000, 500_000).await;
+    payroll::end_employment(&pool, company, id, Some((date(2026, 4, 30), LEFT)))
+        .await
+        .unwrap();
+    let err = payroll::preview_payroll(
+        &pool,
+        company,
+        2026,
+        4,
+        date(2026, 4, 20),
+        "I",
+        &settlement(id, Some(1_000_000)),
+    )
+    .await
+    .unwrap_err();
+    // 5 000 paid, 1 020 earned.
+    assert!(err.to_string().contains("3980,00 kr mer"), "{err}");
+}
+
+/// Pay after the end date used to be refused outright, so a settlement
+/// forgotten in the last month could never be paid (docs/lonn.md).
+#[tokio::test]
+async fn a_settlement_can_come_after_the_last_month_but_never_a_salary_by_default() {
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let id = employee(&pool, company, "08888797336", "Ola Slutter", 1_000_000).await;
+    payroll::update_employment_details(&pool, company, id, &complete_details("974760673"))
+        .await
+        .unwrap();
+    run_in(&pool, company, id, (2026, 3), 10_000_000, 0).await;
+    payroll::end_employment(&pool, company, id, Some((date(2026, 3, 31), LEFT)))
+        .await
+        .unwrap();
+    let due = owed(&pool, company, id).await;
+    assert!(due > 0);
+
+    let may = |entry: [PayrollEntry; 1]| {
+        let pool = pool.clone();
+        async move {
+            payroll::run_payroll(
+                &pool,
+                company,
+                2026,
+                5,
+                date(2026, 5, 20),
+                "I",
+                &entry,
+                "Test",
+            )
+            .await
+        }
+    };
+    // No gross stated would mean the monthly wage for a month not worked.
+    let err = may(settlement(id, None)).await.unwrap_err();
+    assert!(err.to_string().contains("sluttet før 05/2026"), "{err}");
+
+    let run = may(settlement(id, Some(0))).await.unwrap();
+    assert_eq!(run.sum.gross_ore, 0);
+    assert_eq!(run.sum.holiday_pay_paid_ore, due);
+    assert_eq!(owed(&pool, company, id).await, 0);
+
+    // Reported with the employment, its end date and the reason (F297).
+    let draft = payroll::amelding_for_run(&pool, company, run.id, chrono::Utc::now())
+        .await
+        .unwrap();
+    assert!(draft.hindrances.is_empty(), "{:?}", draft.hindrances);
+    let xml = regnmed_core::amelding::render(&draft.melding).unwrap();
+    assert!(xml.contains("<sluttdato>2026-03-31</sluttdato>"), "{xml}");
+    assert!(
+        xml.contains(&format!("<aarsakTilSluttdato>{LEFT}<")),
+        "{xml}"
+    );
+
+    // An end date from before migration 0135 has no reason: named, not guessed.
+    sqlx::query("update employee set end_reason = null where id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let draft = payroll::amelding_for_run(&pool, company, run.id, chrono::Utc::now())
+        .await
+        .unwrap();
+    assert!(
+        draft
+            .hindrances
+            .iter()
+            .any(|h| h.contains("årsak til sluttdato")),
+        "{:?}",
+        draft.hindrances
+    );
 }
 
 #[tokio::test]
@@ -1000,7 +1196,7 @@ async fn a_table_card_withholds_holiday_pay_at_its_printed_percentage() {
     .await
     .unwrap();
     run_in(&pool, company, id, (2026, 3), 10_000_000, 0).await;
-    payroll::end_employment(&pool, company, id, Some(date(2026, 4, 30)))
+    payroll::end_employment(&pool, company, id, Some((date(2026, 4, 30), LEFT)))
         .await
         .unwrap();
     let last_run = holiday_entry(id, 1_000_000, 1_122_000, false);
@@ -1061,7 +1257,7 @@ async fn an_exempt_mark_is_recorded_and_shown_on_the_payslip() {
     let company = company(&pool).await;
     let id = employee_at_rate(&pool, company, "08888797336", 1020).await;
     run_in(&pool, company, id, (2026, 3), 10_000_000, 0).await;
-    payroll::end_employment(&pool, company, id, Some(date(2026, 4, 30)))
+    payroll::end_employment(&pool, company, id, Some((date(2026, 4, 30), LEFT)))
         .await
         .unwrap();
     let run = payroll::run_payroll(
@@ -1117,7 +1313,7 @@ async fn an_exempt_mark_has_no_effect_on_a_twelve_month_card() {
     )
     .await
     .unwrap();
-    payroll::end_employment(&pool, company, id, Some(date(2026, 4, 30)))
+    payroll::end_employment(&pool, company, id, Some((date(2026, 4, 30), LEFT)))
         .await
         .unwrap();
     let preview = |exempt| {
@@ -1145,7 +1341,7 @@ async fn only_the_last_payday_before_the_end_date_is_a_leaving_payout() {
     run_in(&pool, company, id, (2026, 1), 10_000_000, 0).await;
 
     // Notice for October: June's payout is not caused by the leaving.
-    payroll::end_employment(&pool, company, id, Some(date(2026, 10, 31)))
+    payroll::end_employment(&pool, company, id, Some((date(2026, 10, 31), LEFT)))
         .await
         .unwrap();
     let june = payroll::preview_payroll(
@@ -1163,7 +1359,7 @@ async fn only_the_last_payday_before_the_end_date_is_a_leaving_payout() {
     assert_eq!(june.sum.withholding_ore, 350_000);
 
     // Ending 5 January makes 20 December the last payday before leaving.
-    payroll::end_employment(&pool, company, id, Some(date(2027, 1, 5)))
+    payroll::end_employment(&pool, company, id, Some((date(2027, 1, 5), LEFT)))
         .await
         .unwrap();
     let december = run_in(&pool, company, id, (2026, 12), 1_000_000, 1_122_000).await;
@@ -1191,6 +1387,7 @@ async fn a_run_says_so_when_the_cap_rests_on_a_stale_g() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
     )
     .await
@@ -1245,6 +1442,7 @@ async fn run_month(
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -1385,6 +1583,7 @@ async fn sone_v_is_a_zero_rate_and_sone_ia_is_refused() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -1408,6 +1607,7 @@ async fn sone_v_is_a_zero_rate_and_sone_ia_is_refused() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -1444,6 +1644,7 @@ async fn tabelltrekk_follows_the_table_for_10_5_and_12_month_tables() {
         holiday_pay_supplement_ore: None,
         from_timesheet: false,
         holiday_pay_exempt: false,
+        settle_holiday_pay: false,
     };
     let ordinary = payroll::create_employee(&pool, company, &employee("08888797336", 8000), "Test")
         .await
@@ -1529,6 +1730,7 @@ async fn the_same_month_cannot_be_run_twice_and_runs_are_immutable() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }]
     };
 
@@ -1646,6 +1848,7 @@ async fn the_payslip_is_built_from_the_line_with_year_to_date() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }]
     };
 
@@ -1724,6 +1927,7 @@ async fn december_pay_paid_in_january_counts_in_the_new_year_to_date() {
         holiday_pay_supplement_ore: None,
         from_timesheet: false,
         holiday_pay_exempt: false,
+        settle_holiday_pay: false,
     }];
     let mut slips = Vec::new();
     for (year, month, paid) in [
@@ -1853,6 +2057,7 @@ async fn hourly_pay_requires_the_month_to_be_locked() {
             holiday_pay_supplement_ore: None,
             from_timesheet: true,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }]
     };
 
@@ -1957,6 +2162,7 @@ async fn run(
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -2066,6 +2272,7 @@ async fn the_accrual_is_always_the_rate_times_the_holiday_pay_liability() {
                     holiday_pay_supplement_ore: None,
                     from_timesheet: false,
                     holiday_pay_exempt: false,
+                    settle_holiday_pay: false,
                 },
                 PayrollEntry {
                     employee_id: b,
@@ -2074,6 +2281,7 @@ async fn the_accrual_is_always_the_rate_times_the_holiday_pay_liability() {
                     holiday_pay_supplement_ore: None,
                     from_timesheet: false,
                     holiday_pay_exempt: false,
+                    settle_holiday_pay: false,
                 },
             ],
             "Test",
@@ -2293,6 +2501,7 @@ async fn a_run_records_whether_it_paid_fixed_salary() {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -2315,6 +2524,7 @@ fn run_entry(employee_id: Uuid, gross_ore: Option<i64>) -> PayrollEntry {
         holiday_pay_supplement_ore: None,
         from_timesheet: false,
         holiday_pay_exempt: false,
+        settle_holiday_pay: false,
     }
 }
 
@@ -2410,7 +2620,7 @@ async fn employments_without_pay_are_reported_until_they_end() {
             .unwrap();
     }
     // Siv left in March, Nils starts in April.
-    payroll::end_employment(&pool, company, left, Some(date(2026, 3, 31)))
+    payroll::end_employment(&pool, company, left, Some((date(2026, 3, 31), LEFT)))
         .await
         .unwrap();
     sqlx::query("update employee set ansatt_fra = $2 where id = $1")
@@ -2475,7 +2685,7 @@ async fn an_end_date_entered_late_is_reported_the_next_month() {
             .await
             .unwrap();
     }
-    payroll::end_employment(&pool, company, ola, Some(date(2026, 1, 31)))
+    payroll::end_employment(&pool, company, ola, Some((date(2026, 1, 31), LEFT)))
         .await
         .unwrap();
     let run_in = |month: u32| {
@@ -2530,7 +2740,7 @@ async fn an_end_date_entered_late_is_reported_the_next_month() {
     );
     deliver(february).await;
     // Only now does anyone record that Siv left in January.
-    payroll::end_employment(&pool, company, siv, Some(date(2026, 1, 31)))
+    payroll::end_employment(&pool, company, siv, Some((date(2026, 1, 31), LEFT)))
         .await
         .unwrap();
 
@@ -2736,7 +2946,7 @@ async fn an_employment_end_date_is_checked_and_can_be_cleared() {
     let other = company(&pool).await;
     let company = company(&pool).await;
     let id = employee(&pool, company, "26829398612", "Kari Utvikler", 4_000_000).await;
-    let err = payroll::end_employment(&pool, company, id, Some(date(2024, 12, 31)))
+    let err = payroll::end_employment(&pool, company, id, Some((date(2024, 12, 31), LEFT)))
         .await
         .unwrap_err();
     assert!(
@@ -2752,7 +2962,7 @@ async fn an_employment_end_date_is_checked_and_can_be_cleared() {
             .unwrap()
             .employed_to
     };
-    payroll::end_employment(&pool, company, id, Some(date(2026, 5, 31)))
+    payroll::end_employment(&pool, company, id, Some((date(2026, 5, 31), LEFT)))
         .await
         .unwrap();
     assert_eq!(end(pool.clone()).await, Some(date(2026, 5, 31)));
@@ -3133,6 +3343,7 @@ async fn an_unapplied_skattekort_is_named_in_the_run() {
         holiday_pay_supplement_ore: None,
         from_timesheet: false,
         holiday_pay_exempt: false,
+        settle_holiday_pay: false,
     };
     let run = payroll::run_payroll(
         &pool,
@@ -3197,6 +3408,7 @@ async fn frikort_counts_the_year_and_twelve_month_cards_withhold_on_holiday_pay(
         holiday_pay_supplement_ore: None,
         from_timesheet: false,
         holiday_pay_exempt: false,
+        settle_holiday_pay: false,
     };
     // December 2025 at 35 %: last year's pay, which this year's frikort
     // must not count.
@@ -3697,6 +3909,7 @@ async fn a_preview_books_nothing_and_matches_the_run() {
         holiday_pay_supplement_ore: None,
         from_timesheet: false,
         holiday_pay_exempt: false,
+        settle_holiday_pay: false,
     }];
     let count = |table: &'static str| {
         let pool = pool.clone();
@@ -3862,6 +4075,7 @@ mod garnishment {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }
     }
 

@@ -58,6 +58,17 @@ pub const EMPLOYMENT_FORMS: &[&str] = &[
     "midlertidigAnsattSomTilkallingsvikar",
 ];
 
+/// AarsakSluttdato codes, the most common reason first. Retirement and death
+/// are reported as `arbeidstakerHarSagtOppSelv` (Skatteetaten's guidance).
+pub const END_REASONS: &[&str] = &[
+    "arbeidstakerHarSagtOppSelv",
+    "arbeidsgiverHarSagtOppArbeidstaker",
+    "kontraktEngasjementEllerVikariatErUtloept",
+    "endringIOrganisasjonsstrukturEllerByttetJobbInternt",
+    "byttetLoenssystemEllerRegnskapsfoerer",
+    "arbeidsforholdetSkulleAldriVaertRapportert",
+];
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum AmeldingError {
     /// A field the forretningsregler require that regnmed does not hold.
@@ -254,6 +265,9 @@ pub struct Employment {
     pub id: String,
     pub start_date: NaiveDate,
     pub end_date: Option<NaiveDate>,
+    /// One of [`END_REASONS`]. Required with an end date (F297), and not
+    /// rendered without one.
+    pub end_reason: Option<String>,
     /// Hours per week a full position equals, in hundredths (37,5 = 3750).
     pub full_time_hours_per_week_hundredths: Option<i64>,
     /// Seven-digit STYRK-08 code from SSB's yrkeskatalog (F115B).
@@ -280,6 +294,10 @@ impl Employment {
             (self.position_percent_bp.is_none(), "stillingsprosent"),
             (self.last_salary_change.is_none(), "siste lønnsendringsdato"),
             (self.employment_form.is_none(), "ansettelsesform"),
+            (
+                self.end_date.is_some() && self.end_reason.is_none(),
+                "årsak til sluttdato",
+            ),
         ]
         .into_iter()
         .filter_map(|(absent, field)| absent.then_some(field))
@@ -739,6 +757,14 @@ fn recipient(
     let last_change = required(&e.last_salary_change, who, "siste lønnsendringsdato")?;
     let form = required(&e.employment_form, who, "ansettelsesform")?;
     coded("ansettelsesform", form, EMPLOYMENT_FORMS)?;
+    let end_reason = match e.end_date {
+        Some(_) => {
+            let reason = required(&e.end_reason, who, "årsak til sluttdato")?;
+            coded("årsak til sluttdato", reason, END_REASONS)?;
+            Some(reason)
+        }
+        None => None,
+    };
 
     x.open("inntektsmottaker");
     x.leaf("norskIdentifikator", &r.nin);
@@ -757,6 +783,9 @@ fn recipient(
     x.leaf("arbeidstidsordning", scheme);
     x.leaf("stillingsprosent", &decimal(*percent));
     x.leaf("sisteLoennsendringsdato", &last_change.to_string());
+    if let Some(reason) = end_reason {
+        x.leaf("aarsakTilSluttdato", reason);
+    }
     x.leaf("formForAnsettelse", form);
     x.close("arbeidsforhold");
 
@@ -814,6 +843,7 @@ mod tests {
             id: "3f1c2a9e-7b4d-4e8a-9c0f-1a2b3c4d5e6f".into(),
             start_date: d(2024, 8, 1),
             end_date: None,
+            end_reason: None,
             full_time_hours_per_week_hundredths: Some(3750),
             occupation_code: Some("2512101".into()),
             working_hours_scheme: Some("ikkeSkift".into()),
@@ -943,11 +973,39 @@ mod tests {
         m.month = d(2025, 3, 1);
         m.payment_date = Some(d(2025, 3, 25));
         m.recipients[0].employment.end_date = Some(d(2025, 3, 31));
+        m.recipients[0].employment.end_reason = Some(END_REASONS[0].into());
         m.replaces_message_id = Some("earlier-id".into());
         let xml = render(&m).unwrap();
         assert!(xml.contains("<sumForskuddstrekk>15000</sumForskuddstrekk>"));
         assert!(!xml.contains("PerLoennsutbetalingsdato"));
         validate(&xml, "2025");
+    }
+
+    /// F297 runs both ways: a reason left behind by a removed end date
+    /// must not be reported.
+    #[test]
+    fn an_end_date_and_its_reason_are_reported_together_or_not_at_all() {
+        let mut m = melding();
+        m.recipients[0].employment.end_reason = Some(END_REASONS[2].into());
+        assert!(!render(&m).unwrap().contains("aarsakTilSluttdato"));
+        m.recipients[0].employment.end_date = Some(d(2026, 3, 31));
+        for reason in END_REASONS {
+            m.recipients[0].employment.end_reason = Some(reason.to_string());
+            let xml = render(&m).unwrap();
+            assert!(xml.contains("<sluttdato>2026-03-31</sluttdato>"));
+            assert!(xml.contains(&format!(
+                "<aarsakTilSluttdato>{reason}</aarsakTilSluttdato>"
+            )));
+            validate(&xml, reason);
+        }
+        m.recipients[0].employment.end_reason = Some("sluttet".into());
+        assert!(matches!(
+            render(&m),
+            Err(AmeldingError::InvalidCode {
+                field: "årsak til sluttdato",
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -1151,7 +1209,7 @@ mod tests {
     #[test]
     fn every_field_the_model_lacks_is_refused_by_name() {
         type Clear = fn(&mut Employment);
-        let cases: [(Clear, &str); 6] = [
+        let cases: [(Clear, &str); 7] = [
             (
                 |e| e.full_time_hours_per_week_hundredths = None,
                 "antall timer per uke for full stilling",
@@ -1161,6 +1219,11 @@ mod tests {
             (|e| e.position_percent_bp = None, "stillingsprosent"),
             (|e| e.last_salary_change = None, "siste lønnsendringsdato"),
             (|e| e.employment_form = None, "ansettelsesform"),
+            // F297: an end date without its reason.
+            (
+                |e| e.end_date = NaiveDate::from_ymd_opt(2026, 3, 31),
+                "årsak til sluttdato",
+            ),
         ];
         for (clear, field) in cases {
             let mut m = melding();

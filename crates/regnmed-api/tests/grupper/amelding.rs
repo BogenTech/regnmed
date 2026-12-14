@@ -278,6 +278,7 @@ async fn setup(events_endpoint: Option<&str>) -> Option<Fixture> {
             holiday_pay_supplement_ore: None,
             from_timesheet: false,
             holiday_pay_exempt: false,
+            settle_holiday_pay: false,
         }],
         "Test",
     )
@@ -354,7 +355,7 @@ async fn the_api_honours_the_exempt_mark_on_a_leaving_payout() {
         "PUT",
         &format!("/companies/{company}/employees/{employee}/end"),
         &f.admin,
-        r#"{"ansatt_til":"2026-04-30"}"#,
+        r#"{"ansatt_til":"2026-04-30","sluttarsak":"arbeidstakerHarSagtOppSelv"}"#,
     )
     .await;
     assert_eq!(code, StatusCode::OK, "{ended}");

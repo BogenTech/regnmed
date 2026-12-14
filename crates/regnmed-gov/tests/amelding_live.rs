@@ -51,6 +51,7 @@ fn melding() -> Melding {
                 id: "5947e923-7884-4441-9e3b-cfb0846677a1".into(),
                 start_date: d(2026, 1, 1),
                 end_date: None,
+                end_reason: None,
                 full_time_hours_per_week_hundredths: Some(3750),
                 occupation_code: Some("2512101".into()),
                 working_hours_scheme: Some("ikkeSkift".into()),

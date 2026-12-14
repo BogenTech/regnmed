@@ -3,10 +3,10 @@
   import { naadd } from "../../lib/pakke.js";
   import { formatDate, kr, parseKr, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
-  import { bekreft, sporsmal } from "../../lib/dialog.svelte.js";
+  import { bekreft, skjema, sporsmal } from "../../lib/dialog.svelte.js";
   import Card from "../../components/Card.svelte";
   import { untrack } from "svelte";
-  import Arbeidsforhold from "./Arbeidsforhold.svelte";
+  import Arbeidsforhold, { navn as kodenavn } from "./Arbeidsforhold.svelte";
   import WithholdingFields from "./WithholdingFields.svelte";
   import {
     commonRate,
@@ -305,23 +305,42 @@
   }
 
   // Sluttdatoen stopper a-meldingen i å rapportere arbeidsforholdet hver
-  // måned (F108). Tomt felt fjerner en feilført dato.
+  // måned (F108), og må ha en årsak (F297). Tomt felt fjerner en feilført dato.
+  const END_REASON_MISSING = "årsak til sluttdato";
   async function sluttdato(a) {
-    const svar = await sporsmal("Siste dag i arbeidsforholdet for " + a.navn, {
-      type: "date",
-      standard: a.ansatt_til ?? "",
-      valgfri: true,
-      ok: "Lagre",
-      melding:
-        "A-meldingen rapporterer arbeidsforholdet hver måned til og med måneden det slutter. " +
-        "La feltet stå tomt for å fjerne en sluttdato som er feil.",
-    });
+    const svar = await skjema(
+      "Siste dag i arbeidsforholdet for " + a.navn,
+      [
+        {
+          navn: "dato",
+          etikett: "Siste dag",
+          type: "date",
+          standard: a.ansatt_til ?? "",
+          valgfri: !!a.ansatt_til,
+          hjelp: a.ansatt_til ? "Tøm feltet for å fjerne en sluttdato som er feil." : undefined,
+        },
+        {
+          navn: "arsak",
+          etikett: "Årsak",
+          type: "select",
+          standard: a.sluttarsak ?? "",
+          valg: [["", "Velg …"], ...koder.sluttarsak.map((k) => [k, kodenavn(k)])],
+        },
+      ],
+      {
+        ok: "Lagre",
+        melding:
+          "A-meldingen rapporterer arbeidsforholdet til og med måneden det slutter, med årsaken. " +
+          "Opptjente feriepenger utbetales i siste lønn: kjør lønn etter at datoen er lagret.",
+      },
+    );
     if (svar === null) return;
     try {
       await send("PUT", "/companies/" + companyId + "/employees/" + a.id + "/end", {
-        ansatt_til: svar || null,
+        ansatt_til: svar.dato || null,
+        sluttarsak: svar.dato ? svar.arsak : null,
       });
-      toast(svar ? "Sluttdato lagret" : "Sluttdatoen er fjernet", true);
+      toast(svar.dato ? "Sluttdato lagret" : "Sluttdatoen er fjernet", true);
       onDone();
     } catch (error) {
       toast(error.message, false);
@@ -417,6 +436,7 @@
         <tbody>
           {#each ansatte as a (a.id)}
             {@const inv = invitasjonFor(a)}
+            {@const detailsMissing = a.amelding_mangler.some((m) => m !== END_REASON_MISSING)}
             <tr class={a.ansatt_til && a.ansatt_til < today() ? "opacity-50" : ""}>
               <td>
                 {a.navn}
@@ -487,14 +507,14 @@
                     };
                   }}
                 >
-                  {a.amelding_mangler.length ? "Fyll ut …" : "Arbeidsforhold …"}
+                  {detailsMissing ? "Fyll ut …" : "Arbeidsforhold …"}
                 </button>
                 <button
                   class="btn btn-ghost btn-xs whitespace-nowrap"
                   aria-label={"Sluttdato for " + a.navn}
                   onclick={() => sluttdato(a)}
                 >
-                  Sluttdato …
+                  {a.ansatt_til && !a.sluttarsak ? "Velg sluttårsak …" : "Sluttdato …"}
                 </button>
               </td>
             </tr>
