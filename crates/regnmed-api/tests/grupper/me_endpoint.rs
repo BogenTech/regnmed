@@ -139,11 +139,12 @@ async fn forged_and_malformed_tokens_are_rejected() {
     let (status, _) = get_me(&state, Some(&expired)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // A claim we check is missing or has the wrong type.
+    // A claim we check is missing, wrong or of the wrong type.
     for (claim, value) in [
         ("aud", serde_json::Value::Null),
         ("aud", json!(1)),
         ("iss", serde_json::Value::Null),
+        ("iss", json!("https://evil.invalid")),
         ("exp", json!("4102444800x")),
     ] {
         let mut claims = json!({
@@ -157,6 +158,23 @@ async fn forged_and_malformed_tokens_are_rejected() {
         let (status, _) = get_me(&state, Some(&token)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "accepted {claims}");
     }
+
+    // Signed with a shared secret: the JWKS is public, so never accepted.
+    let mut symmetric = Header::new(Algorithm::HS256);
+    symmetric.kid = header.kid.clone();
+    let token = encode(
+        &symmetric,
+        &json!({
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "sub": "test|symmetric",
+            "exp": chrono::Utc::now().timestamp() + 3600,
+        }),
+        &jsonwebtoken::EncodingKey::from_secret(b"public").unwrap(),
+    )
+    .unwrap();
+    let (status, _) = get_me(&state, Some(&token)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // Wrong audience.
     let wrong_aud = encode(

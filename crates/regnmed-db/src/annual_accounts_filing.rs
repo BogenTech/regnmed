@@ -269,9 +269,9 @@ fn filing_from(row: &sqlx::postgres::PgRow) -> Filing {
 const COLUMNS: &str = "id, company_id, year, employees_fte, requested_by, created_at";
 
 pub async fn get(pool: &PgPool, company_id: Uuid, id: Uuid) -> Result<Option<Filing>> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from annual_accounts_filing where id = $1 and company_id = $2"
-    ))
+    )))
     .bind(id)
     .bind(company_id)
     .fetch_optional(pool)
@@ -284,10 +284,10 @@ pub async fn list<'e>(
     company_id: Uuid,
     year: i32,
 ) -> Result<Vec<Filing>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS} from annual_accounts_filing
          where company_id = $1 and year = $2 order by created_at desc"
-    ))
+    )))
     .bind(company_id)
     .bind(year)
     .fetch_all(executor)

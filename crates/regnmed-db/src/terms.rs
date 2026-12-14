@@ -315,7 +315,10 @@ pub async fn authority_calls(pool: &PgPool, company_id: Uuid) -> Result<Vec<Auth
         EVENTS.replace("{table}", "shareholder_return_submission_event"),
         EVENTS.replace("{table}", "contractor_report_submission_event"),
     );
-    let rows = sqlx::query(&sql).bind(company_id).fetch_all(pool).await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(company_id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|r| AuthorityCall {

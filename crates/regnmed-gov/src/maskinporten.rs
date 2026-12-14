@@ -284,18 +284,18 @@ pub(crate) mod tests {
     use super::*;
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
     use rsa::pkcs1::EncodeRsaPrivateKey;
     use rsa::traits::PublicKeyParts;
 
     pub(crate) fn test_config(
         token_endpoint: &str,
     ) -> (MaskinportenConfig, jsonwebtoken::DecodingKey) {
-        let private = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let private = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
         let pem = private.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
         let decoding = jsonwebtoken::DecodingKey::from_rsa_components(
-            &URL_SAFE_NO_PAD.encode(private.n().to_bytes_be()),
-            &URL_SAFE_NO_PAD.encode(private.e().to_bytes_be()),
+            &URL_SAFE_NO_PAD.encode(private.n_bytes()),
+            &URL_SAFE_NO_PAD.encode(private.e_bytes()),
         )
         .unwrap();
         let config = MaskinportenConfig {
@@ -316,7 +316,7 @@ pub(crate) mod tests {
     #[test]
     fn accepts_both_pkcs1_and_pkcs8_private_keys() {
         use rsa::pkcs8::EncodePrivateKey;
-        let private = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let private = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
 
         let pkcs1 = private.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
         assert!(pkcs1.contains("BEGIN RSA PRIVATE KEY"));

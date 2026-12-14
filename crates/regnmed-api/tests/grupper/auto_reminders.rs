@@ -610,11 +610,13 @@ async fn simultaneous_reminders_become_one() {
     // it, so the race happens every time and not just now and then.
     const KEY: &str = "hashtextextended('invoice_reminder:' || $1, 0)";
     let mut gate = s.state.pool.begin().await.unwrap();
-    sqlx::query(&format!("select pg_advisory_xact_lock({KEY})"))
-        .bind(invoice.to_string())
-        .execute(&mut *gate)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select pg_advisory_xact_lock({KEY})"
+    )))
+    .bind(invoice.to_string())
+    .execute(&mut *gate)
+    .await
+    .unwrap();
     let tasks: Vec<_> = (0..2)
         .map(|_| {
             let (pool, company) = (s.state.pool.clone(), s.company);
@@ -641,7 +643,7 @@ async fn simultaneous_reminders_become_one() {
          and (classid::bigint << 32 | objid::bigint) = {KEY}"
     );
     for _ in 0..100 {
-        let n: i64 = sqlx::query_scalar(&waiting)
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(waiting.as_str()))
             .bind(invoice.to_string())
             .fetch_one(&mut *gate)
             .await

@@ -777,10 +777,10 @@ async fn submit_children(
     parent: Uuid,
     submitted: &mut SubmittedExpense,
 ) -> Result<Vec<Uuid>> {
-    let children: Vec<DraftRow> = sqlx::query_as(&format!(
+    let children: Vec<DraftRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{DRAFT_SELECT} where trip_expense_id = $1 and status = 'utkast'
          order by created_at for update"
-    ))
+    )))
     .bind(parent)
     .fetch_all(&mut **tx)
     .await?;
@@ -821,7 +821,7 @@ pub async fn submit_expense(
 ) -> Result<SubmittedExpense> {
     let mut tx = pool.begin().await?;
     lock_draft(&mut tx, company_id, expense_id).await?;
-    let d: DraftRow = sqlx::query_as(&format!("{DRAFT_SELECT} where id = $1"))
+    let d: DraftRow = sqlx::query_as(sqlx::AssertSqlSafe(format!("{DRAFT_SELECT} where id = $1")))
         .bind(expense_id)
         .fetch_one(&mut *tx)
         .await?;
@@ -1129,7 +1129,7 @@ pub async fn list_expenses(
         by_payroll = paid_with_pay("e"),
         in_run = in_open_run("e"),
     );
-    let rows_query = sqlx::query(&sql)
+    let rows_query = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(company_id)
         .bind(viewer)
         .bind(only_own)
@@ -1325,7 +1325,7 @@ pub async fn approve_expense(
     decided_by_person: Uuid,
 ) -> Result<ApprovedExpense> {
     let mut tx = pool.begin().await?;
-    let expense = sqlx::query(&format!(
+    let expense = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select kind, dato, beskrivelse, belop_ore, km, sats_ore_per_km, trekkpliktig_ore,
                 receipt_filename, receipt_content_type, receipt_content, receipt_sha256,
                 status, person_id, registered_by_person, department, project,
@@ -1335,7 +1335,7 @@ pub async fn approve_expense(
                 {employee} as employee
          from expense where id = $1 and company_id = $2 for update",
         employee = paid_with_pay("expense"),
-    ))
+    )))
     .bind(expense_id)
     .bind(company_id)
     .fetch_optional(&mut *tx)
@@ -1723,13 +1723,13 @@ pub async fn pay_expense(
     paid_by: &str,
 ) -> Result<PaidExpense> {
     let mut tx = pool.begin().await?;
-    let expense = sqlx::query(&format!(
+    let expense = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select status, kind, belop_ore, motkonto, beskrivelse,
                 coalesce((select p.name from person p where p.id = expense.person_id), '') as navn,
                 {employee} as employee
          from expense where id = $1 and company_id = $2 for update",
         employee = paid_with_pay("expense"),
-    ))
+    )))
     .bind(expense_id)
     .bind(company_id)
     .fetch_optional(&mut *tx)
@@ -1742,10 +1742,10 @@ pub async fn pay_expense(
     );
     // A statement of its own, AFTER the row lock: one that started
     // before a concurrent list was committed would not see its item.
-    let in_run: bool = sqlx::query_scalar(&format!(
+    let in_run: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "select {} from expense x where x.id = $1",
         in_open_run("x")
-    ))
+    )))
     .bind(expense_id)
     .fetch_one(&mut *tx)
     .await?;

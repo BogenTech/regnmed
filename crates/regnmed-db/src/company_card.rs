@@ -54,13 +54,13 @@ pub async fn list_cards(
     usable_by: Option<(Uuid, bool)>,
 ) -> Result<Vec<CompanyCard>> {
     let (person, shared_too) = usable_by.unzip();
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{SELECT} where c.company_id = $1
            and ($2::uuid is null
                 or (c.active and (c.holder_person_id = $2
                                   or (c.holder_person_id is null and $3))))
          order by c.active desc, c.name, c.last4"
-    ))
+    )))
     .bind(company_id)
     .bind(person)
     .bind(shared_too.unwrap_or(false))
@@ -70,12 +70,14 @@ pub async fn list_cards(
 }
 
 pub async fn get_card(pool: &PgPool, company_id: Uuid, card_id: Uuid) -> Result<CompanyCard> {
-    let row = sqlx::query(&format!("{SELECT} where c.company_id = $1 and c.id = $2"))
-        .bind(company_id)
-        .bind(card_id)
-        .fetch_optional(pool)
-        .await?
-        .context("fant ikke kortet")?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SELECT} where c.company_id = $1 and c.id = $2"
+    )))
+    .bind(company_id)
+    .bind(card_id)
+    .fetch_optional(pool)
+    .await?
+    .context("fant ikke kortet")?;
     Ok(card(&row))
 }
 

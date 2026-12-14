@@ -183,7 +183,8 @@ jobs:
       # never got them at all. A default nobody verifies is not a floor.
       #
       # `andn` is BMI1 (Haswell, 2013) and andor is Ivy Bridge (2012).
-      # ring emits four behind runtime dispatch, which is fine; the
+      # ring emits four and sha2 ten (its AVX2 SHA-512) behind runtime
+      # dispatch, which is fine; the
       # auto-vectorised regnid build had 53 and crashlooped during TLS
       # setup, before a single log line.
       - name: The binaries stay within the oldest node's instruction set
@@ -198,7 +199,7 @@ jobs:
             objdump -d --no-show-raw-insn "$path" >"$RUNNER_TEMP/$bin.asm"
             n=$(grep -cE '\bandnq?\b' "$RUNNER_TEMP/$bin.asm") || [ $? -eq 1 ]
             echo "$bin: $n andn (BMI1)"
-            if [ "$n" -gt 8 ]; then
+            if [ "$n" -gt 20 ]; then
               echo "::error::$bin has $n BMI1 instructions — past the x86-64"
               echo "baseline, and it will SIGILL on pre-Haswell nodes."
               exit 1

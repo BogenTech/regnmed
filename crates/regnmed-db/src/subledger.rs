@@ -199,7 +199,7 @@ pub async fn list_parties(
         limit = n(3),
         offset = n(4),
     );
-    let mut query = sqlx::query(&sql).bind(company_id);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(company_id);
     if by_overdue {
         // The invoice CTE's own search and customer filter.
         query = query.bind(None::<&str>).bind(None::<&str>);
@@ -242,13 +242,13 @@ pub async fn list_parties(
         let overdue: std::collections::HashMap<String, i64> = if customers.is_empty() {
             Default::default()
         } else {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{}
                  select party_no, sum(remaining_ore)::bigint as overdue_ore
                  from inv where status = 'overdue' and party_no = any($4)
                  group by party_no",
                 crate::invoice::INVOICE_STATUS_CTE
-            ))
+            )))
             .bind(company_id)
             .bind(None::<&str>)
             .bind(None::<&str>)
@@ -266,11 +266,11 @@ pub async fn list_parties(
                     .filter(|r| r.kind == "leverandor")
                     .map(|r| r.party_no.clone())
                     .collect();
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "with so as ({}) select party_no, overdue_ore from so
                      where party_no = any($2)",
                     crate::payments::SUPPLIER_OVERDUE_SQL
-                ))
+                )))
                 .bind(company_id)
                 .bind(&numbers)
                 .fetch_all(pool)

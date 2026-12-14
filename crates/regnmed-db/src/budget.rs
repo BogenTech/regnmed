@@ -67,11 +67,11 @@ pub async fn list_budgets(
     company_id: Uuid,
     year: Option<i32>,
 ) -> Result<Vec<BudgetRow>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{BUDGET_SELECT}
          where b.company_id = $1 and ($2::int is null or b.year = $2)
          order by b.year desc, b.versjon desc"
-    ))
+    )))
     .bind(company_id)
     .bind(year)
     .fetch_all(pool)
@@ -80,9 +80,9 @@ pub async fn list_budgets(
 }
 
 pub async fn get_budget(pool: &PgPool, company_id: Uuid, budget_id: Uuid) -> Result<BudgetRow> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{BUDGET_SELECT} where b.id = $1 and b.company_id = $2"
-    ))
+    )))
     .bind(budget_id)
     .bind(company_id)
     .fetch_optional(pool)
@@ -127,12 +127,12 @@ pub async fn default_budget(
     company_id: Uuid,
     year: i32,
 ) -> Result<Option<BudgetRow>> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{BUDGET_SELECT}
          where b.company_id = $1 and b.year = $2
          order by (b.status = 'fastsatt') desc, b.versjon desc
          limit 1"
-    ))
+    )))
     .bind(company_id)
     .bind(year)
     .fetch_optional(pool)

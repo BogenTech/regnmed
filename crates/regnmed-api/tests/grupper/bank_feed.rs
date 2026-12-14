@@ -270,7 +270,7 @@ async fn the_bank_feed_connects_one_account_and_imports_each_transaction_once() 
     assert_eq!(code, StatusCode::BAD_REQUEST);
 
     let shared: Shared = Default::default();
-    let key = rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+    let key = rsa::PrivateKey::new(&mut rand::rng(), 2048).unwrap();
     let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
     // Two providers: the real client against the mock, and a second one, to
     // hold the seam open — regnmed is not tied to one provider.

@@ -463,10 +463,10 @@ pub async fn offload_documents(pool: &sqlx::PgPool) -> Result<Vec<(&'static str,
         let mut count = 0u64;
         loop {
             // Batches keep memory bounded however large the documents are.
-            let rows = sqlx::query(&format!(
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "select id, {content} as content from {table}
                  where {content} is not null order by id limit 50"
-            ))
+            )))
             .fetch_all(pool)
             .await?;
             if rows.is_empty() {
@@ -476,9 +476,9 @@ pub async fn offload_documents(pool: &sqlx::PgPool) -> Result<Vec<(&'static str,
                 let id: uuid::Uuid = row.get("id");
                 let bytes: Vec<u8> = row.get("content");
                 store.offload(&bytes).await?;
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "update {table} set {content} = null, {hash} = $2 where id = $1"
-                ))
+                )))
                 .bind(id)
                 .bind(sha256(&bytes).as_slice())
                 .execute(pool)

@@ -262,7 +262,7 @@ mod tests {
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use jsonwebtoken::{EncodingKey, Header, encode};
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
     use rsa::pkcs1::EncodeRsaPrivateKey;
     use rsa::traits::PublicKeyParts;
     use serde_json::json;
@@ -270,12 +270,12 @@ mod tests {
     const ISSUER: &str = "https://test.idporten.invalid";
 
     fn keys() -> (EncodingKey, JwkSet) {
-        let private = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let private = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
         let pem = private.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
         let jwks = serde_json::from_value(json!({ "keys": [{
             "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "k1",
-            "n": URL_SAFE_NO_PAD.encode(private.n().to_bytes_be()),
-            "e": URL_SAFE_NO_PAD.encode(private.e().to_bytes_be()),
+            "n": URL_SAFE_NO_PAD.encode(private.n_bytes()),
+            "e": URL_SAFE_NO_PAD.encode(private.e_bytes()),
         }]}))
         .unwrap();
         (EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap(), jwks)
