@@ -140,7 +140,7 @@
     </span>
   </div>
   <p class="text-xs opacity-60 mb-3">
-    PNG eller JPEG, høyst 2 MB. Gjennomsiktig bakgrunn blir hvit. En utstedt faktura beholder
+    PNG eller JPEG, høyst 2 MB og 512 kB i PDF-en. Gjennomsiktig bakgrunn blir hvit. En utstedt faktura beholder
     logoen den ble utstedt med.
   </p>
 

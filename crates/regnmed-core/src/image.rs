@@ -20,6 +20,10 @@ use crate::pdf::{Image, ImageFilter};
 /// memory budget.
 pub const MAX_PIXELS: u64 = 4_000_000;
 pub const MAX_SIDE: u32 = 4_000;
+/// The most a logo may add to each PDF. Every issued invoice stores its
+/// own copy, so a photo-sized logo would multiply across the archive and
+/// every e-mail.
+pub const MAX_EMBEDDED_BYTES: usize = 512 * 1024;
 
 pub fn prepare(bytes: &[u8]) -> Result<Image, String> {
     let image = if bytes.starts_with(&[0xFF, 0xD8]) {
@@ -29,6 +33,13 @@ pub fn prepare(bytes: &[u8]) -> Result<Image, String> {
     } else {
         return Err("Logoen må være en PNG- eller JPEG-fil.".into());
     };
+    if image.data.len() > MAX_EMBEDDED_BYTES {
+        return Err(format!(
+            "Logoen blir {} kB i hver PDF, og høyst {} kB er lov. Lagre den i lavere oppløsning.",
+            image.data.len().div_ceil(1024),
+            MAX_EMBEDDED_BYTES / 1024
+        ));
+    }
     Ok(image)
 }
 
@@ -356,6 +367,9 @@ mod tests {
         assert_eq!((image.width, image.height, image.components), (30, 20, 3));
         assert_eq!(image.filter, ImageFilter::Dct);
         assert_eq!(image.data, file);
+        // A photo-sized file would be copied into every stored invoice.
+        file.resize(MAX_EMBEDDED_BYTES + 1, 0);
+        assert!(prepare(&file).unwrap_err().contains("i hver PDF"));
     }
 
     #[test]

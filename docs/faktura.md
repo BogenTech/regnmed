@@ -309,7 +309,10 @@ PDF-skriveren **én gang, ved opplasting** (`regnmed-core::image`):
 
 En fil skriveren ikke kan bake inn nektes ved opplasting, ikke ved første
 faktura. Største bilde er 4000 piksler på hver side og 4 millioner piksler
-i alt, så en dekompresjonsbombe ikke når API-ets minnebudsjett.
+i alt, så en dekompresjonsbombe ikke når API-ets minnebudsjett, og
+logoen får legge høyst 512 kB til hver PDF — hver utstedte faktura lagrer
+sin egen kopi, så en logo i fotostørrelse ville blitt mangedoblet i
+arkivet og i hver e-post.
 Skriveren (`regnmed-core::pdf`) legger de lagrede bytene inn som de er og
 holder seg deterministisk; bildeobjektene står sist i filen, så et
 dokument uten logo er byte for byte som før. Logoen plasseres øverst til
