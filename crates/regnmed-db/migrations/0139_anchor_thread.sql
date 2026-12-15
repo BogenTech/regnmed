@@ -24,6 +24,10 @@ create table anchor_message (
 
 create index anchor_message_anchor_idx on anchor_message (company_id, anchor_kind, anchor_id, created_at);
 create index anchor_message_author_idx on anchor_message (author_person_id);
+-- The bell finds the threads on a person's own expenses from here, so it
+-- reads that person's claims instead of every expense thread there is.
+create index expense_person_idx on expense (person_id);
+create index expense_registered_by_idx on expense (registered_by_person) where registered_by_person is not null;
 
 create trigger anchor_message_append_only
     before update or delete on anchor_message

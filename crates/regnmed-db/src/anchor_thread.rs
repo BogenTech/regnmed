@@ -188,9 +188,15 @@ const MINE: &str = "
     select m.company_id, m.anchor_kind, m.anchor_id from anchor_message m
     where m.author_person_id = $1
     union
-    select m.company_id, m.anchor_kind, m.anchor_id from anchor_message m
-    join expense e on m.anchor_kind = 'expense' and e.id = m.anchor_id
-    where e.person_id = $1 or e.registered_by_person = $1";
+    select e.company_id, m.anchor_kind, m.anchor_id from expense e
+    join anchor_message m on m.company_id = e.company_id
+         and m.anchor_kind = 'expense' and m.anchor_id = e.id
+    where e.person_id = $1
+    union
+    select e.company_id, m.anchor_kind, m.anchor_id from expense e
+    join anchor_message m on m.company_id = e.company_id
+         and m.anchor_kind = 'expense' and m.anchor_id = e.id
+    where e.registered_by_person = $1";
 
 /// A thread with news for the person, for the bell.
 #[derive(Debug, sqlx::FromRow)]
