@@ -420,6 +420,7 @@ pub async fn generate_one(
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines: line_rows
             .iter()
             .map(|r| InvoiceLineDraft {

@@ -3,12 +3,16 @@
 //! - GET /companies/{id}/settings        address, kontonummer, orgform
 //! - PUT /companies/{id}/settings        update (admin only)
 //! - PUT /companies/{id}/parties/{pid}/contact   party address/e-mail
+//! - GET/PUT/DELETE /companies/{id}/settings/logo  the logo on salgsdokumenter (#93)
 //!
 //! Master data the salgsdokument-PDF and e-postutsendelsen read;
 //! nothing here touches the ledger or any hash.
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
+use axum::http::header;
+use axum::response::IntoResponse;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -44,6 +48,13 @@ pub async fn get_settings(
         "kid_length": s.kid_length,
         "kid_check": s.kid_check,
         "match_difference_limit_ore": s.match_difference_limit_ore,
+        // Document settings (#93): suggestions the portal fills into the
+        // forms, never values that override what a user wrote.
+        "forfall_dager": s.invoice_due_days,
+        "fakturatekst": s.invoice_text,
+        "tilbudstekst": s.quote_text,
+        "eposttekst": s.email_text,
+        "har_logo": s.has_logo,
         // Whose diett rates the company pays (docs/utlegg.md «Reise og
         // diett»): `trekkfri` or `statens`.
         "reise_satser": regnmed_db::travel::travel_scheme(&state.pool, company_id)
@@ -80,6 +91,15 @@ pub struct UpdateSettingsRequest {
     travel_rate_scheme: Option<String>,
     /// The largest difference a subledger match may close, in øre (#91).
     match_difference_limit_ore: Option<i64>,
+    /// Document settings (#93); "" clears a text.
+    #[serde(rename = "forfall_dager")]
+    invoice_due_days: Option<i32>,
+    #[serde(rename = "fakturatekst")]
+    invoice_text: Option<String>,
+    #[serde(rename = "tilbudstekst")]
+    quote_text: Option<String>,
+    #[serde(rename = "eposttekst")]
+    email_text: Option<String>,
 }
 
 pub async fn update_settings(
@@ -99,6 +119,13 @@ pub async fn update_settings(
                 .into(),
         ));
     }
+    let documents = regnmed_db::DocumentSettings {
+        invoice_due_days: request.invoice_due_days,
+        invoice_text: request.invoice_text.as_deref(),
+        quote_text: request.quote_text.as_deref(),
+        email_text: request.email_text.as_deref(),
+    };
+    regnmed_db::check_document_settings(&documents).map_err(ApiError::domain)?;
     let kid_format = request.kid_length.is_some() || request.kid_check.is_some();
     if kid_format {
         regnmed_db::check_kid_format(
@@ -141,7 +168,55 @@ pub async fn update_settings(
             .await
             .map_err(ApiError::domain)?;
     }
+    regnmed_db::update_document_settings(&state.pool, company_id, &documents)
+        .await
+        .map_err(ApiError::domain)?;
     Ok(Json(json!({ "updated": true })))
+}
+
+/// The largest logo file accepted. A logo is a few kilobytes; this
+/// leaves room for a photo-sized one without taking a camera original.
+const MAX_LOGO_BYTES: usize = 2 * 1024 * 1024;
+
+pub async fn put_logo(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    if body.len() > MAX_LOGO_BYTES {
+        return Err(ApiError::BadRequest(
+            "Logoen kan være høyst 2 MB. Lagre den i en mindre størrelse.".into(),
+        ));
+    }
+    let updated_by = person.name.as_deref().unwrap_or(&person.sub);
+    regnmed_db::set_company_logo(&state.pool, company_id, &body, updated_by)
+        .await
+        .map_err(ApiError::domain)?;
+    Ok(Json(json!({ "updated": true })))
+}
+
+pub async fn get_logo(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+) -> Result<impl IntoResponse, ApiError> {
+    require(&state, person.person_id, company_id, Right::CompanyRead).await?;
+    let (content_type, bytes) = regnmed_db::company_logo(&state.pool, company_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    Ok(([(header::CONTENT_TYPE, content_type)], bytes))
+}
+
+pub async fn delete_logo(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
+    let deleted = regnmed_db::delete_company_logo(&state.pool, company_id).await?;
+    Ok(Json(json!({ "deleted": deleted })))
 }
 
 #[derive(Deserialize)]

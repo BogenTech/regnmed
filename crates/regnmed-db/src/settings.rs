@@ -195,12 +195,22 @@ pub struct CompanySettings {
     pub kid_check: String,
     /// The largest difference a subledger match may close (#91), in øre.
     pub match_difference_limit_ore: i64,
+    /// Document settings (#93): suggestions the portal fills into the
+    /// forms, never values that override what a user wrote.
+    pub invoice_due_days: i32,
+    pub invoice_text: Option<String>,
+    pub quote_text: Option<String>,
+    /// Added to every invoice e-mail above the sign-off.
+    pub email_text: Option<String>,
+    pub has_logo: bool,
 }
 
 pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<CompanySettings> {
     let row = sqlx::query(
         "select name, orgnr, address, bank_account, orgform, email, kid_avtale,
-                kid_length, kid_check, match_difference_limit_ore
+                kid_length, kid_check, match_difference_limit_ore, invoice_due_days,
+                invoice_text, quote_text, email_text,
+                exists (select 1 from company_logo l where l.company_id = company.id) as has_logo
          from company where id = $1",
     )
     .bind(company_id)
@@ -217,7 +227,180 @@ pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<Company
         kid_length: row.get("kid_length"),
         kid_check: row.get("kid_check"),
         match_difference_limit_ore: row.get("match_difference_limit_ore"),
+        invoice_due_days: row.get("invoice_due_days"),
+        invoice_text: row.get("invoice_text"),
+        quote_text: row.get("quote_text"),
+        email_text: row.get("email_text"),
+        has_logo: row.get("has_logo"),
     })
+}
+
+/// The document texts (#93): `Some` sets a text, an empty one clears it,
+/// `None` leaves it alone.
+#[derive(Debug, Default)]
+pub struct DocumentSettings<'a> {
+    pub invoice_due_days: Option<i32>,
+    pub invoice_text: Option<&'a str>,
+    pub quote_text: Option<&'a str>,
+    pub email_text: Option<&'a str>,
+}
+
+/// The longest document text: about a third of a page at 9 pt.
+pub const MAX_DOCUMENT_TEXT: usize = 2000;
+
+/// Checks a free text for a document; `None` for an empty one.
+pub fn document_text(text: Option<&str>) -> Result<Option<String>> {
+    let text = text.map(str::trim).filter(|t| !t.is_empty());
+    if let Some(t) = text {
+        ensure!(
+            t.chars().count() <= MAX_DOCUMENT_TEXT,
+            "Teksten kan være høyst {MAX_DOCUMENT_TEXT} tegn."
+        );
+    }
+    Ok(text.map(str::to_string))
+}
+
+/// Checks every value before anything is written, so the caller can
+/// refuse a request before saving the rest of it.
+pub fn check_document_settings(settings: &DocumentSettings<'_>) -> Result<()> {
+    if let Some(days) = settings.invoice_due_days {
+        ensure!(
+            (0..=365).contains(&days),
+            "Forfall må være mellom 0 og 365 dager."
+        );
+    }
+    for text in [
+        settings.invoice_text,
+        settings.quote_text,
+        settings.email_text,
+    ] {
+        document_text(text)?;
+    }
+    Ok(())
+}
+
+pub async fn update_document_settings(
+    pool: &PgPool,
+    company_id: Uuid,
+    settings: &DocumentSettings<'_>,
+) -> Result<()> {
+    check_document_settings(settings)?;
+    let texts = [
+        settings.invoice_text,
+        settings.quote_text,
+        settings.email_text,
+    ]
+    .map(|t| t.map(|t| document_text(Some(t))).transpose());
+    let [invoice, quote, email] = texts;
+    let (invoice, quote, email) = (invoice?, quote?, email?);
+    let updated = sqlx::query(
+        "update company set
+             invoice_due_days = coalesce($2, invoice_due_days),
+             invoice_text = case when $3 then $4 else invoice_text end,
+             quote_text = case when $5 then $6 else quote_text end,
+             email_text = case when $7 then $8 else email_text end
+         where id = $1",
+    )
+    .bind(company_id)
+    .bind(settings.invoice_due_days)
+    .bind(invoice.is_some())
+    .bind(invoice.flatten())
+    .bind(quote.is_some())
+    .bind(quote.flatten())
+    .bind(email.is_some())
+    .bind(email.flatten())
+    .execute(pool)
+    .await?;
+    ensure!(updated.rows_affected() == 1, "no such company");
+    Ok(())
+}
+
+/// Stores the company's logo (#93), replacing any earlier one. The image
+/// is prepared for the PDF writer here, once; a file it cannot embed is
+/// refused now, not when the first invoice is issued.
+pub async fn set_company_logo(
+    pool: &PgPool,
+    company_id: Uuid,
+    content: &[u8],
+    updated_by: &str,
+) -> Result<()> {
+    let image = regnmed_core::image::prepare(content).map_err(anyhow::Error::msg)?;
+    let content_type = match image.filter {
+        regnmed_core::pdf::ImageFilter::Dct => "image/jpeg",
+        regnmed_core::pdf::ImageFilter::Flate => "image/png",
+    };
+    sqlx::query(
+        "insert into company_logo (company_id, content, content_type, sha256, width, height,
+                                   components, filter, pdf_data, updated_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         on conflict (company_id) do update set
+             content = excluded.content, content_type = excluded.content_type,
+             sha256 = excluded.sha256, width = excluded.width, height = excluded.height,
+             components = excluded.components, filter = excluded.filter,
+             pdf_data = excluded.pdf_data, updated_by = excluded.updated_by,
+             updated_at = now()",
+    )
+    .bind(company_id)
+    .bind(content)
+    .bind(content_type)
+    .bind(hex::encode(regnmed_core::hash::sha256(content)))
+    .bind(image.width as i32)
+    .bind(image.height as i32)
+    .bind(image.components as i16)
+    .bind(image.filter.as_str())
+    .bind(&image.data)
+    .bind(updated_by)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The uploaded logo as it came: (content type, bytes).
+pub async fn company_logo(pool: &PgPool, company_id: Uuid) -> Result<Option<(String, Vec<u8>)>> {
+    Ok(
+        sqlx::query("select content_type, content from company_logo where company_id = $1")
+            .bind(company_id)
+            .fetch_optional(pool)
+            .await?
+            .map(|r| (r.get("content_type"), r.get("content"))),
+    )
+}
+
+pub async fn delete_company_logo(pool: &PgPool, company_id: Uuid) -> Result<bool> {
+    Ok(
+        sqlx::query("delete from company_logo where company_id = $1")
+            .bind(company_id)
+            .execute(pool)
+            .await?
+            .rows_affected()
+            == 1,
+    )
+}
+
+/// The logo in the form the PDF writer embeds, for a document being
+/// rendered.
+pub async fn logo_image(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+) -> Result<Option<regnmed_core::pdf::Image>> {
+    let Some(row) = sqlx::query(
+        "select width, height, components, filter, pdf_data from company_logo
+         where company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(regnmed_core::pdf::Image {
+        width: row.get::<i32, _>("width") as u32,
+        height: row.get::<i32, _>("height") as u32,
+        components: row.get::<i16, _>("components") as u8,
+        filter: regnmed_core::pdf::ImageFilter::from_name(row.get("filter"))
+            .ok_or_else(|| anyhow::anyhow!("unknown logo filter"))?,
+        data: row.get("pdf_data"),
+    }))
 }
 
 /// The ceiling on match_difference_limit_ore; the same as the CHECK in

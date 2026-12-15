@@ -73,6 +73,9 @@ pub struct InvoiceDraft {
     /// Forces the booking rate (kreditnota reverses at the ORIGINAL
     /// kurs so the NOK zeroes exactly). None = resolve by invoice date.
     pub exchange_rate_micro: Option<i64>,
+    /// Free text under the totals (#93): what the user left in the
+    /// form, the company's suggested text included. None = no text.
+    pub document_text: Option<String>,
     pub lines: Vec<InvoiceLineDraft>,
 }
 
@@ -181,6 +184,7 @@ pub async fn create_invoice_in(
     created_by: &str,
     credits_invoice_id: Option<Uuid>,
 ) -> Result<IssuedInvoice> {
+    let document_text = crate::settings::document_text(draft.document_text.as_deref())?;
     ensure!(
         !draft.lines.is_empty(),
         "an invoice needs at least one line"
@@ -401,9 +405,9 @@ pub async fn create_invoice_in(
         "insert into invoice (id, company_id, party_id, invoice_no, invoice_date, due_date,
                               kid, credits_invoice_id, voucher_id, receivable_entry_id, created_by,
                               valuta, delivery_date, delivery_place, buyer_reference, language,
-                              prepaid_ore, advance_voucher_id)
+                              prepaid_ore, advance_voucher_id, document_text)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                 $18)",
+                 $18, $19)",
     )
     .bind(invoice_id)
     .bind(company_id)
@@ -423,6 +427,7 @@ pub async fn create_invoice_in(
     .bind(language.code())
     .bind(draft.prepaid_ore)
     .bind(advance_voucher_id)
+    .bind(&document_text)
     .execute(&mut **tx)
     .await?;
 
@@ -474,7 +479,10 @@ pub async fn create_invoice_in(
     // påtegningen, og registreringsplikten i Foretaksregisteret gjelder
     // flere enn AS/ASA (#81).
     let reg = crate::settings::registrering_on(pool, company_id, draft.invoice_date).await?;
+    let logo = crate::settings::logo_image(tx, company_id).await?;
     let pdf = render_invoice_pdf(&InvoicePdfInput {
+        logo,
+        text: document_text.clone(),
         language,
         document_type: if credits_invoice_id.is_some() {
             DocumentType::CreditNote
@@ -752,6 +760,7 @@ pub async fn credit_invoice(
         // zeroes exactly — no fake agio out of a correction.
         currency: original.get("valuta"),
         exchange_rate_micro: original.get("kurs_micro"),
+        document_text: None,
         lines: line_rows
             .iter()
             .map(|r| InvoiceLineDraft {

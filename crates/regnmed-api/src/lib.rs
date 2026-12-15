@@ -1332,6 +1332,12 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(settings::set_registrering),
         )
         .route(
+            "/companies/{company_id}/settings/logo",
+            get(settings::get_logo)
+                .put(settings::put_logo)
+                .delete(settings::delete_logo),
+        )
+        .route(
             "/companies/{company_id}/subscription",
             get(subscription::subscription_status).post(subscription::start_subscription),
         )

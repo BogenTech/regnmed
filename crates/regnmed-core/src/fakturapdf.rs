@@ -11,7 +11,7 @@
 use chrono::NaiveDate;
 
 use crate::language::Language;
-use crate::pdf::{Font, PAGE_HEIGHT, Pdf};
+use crate::pdf::{Font, Image, PAGE_HEIGHT, Pdf, text_width};
 
 const MARGIN: f32 = 50.0;
 const RIGHT: f32 = 545.0;
@@ -239,8 +239,44 @@ pub struct InvoicePdfInput {
     /// Forskudd already paid that this invoice takes back (#90): the
     /// totals show the gross, the advance, and only the rest as due.
     pub prepaid_ore: i64,
+    /// The seller's logo as stored at upload (#93). The PDF is stored at
+    /// issue, so a later logo never touches an issued document.
+    pub logo: Option<Image>,
+    /// Free text under the totals: terms, delivery conditions, a
+    /// thank-you (#93). Whatever the user left in the form.
+    pub text: Option<String>,
 
     pub linjer: Vec<PdfLinje>,
+}
+
+/// The box the logo is fitted into, aspect kept, at the top left.
+const LOGO_TOP: f32 = 22.0;
+const LOGO_MAX_WIDTH: f32 = 160.0;
+const LOGO_MAX_HEIGHT: f32 = 40.0;
+/// How far the seller block moves down to make room for a logo.
+const LOGO_SHIFT: f32 = 16.0;
+
+/// Breaks `text` into lines no wider than `width` at 9 pt, at spaces;
+/// a word longer than a line stands alone rather than being split.
+fn wrap(text: &str, width: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            let candidate = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
+            if !line.is_empty() && text_width(Font::Regular, 9.0, &candidate) > width {
+                lines.push(std::mem::replace(&mut line, word.to_string()));
+            } else {
+                line = candidate;
+            }
+        }
+        lines.push(line);
+    }
+    lines
 }
 
 fn quantity(milli: i64, language: Language) -> String {
@@ -279,9 +315,19 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
     let tittel = input.document_type.tittel(lang);
     let credit_note = input.document_type == DocumentType::CreditNote;
 
-    // Seller block, top left.
-    pdf.text(MARGIN, 60.0, 13.0, Font::Bold, &input.seller_name);
-    let mut y = 76.0;
+    // Logo, then the seller block under it, top left.
+    let shift = match &input.logo {
+        Some(logo) => {
+            let scale =
+                (LOGO_MAX_WIDTH / logo.width as f32).min(LOGO_MAX_HEIGHT / logo.height as f32);
+            let (w, h) = (logo.width as f32 * scale, logo.height as f32 * scale);
+            pdf.image(logo, MARGIN, LOGO_TOP, w, h);
+            LOGO_SHIFT
+        }
+        None => 0.0,
+    };
+    pdf.text(MARGIN, 60.0 + shift, 13.0, Font::Bold, &input.seller_name);
+    let mut y = 76.0 + shift;
     if let Some(address) = &input.seller_address {
         pdf.text(MARGIN, y, 9.0, Font::Regular, address);
         y += 12.0;
@@ -550,6 +596,23 @@ pub fn render_invoice_pdf(input: &InvoicePdfInput) -> Vec<u8> {
             &format!("{} {} — {}", l.pay_by, input.due_date, kr(gross)),
         );
     }
+
+    if let Some(text) = input
+        .text
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        ly += 30.0;
+        for line in wrap(text, RIGHT - MARGIN) {
+            if ly > PAGE_HEIGHT - 50.0 {
+                pdf.next_page();
+                ly = 60.0;
+            }
+            pdf.text(MARGIN, ly, 9.0, Font::Regular, &line);
+            ly += 12.0;
+        }
+    }
     pdf.finish()
 }
 
@@ -626,7 +689,45 @@ mod tests {
             currency: None,
             motverdi_nok_ore: None,
             prepaid_ore: 0,
+            logo: None,
+            text: None,
         }
+    }
+
+    #[test]
+    fn a_logo_sits_above_the_seller_and_the_text_under_the_totals() {
+        let mut i = input();
+        // 400 × 100 px: width-bound, so 160 × 40 pt.
+        i.logo = Some(Image {
+            width: 400,
+            height: 100,
+            components: 3,
+            filter: crate::pdf::ImageFilter::Dct,
+            data: vec![0xFF, 0xD8],
+        });
+        i.text = Some(format!(
+            "Leveringsbetingelser: {}\nTakk for handelen!",
+            "ord ".repeat(40)
+        ));
+        let pdf = render_invoice_pdf(&i);
+        let text = String::from_utf8_lossy(&pdf).to_string();
+        // Top 22 pt, 40 pt tall: bottom edge at 842 - 22 - 40 = 780.
+        assert!(
+            text.contains("q 160.00 0 0 40.00 50.00 780.00 cm /Im1 Do Q"),
+            "{text}"
+        );
+        // The seller name moved down 16 pt: baseline 842 - 76 = 766.
+        assert!(
+            text.contains("/F2 13.00 Tf 50.00 766.00 Td (Demo & S"),
+            "{text}"
+        );
+        // Wrapped onto more than one line, and the second paragraph kept.
+        assert!(text.matches("ord ord").count() >= 2);
+        assert!(text.contains("(Takk for handelen!)"));
+
+        let plain = String::from_utf8_lossy(&render_invoice_pdf(&input())).to_string();
+        assert!(!plain.contains("/XObject"));
+        assert!(plain.contains("/F2 13.00 Tf 50.00 782.00 Td (Demo & S"));
     }
 
     #[test]

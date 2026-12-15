@@ -17,6 +17,10 @@
   let docDate = $state(untrack(() => quote?.doc_date || today()));
   // Carried to the ordre and the invoice (#221).
   let buyerReference = $state(untrack(() => quote?.buyer_reference || ""));
+  // Under the totals (#93). A new tilbud gets the company's suggested
+  // text; an edited one keeps its own.
+  let documentText = $state(untrack(() => quote?.tekst || ""));
+  let textTouched = $state(editing);
 
   let nextKey = 1;
   // An unregistered seller charges no VAT: code 7 only (as NewInvoice).
@@ -27,6 +31,7 @@
       .then((r) => {
         vatRegistered = !!r.mva_registrert;
         if (!vatRegistered) for (const l of lines) if (l.vat === "3") l.vat = "7";
+        if (!textTouched) documentText = r.tilbudstekst || "";
       })
       .catch(() => {});
   });
@@ -119,6 +124,7 @@
     const body = {
       doc_date: docDate,
       buyer_reference: buyerReference.trim(),
+      tekst: documentText.trim(),
       lines: real.map(([l, p]) => ({
         produkt: l.product || null,
         description: l.description.trim() || null,
@@ -177,6 +183,18 @@
       Deres referanse (valgfritt)
       <input class="input input-sm" maxlength="70" bind:value={buyerReference} />
       <span class="text-xs opacity-70">Følger med til ordren og fakturaen. Tomt betyr kundens faste referanse.</span>
+    </label>
+    <label class="flex flex-col gap-1 text-sm sm:col-span-2">
+      Tekst på tilbudet (valgfritt)
+      <textarea
+        class="textarea textarea-sm"
+        rows="2"
+        maxlength="2000"
+        placeholder="F.eks. hvor lenge tilbudet gjelder"
+        bind:value={documentText}
+        oninput={() => (textTouched = true)}
+      ></textarea>
+      <span class="text-xs opacity-70">Følger med til ordren.</span>
     </label>
   </div>
 

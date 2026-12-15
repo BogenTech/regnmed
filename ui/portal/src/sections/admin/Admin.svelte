@@ -15,6 +15,7 @@
   import Ikon from "../../components/Ikon.svelte";
   import LoadError from "../../components/LoadError.svelte";
   import Firmaopplysninger from "../oversikt/Firmaopplysninger.svelte";
+  import Dokumentinnstillinger from "../oversikt/Dokumentinnstillinger.svelte";
   import AltinnAccess from "../oversikt/AltinnAccess.svelte";
   import EhfSender from "../oversikt/EhfSender.svelte";
   import Abonnement from "../oversikt/Abonnement.svelte";
@@ -238,6 +239,7 @@
     <div class="alert alert-info"><span>Firmaopplysninger krever lesetilgang til selskapet.</span></div>
   {:else}
     <Firmaopplysninger {companyId} {settings} onDone={lastSettings} />
+    <Dokumentinnstillinger {companyId} {settings} onDone={lastSettings} />
     <AltinnAccess {companyId} />
     <EhfSender {companyId} />
     <Kundevilkar {companyId} />

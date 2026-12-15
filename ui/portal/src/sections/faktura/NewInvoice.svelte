@@ -26,7 +26,11 @@
   let { companyId, query = "" } = $props();
   const presetParty = untrack(() => new URLSearchParams(query).get("kunde"));
 
-  const PAYMENT_DAYS = 14;
+  // The company's suggested due days and text (#93), filled in from the
+  // settings; what the user leaves in the form is what is issued.
+  let paymentDays = $state(14);
+  let documentText = $state("");
+  let textTouched = $state(false);
 
   let parties = $state(null);
   let products = $state([]);
@@ -53,6 +57,8 @@
       .then((r) => {
         vatRegistered = !!r.mva_registrert;
         if (!vatRegistered) for (const l of lines) if (l.vat === "3") l.vat = "7";
+        paymentDays = r.forfall_dager ?? 14;
+        if (!textTouched) documentText = r.fakturatekst || "";
       })
       .catch(() => {});
     api(c + "/products").then((r) => (products = r.products.filter((p) => p.aktiv))).catch(() => {});
@@ -86,7 +92,7 @@
   // sets them; after that they are a choice and are left alone.
   let dueTouched = $state(false);
   let dueSet = $state("");
-  let dueDate = $derived(dueTouched ? dueSet : addDays(invoiceDate, PAYMENT_DAYS));
+  let dueDate = $derived(dueTouched ? dueSet : addDays(invoiceDate, paymentDays));
   let deliveryTouched = $state(false);
   let deliverySet = $state("");
   let deliveryDate = $derived(deliveryTouched ? deliverySet : invoiceDate);
@@ -328,6 +334,7 @@
         leveringsdato: deliveryDate,
         leveringssted: deliveryPlace.trim() || null,
         buyer_reference: buyerReference.trim() || null,
+        tekst: documentText.trim() || null,
         language: language || null,
         valuta: currency || null,
         forskudd_ore: prepaid,
@@ -479,6 +486,18 @@
               ? "Tomt felt bruker kundens faste referanse"
               : "Kundens egen referanse. Offentlige og større kunder krever den på e-faktura."}
           </span>
+        </label>
+
+        <label class="fieldset sm:col-span-2">
+          <span class="fieldset-legend">Tekst på fakturaen (valgfritt)</span>
+          <textarea
+            class="textarea w-full"
+            rows="2"
+            maxlength="2000"
+            placeholder="F.eks. betalingsbetingelser. Standardteksten settes under Administrasjon → Firmaopplysninger."
+            bind:value={documentText}
+            oninput={() => (textTouched = true)}
+          ></textarea>
         </label>
 
         <details class="sm:col-span-2">

@@ -185,6 +185,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
             vat_account: "2700".into(),
             currency: None,
             exchange_rate_micro: None,
+            document_text: None,
             lines: vec![
                 regnmed_db::InvoiceLineDraft {
                     description: "Konsulentbistand".into(),
@@ -385,6 +386,7 @@ async fn invoice_out_as_ehf_and_received_ehf_into_the_innboks() {
             vat_account: "2700".into(),
             currency: None,
             exchange_rate_micro: None,
+            document_text: None,
             lines: vec![regnmed_db::InvoiceLineDraft {
                 description: "Rådgivning".into(),
                 account_number: "3000".into(),

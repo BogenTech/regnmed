@@ -32,6 +32,9 @@ pub struct CreateRequest {
     lines: Vec<DocLineRequest>,
     /// "Deres referanse" (#221), carried to the ordre and the invoice.
     buyer_reference: Option<String>,
+    /// Free text under the totals (#93).
+    #[serde(rename = "tekst")]
+    document_text: Option<String>,
 }
 
 async fn create_kind(
@@ -59,6 +62,7 @@ async fn create_kind(
         doc_date,
         &lines,
         request.buyer_reference.as_deref(),
+        request.document_text.as_deref(),
         created_by,
     )
     .await
@@ -104,6 +108,7 @@ async fn list_kind(
             "tilbud_no": d.quote_no,
             "invoice_no": d.invoice_no,
             "buyer_reference": d.buyer_reference,
+            "tekst": d.document_text,
         })).collect::<Vec<_>>(),
     })))
 }
@@ -156,6 +161,9 @@ pub struct UpdateQuoteRequest {
     lines: Option<Vec<DocLineRequest>>,
     /// "" clears it.
     buyer_reference: Option<String>,
+    /// "" clears it.
+    #[serde(rename = "tekst")]
+    document_text: Option<String>,
 }
 
 pub async fn update_quote(
@@ -176,6 +184,7 @@ pub async fn update_quote(
         request.doc_date,
         lines.as_deref(),
         request.buyer_reference.as_deref(),
+        request.document_text.as_deref(),
     )
     .await
     .map_err(ApiError::domain)?;

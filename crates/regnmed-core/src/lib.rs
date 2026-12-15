@@ -33,6 +33,7 @@ pub mod fakturapdf;
 pub mod fiscal_year;
 pub mod garnishment;
 pub mod hash;
+pub mod image;
 pub mod inventory;
 pub mod invoice;
 pub mod kid;
