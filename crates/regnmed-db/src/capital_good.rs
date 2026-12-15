@@ -414,6 +414,10 @@ async fn post(
     contra_account: &str,
     created_by: &str,
 ) -> Result<crate::ledger::PostedVoucher> {
+    ensure!(
+        contra_account != INPUT_VAT_ACCOUNT,
+        "Motkontoen kan ikke være {INPUT_VAT_ACCOUNT}; velg kostnadskontoen mva-en hører til"
+    );
     adopt_account(tx, company_id, contra_account).await?;
     let line = |account: &str, amount: i64| EntryDraft {
         account_number: account.to_string(),

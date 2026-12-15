@@ -753,6 +753,16 @@ async fn capital_goods_are_adjusted_and_reported() {
             .await
         }
     };
+    // 2710 against itself would post nothing and report nothing.
+    let (status, _) = request(
+        &state,
+        "POST",
+        &format!("{base}/capital-goods/adjust?preview=true"),
+        &token,
+        Some(r#"{"ar":2025,"motkonto":"2710"}"#.into()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, body) = adjust(2025, true).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["justeringer"][0]["justering_ore"], 8_000_00);
