@@ -108,6 +108,12 @@ const LESING: &[&str] = &[
 const SKRIVING: &[(&str, &str, &str)] = &[
     (
         "POST",
+        "/companies/{c}/bulk-invoices",
+        r#"{"party_nos":["10000"],"invoice_date":"2026-03-01","due_date":"2026-03-31",
+            "lines":[{"description":"Kontingent","unit_price_ore":1000}]}"#,
+    ),
+    (
+        "POST",
         "/companies/{c}/products",
         r#"{"nummer":"1","navn":"Vare","salgspris_ore":1000}"#,
     ),

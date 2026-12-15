@@ -16,6 +16,7 @@ pub mod balance_documentation;
 pub mod bank;
 pub mod bank_feed;
 pub mod budget;
+pub mod bulk_invoice;
 pub mod cards;
 pub mod cash_register;
 pub mod chart_of_accounts;
@@ -1432,6 +1433,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/invoice-templates/{template_id}/runs",
             get(invoice_template::runs),
+        )
+        .route(
+            "/companies/{company_id}/bulk-invoices",
+            get(bulk_invoice::list).post(bulk_invoice::create),
+        )
+        .route(
+            "/companies/{company_id}/bulk-invoices/{run_id}",
+            get(bulk_invoice::get),
+        )
+        .route(
+            "/companies/{company_id}/bulk-invoices/{run_id}/issue",
+            axum::routing::post(bulk_invoice::issue),
         )
         .route(
             "/companies/{company_id}/invoices/overdue",

@@ -97,7 +97,7 @@ pub struct IssuedInvoice {
 
 /// Resolves rates per line (dated by invoice date) and turns drafts into
 /// the pure computation input. Zero-rate/uncoded lines get rate 0.
-async fn resolve_lines(
+pub(crate) async fn resolve_lines(
     pool: &PgPool,
     company_id: Uuid,
     invoice_date: NaiveDate,
