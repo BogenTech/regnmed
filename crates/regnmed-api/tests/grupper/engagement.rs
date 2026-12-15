@@ -547,6 +547,30 @@ async fn the_work_queue_shows_what_waits_in_each_client() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
+    // Two bank consents; the first to run out is the one that counts. The
+    // quiet client has a consent but no longer the add-on that uses it.
+    for (company, number, days) in [(busy, "1920", 90), (busy, "1500", 5), (quiet, "1920", 5)] {
+        let account = regnmed_db::ensure_account(pool, company, number, "Konto")
+            .await
+            .unwrap();
+        sqlx::query(
+            "insert into bank_connection (id, company_id, account_id, provider, bank_name, bban,
+                                          session_id, external_account_id, valid_until, created_by)
+             values ($1, $2, $3, 'test', 'Testbank', '12345678903', 's', 'a',
+                     now() + make_interval(days => $4), 'test')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(company)
+        .bind(account)
+        .bind(days)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    regnmed_db::bank_feed::grant_addon(pool, busy, "bank", "test", "test")
+        .await
+        .unwrap();
+
     let uri = format!("/firms/{firm}/clients/work");
     let (status, work) = request(&state, "GET", &uri, &token, None).await;
     assert_eq!(status, StatusCode::OK, "{work}");
@@ -565,6 +589,8 @@ async fn the_work_queue_shows_what_waits_in_each_client() {
     assert_eq!(b["access"], true);
     assert_eq!(b["inbox_waiting"], 1, "{b}");
     assert_eq!(b["bank_unmatched"], 2, "{b}");
+    let in_five_days = (chrono::Utc::now() + chrono::Duration::days(5)).date_naive();
+    assert_eq!(b["bank_consent_until"], in_five_days.to_string(), "{b}");
     assert_eq!(b["overdue_count"], 1, "{b}");
     assert_eq!(b["overdue_ore"], 1_250_00, "{b}");
     assert!(
@@ -575,6 +601,7 @@ async fn the_work_queue_shows_what_waits_in_each_client() {
     let q = row(quiet).unwrap();
     assert_eq!(q["inbox_waiting"], 0);
     assert_eq!(q["bank_unmatched"], 0);
+    assert!(q["bank_consent_until"].is_null(), "no add-on: {q}");
     assert_eq!(q["overdue_count"], 0);
 
     // Membership of the firm alone opens nothing: before the engagement
@@ -584,6 +611,7 @@ async fn the_work_queue_shows_what_waits_in_each_client() {
     for key in [
         "inbox_waiting",
         "bank_unmatched",
+        "bank_consent_until",
         "overdue_count",
         "overdue_ore",
         "next_deadline",

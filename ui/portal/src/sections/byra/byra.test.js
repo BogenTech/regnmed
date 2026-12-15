@@ -59,6 +59,18 @@ test("arbeid lists what waits, leaves out what the caller cannot see", () => {
   );
 });
 
+test("arbeid: a bank consent about to run out stands beside the lines to reconcile", () => {
+  const linjer = arbeid({ bank_unmatched: 2, bank_consent_until: "2026-06-08" }, "2026-06-05", String);
+  assert.deepEqual(
+    linjer.map((l) => [l.til, l.tekst, !!l.haster]),
+    [
+      ["bank", "Forny samtykket til banken", true],
+      ["bank", "2 bankposter å avstemme", false],
+    ],
+  );
+  assert.deepEqual(arbeid({ bank_consent_until: "2026-12-01" }, "2026-06-05", String), []);
+});
+
 test("etterArbeid: nearest deadline, then most waiting, then name", () => {
   const k = (id, company) => ({ company_id: id, company });
   const arbeidPer = {

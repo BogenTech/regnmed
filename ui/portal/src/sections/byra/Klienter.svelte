@@ -103,7 +103,7 @@
                 <span class="text-xs opacity-60">Henter status …</span>
               {:else if linjer.length}
                 <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label={"Venter hos " + e.company}>
-                  {#each linjer as l (l.til)}
+                  {#each linjer as l (l.tekst)}
                     <li class="flex items-center gap-1.5">
                       {#if l.haster}<span class="status status-warning" aria-hidden="true"></span>{/if}
                       <a class="link link-hover {l.haster ? 'font-semibold' : ''}" href={"#/c/" + e.company_id + "/" + l.til}>

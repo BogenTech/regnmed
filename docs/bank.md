@@ -124,8 +124,8 @@ så langt banken gir historikk. Den forlenger bare vinduet, kutter det aldri, og
 det som alt er hentet eller lastet opp, importeres ikke på nytt. Nekter banken perioden
 (`WRONG_TRANSACTIONS_PERIOD`), får brukeren beskjed om å velge en senere dato, og
 koblingen merkes ikke med feil. Nekter den første hentingens start på året, henter
-den de siste 90 dagene i stedet (PSD2-gulvet), så en ny kobling aldri står tom. Sier banken at samtykket er borte, avsluttes koblingen med
-beskjed om å koble til på nytt; andre feil noteres på raden PÅ NORSK (leverandørens
+den de siste 90 dagene i stedet (PSD2-gulvet), så en ny kobling aldri står tom. Sier banken at samtykket er borte, regnes det som utløpt fra
+det øyeblikket, med beskjed om å koble til på nytt; andre feil noteres på raden PÅ NORSK (leverandørens
 egne ord går til loggen, aldri til portalen) og neste henting prøver igjen.
 
 **Vi holder ikke samtykker vi ikke bruker.** En økt som ikke blir koblet (feil
@@ -146,13 +146,22 @@ valgfrie hemmeligheten `bank-feed` (`ENABLEBANKING_APP_ID`, `ENABLEBANKING_KEY`)
 Planen skriver ingen jobb når det ikke er noe å hente fra: uten en levende
 kobling, uten tillegget, eller mens abonnementet er sperret, flyttes den bare
 videre — og begynner igjen av seg selv når vilkåret holder. Et samtykke som er
-gått ut på dato spørres det ikke banken om: koblingen avsluttes
-(`samtykke utlopt`), akkurat som når banken selv sier at samtykket er borte, og
-brukeren må koble til på nytt. To hentinger som kappløper om de samme linjene
+gått ut på dato spørres det ikke banken om.
+
+**Varsel om samtykket.** En kobling med utløpt samtykke avsluttes ikke av seg
+selv, heller ikke når banken trekker samtykket før tiden: den blir stående som
+`utlopt` til brukeren fornyer den eller kobler den fra, så en strøm aldri stopper
+uten at noe sier det. Fra 14 dager før utløp tilbyr kortet «Forny samtykke», og
+«Forny samtykket» står i «Til oppfølging» på Oversikt og i byråets arbeidskø
+(docs/marketplace.md), merket som haster den siste uken. Regelen er ett sted,
+`ui/portal/src/lib/bankkobling.js`. Uten tillegget varsles det ikke. Det sendes
+ingen e-post.
+
+To hentinger som kappløper om de samme linjene
 («Hent nå» mens nattjobben kjører) gir ikke en feil: den som taper, melder null
 nye, og linjene står der én gang.
 
-**Ikke bygget:** varsel før samtykket utløper, kjøp og fakturering av tillegget,
+**Ikke bygget:** kjøp og fakturering av tillegget,
 og saldo fra banken (utdraget har ingen inn-/utgående saldo, som CSV).
 **Kjente begrensninger:**
 laster noen opp en fil for dager koblingen ALT har hentet, kommer de linjene to

@@ -322,6 +322,9 @@ klient (avsluttede oppdrag er historikk og er ikke med):
 - `inbox_waiting` — dokumenter i innboksen som verken er bokført eller
   avvist.
 - `bank_unmatched` — bankposter uten kobling.
+- `bank_consent_until` — når det første av klientens banksamtykker går ut
+  (eller gikk ut), `null` uten bankkobling eller uten tillegget. Køen
+  viser det fra 14 dager før (docs/bank.md «Varsel om samtykket»).
 - `overdue_count`/`overdue_ore` — fakturaer med restbeløp etter forfall
   (samme utledning som fakturalistens `overdue`; kreditnotaer og
   krediterte fakturaer skylder ingenting).

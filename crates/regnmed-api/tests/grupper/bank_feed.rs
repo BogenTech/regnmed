@@ -1065,8 +1065,8 @@ async fn the_bank_feed_connects_one_account_and_imports_each_transaction_once() 
         "the renewed consent does not re-import the account's history"
     );
 
-    // A consent past its date is not asked of the bank at all: the connection
-    // ends, exactly as when the bank says the consent is gone.
+    // A consent past its date is not asked of the bank at all. The connection
+    // stays in view as expired, so the user sees why nothing is fetched.
     sqlx::query("update bank_connection set valid_until = now() - interval '1 hour' where id = $1")
         .bind(renewed)
         .execute(&state.pool)
@@ -1083,14 +1083,17 @@ async fn the_bank_feed_connects_one_account_and_imports_each_transaction_once() 
     .await;
     assert_eq!(code, StatusCode::BAD_REQUEST, "{why}");
     assert_eq!(shared.lock().unwrap().transactions.len(), asked);
-    let reason: Option<String> =
-        sqlx::query_scalar("select end_reason from bank_connection where id = $1")
-            .bind(renewed)
-            .fetch_one(&state.pool)
-            .await
-            .unwrap();
-    assert_eq!(reason.as_deref(), Some("samtykke utlopt"));
-    // Connected again, for the rest of the test.
+    let (_, status) = call(
+        &state,
+        "GET",
+        &format!("{base}/bank/feed"),
+        &admin,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status["koblinger"][0]["id"], renewed.to_string());
+    assert_eq!(status["koblinger"][0]["status"], "utlopt", "{status}");
+    // Renewed, for the rest of the test.
     let renewed = connect(&state, &base, &admin).await;
     let (code, _) = call(
         &state,
@@ -1102,7 +1105,8 @@ async fn the_bank_feed_connects_one_account_and_imports_each_transaction_once() 
     .await;
     assert_eq!(code, StatusCode::OK);
 
-    // The bank says the consent is gone: the connection ends, with a message to connect again.
+    // The bank says the consent is gone before its date: a message to connect
+    // again, and the connection is shown as expired, not removed.
     shared.lock().unwrap().expired = true;
     let (code, why) = call(
         &state,
@@ -1125,14 +1129,8 @@ async fn the_bank_feed_connects_one_account_and_imports_each_transaction_once() 
         Value::Null,
     )
     .await;
-    assert!(
-        status["koblinger"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|k| k["status"] != "aktiv"),
-        "{status}"
-    );
+    assert_eq!(status["koblinger"][0]["id"], renewed.to_string());
+    assert_eq!(status["koblinger"][0]["status"], "utlopt", "{status}");
     shared.lock().unwrap().expired = false;
 
     // «Koble fra»: not by a reader; by an admin it ends the connection here and at the provider.

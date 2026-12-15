@@ -1,5 +1,7 @@
 // Pure helpers for the Byrå view, tested in byra.test.js.
 
+import { samtykkevarsel } from "../../lib/bankkobling.js";
+
 // What an engagement covers, in words a user reads (#419).
 export { omfangNavn } from "../oppdrag/byra.js";
 
@@ -42,6 +44,10 @@ export function arbeid(w, idag, kr) {
       haster: true,
     });
   }
+  const samtykke = w.bank_consent_until
+    ? samtykkevarsel({ status: "aktiv", gyldig_til: w.bank_consent_until }, idag)
+    : null;
+  if (samtykke) linjer.push({ til: "bank", tekst: "Forny samtykket til banken", ...samtykke });
   if (w.inbox_waiting) {
     linjer.push({ til: "bilag", tekst: flertall(w.inbox_waiting, "bilag i innboksen", "bilag i innboksen") });
   }
