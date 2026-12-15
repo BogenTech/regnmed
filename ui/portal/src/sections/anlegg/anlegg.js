@@ -86,3 +86,23 @@ export function gevinstTekst(g) {
       ? "Tap " + kr(-g) + " kr"
       : "Verken gevinst eller tap";
 }
+
+// A deduction share as typed ("60", "62,5 %") → basis points, or null.
+export function prosentBp(text) {
+  const t = String(text ?? "")
+    .replace("%", "")
+    .replace(",", ".")
+    .trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(t)) return null;
+  const bp = Math.round(Number(t) * 100);
+  return bp <= 10000 ? bp : null;
+}
+
+// An adjustment of input VAT (#86) in words: positive is more deduction.
+export function justeringTekst(ore) {
+  return ore > 0
+    ? "økt fradrag " + kr(ore) + " kr"
+    : ore < 0
+      ? "redusert fradrag " + kr(-ore) + " kr"
+      : "ingen justering";
+}

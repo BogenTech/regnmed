@@ -53,6 +53,7 @@
         "«" + asset.navn + "» er avhendet" + (svar.voucher ? ", bilag " + svar.voucher : ""),
         true,
       );
+      if (svar.kapitalvare_advarsel) toast(svar.kapitalvare_advarsel, false);
       await onDone();
     } catch (error) {
       toast(error.message, false);

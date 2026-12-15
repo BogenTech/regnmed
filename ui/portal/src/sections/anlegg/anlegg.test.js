@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gevinstTekst, kjoringTekst, lesDriftsmiddel, maned } from "./anlegg.js";
+import { kr } from "../../lib/format.js";
+import {
+  gevinstTekst,
+  justeringTekst,
+  kjoringTekst,
+  lesDriftsmiddel,
+  maned,
+  prosentBp,
+} from "./anlegg.js";
 
 const felt = {
   navn: " Varebil ",
@@ -60,4 +68,19 @@ test("maned and gevinstTekst", () => {
   assert.match(gevinstTekst(100_00), /^Gevinst 100,00/);
   assert.match(gevinstTekst(-100_00), /^Tap 100,00/);
   assert.match(gevinstTekst(0), /Verken/);
+});
+
+test("deduction shares read as basis points", () => {
+  assert.equal(prosentBp("60"), 6000);
+  assert.equal(prosentBp("62,5 %"), 6250);
+  assert.equal(prosentBp("100"), 10000);
+  assert.equal(prosentBp("101"), null);
+  assert.equal(prosentBp(""), null);
+  assert.equal(prosentBp("-5"), null);
+});
+
+test("an adjustment says which way it goes", () => {
+  assert.equal(justeringTekst(800000), "økt fradrag " + kr(800000) + " kr");
+  assert.ok(justeringTekst(-100).includes("redusert fradrag"));
+  assert.equal(justeringTekst(0), "ingen justering");
 });

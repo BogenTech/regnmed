@@ -64,6 +64,17 @@ const TABLES: &[(&str, &str, Rows)] = &[
     ),
     ("regnskap", "asset", Company),
     ("regnskap", "asset_depreciation", Of("asset_id", "asset")),
+    ("regnskap", "capital_good", Company),
+    (
+        "regnskap",
+        "capital_good_use",
+        Of("capital_good_id", "capital_good"),
+    ),
+    (
+        "regnskap",
+        "capital_good_adjustment",
+        Of("capital_good_id", "capital_good"),
+    ),
     ("regnskap", "arsavslutning", Company),
     ("regnskap", "balanse_dokumentasjon", Company),
     ("regnskap", "budget", Company),

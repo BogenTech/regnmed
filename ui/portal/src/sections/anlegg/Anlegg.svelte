@@ -8,6 +8,7 @@
   import LoadError from "../../components/LoadError.svelte";
   import Anleggsregister from "./Anleggsregister.svelte";
   import Saldo from "./Saldo.svelte";
+  import Kapitalvarer from "./Kapitalvarer.svelte";
 
   let { companyId } = $props();
 
@@ -51,6 +52,10 @@
   <LoadError error={assets.error} retry={() => ((assets = null), lastAssets())} />
 {:else}
   <span class="loading loading-spinner" aria-label="Laster anleggsregisteret"></span>
+{/if}
+
+{#if Array.isArray(assets)}
+  <Kapitalvarer {companyId} {assets} {kanSkrive} {versjon} />
 {/if}
 
 <Saldo {companyId} {versjon} />

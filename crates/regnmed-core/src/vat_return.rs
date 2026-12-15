@@ -619,4 +619,67 @@ mod tests {
             }
         }
     }
+
+    /// A capital goods adjustment (#86) is code 1 with `justering` and the
+    /// amount only (R040, and no grunnlag or sats on an input line), and a
+    /// positive one needs no merknad (R054 exempts it). Schema-valid.
+    #[test]
+    fn capital_goods_adjustment_is_a_justering_line() {
+        let line = SpecLine {
+            code: "1".into(),
+            description: "Justering av inngående mva for kapitalvarer".into(),
+            rate_bp: 0,
+            basis_ore: 0,
+            tax_ore: -8_000_00,
+            specification: Some("justering".into()),
+        };
+        let mut lines = spes();
+        lines.push(line);
+        let built = build(
+            "999888777",
+            Period::new(2025, 6).unwrap(),
+            PeriodScheme::ToManeder,
+            "regnmed-2025-6",
+            "0.1.0",
+            &lines,
+        );
+        assert_eq!(built.assessed_kr, message().assessed_kr + 8_000);
+        let xml = render(&built);
+        assert!(
+            xml.contains("<mvaKode>1</mvaKode>\n      <spesifikasjon>justering</spesifikasjon>"),
+            "{xml}"
+        );
+        let block = xml
+            .split("<spesifikasjon>justering</spesifikasjon>")
+            .nth(1)
+            .unwrap();
+        let block = block.split("</mvaSpesifikasjonslinje>").next().unwrap();
+        assert!(
+            !block.contains("<grunnlag>")
+                && !block.contains("<sats>")
+                && !block.contains("<merknad>"),
+            "{block}"
+        );
+
+        let xsd = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/mva-melding/skattemeldingformerverdiavgift.v1.0.xsd"
+        );
+        let dir = std::env::temp_dir().join("regnmed-mvamelding-justering-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("justering.xml");
+        std::fs::write(&file, &xml).unwrap();
+        match std::process::Command::new("xmllint")
+            .args(["--noout", "--schema", xsd])
+            .arg(&file)
+            .output()
+        {
+            Ok(out) => assert!(
+                out.status.success(),
+                "XSD validation failed:\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            ),
+            Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+    }
 }

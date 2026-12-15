@@ -54,7 +54,7 @@ def group(path):
     if s in ("bank","ocr","payments","cards","currency"): return "bank"
     if s in ("employees","payroll","tax-cards","timesheet","expenses","business-units","occupations"): return "payroll"
     if s in ("inbox","import","jobs","schedules","opening-balance"): return "inbox"
-    if s in ("shareholders","share-events","dividends","assets"): return "shares"
+    if s in ("shareholders","share-events","dividends","assets","capital-goods"): return "shares"
     if p == "/anchors" or s == "anchors": return "verification"
     return "ledger"  # companies, accounts, vouchers, attachments, dimensions, settings
 

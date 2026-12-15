@@ -118,6 +118,74 @@ Bevisste avgrensninger (SMB-scope, dokumentert her):
   reskontro-flagg i SAF-T-importen).
 - Nedskrivningstesting og leasing (IFRS 16) er utenfor scope.
 
+## Justering av inngående mva for kapitalvarer (#86)
+
+Mval. kapittel 9. En **kapitalvare** er et driftsmiddel der inngående
+mva av kostprisen er minst 50 000 kr, eller fast eiendom der ny-, på-
+eller ombyggingen hadde minst 100 000 kr i inngående mva (§ 9-1 annet
+ledd). Merk at grensen for driftsmidler gjelder **mva-beløpet**, ikke
+kostprisen. Endres den fradragsberettigede bruken senere, skal
+fradraget justeres: en femdel av mva-en per år i fem år for
+driftsmidler, en tidel i ti år for fast eiendom, regnet fra og med
+anskaffelses- eller fullføringsåret (§§ 9-4 og 9-5). Endringer under
+ti prosentpoeng mot fradragsprosenten ved periodens begynnelse
+justeres ikke (§ 9-5 tredje ledd).
+
+**Registeret.** En kapitalvare henger på et driftsmiddel i
+anleggsregisteret (migration 0136, `capital_good`): type, start
+(anskaffelse, eller ferdigattest for bygg), samlet inngående mva og
+fradragsandelen ved anskaffelsen. Registrering under terskelen nektes
+— da er det ingen kapitalvare og ingenting å justere. Fradragsandelen
+for hvert år føres i `capital_good_use`; nyeste rad for et år gjelder
+til året er justert. Alle tre tabellene er innsettings-bare.
+
+**Oppstillingen** FMVA § 9-1-2 krever (bokstav a–g) utledes hver gang:
+kostpris uten mva = driftsmidlets kostpris minus mva-en som ikke ble
+fradragsført (den er del av kostprisen), fradragsført mva =
+mva × fradragsandel, og justeringen per år. Ingen sum lagres.
+
+**Årlig justering** bokføres som ordinært bilag datert 31. desember
+(2710 mot kostnadskonto, standard 7700) og meldes i 6. termin (FMVA
+§ 9-5-1 første ledd). Positivt beløp øker fradraget. Ett bilag per
+kapitalvare og år; et justert år kan ikke føres om før bilaget er
+tilbakeført.
+
+**Samlet justering** ved salg, overdragelse eller opphør dekker resten
+av perioden, hendelsesåret medregnet, og meldes i terminen hendelsen
+skjer (§ 9-5 annet ledd, FMVA § 9-5-1 annet ledd):
+
+- *Salg av driftsmiddel med mva*: fullt fradrag resten av perioden,
+  men aldri mer enn 25 % av vederlaget uten mva (§ 9-2 annet ledd).
+- *Overdragelse av fast eiendom*: salget er unntatt mva, så resten av
+  perioden regnes som uten fradragsrett (§ 9-2 tredje ledd).
+- *Opphør av mva-pliktig virksomhet*: uten fradragsrett fra da av.
+
+Avhending av et driftsmiddel som er kapitalvare i perioden svarer med
+en advarsel om at samlet justering mangler, og kortet viser det til
+den er bokført.
+
+**I mva-meldingen** blir justeringen en egen linje på kode 1 med
+`<spesifikasjon>justering</spesifikasjon>` og bare beløpet — uten
+grunnlag og sats, som regel R040 og «inngående avgift skal ikke ha med
+grunnlag og sats» krever. En positiv justeringslinje trenger ingen
+merknad (R054 unntar den). Linjen utledes av 2710-linjene på
+justeringsbilagene og deres tilbakeføringer, aldri skrevet inn for
+hånd. Skatteetatens eget eksempel (`justering.xml` i
+Skatteetaten/mva-meldingen) har samme form.
+
+**Ikke bygget, med vilje — si fra, ikke gjett:**
+
+- Overføring av justeringsplikten til kjøperen (§ 9-3, FMVA
+  §§ 9-3-1 til 9-3-5) og justeringsoppstillingen avtalen krever.
+  Velger kjøperen å overta, skal selgeren ikke bokføre samlet
+  justering her; avtalen må lages utenfor regnmed.
+- Overdragelse av virksomhet etter § 6-14 (§ 9-2 fjerde ledd) og
+  delvis endret bruk av en del av et bygg (§ 9-5 fjerde ledd).
+- Tilbakeføring for personkjøretøy og fast eiendom før fullføring
+  (§§ 9-6 og 9-7).
+- Kapitalvarer anskaffet før regnmed må registreres for hånd med
+  opprinnelige tall.
+
 ## Endpoints
 
 - `GET/POST /companies/{id}/assets` (write requires bokforing)
@@ -125,6 +193,11 @@ Bevisste avgrensninger (SMB-scope, dokumentert her):
 - `POST /companies/{id}/assets/{aid}/dispose` (`?preview=true`)
 - `GET  /companies/{id}/assets/{aid}/runs` — avskrivningsloggen
 - `GET  /companies/{id}/assets/saldo?year=` — skattemessig rapport
+- `POST /companies/{id}/assets/{aid}/capital-good` — registrer kapitalvare
+- `GET  /companies/{id}/capital-goods` — oppstillingen per år
+- `POST /companies/{id}/capital-goods/{gid}/use` — fradragsandel for et år
+- `POST /companies/{id}/capital-goods/adjust` — årlig justering (`?preview=true`)
+- `POST /companies/{id}/capital-goods/{gid}/lump-sum` — samlet justering (`?preview=true`)
 
 Portal: **Anlegg**-seksjon (skrivetilgang styres av `ANLEGG_SKRIV`;
 uten den vises bare registeret og saldoen):
@@ -162,4 +235,18 @@ uten den vises bare registeret og saldoen):
   nektes; utdatert bokført verdi nektes; standardkontoer
   tas i bruk mens ukjente nektes på norsk. Sett feile uten rettelsene.
 - `ui/portal/src/sections/anlegg/anlegg.test.js` — skjemaet leser beløp
-  og levetid og navngir feilene; kjøringsresultatet lister hver feil.
+  og levetid og navngir feilene; kjøringsresultatet lister hver feil;
+  fradragsandeler leses som basispunkter.
+- `regnmed-core/src/capital_goods.rs` — femdel/tidel, tiprosentpoeng-
+  grensen (akkurat ti justeres), samlet justering for resten av
+  perioden med én avrunding, salgstaket.
+- `regnmed-core/src/vat_return.rs`,
+  `capital_goods_adjustment_is_a_justering_line` — kode 1 med
+  `justering`, uten grunnlag, sats og merknad, gyldig mot XSD-en.
+- `crates/regnmed-api/tests/grupper/assets.rs`,
+  `capital_goods_are_adjusted_and_reported` — terskelen nekter, nyeste
+  bruk gjelder, forhåndsvisning bokfører ingenting, årsjusteringen
+  bokføres én gang og står som `justering` i 6. termin, et justert år
+  kan ikke føres om, salg tar resten av perioden med 25 %-taket, og
+  tabellene er innsettings-bare. Sett feile uten taket og uten
+  én-gang-sjekken.
