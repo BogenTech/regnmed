@@ -48,6 +48,7 @@
         dims: d.dimensions,
         kontoer: a.kontoer,
         standard: a.standard,
+        kinds: a.veiviser?.kjop || [],
         suppliers: s.parties,
         policy: p.policy,
         vatRegistered: !!st.mva_registrert,
@@ -247,6 +248,7 @@
                 dims={ctx.dims}
                 kontoer={ctx.kontoer}
                 standard={ctx.standard}
+                kinds={ctx.kinds}
                 suppliers={ctx.suppliers}
                 vatRegistered={ctx.vatRegistered}
                 {forslag}

@@ -69,6 +69,7 @@ pub mod vat;
 pub mod vat_return;
 pub mod voucher;
 pub mod voucher_hints;
+pub mod voucher_kinds;
 pub mod withholding_table;
 pub(crate) mod xml;
 mod xml_read;

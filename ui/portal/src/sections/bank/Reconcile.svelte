@@ -2,7 +2,9 @@
   // Reconciliation: what the bank shows that the books do not. Each bank
   // line without a match offers what can close it — the posting with
   // exactly its amount (never another amount), posting it right here
-  // when nothing is booked yet (a fee, interest), or a search. The
+  // when nothing is booked yet (a fee, interest, a purchase without a
+  // receipt — «Hva var dette?» picks the account and VAT in business
+  // words, #98), or a search. The
   // comparison is made on the statement's own end date, so the
   // difference is real and not just "everything posted since".
   import { api, post, send } from "../../lib/api.js";
@@ -12,6 +14,8 @@
   import { harRett } from "../../lib/me.svelte.js";
   import KontoVelger from "../../components/KontoVelger.svelte";
   import Bankkobling from "./Bankkobling.svelte";
+  import { registeredOn } from "../hovedbok/privateMath.js";
+  import { INCOME_VAT, PURCHASE_VAT } from "../hovedbok/wizardMath.js";
 
   // adresseQuery: the address's ?query, which carries the bank's return to Bankkobling.
   let { companyId, adresseQuery } = $props();
@@ -22,7 +26,7 @@
   let account = $state("");
   let recon = $state(null);
   let error = $state(null);
-  let chart = $state({ kontoer: [], standard: [] });
+  let chart = $state({ kontoer: [], standard: [], veiviser: null, registrations: [] });
   let uploading = $state(false);
   let dragging = $state(false);
   // One open helper per bank line: { id, mode: "post" | "search" }.
@@ -30,6 +34,8 @@
   let busyId = $state(null);
   let postAccount = $state("");
   let postText = $state("");
+  let postKind = $state("");
+  let postVat = $state("");
   let query = $state("");
   let found = $state(null);
 
@@ -53,8 +59,8 @@
   });
   $effect(() => {
     if (!canPost) return;
-    api(base + "/accounts")
-      .then((a) => (chart = { kontoer: a.kontoer || [], standard: a.standard || [] }))
+    Promise.all([api(base + "/accounts"), api(base + "/settings").catch(() => ({}))])
+      .then(([a, s]) => (chart = { kontoer: a.kontoer || [], standard: a.standard || [], veiviser: a.veiviser, registrations: s.registrering_historikk }))
       .catch(() => {});
   });
 
@@ -135,6 +141,8 @@
       // customer's payment as interest income.
       postAccount = line.amount_ore < 0 ? "7700" : "";
       postText = line.description || "";
+      postKind = "";
+      postVat = "";
     } else {
       query = kr(Math.abs(line.amount_ore));
       search();
@@ -153,6 +161,7 @@
       const r = await post(base + "/bank/transactions/" + line.bank_transaction_id + "/post", {
         konto: nr,
         tekst: postText.trim(),
+        vat_code: postVat || null,
       });
       toast("Bokført som bilag " + r.voucher + " og koblet", true);
       open = null;
@@ -162,6 +171,14 @@
       toast(e.message, false);
     }
     busyId = null;
+  }
+
+  const kindsFor = (line) => (line.amount_ore < 0 ? chart.veiviser?.kjop : chart.veiviser?.inntekt) || [];
+  function pickKind(line) {
+    const k = kindsFor(line).find((k) => k.type === postKind);
+    if (!k) return (postVat = "");
+    postAccount = k.konto;
+    postVat = registeredOn(chart.registrations, line.booking_date) ? k.vat_code || "" : "";
   }
 
   let searchFor = "";
@@ -367,6 +384,29 @@
 
                   {#if isOpen && open.mode === "post"}
                     <form class="grid gap-3 sm:grid-cols-[10rem_1fr_auto] items-end" onsubmit={(e) => postLine(e, line)}>
+                      {#if kindsFor(line).length}
+                        <div class="fieldset py-0 sm:col-span-3 grid gap-3 sm:grid-cols-[1fr_10rem]">
+                          <label class="fieldset py-0">
+                            <span class="fieldset-legend">Hva var dette?</span>
+                            <select class="select w-full" bind:value={postKind} onchange={() => pickKind(line)}>
+                              <option value="">Velg, eller skriv kontoen selv</option>
+                              {#each kindsFor(line) as k (k.type)}
+                                <option value={k.type}>{k.navn}</option>
+                              {/each}
+                            </select>
+                          </label>
+                          {#if registeredOn(chart.registrations, line.booking_date)}
+                            <label class="fieldset py-0">
+                              <span class="fieldset-legend">Mva</span>
+                              <select class="select w-full" bind:value={postVat}>
+                                {#each line.amount_ore < 0 ? PURCHASE_VAT : INCOME_VAT as [code, label] (code)}
+                                  <option value={code}>{label}</option>
+                                {/each}
+                              </select>
+                            </label>
+                          {/if}
+                        </div>
+                      {/if}
                       <div class="fieldset py-0">
                         <label class="fieldset-legend" for={"konto-" + line.bank_transaction_id}>Konto</label>
                         <KontoVelger
@@ -387,9 +427,11 @@
                       </button>
                       <p class="text-sm opacity-70 sm:col-span-3">
                         Bokføres {formatDate(line.booking_date)}: {kr(Math.abs(line.amount_ore))} kr {line.amount_ore < 0 ? "ut av" : "inn på"}
-                        {account} mot {postAccount.trim() || "…"}{accountName(postAccount) ? " " + accountName(postAccount) : ""}, uten mva.
+                        {account} mot {postAccount.trim() || "…"}{accountName(postAccount) ? " " + accountName(postAccount) : ""}{postVat
+                          ? ", mva-kode " + postVat + " skilt ut"
+                          : ", uten mva"}.
                         {#if line.amount_ore < 0}
-                          Har utgiften mva eller en kvittering, legg kvitteringen i Bilag i stedet.
+                          Har du kvitteringen, legg den i Bilag i stedet, så følger den bilaget.
                         {:else}
                           Er det en kunde som betaler, registrer innbetalingen på
                           <a class="link" href={"#/c/" + companyId + "/faktura"}>fakturaen</a> i stedet, så kobles den her.

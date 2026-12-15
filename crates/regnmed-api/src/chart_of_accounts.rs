@@ -46,7 +46,40 @@ pub async fn list_accounts(
             "posteringer": k.postings,
         })).collect::<Vec<_>>(),
         "standard": standard,
+        "veiviser": wizard(&state).await?,
     })))
+}
+
+/// The purchase and income wizards' kinds (#98, `regnmed-core::voucher_kinds`)
+/// and the aktiveringsgrense that turns a purchase into a driftsmiddel.
+// shortcut: the limit as of today, not the voucher date; it has been
+// 30 000 kr since 2024 — look it up by date if it ever changes mid-year.
+async fn wizard(state: &AppState) -> Result<serde_json::Value, ApiError> {
+    use regnmed_core::voucher_kinds::{INCOME, Kind, PURCHASES};
+    let rates = regnmed_db::load_rates(&state.pool)
+        .await
+        .map_err(ApiError::domain)?;
+    let limit =
+        regnmed_core::rates::value_on(&rates, "aktiveringsgrense", chrono::Utc::now().date_naive());
+    let kinds = |list: &[Kind]| {
+        list.iter()
+            .map(|k| {
+                json!({
+                    "type": k.slug,
+                    "navn": k.label,
+                    "hjelp": k.help,
+                    "konto": k.account,
+                    "vat_code": k.vat_code,
+                    "anleggskonto": k.asset_account,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    Ok(json!({
+        "kjop": kinds(PURCHASES),
+        "inntekt": kinds(INCOME),
+        "aktiveringsgrense_ore": limit,
+    }))
 }
 
 #[derive(Deserialize)]

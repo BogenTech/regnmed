@@ -927,6 +927,7 @@ pub async fn post_from_bank_line(
     company_id: Uuid,
     bank_transaction_id: Uuid,
     counter_account: &str,
+    vat_code: Option<&str>,
     description: &str,
     created_by: &str,
 ) -> Result<crate::ledger::PostedVoucher> {
@@ -973,7 +974,7 @@ pub async fn post_from_bank_line(
         project: None,
         currency: None,
     };
-    let draft = VoucherDraft {
+    let mut draft = VoucherDraft {
         journal_code: "GL".into(),
         voucher_date: line.get("booking_date"),
         description: if text.is_empty() {
@@ -982,23 +983,58 @@ pub async fn post_from_bank_line(
             text
         },
         reverses: None,
-        entries: vec![
-            entry(
-                &bank_account,
-                amount,
-                // The statement row is the documentation (bank_statement
-                // and bank_transaction are insert-only and kept), so the
-                // voucher names it: statement, booking date, amount, text.
-                Some(format!(
-                    "Kontoutskrift {}, bokført {} {}: {bank_text}",
-                    line.get::<String, _>("statement_ref"),
-                    line.get::<NaiveDate, _>("booking_date").format("%d.%m.%Y"),
-                    Ore(amount)
-                )),
-            ),
-            entry(counter_account, -amount, None),
-        ],
+        entries: vec![entry(
+            &bank_account,
+            amount,
+            // The statement row is the documentation (bank_statement
+            // and bank_transaction are insert-only and kept), so the
+            // voucher names it: statement, booking date, amount, text.
+            Some(format!(
+                "Kontoutskrift {}, bokført {} {}: {bank_text}",
+                line.get::<String, _>("statement_ref"),
+                line.get::<NaiveDate, _>("booking_date").format("%d.%m.%Y"),
+                Ore(amount)
+            )),
+        )],
     };
+    // The counter side, VAT split out at the rate on the booking date
+    // when a code is given (#98): money out deducts input VAT, money in
+    // charges output VAT. Registration is checked by the posting itself.
+    let date: NaiveDate = line.get("booking_date");
+    let (net, vat, vat_account) = match vat_code {
+        Some(code) => {
+            let direction = regnmed_core::vat::direction(code);
+            let vat_account = match direction {
+                regnmed_core::vat::Direction::Input => "2710",
+                regnmed_core::vat::Direction::Output => "2700",
+                regnmed_core::vat::Direction::None => "",
+                _ => anyhow::bail!("mva-kode {code} kan ikke brukes på en banklinje"),
+            };
+            ensure!(
+                (direction != regnmed_core::vat::Direction::Input || amount < 0)
+                    && (direction != regnmed_core::vat::Direction::Output || amount > 0),
+                "mva-kode {code} passer ikke med retningen på banklinjen"
+            );
+            let rate_class: String =
+                sqlx::query_scalar("select rate_class from vat_code where code = $1")
+                    .bind(code)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .with_context(|| format!("ukjent mva-kode {code}"))?;
+            let rates = crate::vat::load_vat_rates(pool).await?;
+            let rate_bp = regnmed_core::vat::rate_on(&rates, &rate_class, date)
+                .with_context(|| format!("ingen mva-sats for kode {code} {date}"))?;
+            let (net, vat) = regnmed_core::vat::split_gross(-amount, rate_bp);
+            (net, vat, vat_account)
+        }
+        None => (-amount, 0, ""),
+    };
+    let mut counter = entry(counter_account, net, None);
+    counter.vat_code = vat_code.map(str::to_string);
+    draft.entries.push(counter);
+    if vat != 0 {
+        draft.entries.push(entry(vat_account, vat, None));
+    }
     crate::chart_of_accounts::refuse_if_attestation_required(&mut tx, company_id, &draft).await?;
     let posted = crate::ledger::post_voucher_in(&mut tx, company_id, &draft, created_by)
         .await
