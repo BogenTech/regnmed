@@ -6,6 +6,7 @@ pub mod accrual;
 pub mod agent_task;
 pub mod altinn;
 pub mod anchor;
+pub mod anchor_thread;
 pub mod annual_accounts;
 pub mod annual_statement;
 pub mod approval;
@@ -1585,6 +1586,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/vouchers/{voucher_id}",
             get(period::get_voucher),
+        )
+        .route(
+            "/companies/{company_id}/threads/{kind}",
+            get(anchor_thread::summaries),
+        )
+        .route(
+            "/companies/{company_id}/threads/{kind}/{anchor_id}",
+            get(anchor_thread::get).post(anchor_thread::post),
+        )
+        .route(
+            "/companies/{company_id}/threads/{kind}/{anchor_id}/read",
+            axum::routing::post(anchor_thread::read),
         )
         .route(
             "/companies/{company_id}/vouchers/{voucher_id}/reverse",

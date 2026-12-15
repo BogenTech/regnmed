@@ -7,6 +7,7 @@
   // Forhåndsvisningen viser BARE PDF og bilder, og bare når bytene selv
   // sier det (lib/preview.js); alt annet lastes ned (docs/bilagsinnboks.md).
   import { api, post } from "../../lib/api.js";
+  import Traad from "../../components/Traad.svelte";
   import { kr, formatDate } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { sporsmal } from "../../lib/dialog.svelte.js";
@@ -259,4 +260,5 @@
       </div>
     </section>
   </div>
+  <Traad {companyId} kind="inbox" anchorId={documentId} />
 {/if}

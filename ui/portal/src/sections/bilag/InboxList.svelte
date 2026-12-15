@@ -4,6 +4,8 @@
   // dokument åpnes på sin egen side med dokumentet ved siden av
   // bokføringen.
   import { api } from "../../lib/api.js";
+  import TraadMerke from "../../components/TraadMerke.svelte";
+  import { threadCounts } from "../../lib/traader.js";
   import { formatDate } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { lastOppKvittering } from "../../lib/ko.js";
@@ -11,6 +13,12 @@
   import KoStatus from "./KoStatus.svelte";
 
   let { companyId } = $props();
+
+  // Tråder på radene (#96): et ubesvart spørsmål synes i lista.
+  let traader = $state(new Map());
+  $effect(() => {
+    threadCounts(companyId, "inbox").then((m) => (traader = m));
+  });
 
   let docs = $state(null);
   let error = $state(null);
@@ -165,6 +173,7 @@
                 <a class="font-medium break-all after:absolute after:inset-0" href={"#/c/" + companyId + "/bilag/" + d.document_id}>
                   {d.filename}
                 </a>
+                <TraadMerke t={traader.get(d.document_id)} />
                 <span class="block text-sm opacity-70">
                   {#if d.kilde === "peppol"}
                     <span class="badge badge-sm badge-outline mr-1">Peppol</span>{d.uploaded_by.replace(/^Peppol /, "")}

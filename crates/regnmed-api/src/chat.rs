@@ -444,6 +444,7 @@ pub async fn read_all(
     person: AuthPerson,
 ) -> Result<Json<Value>, ApiError> {
     db::mark_all_read(&state.pool, person.person_id).await?;
+    regnmed_db::anchor_thread::mark_all_read(&state.pool, person.person_id).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -461,17 +462,24 @@ pub async fn notifications(
     person: AuthPerson,
 ) -> Result<Json<Value>, ApiError> {
     let rows = reachable(&state, person.person_id).await?;
-    Ok(Json(json!({
-        "varsler": rows.iter().filter(|(c, _)| c.unread > 0).map(|(c, other)| json!({
-            "type": "melding",
-            "conversation_id": c.id,
-            "fra": other.name,
-            "agent": other.agent,
-            "tekst": c.last_text,
-            "tidspunkt": c.last_at.map(|t| t.to_rfc3339()),
-            "uleste": c.unread,
-        })).collect::<Vec<_>>(),
-    })))
+    let mut varsler: Vec<Value> = rows
+        .iter()
+        .filter(|(c, _)| c.unread > 0)
+        .map(|(c, other)| {
+            json!({
+                "type": "melding",
+                "conversation_id": c.id,
+                "fra": other.name,
+                "agent": other.agent,
+                "tekst": c.last_text,
+                "tidspunkt": c.last_at.map(|t| t.to_rfc3339()),
+                "uleste": c.unread,
+            })
+        })
+        .collect();
+    // Threads on a bilag, faktura or utlegg (#96) the person takes part in.
+    varsler.extend(crate::anchor_thread::waiting(&state, person.person_id).await?);
+    Ok(Json(json!({ "varsler": varsler })))
 }
 
 pub async fn unread(

@@ -7,9 +7,10 @@
   import { route } from "../lib/router.svelte.js";
   import { prefs } from "../lib/prefs.svelte.js";
   import { formatTime } from "../lib/format.js";
+  import { anchorHref } from "../lib/traader.js";
   import Ikon from "./Ikon.svelte";
 
-  const antall = $derived(chat.unread);
+  const antall = $derived(chat.waiting);
   // Inside a company the messenger keeps the company's menu around it.
   const meldinger = $derived(
     route.view === "company" ? "#/c/" + route.companyId + "/meldinger/" : "#/meldinger/",
@@ -18,6 +19,8 @@
   // The dropdown is open while something in it has focus; a choice made
   // closes it.
   const lukk = () => document.activeElement?.blur();
+  // Hva en tråd (#96) hører til, slik bjella sier det.
+  const ANKER = { inbox: "et dokument i innboksen", voucher: "et bilag", invoice: "en faktura", expense: "et utlegg" };
 </script>
 
 <div class="dropdown dropdown-end">
@@ -55,15 +58,15 @@
       <p class="px-2 pb-2 text-sm opacity-70">Ingenting venter på deg.</p>
     {:else}
       <ul class="menu menu-sm w-full p-0">
-        {#each chat.varsler as v (v.conversation_id)}
+        {#each chat.varsler as v (v.conversation_id ?? v.anker + v.anchor_id)}
           <li>
             <a
-              href={meldinger + v.conversation_id}
+              href={v.type === "trad" ? anchorHref(v) : meldinger + v.conversation_id}
               class="flex flex-col items-start gap-0.5"
               onclick={lukk}
             >
               <span class="flex w-full items-center gap-2 font-semibold">
-                <span class="truncate">{v.fra}</span>
+                <span class="truncate">{v.fra}{#if v.type === "trad"}<span class="font-normal opacity-70"> om {ANKER[v.anker]} · {v.selskap}</span>{/if}</span>
                 {#if v.uleste > 1}
                   <span class="badge badge-xs badge-primary ml-auto">{v.uleste}</span>
                 {/if}

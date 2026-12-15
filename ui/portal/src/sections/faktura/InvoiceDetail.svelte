@@ -3,6 +3,7 @@
   // neste steget som primærknapp (send, purre). Alle handlinger på en
   // faktura bor her i stedet for som fem knapper per rad i listen.
   import { api, post } from "../../lib/api.js";
+  import Traad from "../../components/Traad.svelte";
   import { kr, parseKr, today, formatDate, antallStr } from "../../lib/format.js";
   import { harRett } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
@@ -609,4 +610,5 @@
       </table>
     </Card>
   {/if}
+  <Traad {companyId} kind="invoice" anchorId={invoiceId} />
 {/if}

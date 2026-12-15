@@ -2,10 +2,18 @@
   // One tab of claims, paged by the server (50 at a time). The tab
   // counters come in the same response, so tabs and list never disagree.
   import { api } from "../../lib/api.js";
+  import TraadMerke from "../../components/TraadMerke.svelte";
+  import { threadCounts } from "../../lib/traader.js";
   import { kr, formatDate } from "../../lib/format.js";
   import { statusOf, kindLabel } from "./expenseMath.js";
 
   let { companyId, tab, tabs, seesAll } = $props();
+
+  // Tråder på radene (#96): et ubesvart spørsmål synes i lista.
+  let traader = $state(new Map());
+  $effect(() => {
+    threadCounts(companyId, "expense").then((m) => (traader = m));
+  });
 
   const PAGE = 50;
   let page = $state(null); // { expenses, total, counts }
@@ -74,6 +82,7 @@
                 <a class="font-medium break-words after:absolute after:inset-0" href={"#/c/" + companyId + "/utlegg/" + e.expense_id}>
                   {e.beskrivelse || (e.kind === "kjoring" ? "Kjøring uten formål" : "Kvittering uten beskrivelse")}
                 </a>
+                <TraadMerke t={traader.get(e.expense_id)} />
                 <span class="block text-sm opacity-70">
                   {kindLabel(e)}{#if e.dato}<span class="lg:hidden">, {formatDate(e.dato)}</span>{/if}{#if seesAll}<span class="xl:hidden">, {e.person}</span>{/if}
                 </span>

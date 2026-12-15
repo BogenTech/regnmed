@@ -5,6 +5,8 @@
   // Filteret står i adressen (#/c/{id}/faktura?status=overdue) og kan
   // deles.
   import { untrack } from "svelte";
+  import TraadMerke from "../../components/TraadMerke.svelte";
+  import { threadCounts } from "../../lib/traader.js";
   import { api } from "../../lib/api.js";
   import { kr, krWhole, formatDate } from "../../lib/format.js";
   import InvoiceStatus from "./InvoiceStatus.svelte";
@@ -12,6 +14,12 @@
   // `party` (a party number) embeds the list on a customer's page: one
   // customer's invoices, no page heading, no address or shortcuts.
   let { companyId, query = "", party = null } = $props();
+
+  // Tråder på radene (#96): et ubesvart spørsmål synes i lista.
+  let traader = $state(new Map());
+  $effect(() => {
+    threadCounts(companyId, "invoice").then((m) => (traader = m));
+  });
   const embedded = untrack(() => !!party);
   const newHref = untrack(() => "#/c/" + companyId + "/faktura/ny" + (party ? "?kunde=" + party : ""));
 
@@ -237,6 +245,7 @@
                 {i.is_credit_note ? "Kreditnota" : "Faktura"} {i.invoice_no}
                 {#if !embedded}<span class="block text-sm font-normal opacity-70">{i.party_name}</span>{/if}
               </a>
+              <TraadMerke t={traader.get(i.invoice_id)} />
               {#if aging?.last[i.invoice_id]?.last_steg}
                 <span class="block text-xs opacity-70">
                   Sist: {STEP_LABEL[aging.last[i.invoice_id].last_steg]}
