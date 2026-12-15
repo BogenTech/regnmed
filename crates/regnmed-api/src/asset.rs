@@ -186,7 +186,14 @@ pub async fn dispose(
     )
     .await
     .map_err(ApiError::domain)?;
+    // A capital good still in its period owes a samlet justering (mval.
+    // § 9-2, § 9-5 (2)); the disposal itself does not post it.
+    let lump_sum_due =
+        regnmed_db::lump_sum_due(&state.pool, company_id, asset_id, request.date).await?;
     Ok(Json(json!({
+        "kapitalvare_advarsel": lump_sum_due.then_some(
+            "Driftsmidlet er en kapitalvare i justeringsperioden. Bokfør samlet justering av inngående mva (mval. § 9-5).",
+        ),
         "bokfort_ore": disposal.posted_ore,
         "gevinst_ore": disposal.gain_ore,
         "linjer": disposal.lines.iter().map(|(account, amount, text)| json!({
@@ -251,4 +258,217 @@ pub async fn balance(
         "skattemessig_ore": rapport.skattemessig_ore,
         "forskjell_ore": rapport.forskjell_ore,
     })))
+}
+
+// Justering av inngående mva for kapitalvarer (mval. kap. 9, #86):
+//
+// - GET  /companies/{id}/capital-goods                  oppstillingen (FMVA § 9-1-2)
+// - POST /companies/{id}/assets/{aid}/capital-good      register
+// - POST /companies/{id}/capital-goods/{gid}/use        deduction share for a year
+// - POST /companies/{id}/capital-goods/adjust           annual adjustment (?preview=true)
+// - POST /companies/{id}/capital-goods/{gid}/lump-sum   samlet justering (?preview=true)
+
+#[derive(Deserialize)]
+pub struct RegisterCapitalGoodRequest {
+    #[serde(rename = "type")]
+    kind: String,
+    /// Acquisition or completion; defaults to the asset's anskaffelsesdato.
+    #[serde(rename = "startdato")]
+    start_date: Option<chrono::NaiveDate>,
+    #[serde(rename = "mva_ore")]
+    total_vat_ore: i64,
+    #[serde(rename = "fradrag_bp")]
+    initial_bp: i32,
+}
+
+pub async fn register_capital_good(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, asset_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<RegisterCapitalGoodRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::AssetWrite).await?;
+    let kind = regnmed_core::capital_goods::Kind::from_slug(&request.kind).ok_or_else(|| {
+        ApiError::BadRequest("Type må være «driftsmiddel» eller «fast_eiendom»".into())
+    })?;
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let id = regnmed_db::register_capital_good(
+        &state.pool,
+        company_id,
+        asset_id,
+        kind,
+        request.start_date,
+        request.total_vat_ore,
+        request.initial_bp,
+        created_by,
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    Ok(Json(json!({ "id": id })))
+}
+
+pub async fn list_capital_goods(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::AssetRead).await?;
+    let goods = regnmed_db::list_capital_goods(&state.pool, company_id).await?;
+    Ok(Json(json!({
+        "kapitalvarer": goods.iter().map(|g| json!({
+            "id": g.id,
+            "asset_id": g.asset_id,
+            "navn": g.name,
+            "type": g.kind.slug(),
+            "startdato": g.start_date.to_string(),
+            "siste_ar": g.last_year,
+            "kostpris_uten_mva_ore": g.cost_ex_vat_ore,
+            "mva_ore": g.total_vat_ore,
+            "fradragsfort_ore": g.deducted_ore,
+            "fradrag_bp": g.initial_bp,
+            "ar": g.years.iter().map(|y| json!({
+                "ar": y.year,
+                "fradrag_bp": y.deduction_bp,
+                "justering_ore": y.amount_ore,
+                "voucher": y.voucher,
+                "samlet": y.lump_sum,
+            })).collect::<Vec<_>>(),
+            "samlet": g.lump_sum.as_ref().map(|l| json!({
+                "hendelse": match l.event.as_str() {
+                    "sale" => "salg",
+                    "transfer" => "overdragelse",
+                    _ => "opphor",
+                },
+                "dato": l.event_date.to_string(),
+                "fra_ar": l.year,
+                "antall_ar": l.years,
+                "fradrag_bp": l.deduction_bp,
+                "justering_ore": l.amount_ore,
+                "voucher": l.voucher,
+            })),
+            "mangler_samlet_justering": g.disposed_without_lump_sum,
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct CapitalGoodUseRequest {
+    #[serde(rename = "ar")]
+    year: i32,
+    #[serde(rename = "fradrag_bp")]
+    deduction_bp: i32,
+    #[serde(default, rename = "notat")]
+    note: String,
+}
+
+pub async fn record_capital_good_use(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<CapitalGoodUseRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::AssetWrite).await?;
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    regnmed_db::record_use(
+        &state.pool,
+        company_id,
+        id,
+        request.year,
+        request.deduction_bp,
+        &request.note,
+        created_by,
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+fn outcome_json(o: &regnmed_db::AdjustmentOutcome) -> serde_json::Value {
+    json!({
+        "id": o.capital_good_id,
+        "navn": o.name,
+        "justering_ore": o.amount_ore,
+        "voucher": o.voucher,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct AdjustYearRequest {
+    #[serde(rename = "ar")]
+    year: i32,
+    /// Default 7700 Andre kostnader.
+    #[serde(rename = "motkonto")]
+    contra_account: Option<String>,
+}
+
+pub async fn adjust_capital_goods(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    Query(query): Query<DisposeQuery>,
+    Json(request): Json<AdjustYearRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::AssetWrite).await?;
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let outcomes = regnmed_db::adjust_year(
+        &state.pool,
+        company_id,
+        request.year,
+        request
+            .contra_account
+            .as_deref()
+            .unwrap_or(regnmed_db::CAPITAL_GOOD_CONTRA_ACCOUNT),
+        query.preview,
+        created_by,
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    Ok(Json(json!({
+        "justeringer": outcomes.iter().map(outcome_json).collect::<Vec<_>>(),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct LumpSumRequest {
+    /// salg (driftsmiddel med mva), overdragelse (fast eiendom), opphor.
+    #[serde(rename = "hendelse")]
+    event: String,
+    #[serde(rename = "dato")]
+    date: chrono::NaiveDate,
+    /// Consideration excluding VAT; required on a sale (the 25 % cap).
+    #[serde(rename = "vederlag_ore")]
+    consideration_ore: Option<i64>,
+    #[serde(rename = "motkonto")]
+    contra_account: Option<String>,
+}
+
+pub async fn capital_good_lump_sum(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<DisposeQuery>,
+    Json(request): Json<LumpSumRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::AssetWrite).await?;
+    let event = regnmed_db::CapitalGoodEvent::from_slug(&request.event).ok_or_else(|| {
+        ApiError::BadRequest("Hendelsen må være «salg», «overdragelse» eller «opphor»".into())
+    })?;
+    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let outcome = regnmed_db::lump_sum(
+        &state.pool,
+        company_id,
+        id,
+        event,
+        request.date,
+        request.consideration_ore,
+        request
+            .contra_account
+            .as_deref()
+            .unwrap_or(regnmed_db::CAPITAL_GOOD_CONTRA_ACCOUNT),
+        query.preview,
+        created_by,
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    Ok(Json(outcome_json(&outcome)))
 }

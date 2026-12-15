@@ -18,6 +18,7 @@ pub mod bankcsv;
 pub mod bankfeed;
 pub mod budget;
 pub mod camt053;
+pub mod capital_goods;
 pub mod cash_register;
 pub mod chart_of_accounts;
 pub mod contractor_payments;

@@ -143,6 +143,15 @@ utledes av hovedboken pluss tapsregisteret, aldri skrevet inn for hånd.
 Positiv `tapPåKrav`-linje (innbetalinger i ettertid veier tyngre enn
 tapet) får en fritekst-`merknad` (R021).
 
+### Justering for kapitalvarer er en egen linje (#86)
+
+Justering av inngående mva for kapitalvarer (docs/anlegg.md) bokføres
+på 2710 uten mva-kode. Spesifikasjonen legger summen av 2710-linjene på
+justeringsbilagene (og tilbakeføringene av dem) i perioden til som en
+egen linje på kode 1 med `spesifikasjon = justering`, og meldingen
+sender den med bare `merverdiavgift` — R040 tillater `justering` bare
+på kode 1 og 81, og inngående linjer skal ikke ha grunnlag og sats.
+
 ### Omvendt avgiftsplikt og innførsel er TOSIDIG (#82)
 
 Kjøperen både beregner utgående avgift og fører fradraget for den —

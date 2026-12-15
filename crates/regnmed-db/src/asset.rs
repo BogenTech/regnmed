@@ -57,7 +57,7 @@ pub struct AssetDraft {
 /// from the standard catalog the company has not used yet is added with
 /// its standard name — the picker offers those — while a deactivated or
 /// unknown one is refused, naming it.
-async fn adopt_account(
+pub(crate) async fn adopt_account(
     conn: &mut sqlx::PgConnection,
     company_id: Uuid,
     number: &str,

@@ -1203,6 +1203,26 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/companies/{company_id}/assets/saldo", get(asset::balance))
         .route(
+            "/companies/{company_id}/capital-goods",
+            get(asset::list_capital_goods),
+        )
+        .route(
+            "/companies/{company_id}/capital-goods/adjust",
+            axum::routing::post(asset::adjust_capital_goods),
+        )
+        .route(
+            "/companies/{company_id}/capital-goods/{capital_good_id}/use",
+            axum::routing::post(asset::record_capital_good_use),
+        )
+        .route(
+            "/companies/{company_id}/capital-goods/{capital_good_id}/lump-sum",
+            axum::routing::post(asset::capital_good_lump_sum),
+        )
+        .route(
+            "/companies/{company_id}/assets/{asset_id}/capital-good",
+            axum::routing::post(asset::register_capital_good),
+        )
+        .route(
             "/companies/{company_id}/owner-equity",
             axum::routing::post(owner_equity::create),
         )

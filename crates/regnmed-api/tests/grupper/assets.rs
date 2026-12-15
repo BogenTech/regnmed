@@ -613,3 +613,232 @@ async fn locked_months_catch_up_and_disposal_previews() {
         .unwrap();
     assert_eq!(report.vouchers_checked, 6);
 }
+
+/// Justering av inngående mva for kapitalvarer (#86, mval. kap. 9): the
+/// statute's threshold refuses a non-capital good, the yearly share
+/// derives the adjustment (ten-point rule included), the annual posting
+/// lands once on 31 December as `justering` in the sixth term's report,
+/// a posted year cannot be re-recorded, and a sale posts the rest of the
+/// period at once, capped at 25 % of the consideration. The registers
+/// are insert-only in the database.
+#[tokio::test]
+async fn capital_goods_are_adjusted_and_reported() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Mva Ansvarlig"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Gravefirma AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [("1250", "Inventar"), ("6000", "Avskrivninger")] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    let token = idp.token(&sub, "admin");
+    let base = format!("/companies/{company}");
+
+    // 400 000 kr ex VAT, 100 000 kr VAT of which 60 % deducted: the
+    // 40 000 kr not deducted is part of the cost price.
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!("{base}/assets"),
+        &token,
+        Some(
+            r#"{"navn":"Gravemaskin","anskaffelsesdato":"2024-03-01","kostpris_ore":44000000,
+                "levetid_maneder":60,"saldogruppe":"d"}"#
+                .into(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let asset = body["asset_id"].as_str().unwrap().to_string();
+
+    let register =
+        |vat: i64| format!(r#"{{"type":"driftsmiddel","mva_ore":{vat},"fradrag_bp":6000}}"#);
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!("{base}/assets/{asset}/capital-good"),
+        &token,
+        Some(register(49_999_00)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body["error"].as_str().unwrap().contains("§ 9-1"), "{body}");
+    let (status, body) = request(
+        &state,
+        "POST",
+        &format!("{base}/assets/{asset}/capital-good"),
+        &token,
+        Some(register(100_000_00)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let good = body["id"].as_str().unwrap().to_string();
+    let (status, _) = request(
+        &state,
+        "POST",
+        &format!("{base}/assets/{asset}/capital-good"),
+        &token,
+        Some(register(100_000_00)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "one capital good per asset"
+    );
+
+    let use_year = |year: i32, bp: i32| {
+        let state = state.clone();
+        let uri = format!("{base}/capital-goods/{good}/use");
+        let token = token.clone();
+        async move {
+            request(
+                &state,
+                "POST",
+                &uri,
+                &token,
+                Some(format!(r#"{{"ar":{year},"fradrag_bp":{bp}}}"#)),
+            )
+            .await
+        }
+    };
+    assert_eq!(use_year(2029, 10_000).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(use_year(2024, 6_500).await.0, StatusCode::OK);
+    assert_eq!(use_year(2025, 9_000).await.0, StatusCode::OK);
+    // The newest row for a year applies.
+    assert_eq!(use_year(2025, 10_000).await.0, StatusCode::OK);
+
+    let (_, body) = request(
+        &state,
+        "GET",
+        &format!("{base}/capital-goods"),
+        &token,
+        None,
+    )
+    .await;
+    let row = &body["kapitalvarer"][0];
+    assert_eq!(row["kostpris_uten_mva_ore"], 400_000_00);
+    assert_eq!(row["fradragsfort_ore"], 60_000_00);
+    assert_eq!(row["siste_ar"], 2028);
+    assert_eq!(row["ar"][0]["justering_ore"], 0, "under ten points");
+    assert_eq!(row["ar"][1]["justering_ore"], 8_000_00, "{row}");
+
+    let adjust = |year: i32, preview: bool| {
+        let state = state.clone();
+        let uri = format!("{base}/capital-goods/adjust?preview={preview}");
+        let token = token.clone();
+        async move {
+            request(
+                &state,
+                "POST",
+                &uri,
+                &token,
+                Some(format!(r#"{{"ar":{year}}}"#)),
+            )
+            .await
+        }
+    };
+    let (status, body) = adjust(2025, true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["justeringer"][0]["justering_ore"], 8_000_00);
+    assert!(body["justeringer"][0]["voucher"].is_null());
+    let (_, body) = adjust(2025, false).await;
+    assert_eq!(body["justeringer"].as_array().unwrap().len(), 1, "{body}");
+    assert!(body["justeringer"][0]["voucher"].is_string());
+    let (_, body) = adjust(2025, false).await;
+    assert_eq!(
+        body["justeringer"].as_array().unwrap().len(),
+        0,
+        "posted once"
+    );
+    assert_eq!(use_year(2025, 5_000).await.0, StatusCode::BAD_REQUEST);
+
+    // The sixth term reports it as `justering` on code 1, an increase of
+    // the deduction.
+    let (status, body) = request(
+        &state,
+        "GET",
+        &format!("{base}/reports/mva?year=2025&termin=6"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let line = body["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["spesifikasjon"] == "justering")
+        .unwrap_or_else(|| panic!("no justering line: {body}"));
+    assert_eq!(line["code"], "1");
+    assert_eq!(line["avgift_ore"], 8_000_00);
+    assert_eq!(line["virkning_ore"], -8_000_00);
+
+    // Sold in 2026 for 20 000 kr ex VAT: 2026–2028 at 100 % would be
+    // 24 000 kr, capped at 25 % of the consideration.
+    let lump = |preview: bool| {
+        let state = state.clone();
+        let uri = format!("{base}/capital-goods/{good}/lump-sum?preview={preview}");
+        let token = token.clone();
+        async move {
+            request(
+                &state,
+                "POST",
+                &uri,
+                &token,
+                Some(r#"{"hendelse":"salg","dato":"2026-06-30","vederlag_ore":2000000}"#.into()),
+            )
+            .await
+        }
+    };
+    let (status, body) = lump(true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["justering_ore"], 5_000_00);
+    assert!(body["voucher"].is_null());
+    let (status, body) = lump(false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["voucher"].is_string());
+    assert_eq!(lump(false).await.0, StatusCode::BAD_REQUEST, "only once");
+    let (_, body) = adjust(2026, false).await;
+    assert_eq!(body["justeringer"].as_array().unwrap().len(), 0);
+    let (_, body) = request(
+        &state,
+        "GET",
+        &format!("{base}/capital-goods"),
+        &token,
+        None,
+    )
+    .await;
+    let row = &body["kapitalvarer"][0];
+    assert_eq!(row["samlet"]["antall_ar"], 3);
+    assert_eq!(row["ar"][2]["samlet"], true);
+    assert_eq!(row["ar"][1]["samlet"], false);
+
+    for table in [
+        "capital_good",
+        "capital_good_use",
+        "capital_good_adjustment",
+    ] {
+        let err = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "update {table} set created_by = 'x' where created_by <> 'x'"
+        )))
+        .execute(&state.pool)
+        .await;
+        assert!(err.is_err(), "{table} must be insert-only");
+    }
+}

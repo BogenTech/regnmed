@@ -16,8 +16,13 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/assets` | `ANLEGG_SKRIV` |
 | POST | `/companies/{company_id}/assets/depreciate` | `ANLEGG_SKRIV` |
 | GET | `/companies/{company_id}/assets/saldo` | `ANLEGG_LES` |
+| POST | `/companies/{company_id}/assets/{asset_id}/capital-good` | `ANLEGG_SKRIV` |
 | POST | `/companies/{company_id}/assets/{asset_id}/dispose` | `ANLEGG_SKRIV` |
 | GET | `/companies/{company_id}/assets/{asset_id}/runs` | `ANLEGG_LES` |
+| GET | `/companies/{company_id}/capital-goods` | `ANLEGG_LES` |
+| POST | `/companies/{company_id}/capital-goods/adjust` | `ANLEGG_SKRIV` |
+| POST | `/companies/{company_id}/capital-goods/{capital_good_id}/lump-sum` | `ANLEGG_SKRIV` |
+| POST | `/companies/{company_id}/capital-goods/{capital_good_id}/use` | `ANLEGG_SKRIV` |
 | GET | `/companies/{company_id}/dividends` | `AKSJEBOK_LES` |
 | POST | `/companies/{company_id}/dividends` | `AKSJEBOK_SKRIV` |
 | GET | `/companies/{company_id}/reports/aksjonaeroppgave` | `AKSJEBOK_LES` |

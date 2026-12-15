@@ -63,6 +63,19 @@ pub async fn vat_specification(
     .fetch_all(pool)
     .await?;
 
+    // #86: capital goods adjustments post 2710 without a code. The
+    // melding takes them as `justering` on code 1 with the amount only
+    // (R040; FMVA § 9-5-1), so the line carries no basis or rate.
+    let adjustment = crate::capital_good::adjustment_vat_in(pool, company_id, start, end).await?;
+    let justering = (adjustment != 0).then(|| SpecLine {
+        code: "1".into(),
+        description: "Justering av inngående mva for kapitalvarer".into(),
+        specification: Some("justering".into()),
+        rate_bp: 0,
+        basis_ore: 0,
+        tax_ore: adjustment,
+    });
+
     rows.iter()
         .map(|row| {
             let code: String = row.get("code");
@@ -102,6 +115,7 @@ pub async fn vat_specification(
                 tax_ore: vat_of_base(basis_ore, rate_bp),
             })
         })
+        .chain(justering.map(Ok))
         .collect()
 }
 
