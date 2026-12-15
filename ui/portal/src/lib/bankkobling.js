@@ -25,6 +25,20 @@ export function koblingsstatus(k, idagIso) {
   return { tekst: "aktiv", klasse: "badge-success", forny: false };
 }
 
+// Det oversikten og byråets arbeidskø sier om et samtykke som må fornyes, ellers null.
+// En tilkobling som bare venter på banken, er ikke et samtykke ennå.
+export function samtykkevarsel(k, idagIso) {
+  if (k.status === "venter") return null;
+  const s = koblingsstatus(k, idagIso);
+  if (!s.forny) return null;
+  const dager = dagerIgjen(k.gyldig_til, idagIso);
+  const utlopt = k.status === "utlopt" || dager < 0;
+  return {
+    detalj: utlopt ? "samtykket er utløpt, og bankposter hentes ikke" : s.tekst + ", så stopper hentingen fra banken",
+    haster: utlopt || dager <= 7,
+  };
+}
+
 // «1234 56 78903» -> «•••• •• 78903»: nok til å kjenne igjen kontoen, ikke mer.
 export function maskert(kontonummer) {
   const siffer = String(kontonummer ?? "").replace(/\D/g, "");

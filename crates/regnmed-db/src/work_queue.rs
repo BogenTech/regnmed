@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
+use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -17,6 +18,9 @@ pub struct ClientWork {
     pub inbox_waiting: i64,
     /// Bank lines without a match.
     pub bank_unmatched: i64,
+    /// When the first of the client's bank consents runs out (or ran out).
+    /// None without a connection, or without the add-on that uses it.
+    pub bank_consent_until: Option<DateTime<Utc>>,
     /// Invoices with money left after their due date (credit notes and
     /// credited invoices are not owed).
     pub overdue_count: i64,
@@ -42,6 +46,16 @@ pub async fn client_work(pool: &PgPool, company_ids: &[Uuid]) -> Result<HashMap<
                and not exists (select 1 from bank_match m where m.bank_transaction_id = t.id)
              group by s.company_id
          ),
+         consent as (
+             select b.company_id, min(b.valid_until) as until
+             from bank_connection b
+             where b.company_id = any($1) and b.ended_at is null and b.session_id is not null
+               and exists (select 1 from company_addon a
+                           where a.company_id = b.company_id and a.addon = 'bank'
+                             and a.valid_from <= current_date
+                             and (a.valid_to is null or a.valid_to > current_date))
+             group by b.company_id
+         ),
          open_invoice as (
              select i.company_id,
                     (e.amount_ore
@@ -66,11 +80,13 @@ pub async fn client_work(pool: &PgPool, company_ids: &[Uuid]) -> Result<HashMap<
          select ids.company_id,
                 coalesce(inbox.n, 0) as inbox_waiting,
                 coalesce(bank.n, 0) as bank_unmatched,
+                consent.until as bank_consent_until,
                 coalesce(overdue.n, 0) as overdue_count,
                 coalesce(overdue.ore, 0) as overdue_ore
          from ids
          left join inbox on inbox.company_id = ids.company_id
          left join bank on bank.company_id = ids.company_id
+         left join consent on consent.company_id = ids.company_id
          left join overdue on overdue.company_id = ids.company_id",
     )
     .bind(company_ids)
@@ -84,6 +100,7 @@ pub async fn client_work(pool: &PgPool, company_ids: &[Uuid]) -> Result<HashMap<
                 ClientWork {
                     inbox_waiting: r.get("inbox_waiting"),
                     bank_unmatched: r.get("bank_unmatched"),
+                    bank_consent_until: r.get("bank_consent_until"),
                     overdue_count: r.get("overdue_count"),
                     overdue_ore: r.get("overdue_ore"),
                 },

@@ -4,7 +4,8 @@
   // innstillinger bor i sine egne seksjoner (valutakurser i Bank,
   // forankringen under Rapporter → Revisjon).
   import { api } from "../../lib/api.js";
-  import { kr, krWhole, formatDate } from "../../lib/format.js";
+  import { kr, krWhole, formatDate, today } from "../../lib/format.js";
+  import { samtykkevarsel } from "../../lib/bankkobling.js";
   import Card from "../../components/Card.svelte";
   import Ikon from "../../components/Ikon.svelte";
   import Nokkeltall from "./Nokkeltall.svelte";
@@ -43,6 +44,7 @@
       figures: null,
       inbox: [],
       unmatched: [],
+      connections: [],
       anchor: undefined, // undefined = not known yet, null = never anchored
       pending: 0,
       incomplete,
@@ -60,6 +62,7 @@
     fill("/reports/nokkeltall", (r) => (current.figures = r));
     fill("/inbox?status=ny", (r) => (current.inbox = r.documents));
     fill("/bank/reconciliation?account=1920", (r) => (current.unmatched = r.unmatched_bank));
+    fill("/bank/feed", (r) => (current.connections = r.konfigurert && r.tillegg ? r.koblinger : []));
     fill("/anchors?limit=1", (r) => (current.anchor = r.anchors[0] ?? null));
 
     // Import stays open while the ledger holds nothing but imported
@@ -133,6 +136,17 @@
               : ""),
         urgent: days <= 7,
       });
+    }
+    for (const k of data.connections) {
+      const varsel = samtykkevarsel(k, today());
+      if (varsel)
+        lines.push({
+          section: "bank",
+          key: "samtykke-" + k.id,
+          text: "Forny samtykket hos " + k.bank,
+          detail: varsel.detalj,
+          urgent: varsel.haster,
+        });
     }
     if (data.inbox.length) {
       lines.push({

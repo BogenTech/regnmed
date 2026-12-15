@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bankvalg, dagerIgjen, erBankretur, koblingsstatus, maskert, retur } from "./bankkobling.js";
+import { bankvalg, dagerIgjen, erBankretur, koblingsstatus, maskert, retur, samtykkevarsel } from "./bankkobling.js";
 
 const idag = "2026-11-19";
 
@@ -23,6 +23,20 @@ test("status nags from 14 days out and when expired, by date or by the server's 
   assert.equal(s({ status: "utlopt", gyldig_til: "2027-01-01" }).forny, true, "the bank ended it early");
   assert.equal(s({ status: "venter", gyldig_til: null }).forny, true);
   assert.equal(s({ status: "avsluttet", gyldig_til: "2026-11-18" }).forny, false);
+});
+
+test("samtykkevarsel speaks only when a consent needs renewing", () => {
+  const v = (k) => samtykkevarsel(k, idag);
+  assert.equal(v({ status: "aktiv", gyldig_til: "2026-12-04" }), null, "15 days left");
+  assert.equal(v({ status: "venter", gyldig_til: null }), null, "not a consent yet");
+  assert.deepEqual(v({ status: "aktiv", gyldig_til: "2026-12-03" }), {
+    detalj: "utløper om 14 dager, så stopper hentingen fra banken",
+    haster: false,
+  });
+  assert.equal(v({ status: "aktiv", gyldig_til: "2026-11-26" }).haster, true, "a week left");
+  const utlopt = { detalj: "samtykket er utløpt, og bankposter hentes ikke", haster: true };
+  assert.deepEqual(v({ status: "aktiv", gyldig_til: "2026-11-18" }), utlopt);
+  assert.deepEqual(v({ status: "utlopt", gyldig_til: idag }), utlopt, "the bank ended it today");
 });
 
 test("maskert keeps the last five digits only", () => {

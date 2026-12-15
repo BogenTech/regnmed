@@ -234,6 +234,10 @@ pub async fn firm_client_work(
                 })),
                 "inbox_waiting": has(Right::VoucherRead).then_some(w.inbox_waiting),
                 "bank_unmatched": has(Right::BankRead).then_some(w.bank_unmatched),
+                "bank_consent_until": w
+                    .bank_consent_until
+                    .filter(|_| has(Right::BankRead))
+                    .map(|t| t.date_naive().to_string()),
                 "overdue_count": has(Right::InvoiceRead).then_some(w.overdue_count),
                 "overdue_ore": has(Right::InvoiceRead).then_some(w.overdue_ore),
             }))

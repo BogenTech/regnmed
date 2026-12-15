@@ -302,6 +302,20 @@ pub async fn end(pool: &PgPool, company_id: Uuid, id: Uuid, reason: &str) -> Res
     Ok(())
 }
 
+/// The bank says the consent is gone before its date. The connection is not
+/// ended: it stays in view as `utlopt` until the user renews or disconnects it,
+/// so a feed never stops without anything left to say so.
+async fn lapse(pool: &PgPool, id: Uuid) -> Result<()> {
+    sqlx::query(
+        "update bank_connection set valid_until = least(valid_until, now())
+         where id = $1 and ended_at is null",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn note_error(pool: &PgPool, id: Uuid, error: &str) -> Result<()> {
     sqlx::query("update bank_connection set last_error = $2 where id = $1")
         .bind(id)
@@ -584,8 +598,8 @@ pub fn user_message(e: &regnmed_gov::bankfeed::FeedError) -> &'static str {
 }
 
 /// One fetch for one connection: «Hent nå» in the portal and the scheduled
-/// job run exactly this. A consent the bank says is gone ends the connection
-/// (the user must connect again); any other failure is noted on the row in
+/// job run exactly this. A consent the bank says is gone lapses (the user
+/// must renew it); any other failure is noted on the row in
 /// the user's language and the next fetch tries again. The error returned is
 /// the provider's, for the caller to turn into its own kind of answer.
 ///
@@ -600,14 +614,6 @@ pub async fn sync(
 ) -> Result<std::result::Result<SyncSummary, regnmed_gov::bankfeed::FeedError>> {
     use regnmed_gov::bankfeed::FeedError;
     if connection.valid_until <= Utc::now() {
-        // The same ending as when the bank says so: the user must connect again.
-        end(
-            pool,
-            connection.company_id,
-            connection.id,
-            "samtykke utlopt",
-        )
-        .await?;
         return Ok(Err(FeedError::ConsentGone("expired by date".into())));
     }
     let today = Utc::now().date_naive();
@@ -629,13 +635,7 @@ pub async fn sync(
         Err(e) => {
             eprintln!("bank feed: connection {}: {e}", connection.id);
             if matches!(e, FeedError::ConsentGone(_)) {
-                end(
-                    pool,
-                    connection.company_id,
-                    connection.id,
-                    "samtykke utlopt hos banken",
-                )
-                .await?;
+                lapse(pool, connection.id).await?;
             } else if !(matches!(e, FeedError::PeriodRefused) && back_to.is_some()) {
                 // A refused «Hent eldre» date says nothing about the connection.
                 note_error(pool, connection.id, user_message(&e)).await?;
