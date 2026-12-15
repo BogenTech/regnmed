@@ -41,7 +41,7 @@ frie veien, med de samme vaktene.
   til innboksdokumenter (#47), og en manuell sidedør ville opphevet
   internkontrollen. Fail-closed, testfestet.
 - Portalen: Hovedbok-seksjonen har fanene **Bilag** (`…/hovedbok`),
-  **Nytt bilag** (`…/ny`), **Kontoplan** (`…/kontoplan`),
+  **Kjøp og salg** (`…/registrer`), **Nytt bilag** (`…/ny`), **Kontoplan** (`…/kontoplan`),
   **Periodisering** og **Kassaoppgjør**. *Bilag* er selve boken: alle
   bilag med linjene sine (debet og kredit), nyeste øverst, årsvelger,
   fritekstfilter og «bare uten vedlegg», ALT SERVERSIDE via
@@ -64,6 +64,33 @@ frie veien, med de samme vaktene.
   posteringene for året fra inngående saldo med løpende saldo, hver
   lenket til bilaget (`voucher_id` i kontospesifikasjonen). Et bilag
   MED dokument hører fortsatt hjemme i innboksen; skjemaet sier det.
+- **Kjøp og salg — bilagsveiviseren (#98)**: den som fører selv vet
+  hva som ble kjøpt eller solgt, ikke hvilken konto og mva-kode det er.
+  Fanen **Kjøp og salg** (`…/hovedbok/registrer`) spør på
+  forretningsspråk — hva kjøpte du (eller fikk betalt for), hva kostet
+  det inkl. mva, hvordan ble det betalt (bank, kontant, faktura fra
+  leverandør med parten på 2400, privat for ENK; et utlegg for AS
+  henvises til Utlegg) — og setter opp linjene selv. REGLENE bor i
+  kjernen: `regnmed-core::voucher_kinds` er tabellen type → konto,
+  mva-kode og eventuell anleggskonto, med test som krever at hver konto
+  finnes i Skatteetatens standardliste og at hver kode peker riktig vei
+  (`vat::direction`: kjøp inngående, salg utgående eller 5/6).
+  `GET …/accounts` serverer den som `veiviser` sammen med
+  aktiveringsgrensen fra satsregisteret; portalen gjør bare om svaret
+  til linjer (`wizardMath.js`, testet). Når en type kan være et
+  driftsmiddel og beløpet uten mva når aktiveringsgrensen, spør
+  veiviseren om det skal brukes i tre år eller mer (sktl. §14-40) og
+  fører det i så fall på anleggskontoen — avskrivningen registreres
+  under Anlegg. Velges en leverandør, foreslås kontoen den sist ble
+  bokført på (`last_expense_account`, samme som bilagstolkningen #34,
+  nå også `siste_konto` på `GET …/parties/{id}`). Konto og mva kan
+  alltid endres, og linjene som bokføres står SYNLIG før knappen —
+  veiviseren FORESLÅR, et menneske bokfører. Bokføringen går gjennom
+  `POST …/vouchers`: ingen ny bokføringsvei, attestering og periodelås
+  gjelder uendret, og brukeren havner på bilaget der kvitteringen
+  legges ved. Samme typevelger står i innboksens enkle skjema («Hva var
+  det?» setter konto og mva) og i bankavstemmingens «Bokfør» («Hva var
+  dette?», med mva skilt ut på banklinjen, docs/bank.md).
 - **Alle beløpsfelt leses med `oreOrNull`** (`lib/format.js`):
   «12 500,00» er tolv og et halvt tusen. Kasse- og
   periodiseringsskjemaene brukte `parseFloat`, som stopper ved første

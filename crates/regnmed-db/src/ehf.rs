@@ -506,7 +506,7 @@ pub async fn document_suggestion(
 
 /// The cost account most recently used on a voucher that also touched
 /// this supplier. Pure query over the company's own history.
-async fn last_expense_account(
+pub async fn last_expense_account(
     pool: &PgPool,
     company_id: Uuid,
     party_no: &str,

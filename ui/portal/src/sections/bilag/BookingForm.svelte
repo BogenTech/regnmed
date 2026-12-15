@@ -22,6 +22,7 @@
     dims = [],
     kontoer = [],
     standard = [],
+    kinds = [],
     suppliers = [],
     vatRegistered = true,
     forslag = null,
@@ -46,6 +47,13 @@
     !registered ? "" : f ? (vatOk ? guessVatCode(f.brutto_ore - f.mva_ore, f.mva_ore) : "1") : "1",
   );
   let costAccount = $state(f?.konto || "");
+  // A purchase kind in business words (#98) fills the account and VAT.
+  function pickKind(event) {
+    const k = kinds.find((k) => k.type === event.currentTarget.value);
+    if (!k) return;
+    costAccount = k.konto;
+    vatCode = registered ? k.vat_code || "" : "";
+  }
   let avdeling = $state("");
   let prosjekt = $state("");
   let dueDate = $state(f?.forfall || "");
@@ -234,8 +242,20 @@
           {/each}
         </select>
       </label>
+      {#if kinds.length}
+        <label class="fieldset sm:col-span-2">
+          <span class="fieldset-legend">Hva var det?</span>
+          <select class="select w-full" onchange={pickKind}>
+            <option value="">Velg, eller skriv kontoen under</option>
+            {#each kinds as k (k.type)}
+              <option value={k.type} title={k.hjelp}>{k.navn}</option>
+            {/each}
+          </select>
+          <span class="label whitespace-normal">Setter konto og mva. Du kan endre begge.</span>
+        </label>
+      {/if}
       <label class="fieldset sm:col-span-2">
-        <span class="fieldset-legend">Hva var det? (konto)</span>
+        <span class="fieldset-legend">Konto</span>
         <KontoVelger {kontoer} {standard} bind:value={costAccount} cls="input w-full" />
         <span class="label whitespace-normal">Skriv f.eks. «kontor», «reise» eller et kontonummer</span>
       </label>

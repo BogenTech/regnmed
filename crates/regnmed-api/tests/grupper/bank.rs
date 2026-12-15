@@ -657,6 +657,157 @@ async fn a_bank_line_is_posted_from_the_statement_and_amounts_must_agree() {
     assert_eq!(report.vouchers_checked, 2, "the sale and the fee");
 }
 
+/// The wizards (#98): `/accounts` carries the kinds and the
+/// aktiveringsgrense, a supplier carries the account it was last posted
+/// on, and a bank line posted with a VAT code splits the VAT out at the
+/// booking date's rate — refused when the code points the wrong way.
+#[tokio::test]
+async fn a_bank_line_posted_with_a_vat_code_splits_out_the_vat() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let accountant_sub = format!("test|{}", Uuid::new_v4());
+    let auditor_sub = format!("test|{}", Uuid::new_v4());
+    let company = seed(&state, &accountant_sub, &auditor_sub).await;
+    let accountant = idp.token(&accountant_sub, "Kari Bokfører");
+    let c = format!("/companies/{company}");
+
+    let (_, chart) = request(
+        &state,
+        "GET",
+        &format!("{c}/accounts"),
+        &accountant,
+        None,
+        false,
+    )
+    .await;
+    let wizard = &chart["veiviser"];
+    assert_eq!(wizard["aktiveringsgrense_ore"], 3_000_000, "{wizard}");
+    assert!(
+        wizard["kjop"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["type"] == "it" && k["anleggskonto"] == "1280"),
+        "{wizard}"
+    );
+    assert!(
+        wizard["inntekt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["vat_code"] == "3")
+    );
+
+    // A supplier's last cost account is offered as the suggestion.
+    for (number, name) in [
+        ("2400", "Leverandørgjeld"),
+        ("6995", "Kontorrekvisita"),
+        ("2710", "Inngående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "2400", Some("leverandor"))
+        .await
+        .unwrap();
+    let (party_id, party_no) =
+        regnmed_db::create_party(&state.pool, company, "leverandor", "Papir AS", None, None)
+            .await
+            .unwrap();
+    let line = |account: &str, ore: i64, party: Option<&str>| EntryDraft {
+        account_number: account.into(),
+        amount: Ore(ore),
+        vat_code: None,
+        description: None,
+        party_no: party.map(str::to_string),
+        department: None,
+        project: None,
+        currency: None,
+    };
+    let bought = VoucherDraft {
+        journal_code: "GL".into(),
+        voucher_date: NaiveDate::from_ymd_opt(2026, 1, 10).unwrap(),
+        description: "Papir".into(),
+        reverses: None,
+        entries: vec![
+            line("6995", 400_00, None),
+            line("2400", -400_00, Some(&party_no)),
+        ],
+    };
+    regnmed_db::post_voucher(&state.pool, company, &bought, "test")
+        .await
+        .unwrap();
+    let (_, party) = request(
+        &state,
+        "GET",
+        &format!("{c}/parties/{party_id}"),
+        &accountant,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(party["siste_konto"], "6995", "{party}");
+
+    let camt = CAMT.replace("{REF}", &Uuid::new_v4().to_string());
+    let (status, _) = request(
+        &state,
+        "POST",
+        &format!("{c}/bank/statements?account=1920"),
+        &accountant,
+        Some(camt),
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, recon) = request(
+        &state,
+        "GET",
+        &format!("{c}/bank/reconciliation?account=1920"),
+        &accountant,
+        None,
+        false,
+    )
+    .await;
+    let fee_id = recon["unmatched_bank"][0]["bank_transaction_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let post = format!("{c}/bank/transactions/{fee_id}/post");
+    let body = |code: &str| {
+        serde_json::json!({ "konto": "6995", "tekst": "Blekk", "vat_code": code }).to_string()
+    };
+    let (status, wrong) = request(&state, "POST", &post, &accountant, Some(body("3")), true).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "output VAT on money out: {wrong}"
+    );
+    assert!(wrong.to_string().contains("retningen"), "{wrong}");
+
+    let (status, posted) = request(&state, "POST", &post, &accountant, Some(body("1")), true).await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    let lines: Vec<(String, i64, Option<String>)> = sqlx::query_as(
+        "select a.number, e.amount_ore, e.vat_code from entry e
+         join account a on a.id = e.account_id join voucher v on v.id = e.voucher_id
+         where v.company_id = $1 and v.description = 'Blekk' order by a.number",
+    )
+    .bind(company)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        lines,
+        vec![
+            ("1920".into(), -150_00, None),
+            ("2710".into(), 30_00, None),
+            ("6995".into(), 120_00, Some("1".into())),
+        ]
+    );
+}
+
 /// A customer's payment carrying the invoice's KID is settled from the bank
 /// line in one step (#419 F13): the line offers that invoice and nothing
 /// guessed, one call posts the payment, closes the receivable and

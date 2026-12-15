@@ -183,6 +183,9 @@ pub struct PostLineRequest {
     account: String,
     #[serde(rename = "tekst", default)]
     text: String,
+    /// Optional: the counter side's VAT code, split at the booking date's
+    /// rate (#98).
+    vat_code: Option<String>,
 }
 
 /// Posts a bank line that has no voucher behind it (fee, interest) and
@@ -204,6 +207,7 @@ pub async fn post_line(
         company_id,
         bank_transaction_id,
         request.account.trim(),
+        request.vat_code.as_deref().filter(|c| !c.is_empty()),
         &request.text,
         created_by,
     )

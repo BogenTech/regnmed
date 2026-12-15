@@ -231,14 +231,19 @@ enn å importere halvt.
 - **Bokfør fra banklinjen**: en bankpost uten bilag bak seg (gebyr,
   renter) bokføres og kobles i ÉN transaksjon
   (`post_from_bank_line`): bankkontoen mot valgt konto på
-  bokføringsdatoen, uten mva, med kontoutskriftens referanse og tekst
+  bokføringsdatoen, med kontoutskriftens referanse og tekst
   på banklinjen som dokumentasjon (referanse, bokføringsdato, beløp og
   tekst står på bilagslinjen; kontoutskriftsradene er innsettings-bare
   og oppbevares). Samme attesteringsport som manuelt
   bilag (`refuse_if_attestation_required`, docs/attestering.md) — med
   aktiv policy over grensen må det gå via innboksen. Krever både
-  `BANK_AVSTEM` og `BILAG_BOKFOR`. Har utgiften mva eller kvittering,
-  hører den hjemme i innboksen.
+  `BANK_AVSTEM` og `BILAG_BOKFOR`. Med en mva-kode (#98) skilles mvaen
+  ut av motposten etter satsen på BOKFØRINGSDATOEN (samme daterte
+  oppslag og `split_gross` som utlegg): penger ut får inngående mva på
+  2710, penger inn utgående på 2700, og en kode som peker feil vei
+  (utgående mva på penger ut og omvendt) NEKTES. Registreringskravet
+  håndheves av posteringen selv. Uten kode: ingen mva, som før. Finnes
+  kvitteringen, hører den fortsatt hjemme i innboksen.
 - **Innbetaling på faktura fra banklinjen (#419 F13)**: en
   innbetaling med fakturaens KID tilbyr «Registrer innbetaling på
   faktura N», og ett klikk bokfører innbetalingen, lukker kundeposten
@@ -280,7 +285,7 @@ enn å importere halvt.
     poster på kontoen: bilagsnummer («2026-14»), tekst, eller beløp
     slik det skrives («1 290,00»; `regnmed-core::money::parse_kroner`,
     samme regler som bank-CSV-en). Maks 20.
-  - `POST /companies/{id}/bank/transactions/{tid}/post` `{konto, tekst}`
+  - `POST /companies/{id}/bank/transactions/{tid}/post` `{konto, tekst, vat_code?}`
     — bokfør banklinjen og koble den.
   - `POST /companies/{id}/bank/transactions/{tid}/settle-invoice`
     `{invoice_id}` — registrer innbetalingen på fakturaen og koble
@@ -351,7 +356,8 @@ uavstemte bankpost med det som kan lukke den — ett klikk på forslaget
 med likt beløp, «Bokfør» (konto foreslått: 7700 for penger ut; for penger inn
 foreslås ingen konto, fordi det oftest er en kunde som betaler — den
 innbetalingen registreres på fakturaen og kobles her, og et forslag om
-8050 bokførte den som renteinntekt), eller «Finn
+8050 bokførte den som renteinntekt; «Hva var dette?» velger konto og
+mva på forretningsspråk, #98, se docs/hovedbok.md), eller «Finn
 bilag» (søk; poster med annet beløp kan ikke kobles). Under: åpne
 poster i hovedboken uten bankpost, de koblede med «Fjern kobling»
 (bekreftes), og kontoutskriftene. Knappene følger rettighetene.

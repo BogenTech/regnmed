@@ -100,6 +100,12 @@ pub async fn get_party(
         // suggests it on the customer's next invoice.
         out["forskudd_ore"] =
             json!(regnmed_db::open_advance(&state.pool, company_id, party_id).await?);
+    } else if party.kind == "leverandor" {
+        // The cost account this supplier was posted to last time (#34):
+        // the purchase wizard's suggestion (#98).
+        let last =
+            regnmed_db::last_expense_account(&state.pool, company_id, &party.party_no).await?;
+        out["siste_konto"] = json!(last.map(|(account, _)| account));
     }
     Ok(Json(out))
 }

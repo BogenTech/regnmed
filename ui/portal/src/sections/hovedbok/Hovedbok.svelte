@@ -1,7 +1,8 @@
 <script>
   // Hovedbok (docs/hovedbok.md): the book first — every voucher with its
   // lines — and each voucher on its own page (#/c/{id}/hovedbok/{uuid}),
-  // where it is reversed or given its missing document. Manual posting,
+  // where it is reversed or given its missing document. «Kjøp og salg»
+  // posts a purchase or income asked in business words (#98). Manual posting,
   // the chart of accounts, accruals and the daily cash settlement each
   // have their own tab and address. A four-digit `extra` is an account's
   // postings for a year. Period locking is here as well as under
@@ -10,6 +11,7 @@
   import VoucherList from "./VoucherList.svelte";
   import VoucherPage from "./VoucherPage.svelte";
   import NewVoucher from "./NewVoucher.svelte";
+  import Registrer from "./Registrer.svelte";
   import ChartOfAccounts from "./ChartOfAccounts.svelte";
   import AccountDetail from "./AccountDetail.svelte";
   import Accruals from "./Accruals.svelte";
@@ -22,6 +24,7 @@
 
   let TABS = $derived([
     ["", "Bilag"],
+    ["registrer", "Kjøp og salg"],
     ["ny", "Nytt bilag"],
     ...(isEnk(companyId) ? [["privat", "Privat"]] : []),
     ["kontoplan", "Kontoplan"],
@@ -57,6 +60,8 @@
     {#key companyId + tab}
       {#if tab === ""}
         <VoucherList {companyId} {query} />
+      {:else if tab === "registrer"}
+        <Registrer {companyId} />
       {:else if tab === "ny"}
         <NewVoucher {companyId} />
       {:else if tab === "privat"}
