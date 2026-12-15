@@ -47,6 +47,7 @@ export async function api(path, options = {}) {
     path === "/me" ||
     path.includes("/jobs/") ||
     path.includes("/chat") ||
+    path.includes("/threads/") ||
     path.includes("/agent/oppgaver") ||
     path.includes("/vat-filings") ||
     path.includes("/annual-accounts-filings") ||

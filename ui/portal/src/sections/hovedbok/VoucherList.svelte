@@ -4,6 +4,8 @@
   // the view scales with the ledger. The filter reads the whole voucher:
   // number, date, text, and every line's account number or name.
   import { untrack } from "svelte";
+  import TraadMerke from "../../components/TraadMerke.svelte";
+  import { threadCounts } from "../../lib/traader.js";
   import { api } from "../../lib/api.js";
   import { kr, formatDate } from "../../lib/format.js";
   import { harRett } from "../../lib/me.svelte.js";
@@ -11,6 +13,12 @@
   import YearPicker from "../../components/YearPicker.svelte";
 
   let { companyId, query = "" } = $props();
+
+  // Tråder på radene (#96): et ubesvart spørsmål synes i lista.
+  let traader = $state(new Map());
+  $effect(() => {
+    threadCounts(companyId, "voucher").then((m) => (traader = m));
+  });
 
   const PAGE = 20;
   const initial = new URLSearchParams(untrack(() => query));
@@ -113,6 +121,7 @@
         <div class="card-body p-3 sm:p-4 gap-1">
           <div class="flex flex-wrap items-baseline gap-x-3">
             <a class="font-semibold after:absolute after:inset-0" href={voucherHref(v)}>Bilag {label(v)}</a>
+            <TraadMerke t={traader.get(v.voucher_id)} />
             <span class="opacity-70 whitespace-nowrap">{formatDate(v.date)}</span>
             <span class="min-w-0 break-words">{v.description}</span>
           </div>

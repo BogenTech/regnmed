@@ -255,7 +255,6 @@ Meldinger, som med en kollega.**
 | Byrået: kø over alle klienter, internt byrårom | #252 |
 | Varsel om nye meldinger på e-post, senere push | #253 |
 | MCP-verktøy så agenter kan lese og skrive meldinger selv | #254 |
-| Tråder forankret i bilag, faktura eller utlegg | #96 |
 
 ## 9. Tester
 
@@ -278,3 +277,54 @@ regnmed ikke kjører, får ingen hendelse og `runs_here: false`; med lagret
 hemmelighet men uten modell svarer den med et spørsmål som havner i
 samtalen.
 `regnmed-mail::chatbus` har en rundtur mot en ekte nats-server.
+`tests/grupper/anchor_thread.rs`: spørsmålet på et utlegg når den det
+gjelder og ingen andre, svaret når den som spurte, merket og bjella
+følger lesemerket, «Marker alle som lest» tømmer trådene også, og den som
+ikke kan lese ankeret (en annen ansatt, en fremmed, feil selskap) får 404
+— sett feile med egne-utlegg-regelen og med utleggets eier fjernet fra
+deltakerne.
+
+## 10. Tråder på bilag, faktura og utlegg (#96)
+
+«Hva er dette bilaget?» stilles ved siden av bilaget, ikke på e-post
+utenfor sporet. Et innboksdokument, et bilag, en faktura og et utlegg har
+hver sin tråd, nederst på siden («Spørsmål og svar»), og listene viser
+antall meldinger på raden — uthevet når noe er ulest, så et ubesvart
+spørsmål synes i innboksen.
+
+Migrasjon 0139 · `regnmed-db::anchor_thread` ·
+`regnmed-api::anchor_thread` · portalen: `Traad.svelte`, `TraadMerke.svelte`.
+
+- **Den som kan lese ankeret, kan lese og skrive i tråden.** Ingen ny
+  rettighet og ingen ny vakt: innboksen og bilaget krever `BILAG_LES`,
+  fakturaen `FAKTURA_LES`, utlegget utleggets egen regel (den som krever
+  og den som førte det inn; alle andre trenger `UTLEGG_LES_ALLE`, og et
+  utkast er ingen andres). Å spørre endrer ingenting i regnskapet, så en
+  leserett er riktig størrelse — og en tråd står også åpen når
+  abonnementet er sperret. Utenfor rekkevidde = 404, som ankeret selv.
+- **Innsettings-bar**, som resten av sporet: `anchor_message` kan ikke
+  endres eller slettes, en rettelse er en ny melding. Trådene er
+  selskapets dokumentasjon og er med i uttaket (`tabeller/`).
+- **Lest/ulest per person** (`anchor_read`, bare `read_until` flyttes, og
+  bare framover). Å åpne tråden er å lese den; å svare er å ha lest.
+- **Bjella** viser tråder du deltar i — har skrevet i, eller utlegget er
+  ditt — når noe nytt er sagt, med lenke til ankeret. Spørsmålet på et
+  utlegg når altså den det gjelder, og svaret når den som spurte.
+  «Marker alle som lest» gjelder trådene også. Bjella sjekker tilgangen
+  til ankeret på nytt, så en tråd i et selskap du har mistet tilgangen
+  til, forsvinner.
+- **Ikke bygget:** e-post om nye meldinger (#253, samme som for
+  samtalene), sanntid (portalen henter bjella hvert 30. sekund og når
+  fanen blir synlig), vedlegg i en tråd (et vedlegg hører hjemme i
+  innboksen), byråets kø på tvers av klientene (#252), og sider i lange
+  tråder (hele tråden sendes; en tråd på ett bilag er kort).
+
+| Endepunkt | Hva |
+| --- | --- |
+| `GET /companies/{id}/threads/{kind}` | `{traader: [{anchor_id, meldinger, uleste, siste}]}` for listene; `kind` er `inbox`, `voucher`, `invoice` eller `expense` |
+| `GET /companies/{id}/threads/{kind}/{anchor}` | `{meldinger: [{id, fra, egen, tekst, tidspunkt}]}`, eldste først |
+| `POST /companies/{id}/threads/{kind}/{anchor}` | `{tekst}` (høyst 8000 tegn) |
+| `POST /companies/{id}/threads/{kind}/{anchor}/read` | `{until}` — merket flyttes bare framover |
+
+`GET /notifications` bærer trådene som `{type: "trad", company_id,
+selskap, anker, anchor_id, fra, tekst, tidspunkt, uleste}`.

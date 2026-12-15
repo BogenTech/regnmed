@@ -4,6 +4,7 @@
   // and what will be posted before it happens. After approval or
   // rejection the page goes straight to the next waiting claim.
   import { api, post } from "../../lib/api.js";
+  import Traad from "../../components/Traad.svelte";
   import { kr, formatDate, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { skjema, sporsmal } from "../../lib/dialog.svelte.js";
@@ -479,4 +480,5 @@
       {/if}
     </div>
   </div>
+  <Traad {companyId} kind="expense" anchorId={expenseId} />
 {/if}

@@ -10,6 +10,8 @@ mod common;
 mod access;
 #[path = "grupper/agent.rs"]
 mod agent;
+#[path = "grupper/anchor_thread.rs"]
+mod anchor_thread;
 #[path = "grupper/byramedlemmer.rs"]
 mod byramedlemmer;
 #[path = "grupper/client_invitation.rs"]

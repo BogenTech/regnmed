@@ -85,6 +85,10 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | POST | `/companies/{company_id}/tax-return-filings/{filing_id}/authorize` | `SKATTEMELDING_SEND` |
 | POST | `/companies/{company_id}/tax-return-filings/{filing_id}/close-unresolved` | `SKATTEMELDING_SEND` |
 | GET | `/companies/{company_id}/tax-return-filings/{filing_id}/files/{name}` | `RAPPORT_LES` |
+| GET | `/companies/{company_id}/threads/{kind}` | — |
+| GET | `/companies/{company_id}/threads/{kind}/{anchor_id}` | — |
+| POST | `/companies/{company_id}/threads/{kind}/{anchor_id}` | — |
+| POST | `/companies/{company_id}/threads/{kind}/{anchor_id}/read` | — |
 | GET | `/companies/{company_id}/vat-filings` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/vat-filings` | `MVA_SEND` |
 | GET | `/companies/{company_id}/vat-filings/{filing_id}` | `RAPPORT_LES` |

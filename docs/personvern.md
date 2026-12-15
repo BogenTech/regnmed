@@ -32,6 +32,7 @@ regnmed får dem speilet ved innlogging og endrer dem aldri.
 | **Timer og utlegg** per person | `time_entry`, `expense` | Grunnlag for lønn, faktura og refusjon |
 | **Brukere**: navn, e-post, hvem som gjorde hva | `person`, `company_member*`, `created_by` på radene | Sporbarhet og sikring (bokføringsloven § 4 nr. 7 og 9) |
 | **Meldinger** mellom to personer | `chat_*` | Samarbeid om regnskapet. Bare de to kan lese dem |
+| **Spørsmål og svar** på et bilag, en faktura eller et utlegg | `anchor_message` | Dokumentasjon av det bokførte (bokføringsloven § 10). Alle som kan se bilaget, kan lese dem |
 
 Fødselsnummer vises ikke i portalen eller i listene API-et gir. Det leses
 når en innsending bygges, og når en administrator tar ut alle data (§ 4).

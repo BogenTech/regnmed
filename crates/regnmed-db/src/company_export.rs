@@ -58,6 +58,7 @@ const TABLES: &[(&str, &str, Rows)] = &[
     ("regnskap", "dimension", Company),
     ("regnskap", "reskontro_match", Of("entry_a", "entry")),
     ("regnskap", "periodisering", Company),
+    ("regnskap", "anchor_message", Company),
     (
         "regnskap",
         "periodisering_run",
@@ -292,7 +293,8 @@ const PERSONS: &str = "t.id in (
     union select person_id from company_closure where company_id = $1
     union select person_id from company_export where company_id = $1
     union select decided_by_person from attestation where company_id = $1
-    union select holder_person_id from company_card where company_id = $1)";
+    union select holder_person_id from company_card where company_id = $1
+    union select author_person_id from anchor_message where company_id = $1)";
 
 /// Tables that are not in the archive, and why. The reasons are repeated
 /// in Norwegian in docs/personvern.md §4.
@@ -304,6 +306,7 @@ const LEFT_OUT: &[(&str, &[&str])] = &[
             "account_month_total",
             "bank_feed_seen",
             "voucher_counter",
+            "anchor_read",
             "salgsdokument_counter",
             "agent_task_claim",
             "job",

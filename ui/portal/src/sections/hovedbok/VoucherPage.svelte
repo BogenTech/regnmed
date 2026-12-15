@@ -5,6 +5,7 @@
   // one posted after. A voucher owned by another flow (an invoice, a
   // payroll run, …) says where it is corrected instead.
   import { api, post } from "../../lib/api.js";
+  import Traad from "../../components/Traad.svelte";
   import { kr, formatDate, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { skjema } from "../../lib/dialog.svelte.js";
@@ -193,4 +194,5 @@
       {/if}
     </div>
   </section>
+  <Traad {companyId} kind="voucher" anchorId={voucherId} />
 {/if}
