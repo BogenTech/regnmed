@@ -7,7 +7,7 @@
   // gjøres fra hver faktura, som ellers.
   import { untrack } from "svelte";
   import { api, post } from "../../lib/api.js";
-  import { kr, formatDate, today, oreOrNull, parseAntall } from "../../lib/format.js";
+  import { kr, formatDate, today, oreOrNull, parseAntall, antallStr } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
   import Card from "../../components/Card.svelte";
@@ -141,7 +141,7 @@
     </p>
     <ul class="text-sm mb-3 opacity-80">
       {#each run.lines as l, i (i)}
-        <li>{l.description}: {l.quantity_milli / 1000} × {kr(l.unit_price_ore)} kr{l.vat_code ? ", mva " + (VAT_CODES[l.vat_code]?.label ?? l.vat_code) : ""}</li>
+        <li>{l.description}: {antallStr(l.quantity_milli)} × {kr(l.unit_price_ore)} kr{l.vat_code ? ", mva " + (VAT_CODES[l.vat_code]?.label ?? l.vat_code) : ""}</li>
       {/each}
     </ul>
     <div class="overflow-x-auto">

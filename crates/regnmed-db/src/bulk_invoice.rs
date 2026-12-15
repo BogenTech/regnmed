@@ -371,11 +371,15 @@ pub async fn issue_bulk_run(
         let mut tx = pool.begin().await?;
         let result = async {
             // Serializes concurrent issue calls on one run; the unique
-            // index is what makes a double invoice impossible.
-            sqlx::query("select 1 from bulk_invoice_run where id = $1 for update")
-                .bind(run_id)
-                .execute(&mut *tx)
-                .await?;
+            // index is what makes a double invoice impossible. An advisory
+            // lock, because the run is insert-only: FOR UPDATE would need
+            // an UPDATE grant the app role does not have.
+            sqlx::query(
+                "select pg_advisory_xact_lock(hashtextextended('bulk_invoice_run:' || $1, 0))",
+            )
+            .bind(run_id.to_string())
+            .execute(&mut *tx)
+            .await?;
             let done: bool = sqlx::query_scalar(
                 "select exists (select 1 from bulk_invoice_run_item
                                 where run_id = $1 and party_id = $2 and invoice_id is not null)",

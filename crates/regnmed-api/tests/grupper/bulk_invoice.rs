@@ -234,6 +234,14 @@ async fn a_run_bills_each_customer_once() {
         b.1
     );
     assert_eq!(invoices(company).await.unwrap(), 6);
+    // ... and leave no failed attempt behind.
+    assert_eq!(
+        a.1["failed"].as_i64().unwrap() + b.1["failed"].as_i64().unwrap(),
+        0,
+        "{} {}",
+        a.1,
+        b.1
+    );
 
     let (_, listed) = request(&state, "GET", &runs, &token, None).await;
     assert_eq!(listed["runs"][0]["invoiced"], 3, "{listed}");
