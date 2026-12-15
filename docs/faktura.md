@@ -397,6 +397,42 @@ uoversatt også med en engelsk faktura.
 | `PUT …/invoice-templates/{tid}` | edit incl. lines and aktiv |
 | `POST …/invoice-templates/{tid}/generate` | generate every due period now |
 | `GET …/invoice-templates/{tid}/runs` | the insert-only generation log |
+| `GET/POST /companies/{id}/bulk-invoices` | massefakturering (#95): list runs / plan one (`party_nos`, `invoice_date`, `due_date`, `leveringsdato`, `tekst`, `lines`) — issues nothing; answers with the plan |
+| `GET …/bulk-invoices/{run}` | the plan: per-invoice totals, lines, and per customer `has_address`, `invoice_no` or the last `error` |
+| `POST …/bulk-invoices/{run}/issue` | issue to every customer in the run without an invoice; `issued`/`failed` counts plus the plan |
+
+## Massefakturering (#95)
+
+Repeterende faktura gjentar over TID for én kunde; massefakturering går i
+BREDDEN: samme faktura til mange kunder på én gang — kontingent til
+medlemmene, årsavgift til hele kundelisten.
+
+- **En kjøring er en lagret plan** (`bulk_invoice_run`, migrasjon 0138):
+  fakturadato, forfall, leveringsdato, tekst, linjene og kundene den
+  fakturerer. Planen skrives én gang og endres aldri (innsettings-bare
+  tabeller med triggere). Å lage den utsteder INGENTING og bruker ingen
+  nummer, så portalen viser hvem som får hva før noe utstedes. Linjene
+  sjekkes allerede her (mva-kode, sats på fakturadatoen, positiv sum), og
+  ukjente kundenummer nektes med nummeret navngitt. Høyst 500 kunder per
+  kjøring.
+- **Utstedelse** gir hver kunde en VANLIG faktura gjennom
+  `create_invoice_in` — eget gap-fritt fakturanummer, egen KID, egen PDF,
+  eget bilag — i én transaksjon per kunde, slik at én manglende adresse
+  ikke stopper de andre. Kundens faste referanse og dokumentspråk
+  gjelder som på enhver faktura.
+- **Ingen faktureres to ganger av samme kjøring.** Hvert forsøk logges
+  (`bulk_invoice_run_item`: fakturaen, eller grunnen til at det ikke ble
+  noen), og en delvis unik indeks på (kjøring, kunde) der en faktura
+  finnes gjør en ny faktura til samme kunde umulig i databasen. Å utstede
+  kjøringen på nytt etter en feil fakturerer derfor bare dem som mangler,
+  også om to kall kommer samtidig (de serialiseres på kjøringens rad).
+- **Utsendelse er en egen handling**, som etter #32: kjøringen lager
+  fakturaene, et menneske sender dem fra fakturalisten.
+
+Ikke bygget: lagrede kundegrupper (utvalget gjøres i skjemaet, med søk og
+«velg alle viste»), produktvelger og rabatt i gruppeskjemaet (API-et tar
+`produkt` og `rabatt_bp` på linjene som ellers), og utsendelse av hele
+kjøringen med ett trykk.
 
 ## Tilbud → ordre → faktura (#31)
 
@@ -572,6 +608,13 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
   tilbud), fakturering through the ordinary path (chain + stored PDF
   verify, links carried), avslått path keeps the number series
   gap-free, direct ordre.
+- `regnmed-api/tests/grupper/bulk_invoice.rs` (real Postgres, also CI) —
+  a run is planned without issuing (unknown customer and a non-positive
+  total refused, a repeated customer billed once), issuing bills those
+  with an address and names why not the rest, issuing again bills only
+  the one that was fixed, the partial unique index refuses a second
+  invoice directly, and two issue calls at once still bill each customer
+  once. Seen to fail with the already-billed check removed.
 - `regnmed-api/tests/grupper/invoice_template.rs` (real Postgres, also CI) —
   template over the API, catch-up generation with periodetekst through
   the gap-free path (chain + attachments verify), idempotence, run log

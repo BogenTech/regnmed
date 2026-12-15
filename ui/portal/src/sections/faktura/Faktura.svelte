@@ -9,6 +9,7 @@
   import NewInvoice from "./NewInvoice.svelte";
   import Salgsdok from "./Salgsdok.svelte";
   import Repeterende from "./Repeterende.svelte";
+  import Gruppe from "./Gruppe.svelte";
   import UfakturerteTimer from "./UfakturerteTimer.svelte";
   import AutoReminders from "./AutoReminders.svelte";
 
@@ -18,10 +19,11 @@
     ["", "Fakturaer"],
     ["tilbud", "Tilbud og ordre"],
     ["repeterende", "Repeterende"],
+    ["gruppe", "Til en gruppe"],
     ["timer", "Timer"],
     ["purring", "Purring"],
   ];
-  const HEADINGS = { tilbud: "Tilbud og ordre", repeterende: "Repeterende fakturaer", timer: "Ufakturerte timer", purring: "Purring" };
+  const HEADINGS = { tilbud: "Tilbud og ordre", repeterende: "Repeterende fakturaer", gruppe: "Fakturer en gruppe", timer: "Ufakturerte timer", purring: "Purring" };
   const isInvoiceId = (s) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(s || "");
 
   let tab = $derived(TABS.some(([k]) => k === (extra || "")) ? extra || "" : null);
@@ -49,6 +51,14 @@
     }
     if (which === "repeterende") {
       return { templates: (await api(c + "/invoice-templates")).templates };
+    }
+    if (which === "gruppe") {
+      const [parties, runs, settings] = await Promise.all([
+        api(c + "/parties?kind=kunde"),
+        api(c + "/bulk-invoices"),
+        api(c + "/settings").catch(() => null),
+      ]);
+      return { parties: parties.parties, runs: runs.runs, settings };
     }
     if (which === "timer") {
       const [unbilled, parties] = await Promise.all([
@@ -123,6 +133,12 @@
         Ingen repeterende fakturaer. Åpne en faktura og velg <b>Gjenta</b>, så lages den automatisk
         hver måned, kvartal eller år.
       </p>
+    {/if}
+  {:else if tab === "gruppe"}
+    {#if data.parties.length}
+      <Gruppe {companyId} parties={data.parties} runs={data.runs} settings={data.settings} onDone={reload} />
+    {:else}
+      <p class="opacity-70">Ingen kunder ennå. Legg dem inn under Kunder, eller importer dem fra et annet system.</p>
     {/if}
   {:else if tab === "timer"}
     {#if data.unbilled.length}

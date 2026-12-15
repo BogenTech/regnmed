@@ -102,6 +102,22 @@ const TABLES: &[(&str, &str, Rows)] = &[
         "invoice_template_run",
         Of("template_id", "invoice_template"),
     ),
+    ("salg", "bulk_invoice_run", Company),
+    (
+        "salg",
+        "bulk_invoice_run_line",
+        Of("run_id", "bulk_invoice_run"),
+    ),
+    (
+        "salg",
+        "bulk_invoice_run_party",
+        Of("run_id", "bulk_invoice_run"),
+    ),
+    (
+        "salg",
+        "bulk_invoice_run_item",
+        Of("run_id", "bulk_invoice_run"),
+    ),
     ("salg", "salgsdokument", Company),
     (
         "salg",

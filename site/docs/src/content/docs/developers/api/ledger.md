@@ -40,6 +40,10 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/balansedokumentasjon/historikk` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/balansedokumentasjon/vedlegg` | `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/balansedokumentasjon/{id}/vedlegg` | `RAPPORT_LES` |
+| GET | `/companies/{company_id}/bulk-invoices` | `FAKTURA_LES` |
+| POST | `/companies/{company_id}/bulk-invoices` | `FAKTURA_SKRIV` |
+| GET | `/companies/{company_id}/bulk-invoices/{run_id}` | `FAKTURA_LES` |
+| POST | `/companies/{company_id}/bulk-invoices/{run_id}/issue` | `FAKTURA_SKRIV` |
 | GET | `/companies/{company_id}/closure` | `SELSKAP_LES` |
 | POST | `/companies/{company_id}/closure` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/dimensions` | `DIMENSJON_LES` |

@@ -8,6 +8,8 @@ mod common;
 
 #[path = "grupper/auto_reminders.rs"]
 mod auto_reminders;
+#[path = "grupper/bulk_invoice.rs"]
+mod bulk_invoice;
 #[path = "grupper/utsendelse.rs"]
 mod dispatch;
 #[path = "grupper/ehf.rs"]
