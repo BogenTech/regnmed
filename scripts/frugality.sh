@@ -39,7 +39,11 @@ cd "$(dirname "$0")/.."
 # the API into services was considered and declined: each would carry its
 # own tokio/axum/sqlx/rustls base, so total size and RAM would go up.
 # 28 is ~1.1x today's size, so a dependency jump still fails.
-API_BIN_BUDGET_MB=28
+# Raised 28 -> 31 on 2026-12-15, deliberately: main sat at exactly 28 MB
+# and #93 (logo + document settings: a PNG/JPEG reader, image XObjects
+# in the PDF writer, three handlers) measured 29 MB. No new dependency;
+# peak RSS 17 MB of 64. 31 is ~1.1x again.
+API_BIN_BUDGET_MB=31
 # The CLI is also the job worker, so every job kind adds to it. Raised
 # 12 -> 14 on 2026-11-30, deliberately: main sat at exactly 12 MB and the
 # årsregnskap filing worker (#12) measured 13 MB. Growth is the worker's
