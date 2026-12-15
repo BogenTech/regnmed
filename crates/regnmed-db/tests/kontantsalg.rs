@@ -136,6 +136,7 @@ async fn a_cash_invoice_settles_its_own_receivable_through_the_subledger() {
             vat_account: "2700".into(),
             currency: None,
             exchange_rate_micro: None,
+            document_text: None,
             lines: vec![regnmed_db::InvoiceLineDraft {
                 description: "Kaffe og kake".into(),
                 account_number: "3000".into(),

@@ -431,6 +431,7 @@ async fn an_unregistered_company_cannot_charge_output_vat() {
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines: vec![regnmed_db::InvoiceLineDraft {
             description: "Serverleie".into(),
             account_number: "3000".into(),
@@ -471,6 +472,7 @@ async fn an_unregistered_company_cannot_charge_output_vat() {
             project: None,
             product_id: None,
         }],
+        None,
         None,
         "test",
     )

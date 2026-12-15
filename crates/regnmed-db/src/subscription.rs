@@ -720,6 +720,7 @@ pub async fn post_stripe_payment(
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines: vec![crate::invoice::InvoiceLineDraft {
             description: format!("regnmed {plan} — {period}"),
             account_number: "3000".into(),
@@ -1250,6 +1251,7 @@ pub(crate) fn subscription_draft(
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines: vec![crate::invoice::InvoiceLineDraft {
             description,
             account_number: "3000".into(),

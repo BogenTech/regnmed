@@ -91,6 +91,46 @@ struct Page {
 
 pub struct Pdf {
     pages: Vec<Page>,
+    images: Vec<Image>,
+}
+
+/// How an image's stream is encoded. Both are embedded as stored: the
+/// writer never decodes or re-encodes pixels (`image::prepare` does that
+/// once, at upload).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageFilter {
+    /// A JPEG file, unchanged.
+    Dct,
+    /// Zlib-compressed 8-bit samples, no predictor.
+    Flate,
+}
+
+impl ImageFilter {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImageFilter::Dct => "DCTDecode",
+            ImageFilter::Flate => "FlateDecode",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<ImageFilter> {
+        match name {
+            "DCTDecode" => Some(ImageFilter::Dct),
+            "FlateDecode" => Some(ImageFilter::Flate),
+            _ => None,
+        }
+    }
+}
+
+/// A raster image ready to embed (#93).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    /// 1 = DeviceGray, 3 = DeviceRGB; always 8 bits per sample.
+    pub components: u8,
+    pub filter: ImageFilter,
+    pub data: Vec<u8>,
 }
 
 fn fmt_coord(v: f32) -> String {
@@ -131,6 +171,7 @@ impl Pdf {
     pub fn new() -> Self {
         Pdf {
             pages: vec![Page { ops: Vec::new() }],
+            images: Vec::new(),
         }
     }
 
@@ -165,6 +206,21 @@ impl Pdf {
         self.text(x_right - text_width(font, size, s), y, size, font, s);
     }
 
+    /// Draws `image` in a `width` × `height` box whose top-left corner is
+    /// `(x, y)` from the top. The caller keeps the aspect ratio.
+    pub fn image(&mut self, image: &Image, x: f32, y: f32, width: f32, height: f32) {
+        self.images.push(image.clone());
+        let name = self.images.len();
+        let ops = format!(
+            "q {} 0 0 {} {} {} cm /Im{name} Do Q\n",
+            fmt_coord(width),
+            fmt_coord(height),
+            fmt_coord(x),
+            fmt_coord(PAGE_HEIGHT - y - height)
+        );
+        self.page().ops.extend_from_slice(ops.as_bytes());
+    }
+
     /// Horizontal rule at `y` from the top.
     pub fn rule(&mut self, x1: f32, x2: f32, y: f32, width: f32) {
         let line_y = PAGE_HEIGHT - y;
@@ -182,7 +238,9 @@ impl Pdf {
     }
 
     /// Serializes the document. Object layout: 1 catalog, 2 pages,
-    /// 3..=5 fonts, then per page: page object + content stream.
+    /// 3..=5 fonts, then per page: page object + content stream, then the
+    /// images — last, so a document without one is byte for byte what it
+    /// was before images existed.
     pub fn finish(self) -> Vec<u8> {
         let mut objects: Vec<Vec<u8>> = Vec::new();
         let page_count = self.pages.len();
@@ -209,12 +267,21 @@ impl Pdf {
                 .into_bytes(),
             );
         }
+        let first_image_obj = first_page_obj + 2 * page_count;
+        let xobjects = if self.images.is_empty() {
+            String::new()
+        } else {
+            let names: Vec<String> = (0..self.images.len())
+                .map(|i| format!("/Im{} {} 0 R", i + 1, first_image_obj + i))
+                .collect();
+            format!(" /XObject << {} >>", names.join(" "))
+        };
         for (i, page) in self.pages.iter().enumerate() {
             let content_obj = first_page_obj + 2 * i + 1;
             objects.push(
                 format!(
                     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH} {PAGE_HEIGHT}] \
-                     /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> \
+                     /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>{xobjects} >> \
                      /Contents {content_obj} 0 R >>"
                 )
                 .into_bytes(),
@@ -223,6 +290,25 @@ impl Pdf {
             content.extend_from_slice(&page.ops);
             content.extend_from_slice(b"endstream");
             objects.push(content);
+        }
+        for image in &self.images {
+            let color = if image.components == 1 {
+                "DeviceGray"
+            } else {
+                "DeviceRGB"
+            };
+            let mut object = format!(
+                "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /{color} \
+                 /BitsPerComponent 8 /Filter /{} /Length {} >>\nstream\n",
+                image.width,
+                image.height,
+                image.filter.as_str(),
+                image.data.len()
+            )
+            .into_bytes();
+            object.extend_from_slice(&image.data);
+            object.extend_from_slice(b"\nendstream");
+            objects.push(object);
         }
 
         let mut out = Vec::with_capacity(4096);
@@ -304,6 +390,37 @@ mod tests {
             let offset: usize = xref_line.split(' ').next().unwrap().parse().unwrap();
             assert_eq!(at, offset, "xref offset for object {i}");
         }
+    }
+
+    #[test]
+    fn an_image_is_embedded_as_stored() {
+        let image = Image {
+            width: 2,
+            height: 1,
+            components: 3,
+            filter: ImageFilter::Dct,
+            data: vec![0xFF, 0xD8, 0, 1, 2],
+        };
+        let mut pdf = Pdf::new();
+        pdf.image(&image, 50.0, 20.0, 80.0, 40.0);
+        pdf.next_page();
+        let bytes = pdf.finish();
+        // Catalog, pages, three fonts, two pages × 2, then the image.
+        let at = find(&bytes, b"10 0 obj").unwrap();
+        let xref_at = find(&bytes, b"\nxref\n0 ").unwrap() + 1;
+        let trailer = String::from_utf8_lossy(&bytes[xref_at..]);
+        let offset: usize = trailer.lines().nth(12).unwrap()[..10].parse().unwrap();
+        assert_eq!(at, offset);
+        assert!(find(&bytes, b"/XObject << /Im1 10 0 R >>").is_some());
+        assert!(
+            find(
+                &bytes,
+                b"/Filter /DCTDecode /Length 5 >>\nstream\n\xff\xd8\x00\x01\x02\nendstream"
+            )
+            .is_some()
+        );
+        // Top-left (50, 20) in a 40 pt box is y = 842 - 20 - 40 from the bottom.
+        assert!(find(&bytes, b"q 80.00 0 0 40.00 50.00 782.00 cm /Im1 Do Q").is_some());
     }
 
     #[test]

@@ -155,6 +155,7 @@ async fn a_lost_claim_is_written_off_with_its_vat_and_recovered_in_part() {
             vat_account: "2700".into(),
             currency: None,
             exchange_rate_micro: None,
+            document_text: None,
             lines: vec![line("3000", 1_000_00, "3"), line("3010", 1_000_00, "31")],
         },
         "test",

@@ -140,6 +140,7 @@ async fn seed_browser_demo() {
                 vat_account: "2700".into(),
                 currency: None,
                 exchange_rate_micro: None,
+                document_text: None,
                 lines: vec![regnmed_db::InvoiceLineDraft {
                     description: "Konsulentbistand".into(),
                     account_number: "3000".into(),

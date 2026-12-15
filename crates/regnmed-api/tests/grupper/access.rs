@@ -146,6 +146,8 @@ const SKRIVING: &[(&str, &str, &str)] = &[
 /// integration or change the company details.
 const ADMIN: &[(&str, &str, &str)] = &[
     ("PUT", "/companies/{c}/settings", r#"{"address":"Gata 1"}"#),
+    ("PUT", "/companies/{c}/settings/logo", "x"),
+    ("DELETE", "/companies/{c}/settings/logo", ""),
     (
         "POST",
         "/companies/{c}/integrations",

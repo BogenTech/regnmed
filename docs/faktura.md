@@ -292,6 +292,58 @@ serveren leser den aldri når en linje lagres — linjen bærer det som ble
 sendt. Å endre standardrabatten flytter derfor ingen utstedt faktura,
 tilbud eller mal. Bare en kunde har standardrabatt.
 
+### Logo og dokumenttekster (#93)
+
+Salgsdokumentet kan bære selskapets **logo** og en **fri tekst** under
+summene (betalingsbetingelser, leveringsvilkår, en takk). Layouten er den
+samme; logoen og tekstene er data, ingen malmotor.
+
+**Logoen** (`company_logo`, migrasjon 0137) lastes opp som PNG eller JPEG
+(`PUT …/settings/logo`, rå bytes, høyst 2 MB, admin) og gjøres klar for
+PDF-skriveren **én gang, ved opplasting** (`regnmed-core::image`):
+
+| Format | Hva som lagres |
+| --- | --- |
+| JPEG | filen uendret, bakt inn som `DCTDecode`; bare headeren leses (bredde, høyde, 1 eller 3 fargekanaler). CMYK nektes |
+| PNG | dekodet til 8-bits gråtone eller RGB og komprimert på nytt (`FlateDecode`). Gjennomsiktighet legges på **hvitt**, papiret logoen står på — et PDF-bilde har ingen alfa uten en egen maske. 16 bit og interlacing nektes |
+
+En fil skriveren ikke kan bake inn nektes ved opplasting, ikke ved første
+faktura. Største bilde er 4000 piksler på hver side og 4 millioner piksler
+i alt, så en dekompresjonsbombe ikke når API-ets minnebudsjett, og
+logoen får legge høyst 512 kB til hver PDF — hver utstedte faktura lagrer
+sin egen kopi, så en logo i fotostørrelse ville blitt mangedoblet i
+arkivet og i hver e-post.
+Skriveren (`regnmed-core::pdf`) legger de lagrede bytene inn som de er og
+holder seg deterministisk; bildeobjektene står sist i filen, så et
+dokument uten logo er byte for byte som før. Logoen plasseres øverst til
+venstre i en boks på 160 × 40 pt med sideforholdet bevart, og selgerblokken
+flyttes 16 pt ned.
+
+Fordi faktura-PDF-en **lagres ved utstedelse**, endrer en ny logo aldri en
+utstedt faktura eller kreditnota — det er hele grunnen til at dette er
+trygt. Tilbud og ordrebekreftelse rendres på forespørsel og får logoen
+selskapet har nå, slik de allerede får dagens firmaopplysninger.
+
+**Dokumentinnstillingene** står i `GET/PUT …/settings`:
+
+| Felt | Hva |
+| --- | --- |
+| `forfall_dager` | forfallet portalen foreslår på en ny faktura (0–365, standard 14) |
+| `fakturatekst`, `tilbudstekst` | teksten portalen fyller inn i skjemaet for ny faktura og nytt tilbud |
+| `eposttekst` | et avsnitt over hilsenen i hver faktura som sendes på e-post |
+| `har_logo` | om selskapet har en logo |
+
+Innstillingene er **forslag**: portalen fyller dem inn, og dokumentet
+lagrer det brukeren lot stå (`tekst` på `POST …/invoices`, `POST/PUT
+…/quotes`, `POST …/orders`; tom tekst = ingen). Serveren leser aldri
+innstillingen når et dokument lagres, så en endret standardtekst flytter
+ingen faktura eller tilbud. Teksten lagres på dokumentet
+(`invoice.document_text`, `salgsdokument.document_text`); på fakturaen er
+den fast med resten av fakturaen. En ordre har ingen egen standardtekst:
+den arver teksten fra tilbudet kunden godtok. Tekstene er høyst 2000 tegn
+og brytes på ord i PDF-en. E-postteksten er selskapets egen og sendes
+uoversatt også med en engelsk faktura.
+
 ## E-postutsendelse (#32)
 
 - **One rail for all outbound mail**: regnmed publishes to the same
@@ -396,7 +448,8 @@ Purring, forsinkelsesrente og inkassovarsel: shipped — docs/purring.md.
 | `POST /companies/{id}/invoices/{iid}/credit-note` | full kreditnota |
 | `GET /companies/{id}/invoices/{iid}/pdf` | the stored salgsdokument (hash-checked) |
 | `GET/PUT /companies/{id}/invoices/series` | nummerserien: `next_number`, `first_number` (+ `first_number_set_by`/`_at`), `started`. PUT `{first_number}` setter neste fakturanummer før første faktura (`FAKTURA_SKRIV`; nektes når serien er i gang) |
-| `GET/PUT /companies/{id}/settings` | firmaopplysninger for the PDF (PUT admin-only) |
+| `GET/PUT /companies/{id}/settings` | firmaopplysninger for the PDF and the document settings (#93): `forfall_dager`, `fakturatekst`, `tilbudstekst`, `eposttekst` (PUT admin-only; a refused value saves nothing) |
+| `GET/PUT/DELETE /companies/{id}/settings/logo` | the logo (#93): PUT takes the raw PNG/JPEG (admin, ≤ 2 MB), GET serves it as uploaded |
 | `PUT /companies/{id}/parties/{pid}/contact` | party address/e-mail |
 
 ## I portalen
@@ -503,7 +556,15 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
   settings over the API, the PDF exists as a verified attachment the
   moment the invoice does, served with the kontaktinfo, kreditnota
   document, purring `?format=pdf`, settings PUT rejected for
-  non-admins.
+  non-admins. `logo_and_document_texts_reach_the_documents` (#93): the
+  settings round-trip, a refused value saves nothing, a file the writer
+  cannot embed is refused at upload, the logo and the text reach the
+  invoice and the quote, and after the logo is removed the quote has
+  none while the issued invoice keeps its own.
+- `regnmed-core/src/image.rs` — PNG transparency flattened onto white,
+  palette and 1-bit depth, all five row filters undone, a JPEG kept as
+  it is, and refusals (CMYK, 16 bit, too large, truncated, not an
+  image). `fakturapdf.rs` pins where the logo and the wrapped text land.
 - `regnmed-api/tests/grupper/salgsdokument.rs` (real Postgres, also CI) — the
   whole chain over HTTP: tilbud edited while utkast and read back for
   the editor (another id is 404), PDF without

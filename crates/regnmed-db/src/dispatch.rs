@@ -51,11 +51,13 @@ struct MailFacts {
     credited: bool,
     /// The invoice's language (#92): the mail speaks it too.
     language: Language,
+    /// The company's own paragraph (#93), above the sign-off.
+    email_text: Option<String>,
 }
 
 async fn mail_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Result<MailFacts> {
     let row = sqlx::query(
-        "select c.name as company_name, c.email as company_email, c.kid_avtale,
+        "select c.name as company_name, c.email as company_email, c.kid_avtale, c.email_text,
                 p.email as party_email, i.invoice_no, i.due_date, i.kid, i.language,
                 (i.credits_invoice_id is not null) as is_credit_note,
                 exists(select 1 from invoice k where k.credits_invoice_id = i.id) as credited,
@@ -86,6 +88,7 @@ async fn mail_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Result
         credited: row.get("credited"),
         language: Language::parse(row.get("language"))
             .context("invoice has an unknown language")?,
+        email_text: row.get("email_text"),
     })
 }
 
@@ -176,6 +179,9 @@ fn invoice_mail_text(facts: &MailFacts) -> String {
                 ));
             }
         }
+    }
+    if let Some(own) = &facts.email_text {
+        text.push_str(&format!("\n{own}\n"));
     }
     text.push_str(&format!(
         "\n{}\n{}\n",

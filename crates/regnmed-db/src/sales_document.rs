@@ -83,9 +83,12 @@ pub async fn create_sales_document(
     lines: &[SalesLineDraft],
     // "Deres referanse" (#221): carried to the ordre and the invoice.
     buyer_reference: Option<&str>,
+    // Free text under the totals (#93).
+    document_text: Option<&str>,
     created_by: &str,
 ) -> Result<(Uuid, i64)> {
     let buyer_reference = crate::settings::normalize_buyer_reference(buyer_reference)?;
+    let document_text = crate::settings::document_text(document_text)?;
     ensure!(
         matches!(kind, "tilbud" | "ordre"),
         "kind must be tilbud or ordre"
@@ -116,8 +119,8 @@ pub async fn create_sales_document(
     };
     sqlx::query(
         "insert into salgsdokument (id, company_id, kind, doc_no, party_id, doc_date,
-                                    status, created_by, buyer_reference)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                                    status, created_by, buyer_reference, document_text)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(id)
     .bind(company_id)
@@ -128,6 +131,7 @@ pub async fn create_sales_document(
     .bind(status)
     .bind(created_by)
     .bind(&buyer_reference)
+    .bind(&document_text)
     .execute(&mut *tx)
     .await?;
     insert_lines(&mut tx, id, lines).await?;
@@ -145,8 +149,13 @@ pub async fn update_quote(
     lines: Option<&[SalesLineDraft]>,
     // Some("") clears it.
     buyer_reference: Option<&str>,
+    // Some("") clears it.
+    document_text: Option<&str>,
 ) -> Result<()> {
     let reference = crate::settings::normalize_buyer_reference(buyer_reference)?;
+    let text = document_text
+        .map(|t| crate::settings::document_text(Some(t)))
+        .transpose()?;
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
         "select status, doc_date from salgsdokument
@@ -177,6 +186,7 @@ pub async fn update_quote(
     sqlx::query(
         "update salgsdokument set doc_date = coalesce($3, doc_date),
              buyer_reference = case when $4 then $5 else buyer_reference end,
+             document_text = case when $6 then $7 else document_text end,
              updated_at = now()
          where id = $1 and company_id = $2",
     )
@@ -185,6 +195,8 @@ pub async fn update_quote(
     .bind(doc_date)
     .bind(buyer_reference.is_some())
     .bind(reference)
+    .bind(text.is_some())
+    .bind(text.flatten())
     .execute(&mut *tx)
     .await?;
     if let Some(lines) = lines {
@@ -251,7 +263,7 @@ pub async fn quote_to_order(
 ) -> Result<(Uuid, i64)> {
     let mut tx = pool.begin().await?;
     let quote = sqlx::query(
-        "select status, party_id, buyer_reference from salgsdokument
+        "select status, party_id, buyer_reference, document_text from salgsdokument
          where id = $1 and company_id = $2 and kind = 'tilbud' for update",
     )
     .bind(quote_id)
@@ -268,8 +280,9 @@ pub async fn quote_to_order(
     let order_id = Uuid::now_v7();
     sqlx::query(
         "insert into salgsdokument (id, company_id, kind, doc_no, party_id, doc_date,
-                                    status, tilbud_id, created_by, buyer_reference)
-         values ($1, $2, 'ordre', $3, $4, $5, 'bekreftet', $6, $7, $8)",
+                                    status, tilbud_id, created_by, buyer_reference,
+                                    document_text)
+         values ($1, $2, 'ordre', $3, $4, $5, 'bekreftet', $6, $7, $8, $9)",
     )
     .bind(order_id)
     .bind(company_id)
@@ -279,6 +292,8 @@ pub async fn quote_to_order(
     .bind(quote_id)
     .bind(created_by)
     .bind(quote.get::<Option<String>, _>("buyer_reference"))
+    // The terms the customer accepted travel with the order.
+    .bind(quote.get::<Option<String>, _>("document_text"))
     .execute(&mut *tx)
     .await
     .context("dette tilbudet har allerede en ordre?")?;
@@ -343,6 +358,7 @@ pub async fn order_to_invoice(
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines: lines
             .iter()
             .map(|l| InvoiceLineDraft {
@@ -470,6 +486,7 @@ pub struct SalesDocumentRow {
     pub quote_no: Option<i64>,
     pub invoice_no: Option<i64>,
     pub buyer_reference: Option<String>,
+    pub document_text: Option<String>,
 }
 
 pub async fn list_sales_documents(
@@ -479,7 +496,7 @@ pub async fn list_sales_documents(
 ) -> Result<Vec<SalesDocumentRow>> {
     let rows = sqlx::query(
         "select s.id, s.kind, s.doc_no, p.party_no, p.name as party_name, s.doc_date,
-                s.status, t.doc_no as tilbud_no, i.invoice_no, s.buyer_reference,
+                s.status, t.doc_no as tilbud_no, i.invoice_no, s.buyer_reference, s.document_text,
                 coalesce((select sum(round(l.quantity_milli * l.unit_price_ore / 1000.0)
                                      - round(round(l.quantity_milli * l.unit_price_ore / 1000.0)
                                              * l.discount_bp / 10000.0))
@@ -510,6 +527,7 @@ pub async fn list_sales_documents(
             quote_no: r.get("tilbud_no"),
             invoice_no: r.get("invoice_no"),
             buyer_reference: r.get("buyer_reference"),
+            document_text: r.get("document_text"),
         })
         .collect())
 }
@@ -526,7 +544,7 @@ pub async fn salgsdokument_pdf(
         "select s.kind, s.doc_no, s.doc_date, p.party_no, p.name as party_name,
                 p.language as party_language,
                 p.orgnr as party_orgnr, p.address as party_address, s.buyer_reference,
-                c.name as company_name, c.orgnr, c.address, c.orgform
+                s.document_text, c.name as company_name, c.orgnr, c.address, c.orgform
          from salgsdokument s
          join party p on p.id = s.party_id
          join company c on c.id = s.company_id
@@ -593,7 +611,12 @@ pub async fn salgsdokument_pdf(
     } else {
         DocumentType::Ordrebekreftelse
     };
+    // Rendered on demand like the rest of this document, so with the
+    // logo the company has now.
+    let logo = crate::settings::logo_image(&mut *pool.acquire().await?, company_id).await?;
     let pdf = render_invoice_pdf(&InvoicePdfInput {
+        logo,
+        text: doc.get("document_text"),
         // Rendered on demand, so in the customer's language as it is now
         // (#92); only the issued invoice fixes its language.
         language: regnmed_core::language::Language::parse(doc.get("party_language"))

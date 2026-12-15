@@ -376,6 +376,7 @@ async fn the_registration_notes_come_from_the_register_not_from_the_document() {
             vat_account: "2700".into(),
             currency: None,
             exchange_rate_micro: None,
+            document_text: None,
             lines: vec![regnmed_db::InvoiceLineDraft {
                 description: "Eksportsalg".into(),
                 account_number: "3000".into(),
@@ -501,6 +502,7 @@ async fn a_document_predating_the_registration_carries_no_note() {
             vat_account: "2700".into(),
             currency: None,
             exchange_rate_micro: None,
+            document_text: None,
             lines: vec![regnmed_db::InvoiceLineDraft {
                 description: "Salg før registrering".into(),
                 account_number: "3000".into(),
@@ -615,6 +617,7 @@ async fn kid_is_printed_only_when_the_bank_agreement_exists() {
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines: vec![regnmed_db::InvoiceLineDraft {
             description: format!("Serverleie {n}"),
             account_number: "3000".into(),
@@ -1121,4 +1124,177 @@ async fn an_english_customer_gets_english_documents_fixed_at_issue() {
     let (_, fresh) = request(&state, "POST", &invoices, &token, Some(issue(None))).await;
     let pdf = pdf_of(fresh["invoice_id"].as_str().unwrap().to_string()).await;
     assert!(find(&pdf, b"FAKTURA").is_some());
+}
+
+/// #93: the document settings are stored and served, a refused value
+/// saves nothing, and the logo and the text reach the documents. The
+/// invoice keeps the logo it was issued with; a quote, rendered on
+/// demand, follows the logo the company has now.
+#[tokio::test]
+async fn logo_and_document_texts_reach_the_documents() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Kari Bokfører"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Logo AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Kunden AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Kari Bokfører");
+    let settings = format!("/companies/{company}/settings");
+
+    let (status, body) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(
+            serde_json::json!({
+                "forfall_dager": 30,
+                "fakturatekst": "Betalingsbetingelser: 30 dager netto.",
+                "tilbudstekst": "Tilbudet gjelder i 30 dager.",
+                "eposttekst": "Ta kontakt om noe er uklart.",
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // A refused value saves nothing, not even the address beside it.
+    let (status, _) = request(
+        &state,
+        "PUT",
+        &settings,
+        &token,
+        Some(r#"{"address":"Ny gate 1","forfall_dager":400}"#.into()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, s) = request(&state, "GET", &settings, &token, None).await;
+    assert_eq!(s["forfall_dager"], 30);
+    assert_eq!(s["tilbudstekst"], "Tilbudet gjelder i 30 dager.");
+    assert!(s["eposttekst"].is_string());
+    assert_ne!(s["address"], "Ny gate 1", "{s}");
+    assert_eq!(s["har_logo"], false);
+
+    // The logo: a file the PDF writer cannot embed is refused at upload.
+    let upload = |bytes: Vec<u8>| {
+        let state = state.clone();
+        let token = token.clone();
+        async move {
+            let response = router(state)
+                .oneshot(
+                    Request::builder()
+                        .method("PUT")
+                        .uri(format!("/companies/{company}/settings/logo"))
+                        .header("authorization", format!("Bearer {token}"))
+                        .body(Body::from(bytes))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            response.status()
+        }
+    };
+    assert_eq!(upload(b"GIF89a".to_vec()).await, StatusCode::BAD_REQUEST);
+    // A JPEG header is all the writer reads: SOF0, 20 high, 30 wide, RGB.
+    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0];
+    jpeg.extend([0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 30, 3]);
+    jpeg.extend([0; 9]);
+    assert_eq!(upload(jpeg.clone()).await, StatusCode::OK);
+    let (status, served) = send(&state, "GET", &format!("{settings}/logo"), &token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(served, jpeg);
+
+    // The invoice carries what the form sent, and the logo.
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "invoice_date": "2026-07-24",
+                "due_date": "2026-08-23",
+                "tekst": "Betalingsbetingelser: 30 dager netto.",
+                "lines": [{"description": "Konsulentbistand", "unit_price_ore": 1_000_00}],
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    let invoice_pdf = format!(
+        "/companies/{company}/invoices/{}/pdf",
+        issued["invoice_id"].as_str().unwrap()
+    );
+    let (_, pdf) = send(&state, "GET", &invoice_pdf, &token, None).await;
+    assert!(find(&pdf, b"/Im1 Do").is_some(), "the logo is drawn");
+    assert!(find(&pdf, b"/Filter /DCTDecode").is_some());
+    assert!(find(&pdf, b"Betalingsbetingelser: 30 dager netto.").is_some());
+
+    // A quote with its own text.
+    let (status, quote) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/quotes"),
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "doc_date": "2026-07-24",
+                "tekst": "Tilbudet gjelder i 30 dager.",
+                "lines": [{"description": "Konsulentbistand", "unit_price_ore": 1_000_00}],
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{quote}");
+    let quote_pdf = format!(
+        "/companies/{company}/quotes/{}/pdf",
+        quote["id"].as_str().unwrap()
+    );
+    let (_, pdf) = send(&state, "GET", &quote_pdf, &token, None).await;
+    assert!(find(&pdf, b"Tilbudet gjelder i 30 dager.").is_some());
+    assert!(find(&pdf, b"/Im1 Do").is_some());
+
+    // Without a logo the quote has none; the issued invoice keeps its own.
+    let (status, _) = request(&state, "DELETE", &format!("{settings}/logo"), &token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, pdf) = send(&state, "GET", &quote_pdf, &token, None).await;
+    assert!(find(&pdf, b"/XObject").is_none());
+    let (_, pdf) = send(&state, "GET", &invoice_pdf, &token, None).await;
+    assert!(
+        find(&pdf, b"/Im1 Do").is_some(),
+        "issued with it, kept with it"
+    );
 }

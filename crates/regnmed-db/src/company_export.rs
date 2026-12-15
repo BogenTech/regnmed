@@ -42,6 +42,7 @@ const TABLES: &[(&str, &str, Rows)] = &[
     ("selskap", "company_registrering", Company),
     ("selskap", "company_closure", Company),
     ("selskap", "company_export", Company),
+    ("selskap", "company_logo", Company),
     ("selskap", "abonnement", Company),
     ("selskap", "terms_acceptance", Company),
     ("selskap", "terms_notice", Company),

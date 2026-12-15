@@ -146,6 +146,7 @@ fn invoice(party_no: &str, price_ore: i64, prepaid_ore: i64) -> regnmed_db::Invo
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines: vec![regnmed_db::InvoiceLineDraft {
             description: "Arbeid".into(),
             account_number: "3000".into(),

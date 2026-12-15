@@ -80,6 +80,10 @@ pub struct CreateInvoiceRequest {
     /// `disbursement` (outside the VAT base). Requires UTLEGG_LES_ALLE in
     /// addition to FAKTURA_SKRIV.
     expenses: Option<Vec<RebillRequest>>,
+    /// Free text under the totals (#93): terms, delivery conditions. The
+    /// portal suggests the company's text; this is what the user left.
+    #[serde(rename = "tekst")]
+    document_text: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -169,6 +173,7 @@ pub async fn create_invoice(
         vat_account: request.vat_account.unwrap_or_else(|| "2700".into()),
         currency: request.currency.map(|v| v.to_uppercase()),
         exchange_rate_micro: None,
+        document_text: request.document_text,
         lines: resolve_lines(&state, company_id, request.lines).await?,
     };
     let created_by = person.name.as_deref().unwrap_or(&person.sub);

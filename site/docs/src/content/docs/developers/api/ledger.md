@@ -69,6 +69,9 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | PUT | `/companies/{company_id}/reminders/automatic` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/settings` | `SELSKAP_LES` |
 | PUT | `/companies/{company_id}/settings` | `SELSKAP_ADMIN` |
+| DELETE | `/companies/{company_id}/settings/logo` | `SELSKAP_ADMIN` |
+| GET | `/companies/{company_id}/settings/logo` | `SELSKAP_LES` |
+| PUT | `/companies/{company_id}/settings/logo` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/settings/registrering` | `SELSKAP_ADMIN` |
 | GET | `/companies/{company_id}/tax-return-filings` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/tax-return-filings` | `SKATTEMELDING_SEND` |

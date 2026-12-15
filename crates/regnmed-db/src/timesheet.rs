@@ -652,6 +652,7 @@ pub async fn create_invoice_with_billables(
         vat_account: draft.vat_account.clone(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines,
     };
 
@@ -720,6 +721,7 @@ pub async fn bill_hours(
         vat_account: "2700".into(),
         currency: None,
         exchange_rate_micro: None,
+        document_text: None,
         lines,
     };
 
