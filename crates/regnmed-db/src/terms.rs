@@ -222,7 +222,7 @@ pub async fn record_notice(
 pub struct AuthorityCall {
     /// `a-melding`, `aksjonaerregisteroppgave`, `altinn-hendelser`, `skattekort`,
     /// `trekkpalegg`, `mva-melding`, `betalinger-selvstendig`,
-    /// `sykepenger-foresporsler` or `inntektsmelding`.
+    /// `sykepenger-foresporsler`, `sykepenger-oppslag` or `inntektsmelding`.
     pub form: String,
     pub id: Uuid,
     /// Period, income year or resource -- what the call was about.
@@ -305,11 +305,20 @@ pub async fn authority_calls(pool: &PgPool, company_id: Uuid) -> Result<Vec<Auth
                   from sick_pay_fetch_outcome o where o.fetch_id = r.id), '[]'::jsonb)
            from sick_pay_fetch r where r.company_id = $1
          union all
+         -- Nav's income figures for a draft, and a submission's status.
+         select 'sykepenger-oppslag', l.id, l.what, l.requested_by, l.created_at,
+                coalesce((select jsonb_agg(jsonb_build_object(
+                    'hendelse', case when o.ok then 'answer' else 'failed' end,
+                    'tidspunkt', o.created_at, 'av', null, 'forsendelse_id', null))
+                  from sick_pay_lookup_outcome o where o.lookup_id = l.id), '[]'::jsonb)
+           from sick_pay_lookup l where l.company_id = $1
+         union all
          -- Who it is about stays behind LONN_SYKEPENGER_LES: never the employee.
          select 'inntektsmelding', s.id, s.kind, s.submitted_by, s.created_at,
                 coalesce((select jsonb_agg(jsonb_build_object(
                     'hendelse', case e.status when 'MOTTATT' then 'receipt'
-                                              when 'GODKJENT' then 'answer' else 'failed' end,
+                                              when 'GODKJENT' then 'answer'
+                                              when 'ukjent' then 'unknown' else 'failed' end,
                     'tidspunkt', e.created_at, 'av', null,
                     'forsendelse_id', e.nav_submission_id) order by e.created_at, e.id)
                   from sick_pay_submission_event e where e.submission_id = s.id), '[]'::jsonb)

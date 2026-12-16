@@ -36,18 +36,23 @@ struct Nav {
     bearer: Option<String>,
     submitted: Vec<Value>,
     outcomes: HashMap<String, &'static str>,
+    /// The sykmelding runs longer, with the status unchanged.
+    extended: bool,
+    /// Nav takes the inntektsmelding but answers with something unreadable.
+    garbled: bool,
 }
 
 type Mock = Arc<Mutex<Nav>>;
 
-fn forespoersel(unit: &str, status: &str) -> Value {
+fn forespoersel(unit: &str, status: &str, extended: bool) -> Value {
+    let sick_to = if extended { "2026-11-15" } else { "2026-10-31" };
     json!({
         "loepenr": 7,
         "navReferanseId": NAV_REF,
         "orgnr": unit,
         "fnr": SICK,
         "status": status,
-        "sykmeldingsperioder": [{"fom": "2026-10-05", "tom": "2026-10-31"}],
+        "sykmeldingsperioder": [{"fom": "2026-10-05", "tom": sick_to}],
         "egenmeldingsperioder": [{"fom": "2026-10-01", "tom": "2026-10-02"}],
         "inntektsdato": "2026-10-01",
         "arbeidsgiverperiodePaakrevd": true,
@@ -77,7 +82,7 @@ async fn mock_nav() -> (String, Mock) {
                     let unit = body["orgnr"].as_str().unwrap().to_string();
                     m.asked_for.push(unit.clone());
                     Json(if unit == m.unit {
-                        json!([forespoersel(&unit, m.status)])
+                        json!([forespoersel(&unit, m.status, m.extended)])
                     } else {
                         json!([])
                     })
@@ -100,7 +105,12 @@ async fn mock_nav() -> (String, Mock) {
                 let id = Uuid::new_v4().to_string();
                 m.outcomes.insert(id.clone(), "GODKJENT");
                 m.submitted.push(body);
-                (StatusCode::CREATED, Json(json!({ "innsendingId": id })))
+                let answer = if m.garbled {
+                    "<html>".to_string()
+                } else {
+                    json!({ "innsendingId": id }).to_string()
+                };
+                (StatusCode::CREATED, answer)
             }),
         )
         .route(
@@ -371,8 +381,9 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     let (code, body) = call(&state, payroll, "POST", &fetch, Value::Null).await;
     assert_eq!(code, StatusCode::OK, "{body}");
     assert_eq!(body["nye"], 1);
-    let (code, body) = call(&state, payroll, "POST", &submit, answer).await;
+    let (code, body) = call(&state, payroll, "POST", &submit, answer.clone()).await;
     assert_eq!(code, StatusCode::OK, "{body}");
+    let second = body["innsending"].as_str().unwrap().to_string();
     assert_eq!(
         nav.lock().unwrap().submitted[1]["aarsakInnsending"],
         "Endring"
@@ -381,6 +392,71 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     let request = &body["forespoersler"][0];
     assert_eq!(request["status"], "BESVART");
     assert_eq!(request["innsendinger"].as_array().unwrap().len(), 2);
+
+    // Nav extends the sykmelding without changing the status: a new
+    // version all the same, and the draft shows Nav's periods now.
+    nav.lock().unwrap().extended = true;
+    let (code, body) = call(&state, payroll, "POST", &fetch, Value::Null).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(body["nye"], 1);
+    let (_, body) = call(&state, payroll, "GET", &draft, Value::Null).await;
+    assert_eq!(body["sykmeldt"][0]["tom"], "2026-11-15", "{body}");
+
+    // Another company's submission, or none, is a 404, never a status.
+    let (code, body) = call(
+        &state,
+        payroll,
+        "POST",
+        &format!("{list}/submissions/{}/status", Uuid::new_v4()),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "{body}");
+    let (code, body) = call(
+        &state,
+        payroll,
+        "POST",
+        &format!("{list}/submissions/{second}/status"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "GODKJENT");
+
+    // Nav takes it but the answer cannot be read: «ukjent», not «ikke
+    // sendt», since Nav may have it.
+    nav.lock().unwrap().garbled = true;
+    let (code, body) = call(&state, payroll, "POST", &submit, answer.clone()).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    assert!(body["error"].as_str().unwrap().contains("uvisst"), "{body}");
+    nav.lock().unwrap().garbled = false;
+    let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
+    assert_eq!(
+        body["forespoersler"][0]["innsendinger"][0]["status"],
+        "ukjent"
+    );
+
+    // A send still out (no answer recorded yet) blocks another: the
+    // second of two clicks.
+    sqlx::query(
+        "insert into sick_pay_submission
+             (id, company_id, nav_reference_id, kind, request, submitted_by, person_id)
+         select $2, company_id, nav_reference_id, kind, request, submitted_by, person_id
+           from sick_pay_submission where id = $1",
+    )
+    .bind(first)
+    .bind(Uuid::now_v7())
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let sent = nav.lock().unwrap().submitted.len();
+    let (code, body) = call(&state, payroll, "POST", &submit, answer).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("ikke svart"),
+        "{body}"
+    );
+    assert_eq!(nav.lock().unwrap().submitted.len(), sent);
 
     // The §7.1 register shows THAT regnmed called Nav, readable by a
     // revisor, and never who is sick.
@@ -394,12 +470,15 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     .await;
     assert_eq!(code, StatusCode::OK, "{register}");
     let text = register.to_string();
-    assert_eq!(text.matches("\"inntektsmelding\"").count(), 2, "{text}");
+    assert_eq!(text.matches("\"inntektsmelding\"").count(), 4, "{text}");
     assert_eq!(
         text.matches("\"sykepenger-foresporsler\"").count(),
-        3,
+        4,
         "{text}"
     );
+    // Two drafts asked for Nav's income; three statuses were asked for,
+    // one by the fetch that found the Endring still MOTTATT.
+    assert_eq!(text.matches("\"sykepenger-oppslag\"").count(), 5, "{text}");
     assert!(
         !text.contains("Stor Dregg") && !text.contains(SICK),
         "{text}"
@@ -412,5 +491,5 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
             .fetch_one(&state.pool)
             .await
             .unwrap();
-    assert_eq!(reads, 4, "three lists and one draft");
+    assert_eq!(reads, 6, "four lists and two drafts");
 }

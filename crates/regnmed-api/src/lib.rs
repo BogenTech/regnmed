@@ -129,8 +129,8 @@ pub struct AppState {
     /// Trekkpålegg from Skatteetaten (docs/trekkpalegg.md §2). None when
     /// MASKINPORTEN_* is unset.
     pub garnishment: Option<Arc<regnmed_db::garnishment::Rail>>,
-    /// Nav's sykepenger API (docs/inntektsmelding.md). None without
-    /// MASKINPORTEN_* and SYKEPENGER_API_URL.
+    /// Nav's sykepenger API (docs/inntektsmelding.md). None when
+    /// MASKINPORTEN_* is unset.
     pub sick_pay: Option<Arc<regnmed_db::sick_pay::Rail>>,
     /// Skatteetaten's Frister API (docs/frister.md); None without Maskinporten.
     pub deadlines: Option<Arc<regnmed_db::deadlines::Rail>>,

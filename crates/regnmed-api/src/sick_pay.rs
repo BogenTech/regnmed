@@ -232,28 +232,18 @@ pub async fn draft(
     if f.income_required
         && let Some(rail) = &state.sick_pay
     {
-        let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
-            .bind(company_id)
-            .fetch_one(&state.pool)
-            .await
-            .map_err(anyhow::Error::from)?;
-        let route = regnmed_db::altinn_agent::route(
+        // Any failure, the route included, is Nav's figure missing, not
+        // the draft failing: regnmed's own figure still stands.
+        nav = match db::nav_income(
             &state.pool,
             company_id,
-            Acting::Person(person.person_id),
-            "sick_pay_income",
+            rail,
+            person.person_id,
+            person.display(),
             nav_reference_id,
+            f.income_date,
         )
-        .await?;
-        nav = match rail
-            .client
-            .nav_income(
-                &rail.tokens.via(&route),
-                &orgnumber,
-                nav_reference_id,
-                f.income_date,
-            )
-            .await
+        .await
         {
             Ok(n) => json!({
                 "maneder": n.per_month.iter().map(|(m, ore)| json!({"maned": m, "belop_ore": ore}))
@@ -377,12 +367,16 @@ pub async fn status(
     Path((company_id, submission_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::SickPayRead).await?;
+    if !db::is_company_submission(&state.pool, company_id, submission_id).await? {
+        return Err(ApiError::NotFound);
+    }
     let rail = rail(&state)?;
     let status = db::refresh_status(
         &state.pool,
         company_id,
         &rail,
         submission_id,
+        person.display(),
         Acting::Person(person.person_id),
     )
     .await

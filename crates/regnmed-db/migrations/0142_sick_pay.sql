@@ -8,13 +8,19 @@
 -- 1. `sick_pay_fetch` + `_outcome`: one row per call to
 --    `POST /v1/forespoersler`, per underenhet, written BEFORE the call
 --    (the trekkpålegg pattern, migration 0111).
--- 2. `sick_pay_request`: every forespørsel as Nav sent it, one row per
---    (navReferanseId, status) -- a status change is a NEW row, never an
---    update. The employee is not stored: it is derived from `nin` and
---    `business_unit` when read, so an employee registered later is found.
+-- 2. `sick_pay_request`: every forespørsel as Nav sent it -- a new row
+--    whenever Nav's content differs from the newest stored version, never
+--    an update. Not unique per status: a forespørsel can change periods
+--    without changing status, or go back to an earlier status, and the
+--    newest row must be what Nav says NOW. The employee is not stored: it
+--    is derived from `nin` and `business_unit` when read, so an employee
+--    registered later is found.
 -- 3. `sick_pay_submission` + `_event`: what regnmed sent, written before
 --    the call, and every answer Nav gave about it.
--- 4. `sick_pay_access_log`: every read of the above (§6 «Hvorfor ingen
+-- 4. `sick_pay_lookup` + `_outcome`: every other call to Nav -- the
+--    income figures for a draft and the status of a submission -- written
+--    BEFORE the call, so the terms §7.1 register cannot miss one.
+-- 5. `sick_pay_access_log`: every read of the above (§6 «Hvorfor ingen
 --    ny rettighet ennå»: each read is logged).
 
 alter table company add column phone text
@@ -54,8 +60,7 @@ create table sick_pay_request (
     nin               text not null check (nin ~ '^[0-9]{11}$'),
     status            text not null check (status in ('AKTIV', 'BESVART', 'FORKASTET')),
     raw               jsonb not null,
-    created_at        timestamptz not null default now(),
-    unique (company_id, nav_reference_id, status)
+    created_at        timestamptz not null default now()
 );
 create index sick_pay_request_ref_idx on sick_pay_request (company_id, nav_reference_id, created_at desc);
 
@@ -75,18 +80,37 @@ create index sick_pay_submission_ref_idx on sick_pay_submission (company_id, nav
 create table sick_pay_submission_event (
     id             uuid primary key,
     submission_id  uuid not null references sick_pay_submission (id),
-    -- `MOTTATT`, `GODKJENT`, `FEILET` from Nav, or `ikke_sendt` when the
-    -- call itself failed and Nav never had it.
-    status         text not null check (status in ('MOTTATT', 'GODKJENT', 'FEILET', 'ikke_sendt')),
+    -- `MOTTATT`, `GODKJENT`, `FEILET` from Nav; `ikke_sendt` when Nav
+    -- answered with a refusal, or the call never left; `ukjent` when the
+    -- call left but no readable answer came back, so Nav may have it.
+    status         text not null
+        check (status in ('MOTTATT', 'GODKJENT', 'FEILET', 'ikke_sendt', 'ukjent')),
     -- Nav's `innsendingId`, from the receipt.
     nav_submission_id text,
     -- Nav's `valideringsfeil` code, or the transport error.
     error_code     text,
     detail         text,
     created_at     timestamptz not null default now(),
-    check (status <> 'ikke_sendt' or detail <> '')
+    check (status not in ('ikke_sendt', 'ukjent') or detail <> '')
 );
 create index sick_pay_submission_event_idx on sick_pay_submission_event (submission_id, created_at desc);
+
+create table sick_pay_lookup (
+    id            uuid primary key,
+    company_id    uuid not null references company (id),
+    what          text not null check (what in ('inntekt', 'status')),
+    -- The navReferanseId (inntekt) or regnmed's submission id (status).
+    reference     uuid not null,
+    requested_by  text not null check (requested_by <> ''),
+    created_at    timestamptz not null default now()
+);
+create index sick_pay_lookup_company_idx on sick_pay_lookup (company_id, created_at desc);
+
+create table sick_pay_lookup_outcome (
+    lookup_id   uuid primary key references sick_pay_lookup (id),
+    ok          boolean not null,
+    created_at  timestamptz not null default now()
+);
 
 create table sick_pay_access_log (
     id          uuid primary key,
@@ -128,6 +152,18 @@ create trigger sick_pay_submission_event_append_only
 create trigger sick_pay_submission_event_no_truncate
     before truncate on sick_pay_submission_event
     for each statement execute function forbid_ledger_mutation();
+create trigger sick_pay_lookup_append_only
+    before update or delete on sick_pay_lookup
+    for each row execute function forbid_ledger_mutation();
+create trigger sick_pay_lookup_no_truncate
+    before truncate on sick_pay_lookup
+    for each statement execute function forbid_ledger_mutation();
+create trigger sick_pay_lookup_outcome_append_only
+    before update or delete on sick_pay_lookup_outcome
+    for each row execute function forbid_ledger_mutation();
+create trigger sick_pay_lookup_outcome_no_truncate
+    before truncate on sick_pay_lookup_outcome
+    for each statement execute function forbid_ledger_mutation();
 create trigger sick_pay_access_log_append_only
     before update or delete on sick_pay_access_log
     for each row execute function forbid_ledger_mutation();
@@ -135,7 +171,8 @@ create trigger sick_pay_access_log_no_truncate
     before truncate on sick_pay_access_log
     for each statement execute function forbid_ledger_mutation();
 grant select, insert on sick_pay_fetch, sick_pay_fetch_outcome, sick_pay_request,
-    sick_pay_submission, sick_pay_submission_event, sick_pay_access_log
+    sick_pay_submission, sick_pay_submission_event, sick_pay_lookup,
+    sick_pay_lookup_outcome, sick_pay_access_log
     to regnmed_app;
 
 -- The daily fetch is a scheduled background job (docs/jobs.md).

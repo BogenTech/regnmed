@@ -206,6 +206,12 @@ const TABLES: &[(&str, &str, Rows)] = &[
         "sick_pay_submission_event",
         Of("submission_id", "sick_pay_submission"),
     ),
+    ("lonn", "sick_pay_lookup", Company),
+    (
+        "lonn",
+        "sick_pay_lookup_outcome",
+        Of("lookup_id", "sick_pay_lookup"),
+    ),
     ("lonn", "sick_pay_access_log", Company),
     ("lonn", "amelding_submission", Company),
     (

@@ -128,6 +128,8 @@ impl SickPayClient {
     }
 
     /// Submits one inntektsmelding. A `409` is Nav's duplicate check.
+    /// An error carrying [`MaybeReceived`] left regnmed without a readable
+    /// answer: Nav may have it, so it is not a plain refusal.
     pub async fn submit(
         &self,
         tokens: &SystemUserTokens<'_>,
@@ -145,8 +147,13 @@ impl SickPayClient {
             .json(request)
             .send()
             .await
-            .context("submitting the inntektsmelding")?;
-        read(response).await
+            .context("submitting the inntektsmelding")
+            .context(MaybeReceived)?;
+        if response.status().is_success() {
+            read(response).await.context(MaybeReceived)
+        } else {
+            read(response).await
+        }
     }
 
     /// `MOTTATT` until Nav has validated it, then `GODKJENT` or `FEILET`.
@@ -179,6 +186,16 @@ impl SickPayClient {
             .request(method, format!("{}{path}", self.base_url))
             .bearer_auth(token)
             .header("accept", "application/json"))
+    }
+}
+
+/// The submission left, but no readable answer came back.
+#[derive(Debug)]
+pub struct MaybeReceived;
+
+impl std::fmt::Display for MaybeReceived {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Nav ga ikke noe lesbart svar, så det er uvisst om inntektsmeldingen kom fram")
     }
 }
 

@@ -20,6 +20,7 @@
     GODKJENT: ["Godkjent", "badge-success"],
     FEILET: ["Avvist av Nav", "badge-error"],
     ikke_sendt: ["Ikke sendt", "badge-error"],
+    ukjent: ["Uvisst om Nav fikk den", "badge-warning"],
   };
   const AARSAK = {
     Nyansatt: "Nyansatt i perioden",

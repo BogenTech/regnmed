@@ -171,17 +171,17 @@ pub struct FetchSummary {
     pub units: usize,
     /// Forespørsler in the lists.
     pub listed: usize,
-    /// (forespørsel, status) pairs regnmed did not have before.
+    /// Forespørsler that were new, or whose content Nav changed.
     pub new: usize,
-    /// Units whose call failed, with the reason.
+    /// Units, and submissions whose status call failed, with the reason.
     pub failed: Vec<String>,
     /// Submissions whose status changed when asked again.
     pub statuses: usize,
 }
 
 /// Fetches the whole list for every underenhet (§3 step 1) and asks Nav
-/// again about every submission still `MOTTATT`. A unit that fails is
-/// recorded and reported, and does not stop the others.
+/// again about every submission still `MOTTATT`. A unit or status call
+/// that fails is recorded and reported, and does not stop the others.
 pub async fn fetch(
     pool: &PgPool,
     company_id: Uuid,
@@ -244,12 +244,23 @@ pub async fn fetch(
         match answer {
             Ok(list) => {
                 let mut tx = pool.begin().await?;
+                // Two fetches at once would both see the same newest row.
+                sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 184))")
+                    .bind(format!("sick_pay_request:{company_id}"))
+                    .execute(&mut *tx)
+                    .await?;
                 for f in &list {
+                    // A new row whenever Nav's content differs from the newest
+                    // stored one: same status with new periods, or a return
+                    // to an earlier status, must not be lost.
                     let inserted = sqlx::query(
                         "insert into sick_pay_request (id, company_id, fetch_id, nav_reference_id,
                              serial, business_unit, nin, status, raw)
-                         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                         on conflict (company_id, nav_reference_id, status) do nothing",
+                         select $1, $2, $3, $4, $5, $6, $7, $8, $9
+                          where (select raw from sick_pay_request
+                                  where company_id = $2 and nav_reference_id = $4
+                                  order by created_at desc, id desc limit 1)
+                                is distinct from $9::jsonb",
                     )
                     .bind(Uuid::now_v7())
                     .bind(company_id)
@@ -298,8 +309,10 @@ pub async fn fetch(
     .await?;
     for id in pending {
         let before = latest_status(pool, id).await?;
-        if refresh_status(pool, company_id, rail, id, acting).await? != before {
-            summary.statuses += 1;
+        match refresh_status(pool, company_id, rail, id, by, acting).await {
+            Ok(now) if now != before => summary.statuses += 1,
+            Ok(_) => {}
+            Err(e) => summary.failed.push(format!("innsending {id}: {e:#}")),
         }
     }
     Ok(summary)
@@ -324,15 +337,106 @@ async fn latest_status(pool: &PgPool, submission_id: Uuid) -> Result<Option<Stri
     .await?)
 }
 
-/// Asks Nav about one submission and records the answer when it differs
-/// from the last one. Returns the status now.
+/// Whether a submission is the company's: anything else is a 404.
+pub async fn is_company_submission(
+    pool: &PgPool,
+    company_id: Uuid,
+    submission_id: Uuid,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "select exists (select 1 from sick_pay_submission where id = $1 and company_id = $2)",
+    )
+    .bind(submission_id)
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// A call to Nav other than the list fetch and the submission, written
+/// BEFORE the call (terms §7.1). Returns its id, the subject of the route.
+async fn lookup(
+    pool: &PgPool,
+    company_id: Uuid,
+    what: &str,
+    reference: Uuid,
+    by: &str,
+) -> Result<Uuid> {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "insert into sick_pay_lookup (id, company_id, what, reference, requested_by)
+         values ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(what)
+    .bind(reference)
+    .bind(by)
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+async fn lookup_outcome(pool: &PgPool, lookup_id: Uuid, ok: bool) -> Result<()> {
+    sqlx::query("insert into sick_pay_lookup_outcome (lookup_id, ok) values ($1, $2)")
+        .bind(lookup_id)
+        .bind(ok)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Nav's own income figures for a draft (§3 step 2).
+pub async fn nav_income(
+    pool: &PgPool,
+    company_id: Uuid,
+    rail: &Rail,
+    person_id: Uuid,
+    by: &str,
+    nav_reference_id: Uuid,
+    income_date: NaiveDate,
+) -> Result<regnmed_gov::sick_pay::NavIncome> {
+    let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
+        .bind(company_id)
+        .fetch_one(pool)
+        .await?;
+    let lookup_id = lookup(pool, company_id, "inntekt", nav_reference_id, by).await?;
+    let answer = async {
+        let route = crate::altinn_agent::route(
+            pool,
+            company_id,
+            crate::altinn_agent::Acting::Person(person_id),
+            "sick_pay_income",
+            lookup_id,
+        )
+        .await?;
+        rail.client
+            .nav_income(
+                &rail.tokens.via(&route),
+                &orgnumber,
+                nav_reference_id,
+                income_date,
+            )
+            .await
+    }
+    .await;
+    lookup_outcome(pool, lookup_id, answer.is_ok()).await?;
+    answer
+}
+
+/// Asks Nav about one of the company's submissions and records the answer
+/// when it differs from the last one. Returns the status now.
 pub async fn refresh_status(
     pool: &PgPool,
     company_id: Uuid,
     rail: &Rail,
     submission_id: Uuid,
+    by: &str,
     acting: crate::altinn_agent::Acting,
 ) -> Result<Option<String>> {
+    ensure!(
+        is_company_submission(pool, company_id, submission_id).await?,
+        "no such submission"
+    );
     let row = sqlx::query(
         "select e.nav_submission_id, c.orgnr from sick_pay_submission s
            join company c on c.id = s.company_id
@@ -350,14 +454,18 @@ pub async fn refresh_status(
     };
     let nav_id: String = row.get("nav_submission_id");
     let orgnumber: String = row.get("orgnr");
-    let route =
-        crate::altinn_agent::route(pool, company_id, acting, "sick_pay_status", submission_id)
-            .await?;
-    let answer = rail
-        .client
-        .status(&rail.tokens.via(&route), &orgnumber, &nav_id)
-        .await
-        .context("Nav ga ikke status for inntektsmeldingen")?;
+    let lookup_id = lookup(pool, company_id, "status", submission_id, by).await?;
+    let answer = async {
+        let route =
+            crate::altinn_agent::route(pool, company_id, acting, "sick_pay_status", lookup_id)
+                .await?;
+        rail.client
+            .status(&rail.tokens.via(&route), &orgnumber, &nav_id)
+            .await
+    }
+    .await;
+    lookup_outcome(pool, lookup_id, answer.is_ok()).await?;
+    let answer = answer.context("Nav ga ikke status for inntektsmeldingen")?;
     let status = match answer.status {
         Outcome::Received => "MOTTATT",
         Outcome::Approved => "GODKJENT",
@@ -577,8 +685,8 @@ fn kind_for(f: &Forespoersel, approved_before: bool) -> Result<SubmissionKind> {
 
 /// Builds the inntektsmelding a person approved, checks it by Nav's own
 /// rules, records it, and sends it. The submission row is written BEFORE
-/// the call, so a lost answer still leaves a trace; a call that fails is
-/// recorded as `ikke_sendt` and can be sent again.
+/// the call, so a lost answer still leaves a trace; a call Nav refused is
+/// recorded as `ikke_sendt`, one without an answer as `ukjent`.
 pub async fn submit(
     pool: &PgPool,
     company_id: Uuid,
@@ -596,13 +704,6 @@ pub async fn submit(
         .await?
         .context("Forespørselen finnes ikke i regnmed. Hent forespørsler fra Nav først.")?;
     let earlier = submissions(pool, company_id, nav_reference_id).await?;
-    ensure!(
-        !earlier
-            .iter()
-            .any(|s| s.status.as_deref() == Some("MOTTATT")),
-        "Nav har ikke svart på den forrige inntektsmeldingen for denne forespørselen ennå. \
-         Oppdater statusen før du sender en ny."
-    );
     let kind = kind_for(
         &f,
         earlier
@@ -639,6 +740,37 @@ pub async fn submit(
     };
     request.check().map_err(anyhow::Error::msg)?;
     let submission_id = Uuid::now_v7();
+    // One send per forespørsel at a time: the check and the insert under
+    // one lock, so two clicks cannot both pass the check.
+    let mut tx = pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 184))")
+        .bind(format!(
+            "sick_pay_submission:{company_id}:{nav_reference_id}"
+        ))
+        .execute(&mut *tx)
+        .await?;
+    // Waiting on Nav: its answer is MOTTATT, or the call is still out (no
+    // event yet). A send that died without an event blocks for ten minutes,
+    // not for ever.
+    let pending: bool = sqlx::query_scalar(
+        "select exists (
+           select 1 from sick_pay_submission s
+            left join lateral (select status from sick_pay_submission_event
+                                where submission_id = s.id
+                                order by created_at desc, id desc limit 1) e on true
+            where s.company_id = $1 and s.nav_reference_id = $2
+              and (e.status = 'MOTTATT'
+                   or (e.status is null and s.created_at > now() - interval '10 minutes')))",
+    )
+    .bind(company_id)
+    .bind(nav_reference_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(
+        !pending,
+        "Nav har ikke svart på den forrige inntektsmeldingen for denne forespørselen ennå. \
+         Oppdater statusen før du sender en ny."
+    );
     sqlx::query(
         "insert into sick_pay_submission
              (id, company_id, nav_reference_id, kind, request, submitted_by, person_id)
@@ -654,8 +786,9 @@ pub async fn submit(
     .bind(serde_json::to_value(&request)?)
     .bind(by)
     .bind(person_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     let route = crate::altinn_agent::route(
         pool,
         company_id,
@@ -688,9 +821,24 @@ pub async fn submit(
         }
         Err(e) => {
             let detail = format!("{e:#}");
-            event("ikke_sendt", None, Some(detail.clone()))
-                .execute(pool)
-                .await?;
+            // Without an answer Nav may have it; a resend that is identical
+            // is refused by Nav's own duplicate check (409).
+            let uncertain = e
+                .downcast_ref::<regnmed_gov::sick_pay::MaybeReceived>()
+                .is_some();
+            event(
+                if uncertain { "ukjent" } else { "ikke_sendt" },
+                None,
+                Some(detail.clone()),
+            )
+            .execute(pool)
+            .await?;
+            if uncertain {
+                bail!(
+                    "{detail}. Sender du den samme på nytt, avviser Nav den som duplikat \
+                     om den alt er mottatt."
+                )
+            }
             bail!("Nav tok ikke imot inntektsmeldingen: {detail}")
         }
     }

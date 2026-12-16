@@ -278,7 +278,8 @@ stå `AKTIV`, så den nye meldingen er `Ny`, ikke `Endring`.
    hele listen hentes, som for trekkpålegg. Et selskap har en håndfull
    forespørsler, og bare hele listen viser at en er blitt `BESVART` eller
    `FORKASTET` (§1). En forespørsel lagres ordrett og innsettings-bart,
-   og en statusendring blir en ny rad. Den knyttes til den ansatte på
+   og en endring — ny status eller nytt innhold med samme status — blir
+   en ny rad. Den knyttes til den ansatte på
    `fnr` og underenhet. En forespørsel uten ansatt vises som et avvik og
    forsvinner ikke, og en ansatt uten underenhet vises som en mangel,
    siden ingen forespørsel for den ansatte kan finnes.
@@ -295,6 +296,12 @@ stå `AKTIV`, så den nye meldingen er `Ny`, ikke `Endring`.
 4. **Et menneske sender.** Inntektsmeldingen er en erklæring fra
    arbeidsgiveren og sendes aldri automatisk. Agenter kan lage utkast,
    men ikke sende, på samme måte som forslagsretten i docs/agent.md.
+   Én innsending per forespørsel om gangen: sjekken og innsettingen går
+   under samme lås, og en innsending som venter på Nav (`MOTTATT`, eller
+   uten svar ennå de første ti minuttene) stopper en ny. Går kallet uten
+   at et lesbart svar kommer tilbake, lagres `ukjent`, ikke `ikke_sendt`:
+   Nav kan ha den, og sendes den samme på nytt, avviser Nav den som
+   duplikat (`409`).
 5. **Lagre kvitteringen.** Det som ble sendt, og svaret, lagres
    innsettings-bart. Jobben henter status til meldingen er `GODKJENT`
    eller `FEILET`, og `FEILET` vises med Navs `valideringsfeil`. En
@@ -494,8 +501,9 @@ bærer ikke fødselsnummeret (integrasjonstesten fester begge deler).
 | Tabell | Hva |
 | --- | --- |
 | `sick_pay_fetch` + `_outcome` | Ett kall per underenhet, skrevet **før** kallet; svar eller feil etterpå |
-| `sick_pay_request` | Forespørselen ordrett (`raw`), én rad per (forespørsel, status): at den ble `BESVART` eller `FORKASTET` er en ny rad |
-| `sick_pay_submission` + `_event` | Inntektsmeldingen slik den ble sendt, skrevet **før** kallet; `MOTTATT`, `GODKJENT`, `FEILET` eller `ikke_sendt` etterpå |
+| `sick_pay_request` | Forespørselen ordrett (`raw`), en ny rad hver gang Navs innhold avviker fra den nyeste lagrede: også nye perioder med samme status, og en status som går tilbake |
+| `sick_pay_submission` + `_event` | Inntektsmeldingen slik den ble sendt, skrevet **før** kallet; `MOTTATT`, `GODKJENT`, `FEILET`, `ikke_sendt` (Nav avviste, eller kallet gikk aldri) eller `ukjent` (kallet gikk, men uten lesbart svar) etterpå |
+| `sick_pay_lookup` + `_outcome` | Navs inntektstall til et utkast og statusen til en innsending, skrevet **før** kallet |
 | `sick_pay_access_log` | Hver lesing av lagrede forespørsler (listen og utkastet) |
 
 regnmed henter aldri sykmelding eller søknad. Fødselsnummeret brukes til

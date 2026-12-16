@@ -452,7 +452,7 @@ pub struct Runtime {
     pub annual_accounts: Option<std::sync::Arc<crate::annual_accounts_filing::Rail>>,
     /// Skatteetaten's skattemelding app; None until it is configured.
     pub tax_return: Option<std::sync::Arc<crate::tax_return_filing::Rail>>,
-    /// Nav's sykepenger API; None without Maskinporten and SYKEPENGER_API_URL.
+    /// Nav's sykepenger API; None without Maskinporten.
     pub sick_pay: Option<std::sync::Arc<crate::sick_pay::Rail>>,
 }
 
