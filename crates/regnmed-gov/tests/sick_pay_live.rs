@@ -12,7 +12,9 @@
 //! figures; reading changes nothing at Nav. With SYKEPENGER_SUBMIT=1 it
 //! also ANSWERS: `Ny` while the forespørsel is AKTIV, `Endring` once it is
 //! BESVART, then waits for Nav's verdict -- so two runs are §7's
-//! "answered, then corrected".
+//! "answered, then corrected". Every later run sends the SAME Endring
+//! again, which Nav may refuse as a duplicate; change the refund stop
+//! date below before running it a third time.
 
 use chrono::NaiveDate;
 use regnmed_gov::maskinporten::{MaskinportenConfig, TokenProvider};
@@ -74,7 +76,16 @@ async fn forespoersel_from_the_test_environment() {
         ForespoerselStatus::Discarded => panic!("the forespørsel was withdrawn"),
     };
     let monthly = nav.average_ore.expect("Nav has an average");
-    let first = f.sick_leave_periods[0].from;
+    // The arbeidsgiverperiode below counts from the sykmelding alone.
+    assert!(
+        f.self_certified_periods.is_empty(),
+        "egenmelding days move the arbeidsgiverperiode; build it from them first"
+    );
+    let first = f
+        .sick_leave_periods
+        .first()
+        .expect("a forespørsel has a sykmelding")
+        .from;
     let d = |s: &str| s.parse::<NaiveDate>().unwrap();
     let request = Request {
         nav_reference_id: f.nav_reference_id,

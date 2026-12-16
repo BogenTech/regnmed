@@ -19,7 +19,7 @@
 //! conversion happens only in [`kroner`].
 
 use anyhow::{Context, Result, bail};
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDate;
 use regnmed_core::sick_pay::Departure;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -428,11 +428,13 @@ pub struct Forespoersel {
     pub employer_period_required: bool,
     #[serde(rename = "inntektPaakrevd")]
     pub income_required: bool,
-    /// Nav's LOCAL time with no offset (`2026-12-16T10:40:16.536710`),
-    /// although the schema says `date-time`: seen in the test environment
-    /// 2026-12-16, where `DateTime<Utc>` refused every answer.
+    /// Verbatim. Nav sends local time with no offset
+    /// (`2026-12-16T10:40:16.536710`) although the schema says
+    /// `date-time`; a typed field refused every answer in the test
+    /// environment on 2026-12-16. Nothing reads it, so it stays text and
+    /// cannot fail the list whichever form Nav settles on.
     #[serde(rename = "opprettetTid")]
-    pub created: NaiveDateTime,
+    pub created: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -698,12 +700,15 @@ mod tests {
         // refuses Nav's own answer; the rest of the shape is checked
         // with an offset added.
         let real = forespoersel();
-        assert!(validate("ForespoerselResponse", &real).is_err());
+        let refused = validate("ForespoerselResponse", &real).unwrap_err();
+        assert!(refused.contains("opprettetTid"), "{refused}");
         let mut with_offset = real;
         with_offset["opprettetTid"] = json!("2026-11-02T09:15:00.536710+01:00");
         validate("ForespoerselResponse", &with_offset).unwrap();
         let f: Forespoersel = serde_json::from_value(forespoersel()).unwrap();
         assert_eq!(f.status, ForespoerselStatus::Active);
+        // The schema's own form is read too, should Nav start sending it.
+        serde_json::from_value::<Forespoersel>(with_offset).unwrap();
         assert_eq!(f.sick_leave_periods[0].to, d("2026-10-31"));
 
         let nav = json!({

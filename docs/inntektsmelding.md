@@ -542,8 +542,9 @@ inntektstall: 50 000 kr for august, september og oktober 2026, snitt
 50 000. Første kjøring fant en feil ingen test kunne fange: Nav sender
 `opprettetTid` som lokal tid uten tidssone (`2026-12-16T10:40:16.536710`),
 selv om skjemaet sier `date-time`, og modellen avviste derfor alle
-svar. Den leses nå som lokal tid, og enhetstesten bærer formen Nav
-faktisk sendte. Deretter svarte klienten på forespørselen med en
+svar. Feltet leses nå ordrett som tekst, siden ingenting i regnmed
+bruker tidspunktet, og enhetstesten leser både formen Nav faktisk
+sendte og formen skjemaet beskriver. Deretter svarte klienten på forespørselen med en
 inntektsmelding (`Ny`: arbeidsgiverperiode 16.11.–01.12., inntekt og
 refusjon 50 000 kr), som ble `GODKJENT` etter 8 sekunder, og
 forespørselen ble `BESVART`. En korrigering (`Endring`: refusjonen
