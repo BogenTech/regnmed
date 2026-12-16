@@ -94,7 +94,7 @@ jobs:
       # The OCR models come from a third party's bucket (scripts/
       # fetch-ocr-models.sh). Cached by their pinned checksums, so a
       # bucket that goes away stops new model versions, not our builds.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target/ocr-models
           key: ocr-models-${{ hashFiles('scripts/fetch-ocr-models.sh') }}
@@ -106,11 +106,11 @@ jobs:
           OCR_MODELS_DIR: ${{ github.workspace }}/target/ocr-models
       # The rules an access point rejects on (docs/efaktura.md §3.4). Java
       # lives here and never in the product. Cached by the pinned checksums.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target/ehf-schematron
           key: ehf-schematron-${{ hashFiles('scripts/ehf-schematron.sh') }}
