@@ -61,7 +61,7 @@
         {#each chat.varsler as v (v.conversation_id ?? v.anker + v.anchor_id)}
           <li>
             <a
-              href={v.type === "trad" ? anchorHref(v) : meldinger + v.conversation_id}
+              href={v.type === "trad" ? anchorHref(v) : meldinger + (v.type === "gruppe" ? "g-" : "") + v.conversation_id}
               class="flex flex-col items-start gap-0.5"
               onclick={lukk}
             >

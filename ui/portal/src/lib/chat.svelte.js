@@ -25,7 +25,7 @@ export async function refreshUnread() {
     // a template as undefined -- an uncaught throw there freezes the page.
     chat.varsler = (await api("/notifications"))?.varsler ?? [];
     const sum = (list) => list.reduce((n, v) => n + (v.uleste || 0), 0);
-    chat.unread = sum(chat.varsler.filter((v) => v.type === "melding"));
+    chat.unread = sum(chat.varsler.filter((v) => v.type === "melding" || v.type === "gruppe"));
     chat.waiting = sum(chat.varsler);
   } catch {
     // The badge is a convenience; the conversation view says what is wrong.

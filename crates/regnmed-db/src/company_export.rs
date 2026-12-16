@@ -376,9 +376,10 @@ const LEFT_OUT: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "conversations between two people; an admin cannot read them either",
+        "conversations and groups between people; an admin cannot read them either",
         &[
             "chat_conversation",
+            "chat_group_change",
             "chat_message",
             "chat_message_document",
             "chat_participant",

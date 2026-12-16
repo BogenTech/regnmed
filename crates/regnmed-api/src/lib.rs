@@ -22,6 +22,7 @@ pub mod cards;
 pub mod cash_register;
 pub mod chart_of_accounts;
 pub mod chat;
+pub mod chat_group;
 pub mod client_invitation;
 pub mod contractor_payments;
 pub mod control_submission;
@@ -344,6 +345,32 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/chat/conversations/{conversation_id}/restart",
             axum::routing::post(chat::restart),
+        )
+        // Groups (#250): one company per group, the same reach rules.
+        .route(
+            "/chat/groups",
+            get(chat_group::list).post(chat_group::create),
+        )
+        .route("/chat/groups/{conversation_id}", get(chat_group::messages))
+        .route(
+            "/chat/groups/{conversation_id}/messages",
+            axum::routing::post(chat_group::post),
+        )
+        .route(
+            "/chat/groups/{conversation_id}/members",
+            axum::routing::post(chat_group::add_members),
+        )
+        .route(
+            "/chat/groups/{conversation_id}/leave",
+            axum::routing::post(chat_group::leave),
+        )
+        .route(
+            "/chat/groups/{conversation_id}/archive",
+            axum::routing::post(chat_group::archive),
+        )
+        .route(
+            "/chat/groups/{conversation_id}/read",
+            axum::routing::post(chat_group::read),
         )
         .route("/chat/unread", get(chat::unread))
         .route("/chat/read-all", axum::routing::post(chat::read_all))

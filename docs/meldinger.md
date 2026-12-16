@@ -5,9 +5,10 @@ selskapet, byråets folk, og selskapets agenter. En agent er en bruker
 (#101), så den står i kontaktlisten på linje med menneskene: man skriver
 til den, og den svarer.
 
-Samtalene er **én-til-én**, som i en vanlig meldingsapp: til venstre
-samtalene med den nyeste meldingen øverst, til høyre den åpne samtalen,
-og «Ny melding» for å velge hvem man vil skrive til.
+Samtalene er **én-til-én** eller **grupper i ett selskap** (§11), som i
+en vanlig meldingsapp: til venstre samtalene med den nyeste meldingen
+øverst, til høyre den åpne samtalen, og «Ny melding» for å velge hvem man
+vil skrive til.
 
 Migrasjon 0091 · `regnmed-db::chat` · `regnmed-api::chat` ·
 `regnmed-mail::chatbus` · portalen: `#/meldinger`, knappen i hver navbar.
@@ -167,9 +168,9 @@ tidsstempel. Klienten fjerner duplikater på id.
 | `POST /chat/conversations/{id}/messages` | `{text, documents}` — til en agent blir det en oppgave |
 | `POST /chat/conversations/{id}/read` | `{until}` — merket flyttes bare framover |
 | `POST /chat/conversations/{id}/restart` | «Ny samtale» med en agent: ingenting før dette sendes med neste bestilling; svaret bærer `ny_start` (400 mellom mennesker) |
-| `GET /chat/unread` | `{unread, conversations}` — antallet alene |
+| `GET /chat/unread` | `{unread, conversations}` — antallet alene, grupper medregnet |
 | `POST /chat/read-all` | alle samtalene mine er lest (bjellas «Marker alle som lest») |
-| `GET /notifications` | bjella: `{varsler: [{type: "melding", conversation_id, fra, agent, tekst, tidspunkt, uleste}]}`, én rad per samtale med uleste |
+| `GET /notifications` | bjella: `{varsler: [{type: "melding", conversation_id, fra, agent, tekst, tidspunkt, uleste}]}`, én rad per samtale med uleste; en gruppe har `type: "gruppe"` og gruppens navn i `fra` |
 | `GET /chat/stream` | SSE, hendelse `message` uten innhold |
 | `GET /firms/{fid}/contacts` | byråets valgte kontakter per oppdrag (byråmedlem) |
 | `PUT /firms/{fid}/engagements/{eid}/contacts` | `{person_ids}` — byråets admin; tom liste = administratorene |
@@ -250,7 +251,7 @@ Meldinger, som med en kollega.**
 
 | Hva | Sak |
 | --- | --- |
-| Gruppesamtaler og rom | #250 |
+| Et rom for hele selskapet (alle som jobber i det, uten å legges til) | valgt bort i #250; en gruppe med alle dekker det |
 | Møter med Glugg fra en samtale (nøkkelen i lenken er det vanskelige) | #251 |
 | Byrået: kø over alle klienter, internt byrårom | #252 |
 | Varsel om nye meldinger på e-post, senere push | #253 |
@@ -276,6 +277,17 @@ resten uten hull — sett feile med flettingen slått av. `an_agent_that_cannot_
 regnmed ikke kjører, får ingen hendelse og `runs_here: false`; med lagret
 hemmelighet men uten modell svarer den med et spørsmål som havner i
 samtalen.
+`a_group_lives_in_one_company_and_follows_its_reach`: to deltakere er
+for få, en fremmed og en byråansatt utenfor skaperens rekkevidde
+avvises, en som ikke jobber i selskapet får 404, `@Agent` blir en
+oppgave med gruppens navn og samtalen så langt og svaret havner i
+gruppen, en agent kan ikke skrive selv, den som legges til har lest det
+som er sagt, den som forlater gruppen og byråets folk etter avsluttet
+oppdrag får 404 og forsvinner fra medlemslisten, bare skaperen eller
+selskapets admin arkiverer, arkivet er lesbart men stengt, og sporet er
+nøyaktig fem `added`, én `left` og én `archived`. Sett feile med
+selskapsfilteret i vakten fjernet og med rekkeviddesjekken ved
+innmelding fjernet.
 `regnmed-mail::chatbus` har en rundtur mot en ekte nats-server.
 `tests/grupper/anchor_thread.rs`: spørsmålet på et utlegg når den det
 gjelder og ingen andre, svaret når den som spurte, merket og bjella
@@ -328,3 +340,59 @@ Migrasjon 0139 · `regnmed-db::anchor_thread` ·
 
 `GET /notifications` bærer trådene som `{type: "trad", company_id,
 selskap, anker, anchor_id, fra, tekst, tidspunkt, uleste}`.
+
+## 11. Grupper (#250, bygget 2026-12-16)
+
+En gruppe er en samtale med tre eller flere deltakere, et navn og
+**ett selskap** den hører til, valgt når den opprettes. Migrasjon 0141:
+en gruppe er en `chat_conversation` uten `direct_key`, med `name`,
+`company_id` og `created_by` (en check sier at en samtale er enten
+direkte eller gruppe, aldri begge), og `chat_group_change` er sporet —
+`added`, `left` og `archived`, bare innsetting. Den som forlater en
+gruppe er en ny rad, aldri en sletting, så sporet viser hvem som var der
+når.
+
+**Hvem som kan være med** regnes som all annen rekkevidde, på hvert
+kall: de som jobber i selskapet nå — medlemmene, agentene med aktivt
+grant, og folkene i et byrå med aktivt oppdrag
+(`regnmed-db::chat::works_on`). Den som faller ut av den mengden — et
+oppdrag som avsluttes, et medlemskap som deaktiveres — får 404 på
+gruppen og ser den ikke i listen, akkurat som et selskap man har mistet
+tilgang til. Rad for rad ligger de der fortsatt; de vises bare ikke.
+
+Den som legger noen til, må også **nå dem selv** (§1). En gruppe er
+derfor aldri en vei til noen man ikke kunne skrevet direkte til: kunden
+kan ikke legge til en byråansatt byrået ikke har valgt som kontakt, men
+byråets admin kan legge til sin egen kollega. Den som legges til ser
+det som er sagt før, men som lest.
+
+**En agent i gruppen tar imot oppgaver når den nevnes**: en melding som
+inneholder `@` og agentens navn er en bestilling, med gruppens navn og
+de siste meldingene i gruppen, og svaret legges i gruppen der alle leser
+det. Bare én agent per melding (ellers ville én melding hatt to
+oppgaver), og den som skriver må selv nå agenten. Uten `@` er en
+melding bare en melding. Et åpent spørsmål fra agenten besvares som før
+ved å nevne den igjen.
+
+**Arkivering** gjøres av den som opprettet gruppen eller selskapets
+admin (`SELSKAP_ADMIN`): ingen kan skrive eller legge til etterpå, men
+meldingene kan leses, og hver deltaker kan fortsatt forlate den.
+
+| Endepunkt | Hva |
+| --- | --- |
+| `GET /chat/groups` | mine grupper i selskaper jeg jobber i, nyeste melding først |
+| `POST /chat/groups` | `{company_id, name, person_ids}` — minst to andre |
+| `GET /chat/groups/{id}?since=&before=&before_id=&limit=` | én side med meldinger, gruppen og medlemmene som fortsatt jobber i selskapet |
+| `POST /chat/groups/{id}/messages` | `{text, documents}` — `@Agent` gir agenten oppgaven |
+| `POST /chat/groups/{id}/members` | `{person_ids}` — svarer med dem som faktisk ble lagt til |
+| `POST /chat/groups/{id}/leave` | forlat gruppen |
+| `POST /chat/groups/{id}/archive` | arkiver (skaperen eller selskapets admin) |
+| `POST /chat/groups/{id}/read` | `{until}` — merket flyttes bare framover |
+
+I portalen er adressen `#/meldinger/g-{id}`: én del av stien, og
+prefikset sier hvilket endepunkt som svarer. «Ny melding» har «Ny
+gruppe» (navn, selskap, deltakere); en åpen gruppe har «Legg til»,
+«Forlat» og «Arkiver».
+
+Ikke bygget: å gi nytt navn, å fjerne andre (man forlater selv), og
+«Ny samtale» med en agent inne i en gruppe.

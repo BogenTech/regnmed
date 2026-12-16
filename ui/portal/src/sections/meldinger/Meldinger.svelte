@@ -13,6 +13,8 @@
   import { api, post } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { chat, refreshUnread } from "../../lib/chat.svelte.js";
+  import { bekreft, skjema } from "../../lib/dialog.svelte.js";
+  import { harRett } from "../../lib/me.svelte.js";
   import { formatTime } from "../../lib/format.js";
   import { download } from "../../lib/download.js";
   import Agentansikt from "../../components/Agentansikt.svelte";
@@ -50,6 +52,10 @@
   const NEW = "ny";
   const isNew = $derived(conversationId === NEW);
   const openId = $derived(conversationId && conversationId !== NEW ? conversationId : null);
+  // A group's address is "g-{id}" (#250): one path segment, and the
+  // prefix says which endpoint answers for it.
+  const isGroup = (id) => !!id && id.startsWith("g-");
+  const path = (id) => (isGroup(id) ? "/chat/groups/" + id.slice(2) : "/chat/conversations/" + id);
 
   let conversations = $state(null);
   let listError = $state(null);
@@ -103,7 +109,16 @@
 
   async function loadList() {
     try {
-      conversations = (await api("/chat/conversations")).conversations;
+      const [direct, grupper] = await Promise.all([api("/chat/conversations"), api("/chat/groups")]);
+      conversations = [
+        ...direct.conversations,
+        ...grupper.groups.map((g) => ({
+          ...g,
+          conversation_id: "g-" + g.conversation_id,
+          group: true,
+          with: { name: g.name, links: [] },
+        })),
+      ].sort((a, b) => b.last_at.localeCompare(a.last_at));
       listError = null;
     } catch (e) {
       listError = e.message;
@@ -162,10 +177,14 @@
     try {
       const newest =
         !full && thread?.messages.length ? thread.messages[thread.messages.length - 1].created_at : null;
-      const svar = await api(
-        "/chat/conversations/" + id + (newest ? "?since=" + encodeURIComponent(newest) : ""),
-      );
+      const svar = await api(path(id) + (newest ? "?since=" + encodeURIComponent(newest) : ""));
       if (id !== openId) return;
+      if (svar.group) {
+        svar.with = {
+          name: svar.group.name,
+          links: [{ company_id: svar.group.company_id, company: svar.group.company }],
+        };
+      }
       // Follow the newest message only when the reader is already there;
       // the 30 s backstop must not pull someone out of the history.
       const stick = !thread || nearBottom();
@@ -177,6 +196,7 @@
         const known = new Map(thread.messages.map((m) => [m.message_id, m]));
         for (const m of svar.messages) known.set(m.message_id, m);
         thread.ny_start = svar.ny_start;
+        if (svar.group) thread.group = svar.group;
         thread.messages = [...known.values()].sort((a, b) =>
           a.created_at === b.created_at
             ? a.message_id.localeCompare(b.message_id)
@@ -236,8 +256,7 @@
     lasterEldre = true;
     try {
       const svar = await api(
-        "/chat/conversations/" +
-          id +
+        path(id) +
           "?before=" +
           encodeURIComponent(first.created_at) +
           "&before_id=" +
@@ -266,7 +285,7 @@
     if (!last || document.visibilityState !== "visible" || last.created_at <= lastMarked) return;
     lastMarked = last.created_at;
     try {
-      await post("/chat/conversations/" + openId + "/read", { until: last.created_at });
+      await post(path(openId) + "/read", { until: last.created_at });
       refreshUnread();
       const row = conversations?.find((c) => c.conversation_id === openId);
       if (row) row.unread = 0;
@@ -293,6 +312,7 @@
   $effect(() => {
     if (isNew) untrack(() => {
       contactFilter = "";
+      newGroup = false;
       loadContacts();
     });
   });
@@ -383,7 +403,7 @@
         }
         documents.push(id);
       }
-      await post("/chat/conversations/" + openId + "/messages", { text, documents });
+      await post(path(openId) + "/messages", { text, documents });
       text = "";
       files = [];
       await loadThread(false);
@@ -396,6 +416,105 @@
       sending = false;
     }
   }
+
+  // ---- Groups (#250) ----
+
+  let newGroup = $state(false);
+  let groupName = $state("");
+  let groupCompany = $state(null);
+  let groupPeople = $state([]);
+
+  // The companies I can start a group in: those my contacts link me to.
+  const groupCompanies = $derived.by(() => {
+    const seen = new Map();
+    for (const c of contacts || [])
+      for (const l of c.links) if (l.company_id && !seen.has(l.company_id)) seen.set(l.company_id, l.company);
+    return [...seen.entries()];
+  });
+  // Who can join a group in a company: those reached through it, and my
+  // byrå colleagues (the server checks that they work on it).
+  function candidates(company, except = []) {
+    return (contacts || []).filter(
+      (c) =>
+        !except.includes(c.person_id) &&
+        (c.agent
+          ? c.company_id === company
+          : c.links.some((l) => l.company_id === company || l.via === "firm_colleague")),
+    );
+  }
+  $effect(() => {
+    if (newGroup && !groupCompany && groupCompanies.length)
+      untrack(() => (groupCompany = companyId && groupCompanies.some(([id]) => id === companyId) ? companyId : groupCompanies[0][0]));
+  });
+
+  async function createGroup() {
+    try {
+      const made = await post("/chat/groups", {
+        company_id: groupCompany,
+        name: groupName,
+        person_ids: groupPeople,
+      });
+      newGroup = false;
+      groupName = "";
+      groupPeople = [];
+      location.hash = base + "/g-" + made.conversation_id;
+      loadList();
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
+  async function addMembers() {
+    if (!contacts) await loadContacts();
+    const inside = thread.group.members.map((m) => m.person_id);
+    const options = candidates(thread.group.company_id, inside);
+    if (!options.length) {
+      toast("Det er ingen flere du kan legge til fra " + thread.group.company, true);
+      return;
+    }
+    const svar = await skjema(
+      "Legg til i " + thread.group.name,
+      options.map((c) => ({ navn: c.person_id, etikett: c.name, type: "checkbox", valgfri: true })),
+      { ok: "Legg til" },
+    );
+    const people = Object.entries(svar || {}).filter(([, v]) => v).map(([k]) => k);
+    if (!people.length) return;
+    try {
+      await post(path(openId) + "/members", { person_ids: people });
+      await loadThread(true);
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
+  async function leaveGroup() {
+    if (!(await bekreft("Du ser ikke gruppen lenger, og kommer bare inn igjen om noen legger deg til.", { tittel: "Forlate " + thread.group.name + "?", ok: "Forlat", farlig: true }))) return;
+    try {
+      await post(path(openId) + "/leave", {});
+      location.hash = base;
+      loadList();
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
+  async function archiveGroup() {
+    if (!(await bekreft("Ingen kan skrive i gruppen etterpå. Meldingene kan fortsatt leses.", { tittel: "Arkivere " + thread.group.name + "?", ok: "Arkiver", farlig: true }))) return;
+    try {
+      await post(path(openId) + "/archive", {});
+      await loadThread(true);
+      loadList();
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
+  const canArchive = $derived(
+    !!thread?.group &&
+      !thread.group.archived &&
+      (thread.group.created_by === thread.me || harRett(thread.group.company_id, "SELSKAP_ADMIN")),
+  );
+  const agentIds = $derived(new Set((thread?.group?.members || []).filter((m) => m.agent).map((m) => m.person_id)));
 
   // The company names an attachment can go to, from the contact's links.
   function companyName(id) {
@@ -479,12 +598,14 @@
                 />
                 <div class="min-w-0 flex-1">
                   <div class="flex items-baseline gap-2">
-                    <span class="truncate flex-1 {c.unread ? 'font-semibold' : ''}">{c.with.name}</span>
+                    <span class="truncate flex-1 {c.unread ? 'font-semibold' : ''}"
+                      >{c.with.name}{#if c.archived}<span class="badge badge-xs badge-ghost ml-1">arkivert</span>{/if}</span
+                    >
                     <span class="text-xs opacity-60 shrink-0">{when(c.last_at)}</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="text-sm truncate flex-1 {c.unread ? '' : 'opacity-60'}">
-                      {#if c.last_text}{c.last_from_me ? "Du: " : ""}{c.last_text}{:else}{via(c.with)}{/if}
+                      {#if c.last_text}{c.last_from_me ? "Du: " : c.group ? c.last_author + ": " : ""}{c.last_text}{:else if c.group}{c.company} · {c.members} deltakere{:else}{via(c.with)}{/if}
                     </span>
                     {#if c.unread}
                       <span class="badge badge-sm badge-primary" aria-label="{c.unread} uleste">{c.unread}</span>
@@ -504,8 +625,57 @@
       <!-- Choosing who to write to. -->
       <div class="flex items-center gap-2 p-3 border-b border-base-200">
         <a class="btn btn-sm btn-ghost {pane.narrow}" href={base} aria-label="Tilbake til samtalene">←</a>
-        <h2 class="font-semibold flex-1">Ny melding</h2>
+        <h2 class="font-semibold flex-1">{newGroup ? "Ny gruppe" : "Ny melding"}</h2>
+        <button class="btn btn-sm btn-ghost" onclick={() => (newGroup = !newGroup)} aria-pressed={newGroup}>
+          {newGroup ? "Skriv til én person" : "Ny gruppe"}
+        </button>
       </div>
+      {#if newGroup}
+        <!-- A group belongs to one company: only people who work on it
+             can be in it, and it closes for those who stop. -->
+        <form
+          class="p-3 flex flex-col gap-3 flex-1 min-h-0"
+          onsubmit={(e) => {
+            e.preventDefault();
+            createGroup();
+          }}
+        >
+          <label class="flex flex-col gap-1 text-sm">
+            Navn
+            <input class="input w-full" bind:value={groupName} maxlength="100" required placeholder="F.eks. Årsoppgjøret 2026" />
+          </label>
+          {#if groupCompanies.length > 1}
+            <label class="flex flex-col gap-1 text-sm">
+              Selskap
+              <select class="select w-full" bind:value={groupCompany} onchange={() => (groupPeople = [])}>
+                {#each groupCompanies as [id, name] (id)}
+                  <option value={id}>{name}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+          <fieldset class="flex-1 overflow-y-auto min-h-0">
+            <legend class="text-sm mb-1">Deltakere (minst to i tillegg til deg)</legend>
+            {#if !contacts}
+              <span class="loading loading-spinner loading-md"></span>
+            {:else}
+              {#each candidates(groupCompany) as c (c.person_id + (c.company_id || ""))}
+                <label class="flex gap-3 items-center px-1 py-1.5 cursor-pointer">
+                  <input type="checkbox" class="checkbox checkbox-sm" value={c.person_id} bind:group={groupPeople} />
+                  <Agentansikt navn={c.name} farge={c.avatar_color} ikon={c.avatar_icon} storrelse="w-8" />
+                  <span class="min-w-0">
+                    <span class="truncate block">{c.name}{#if c.agent}<span class="badge badge-xs badge-outline ml-1">agent</span>{/if}</span>
+                    <span class="text-sm opacity-60 truncate block">{via(c)}</span>
+                  </span>
+                </label>
+              {:else}
+                <p class="text-sm opacity-80">Ingen andre jobber i dette selskapet ennå.</p>
+              {/each}
+            {/if}
+          </fieldset>
+          <button class="btn btn-primary" disabled={!groupName.trim() || groupPeople.length < 2}>Opprett gruppe</button>
+        </form>
+      {:else}
       <div class="p-3">
         <input
           bind:this={search}
@@ -550,6 +720,7 @@
           </ul>
         {/if}
       </div>
+      {/if}
     {:else if openId}
       {#if threadError && !thread}
         <div class="p-3">
@@ -573,8 +744,23 @@
           />
           <div class="min-w-0">
             <h2 class="font-semibold truncate">{thread.with.name}</h2>
-            <p class="text-xs opacity-60 truncate">{via(thread.with)}</p>
+            <p class="text-xs opacity-60 truncate">
+              {#if thread.group}
+                {thread.group.company} · {thread.group.members.map((m) => (m.person_id === thread.me ? "deg" : m.name)).join(", ")}
+              {:else}{via(thread.with)}{/if}
+            </p>
           </div>
+          {#if thread.group}
+            <div class="ml-auto flex gap-1 shrink-0">
+              {#if !thread.group.archived}
+                <button class="btn btn-sm btn-ghost" onclick={addMembers}>Legg til</button>
+              {/if}
+              <button class="btn btn-sm btn-ghost" onclick={leaveGroup}>Forlat</button>
+              {#if canArchive}
+                <button class="btn btn-sm btn-ghost" onclick={archiveGroup}>Arkiver</button>
+              {/if}
+            </div>
+          {/if}
           {#if thread.with.agent}
             <button
               class="btn btn-sm btn-ghost ml-auto"
@@ -586,6 +772,11 @@
             </button>
           {/if}
         </div>
+        {#if thread.group?.archived}
+          <p role="note" class="alert alert-soft rounded-none text-sm py-2">
+            <span>Gruppen er arkivert. Meldingene kan leses, men ingen kan skrive her lenger.</span>
+          </p>
+        {/if}
         {#if thread.runs_here === false}
           <!-- Not ours to run: it answers only if it runs elsewhere (MCP).
                Said up front, so a message does not wait in silence. -->
@@ -614,7 +805,10 @@
           {/if}
           {#if !thread.messages.length}
             <p class="m-auto text-sm opacity-70 text-center max-w-xs">
-              {#if thread.with.agent}
+              {#if thread.group}
+                Start samtalen i {thread.group.name}.
+                {#if agentIds.size}Skriv @ og agentens navn for å gi den en oppgave.{/if}
+              {:else if thread.with.agent}
                 Skriv hva {thread.with.name} skal gjøre. Legg gjerne ved et bilde av kvitteringen — agenten
                 svarer her.
               {:else}
@@ -630,7 +824,10 @@
               </div>
             {/if}
             <div class="flex flex-col {mine ? 'items-end' : 'items-start'}">
-              {#if !mine && thread.with.agent}
+              {#if thread.group && !mine}
+                <span class="text-xs opacity-70 mb-0.5">{m.author}</span>
+              {/if}
+              {#if !mine && (thread.with.agent || agentIds.has(m.author_id))}
                 <!-- An agent writes markdown; rendered safely (lib/markdown.js
                      escapes first and adds a fixed set of tags only). -->
                 <div class="rounded-box px-3 py-2 text-sm break-words max-w-[85%] bg-base-200 [&_p]:my-1 first:[&_p]:mt-0 [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5 [&_code]:font-mono [&_code]:text-xs [&_code]:bg-base-300 [&_code]:rounded [&_code]:px-1">
@@ -654,7 +851,7 @@
               {/each}
               <span class="text-xs opacity-60 mt-0.5">
                 {formatTime(m.created_at)}
-                {#if m.task_status}· {thread.with.name} {STATUS[m.task_status] || m.task_status}{/if}
+                {#if m.task_status}· {thread.group ? "Agenten" : thread.with.name} {STATUS[m.task_status] || m.task_status}{/if}
               </span>
             </div>
           {/each}
@@ -665,6 +862,7 @@
           {/if}
         </div>
 
+        {#if !thread.group?.archived}
         <div class="border-t border-base-200 p-2 sm:p-3 flex flex-col gap-2">
           {#if files.length}
             <div class="flex flex-wrap items-center gap-2">
@@ -716,7 +914,9 @@
               class="textarea flex-1 min-h-10 leading-snug"
               rows="1"
               aria-label={"Melding til " + thread.with.name}
-              placeholder={"Skriv til " + thread.with.name}
+              placeholder={thread.group
+                ? "Skriv til gruppen" + (agentIds.size ? " (@navn gir en agent oppgaven)" : "")
+                : "Skriv til " + thread.with.name}
               onkeydown={key}
               onpaste={paste}
             ></textarea>
@@ -730,6 +930,7 @@
             </button>
           </div>
         </div>
+        {/if}
       {/if}
     {:else}
       <div class="m-auto text-center opacity-80 p-6">

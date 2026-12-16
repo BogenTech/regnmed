@@ -840,3 +840,353 @@ async fn an_agents_task_history_is_its_conversation_and_long_threads_page() {
 fn urlencoding(s: &str) -> String {
     s.replace('+', "%2B").replace(':', "%3A")
 }
+
+/// Groups (#250): one company per group, members only from the people
+/// who work on it AND the creator's own reach, `@Agent` as an order, and
+/// leaving, archiving and losing the company all closing the door.
+#[tokio::test]
+async fn a_group_lives_in_one_company_and_follows_its_reach() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let tag = Uuid::new_v4().simple().to_string()[..6].to_string();
+    let n = |s: &str| format!("{s} {tag}");
+
+    let company = regnmed_db::create_company(pool, &unique_orgnumber(), "Gruppen AS")
+        .await
+        .unwrap();
+    let (anne, eva) = (
+        person(&state, &idp, &n("Anne")).await,
+        person(&state, &idp, &n("Eva")).await,
+    );
+    regnmed_db::ensure_company_member(pool, company, anne.id, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(pool, company, eva.id, "ansatt")
+        .await
+        .unwrap();
+    let firm = regnmed_db::ensure_firm(pool, &unique_orgnumber(), "Byrået AS", "regnskap")
+        .await
+        .unwrap();
+    let (bjorn, kari) = (
+        person(&state, &idp, &n("Bjørn")).await,
+        person(&state, &idp, &n("Kari")).await,
+    );
+    regnmed_db::ensure_firm_member(pool, firm, bjorn.id, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_firm_member(pool, firm, kari.id, "ansatt")
+        .await
+        .unwrap();
+    regnmed_db::ensure_engagement(pool, firm, company, "regnskap")
+        .await
+        .unwrap();
+    let agent_client = format!("gruppeagent-{}", Uuid::new_v4());
+    let agent_token = idp.token(&agent_client, "");
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/companies/{company}/integrations"),
+        &anne.token,
+        Some(json!({"client_id": agent_client, "navn": n("Bokføreren"), "access": "bokforing"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let agent: Uuid = sqlx::query_scalar("select i.person_id from integration i join person p on p.id = i.person_id where p.oidc_sub = $1")
+        .bind(&agent_client)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let other = regnmed_db::create_company(pool, &unique_orgnumber(), "Fremmed AS")
+        .await
+        .unwrap();
+    let ola = person(&state, &idp, &n("Ola")).await;
+    regnmed_db::ensure_company_member(pool, other, ola.id, "admin")
+        .await
+        .unwrap();
+
+    let create = |who: &str, people: Vec<Uuid>| {
+        let token = who.to_string();
+        let state = state.clone();
+        async move {
+            call(
+                &state,
+                "POST",
+                "/chat/groups",
+                &token,
+                Some(json!({"company_id": company, "name": "Årsoppgjøret", "person_ids": people})),
+            )
+            .await
+        }
+    };
+
+    // ---- Who may be in it ----
+    let (status, _) = create(&eva.token, vec![anne.id]).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "two people is a direct conversation"
+    );
+    let (status, _) = create(&eva.token, vec![anne.id, ola.id]).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a stranger does not work on the company"
+    );
+    // Kari works on the company through the byrå, but the client reaches
+    // only the byrå's admin until it picks a contact: not Eva's to add.
+    let (status, _) = create(&eva.token, vec![anne.id, kari.id]).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "not in the creator's reach"
+    );
+    let (status, _) = create(&ola.token, vec![anne.id, eva.id]).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "a company one does not work on"
+    );
+    let (status, made) = create(&eva.token, vec![anne.id, bjorn.id, agent]).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let group = made["conversation_id"].as_str().unwrap().to_string();
+    let get = |token: &str| {
+        let (token, uri, state) = (
+            token.to_string(),
+            format!("/chat/groups/{group}"),
+            state.clone(),
+        );
+        async move { call(&state, "GET", &uri, &token, None).await }
+    };
+    let (status, _) = get(&kari.token).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not a member");
+    let (status, _) = call(
+        &state,
+        "GET",
+        &format!("/chat/conversations/{group}"),
+        &eva.token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "a group is not a direct conversation"
+    );
+
+    // ---- Talking, and ordering the agent by name ----
+    let say = |token: String, text: &str| {
+        let body = json!({ "text": text });
+        let uri = format!("/chat/groups/{group}/messages");
+        let state = state.clone();
+        async move { call(&state, "POST", &uri, &token, Some(body)).await }
+    };
+    let (status, posted) = say(eva.token.clone(), "Hei alle sammen").await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    assert_eq!(posted["task_id"], Value::Null, "talking is not an order");
+    let (_, unread) = call(&state, "GET", "/chat/unread", &anne.token, None).await;
+    assert_eq!(unread["unread"], 1, "{unread}");
+    let (_, bell) = call(&state, "GET", "/notifications", &anne.token, None).await;
+    assert_eq!(bell["varsler"][0]["type"], "gruppe", "{bell}");
+    assert_eq!(bell["varsler"][0]["fra"], "Årsoppgjøret");
+
+    let (status, posted) = say(
+        bjorn.token.clone(),
+        &format!("@{} kan du stemme av bankkontoen?", n("bokføreren")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    let task_id = posted["task_id"]
+        .as_str()
+        .expect("@Agent is an order")
+        .to_string();
+    let (_, task) = call(
+        &state,
+        "GET",
+        &format!("/companies/{company}/agent/oppgaver/{task_id}"),
+        &anne.token,
+        None,
+    )
+    .await;
+    let order = task["oppgave"]["melding"].as_str().unwrap();
+    assert!(order.contains("gruppen «Årsoppgjøret»"), "{order}");
+    assert!(
+        order.contains("Hei alle sammen"),
+        "the group so far: {order}"
+    );
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/companies/{company}/agent/oppgaver/{task_id}/svar"),
+        &agent_token,
+        Some(json!({"status": "utfort", "notat": "Avstemt, ingen avvik."})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, thread) = get(&eva.token).await;
+    let last = thread["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        last["author"],
+        n("Bokføreren"),
+        "the answer lands in the group: {thread}"
+    );
+    assert_eq!(last["text"], "Avstemt, ingen avvik.");
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/messages"),
+        &agent_token,
+        Some(json!({"text": "hei"})),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "an agent speaks through its tasks"
+    );
+
+    // ---- Adding, leaving ----
+    let (status, added) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/members"),
+        &bjorn.token,
+        Some(json!({"person_ids": [kari.id]})),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "Bjørn reaches his colleague: {added}"
+    );
+    assert_eq!(added["added"], json!([kari.id]));
+    let (status, thread) = get(&kari.token).await;
+    assert_eq!(status, StatusCode::OK, "{thread}");
+    let (_, unread) = call(&state, "GET", "/chat/unread", &kari.token, None).await;
+    assert_eq!(unread["unread"], 0, "joining now: what was said is read");
+
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/leave"),
+        &anne.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = get(&anne.token).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "she left");
+    let (_, mine) = call(&state, "GET", "/chat/groups", &anne.token, None).await;
+    assert_eq!(mine["groups"], json!([]), "{mine}");
+    let (_, thread) = get(&eva.token).await;
+    let names: Vec<&str> = thread["group"]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert!(!names.contains(&n("Anne").as_str()), "{names:?}");
+
+    // An order still open when the group is archived: its answer stays in
+    // the task, the archive takes no new messages.
+    let (_, late) = say(
+        eva.token.clone(),
+        &format!("@{} én ting til", n("Bokføreren")),
+    )
+    .await;
+    let late_task = late["task_id"].as_str().unwrap().to_string();
+
+    // ---- Archiving: the creator or the company's admin, nobody else ----
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/archive"),
+        &bjorn.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/archive"),
+        &eva.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = say(eva.token.clone(), "en til").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "archived");
+    let (status, thread) = get(&eva.token).await;
+    assert_eq!(status, StatusCode::OK, "an archive stays readable");
+    assert_eq!(thread["group"]["archived"], true);
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/companies/{company}/agent/oppgaver/{late_task}/svar"),
+        &agent_token,
+        Some(json!({"status": "utfort", "notat": "Gjort etter arkivering."})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, after) = get(&eva.token).await;
+    assert_eq!(
+        after["messages"].as_array().unwrap().last().unwrap()["text"],
+        format!("@{} én ting til", n("Bokføreren")),
+        "nothing new in an archive: {after}"
+    );
+
+    // ---- The byrå's engagement ends: so does its people's group ----
+    sqlx::query(
+        "update engagement set valid_to = current_date where firm_id = $1 and company_id = $2",
+    )
+    .bind(firm)
+    .bind(company)
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, _) = get(&bjorn.token).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "no longer works on the company"
+    );
+    let (_, mine) = call(&state, "GET", "/chat/groups", &bjorn.token, None).await;
+    assert_eq!(mine["groups"], json!([]), "{mine}");
+    let (_, thread) = get(&eva.token).await;
+    let names: Vec<&str> = thread["group"]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert!(!names.contains(&n("Bjørn").as_str()), "{names:?}");
+    let (_, mine) = call(&state, "GET", "/chat/groups", &eva.token, None).await;
+    assert_eq!(
+        mine["groups"][0]["members"],
+        names.len(),
+        "the list counts who the group shows: {mine}"
+    );
+
+    // The trail: who joined and left, and the archive, insert-only.
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "select kind from chat_group_change where conversation_id = $1::uuid order by created_at, id",
+    )
+    .bind(&group)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        kinds,
+        [
+            "added", "added", "added", "added", "added", "left", "archived"
+        ]
+    );
+}

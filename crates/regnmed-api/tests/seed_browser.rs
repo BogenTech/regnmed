@@ -480,6 +480,7 @@ async fn seed_browser_demo() {
         Some(&regnmed_db::chat::AgentTarget {
             person_id: agent_person,
             company_id: company,
+            group: None,
         }),
     )
     .await
