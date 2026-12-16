@@ -515,8 +515,28 @@ finnes ingen forespørsel å svare på før testdataene i steg 4 er laget.
 E-postene i steg 3, 4 og 5 ble sendt samme dag: kontaktinformasjonen
 til nav.prosjekt.2.inntektsmelding@nav.no (med spørsmålet om klientsystem,
 siden ingen annen kanal er navngitt for leverandører og GitHub-issuene i
-repoet knapt besvares), og organisasjonsnummeret til dolly@nav.no. Begge
-venter på svar; testdataene i steg 4 lages når Dolly-tilgangen er gitt.
+repoet knapt besvares), og organisasjonsnummeret til dolly@nav.no.
+
+**Steg 4 gjort samme dag.** Dolly svarte med tilgang, og tjenesten
+«Tilgang til NAVs Dolly for samarbeidspartnere» ble delegert i Altinn.
+Dolly-varianten med BankID kan bare **importere** personer fra Tenor,
+ikke opprette dem. I gruppen «regnmed inntektsmelding» ligger to
+importerte personer, begge med Aa-registeret i Q1 og Q2:
+
+- daglig leder for 311032240, med arbeidsforhold på 314752538;
+- en sykmeldt testperson (41 år, så sykepengene ikke er stoppet av
+  aldersgrensen) med arbeidsforhold, fastlønn 50 000 kr i måneden i
+  Inntektstub fra november 2025 og en 100 % sykmelding
+  16.11.–06.12.2026 (21 dager), alle på 314752538.
+
+Personen logget inn i «Ditt sykefravær» med TestID, sendte sykmeldingen
+til arbeidsgiveren uten egenmeldingsdager (21 dager er over 16 alene)
+og sendte søknaden. Kort etter svarte `POST /v1/forespoersler` for
+314752538 med én forespørsel: status `AKTIV`, sykmeldingsperioden
+over, `inntektsdato` 2026-11-16 og `arbeidsgiverperiodePaakrevd: true`.
+Det som gjenstår før §7, er at samme person blir ansatt i regnmeds
+testmiljø med samme fødselsnummer og underenhet, og at svaret på
+klientsystem-spørsmålet i steg 5 kommer.
 
 Navs wiki (lest 2026-12-16) svarer på to av spørsmålene i steg 5. FAQ-en
 sier at bare sykepenger har API for inntektsmelding («pr nå så er det kun
