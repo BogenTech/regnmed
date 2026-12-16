@@ -15,7 +15,7 @@
     "daisyui": "^5",
     "svelte": "^5",
     "tailwindcss": "^4",
-    "vite": "^7"
+    "vite": "^8"
   },
   "dependencies": {
     "leaflet": "1.9.4"
