@@ -24,7 +24,7 @@ use regnmed_core::sick_pay::Departure;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::maskinporten::TokenProvider;
+use crate::maskinporten::SystemUserTokens;
 
 /// The only scope the token may carry.
 pub const SCOPES: &str = "nav:helseytelser/sykepenger";
@@ -68,10 +68,10 @@ impl SickPayClient {
     /// for.
     pub async fn forespoersler(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         business_unit: &str,
-    ) -> Result<Vec<Forespoersel>> {
+    ) -> Result<Vec<Fetched>> {
         let body = serde_json::json!({ "orgnr": business_unit });
         let response = self
             .call(
@@ -89,13 +89,27 @@ impl SickPayClient {
             // shortcut: no paging, fine for a handful per company; page on fraLoepenr if hit.
             bail!("Nav returned its limit of 1000 forespørsler; paging is not built");
         }
-        read(response).await
+        let list: Vec<serde_json::Value> = read(response).await?;
+        list.into_iter()
+            .enumerate()
+            .map(|(i, raw)| {
+                // serde's message would quote the value; name the position only.
+                let request = Forespoersel::deserialize(&raw).map_err(|e| {
+                    anyhow::anyhow!(
+                        "forespørsel {} in Nav's answer did not parse: {:?} error",
+                        i + 1,
+                        e.classify()
+                    )
+                })?;
+                Ok(Fetched { request, raw })
+            })
+            .collect()
     }
 
     /// The three months and the average Nav itself validates against.
     pub async fn nav_income(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         nav_reference_id: Uuid,
         income_date: NaiveDate,
@@ -114,9 +128,11 @@ impl SickPayClient {
     }
 
     /// Submits one inntektsmelding. A `409` is Nav's duplicate check.
+    /// An error carrying [`MaybeReceived`] left regnmed without a readable
+    /// answer: Nav may have it, so it is not a plain refusal.
     pub async fn submit(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         request: &Request,
     ) -> Result<Receipt> {
@@ -131,14 +147,19 @@ impl SickPayClient {
             .json(request)
             .send()
             .await
-            .context("submitting the inntektsmelding")?;
-        read(response).await
+            .context("submitting the inntektsmelding")
+            .context(MaybeReceived)?;
+        if response.status().is_success() {
+            read(response).await.context(MaybeReceived)
+        } else {
+            read(response).await
+        }
     }
 
     /// `MOTTATT` until Nav has validated it, then `GODKJENT` or `FEILET`.
     pub async fn status(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         submission_id: &str,
     ) -> Result<SubmissionStatus> {
@@ -154,7 +175,7 @@ impl SickPayClient {
 
     async fn call(
         &self,
-        tokens: &TokenProvider,
+        tokens: &SystemUserTokens<'_>,
         orgnumber: &str,
         method: reqwest::Method,
         path: &str,
@@ -165,6 +186,16 @@ impl SickPayClient {
             .request(method, format!("{}{path}", self.base_url))
             .bearer_auth(token)
             .header("accept", "application/json"))
+    }
+}
+
+/// The submission left, but no readable answer came back.
+#[derive(Debug)]
+pub struct MaybeReceived;
+
+impl std::fmt::Display for MaybeReceived {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Nav ga ikke noe lesbart svar, så det er uvisst om inntektsmeldingen kom fram")
     }
 }
 
@@ -264,6 +295,78 @@ pub struct Request {
     pub employer_phone: String,
     #[serde(rename = "avsender")]
     pub sender: Sender,
+}
+
+/// The highest amount Nav accepts anywhere in the inntektsmelding
+/// (`ValidateUtils.kt`: under 1 000 000 kr).
+pub const MAX_AMOUNT_ORE: i64 = 100_000_000;
+
+impl Request {
+    /// Nav's own rules from its domain library (docs/inntektsmelding.md §6,
+    /// «Navs modeller og klienten»), checked BEFORE Nav sees the
+    /// inntektsmelding, so a person gets the reason in Norwegian at once
+    /// instead of a `FEILET` later. The message is shown to users.
+    pub fn check(&self) -> std::result::Result<(), String> {
+        if !regnmed_core::sick_pay::is_valid_phone(&self.employer_phone) {
+            return Err(format!(
+                "Telefonnummeret «{}» godtas ikke av Nav: det skal ha 8–15 siffer, \
+                 eller 10–17 med +/00 foran.",
+                self.employer_phone
+            ));
+        }
+        let amount_ok = |ore: i64| (0..MAX_AMOUNT_ORE).contains(&ore);
+        if let Some(agp) = &self.employer_period {
+            let mut days = 0;
+            for p in &agp.periods {
+                if p.from > p.to {
+                    return Err(format!(
+                        "Perioden {} – {} slutter før den begynner.",
+                        p.from, p.to
+                    ));
+                }
+                days += (p.to - p.from).num_days() + 1;
+            }
+            if days > regnmed_core::sick_pay::EMPLOYER_PERIOD_DAYS {
+                return Err(format!(
+                    "Arbeidsgiverperioden er {days} dager. Den kan være høyst 16."
+                ));
+            }
+            if agp
+                .reduced_pay
+                .as_ref()
+                .is_some_and(|r| !amount_ok(r.amount_ore))
+            {
+                return Err("Beløpet for redusert lønn må være under 1 000 000 kr.".into());
+            }
+        }
+        if let Some(income) = &self.income
+            && !amount_ok(income.amount_ore)
+        {
+            return Err("Månedsinntekten må være under 1 000 000 kr.".into());
+        }
+        if let Some(refund) = &self.refund {
+            let ceiling = self.income.as_ref().map(|i| i.amount_ore);
+            for amount in std::iter::once(refund.monthly_ore)
+                .chain(refund.changes.iter().map(|c| c.amount_ore))
+            {
+                if !amount_ok(amount) {
+                    return Err("Refusjonen må være under 1 000 000 kr i måneden.".into());
+                }
+                if ceiling.is_some_and(|c| amount > c) {
+                    return Err("Refusjonen kan ikke være høyere enn månedsinntekten.".into());
+                }
+            }
+            if let Some(income) = &self.income
+                && let Some(early) = refund.changes.iter().find(|c| c.from < income.income_date)
+            {
+                return Err(format!(
+                    "En endring i refusjonen ({}) kan ikke være før inntektsdatoen {}.",
+                    early.from, income.income_date
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -402,6 +505,14 @@ pub struct Sender {
     pub system_name: String,
     #[serde(rename = "systemVersjon")]
     pub system_version: String,
+}
+
+/// One forespørsel as read, and as Nav sent it: the raw value is what
+/// regnmed stores, so nothing Nav adds later is lost.
+#[derive(Debug, Clone)]
+pub struct Fetched {
+    pub request: Forespoersel,
+    pub raw: serde_json::Value,
 }
 
 /// `ForespoerselResponse`: Nav asking for an inntektsmelding. No
@@ -676,6 +787,62 @@ mod tests {
         assert!(validate("InntektsmeldingRequest", &bad).is_err());
     }
 
+    /// Every rule in `Request::check` is seen to refuse its own case.
+    #[test]
+    fn navs_rules_are_checked_before_sending() {
+        request().check().unwrap();
+        let refused = |change: &dyn Fn(&mut Request), needle: &str| {
+            let mut r = request();
+            change(&mut r);
+            let e = r.check().unwrap_err();
+            assert!(e.contains(needle), "{needle}: {e}");
+        };
+        refused(&|r| r.employer_phone = "1234567".into(), "Telefonnummeret");
+        refused(
+            &|r| {
+                r.employer_period.as_mut().unwrap().periods =
+                    vec![period("2026-10-01", "2026-10-17")]
+            },
+            "17 dager",
+        );
+        refused(
+            &|r| {
+                r.employer_period.as_mut().unwrap().periods =
+                    vec![period("2026-10-02", "2026-10-01")]
+            },
+            "slutter før",
+        );
+        refused(
+            &|r| {
+                r.employer_period
+                    .as_mut()
+                    .unwrap()
+                    .reduced_pay
+                    .as_mut()
+                    .unwrap()
+                    .amount_ore = MAX_AMOUNT_ORE
+            },
+            "redusert lønn",
+        );
+        refused(
+            &|r| r.income.as_mut().unwrap().amount_ore = MAX_AMOUNT_ORE,
+            "Månedsinntekten",
+        );
+        refused(
+            &|r| r.refund.as_mut().unwrap().monthly_ore = 4_666_668,
+            "høyere enn",
+        );
+        refused(
+            &|r| r.refund.as_mut().unwrap().changes[0].from = d("2026-09-30"),
+            "før inntektsdatoen",
+        );
+        // Without an income block there is nothing to compare the refund with.
+        let mut r = request();
+        r.income = None;
+        r.refund.as_mut().unwrap().monthly_ore = 9_000_000;
+        r.check().unwrap();
+    }
+
     fn forespoersel() -> Value {
         json!({
             "loepenr": 7,
@@ -800,14 +967,16 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
-        let tokens = TokenProvider::new(config);
+        let provider = crate::maskinporten::TokenProvider::new(config);
+        let tokens = provider.own();
         let client = SickPayClient::new(format!("{base}/"));
         let list = client
             .forespoersler(&tokens, "311032240", "315587336")
             .await
             .unwrap();
         assert_eq!(list.len(), 1);
-        assert!(list[0].income_required);
+        assert!(list[0].request.income_required);
+        assert_eq!(list[0].raw["loepenr"], 7);
 
         let receipt = client
             .submit(&tokens, "311032240", &request())

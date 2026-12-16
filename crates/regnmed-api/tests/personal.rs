@@ -28,6 +28,8 @@ mod inntektsmelding;
 mod payroll_prefill;
 #[path = "grupper/share_register.rs"]
 mod share_register;
+#[path = "grupper/sick_pay_rail.rs"]
+mod sick_pay_rail;
 #[path = "grupper/tax_card.rs"]
 mod tax_card;
 #[path = "grupper/terms.rs"]

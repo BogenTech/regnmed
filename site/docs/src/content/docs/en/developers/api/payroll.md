@@ -18,7 +18,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | PUT | `/companies/{company_id}/employees/{employee_id}/employment` | `LONN_SKRIV` |
 | PUT | `/companies/{company_id}/employees/{employee_id}/end` | `LONN_SKRIV` |
 | PUT | `/companies/{company_id}/employees/{employee_id}/holiday-rate` | `LONN_SKRIV` |
-| GET | `/companies/{company_id}/employees/{employee_id}/income-report` | `LONN_KJOR` |
+| GET | `/companies/{company_id}/employees/{employee_id}/income-report` | `LONN_SYKEPENGER_LES` |
 | DELETE | `/companies/{company_id}/employees/{employee_id}/link` | `LONN_SKRIV` |
 | POST | `/companies/{company_id}/employees/{employee_id}/link` | `LONN_SKRIV` |
 | GET | `/companies/{company_id}/employees/{employee_id}/link/history` | `LONN_LES` |
@@ -65,6 +65,11 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions/{submission_id}/feedback` | — |
+| GET | `/companies/{company_id}/payroll/sick-pay` | `LONN_SYKEPENGER_LES`, `LONN_SYKEPENGER_SEND` |
+| POST | `/companies/{company_id}/payroll/sick-pay/fetch` | `LONN_SYKEPENGER_LES` |
+| POST | `/companies/{company_id}/payroll/sick-pay/submissions/{submission_id}/status` | `LONN_SYKEPENGER_LES` |
+| GET | `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/draft` | `LONN_SYKEPENGER_LES` |
+| POST | `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/submit` | `LONN_SYKEPENGER_SEND` |
 | GET | `/companies/{company_id}/payroll/statements` | — |
 | GET | `/companies/{company_id}/payroll/statements/{year}/{employee_id}` | — |
 | POST | `/companies/{company_id}/payroll/statements/{year}/{employee_id}/send` | `LONN_KJOR` |

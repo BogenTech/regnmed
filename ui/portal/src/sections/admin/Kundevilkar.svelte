@@ -29,10 +29,14 @@
     skattekort: "Skattekort",
     trekkpalegg: "Trekkpålegg",
     "betalinger-selvstendig": "Betalinger til selvstendig næringsdrivende",
+    "sykepenger-foresporsler": "Forespørsler om inntektsmelding fra Nav",
+    "sykepenger-oppslag": "Oppslag hos Nav (inntekt og status)",
+    inntektsmelding: "Inntektsmelding til Nav",
   };
   const HENDELSE = {
     receipt: "kvittering",
     failed: "feilet",
+    unknown: "uvisst om mottatt",
     feedback: "svar",
     outcome: "svar",
     answer: "svar",

@@ -193,6 +193,26 @@ const TABLES: &[(&str, &str, Rows)] = &[
         Of("fetch_id", "garnishment_fetch"),
     ),
     ("lonn", "garnishment_fetched", Company),
+    ("lonn", "sick_pay_fetch", Company),
+    (
+        "lonn",
+        "sick_pay_fetch_outcome",
+        Of("fetch_id", "sick_pay_fetch"),
+    ),
+    ("lonn", "sick_pay_request", Company),
+    ("lonn", "sick_pay_submission", Company),
+    (
+        "lonn",
+        "sick_pay_submission_event",
+        Of("submission_id", "sick_pay_submission"),
+    ),
+    ("lonn", "sick_pay_lookup", Company),
+    (
+        "lonn",
+        "sick_pay_lookup_outcome",
+        Of("lookup_id", "sick_pay_lookup"),
+    ),
+    ("lonn", "sick_pay_access_log", Company),
     ("lonn", "amelding_submission", Company),
     (
         "lonn",

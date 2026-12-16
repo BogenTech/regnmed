@@ -223,6 +223,11 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/payroll/garnishments/{order_id}/stop` | POST |
 | `/companies/{company_id}/payroll/garnishments/{order_id}/versions/{version}/attest` | POST |
 | `/companies/{company_id}/payroll/garnishment-settings` | PUT |
+| `/companies/{company_id}/payroll/sick-pay` | GET |
+| `/companies/{company_id}/payroll/sick-pay/fetch` | POST |
+| `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/draft` | GET |
+| `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/submit` | POST |
+| `/companies/{company_id}/payroll/sick-pay/submissions/{submission_id}/status` | POST |
 | `/companies/{company_id}/payroll/{run_id}/amelding` | GET |
 | `/companies/{company_id}/payroll/{run_id}/amelding/submissions` | GET POST |
 | `/companies/{company_id}/payroll/{run_id}/amelding/submissions/{submission_id}/feedback` | POST |

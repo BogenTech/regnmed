@@ -178,6 +178,68 @@ pub fn monthly_income(
     }
 }
 
+/// The arbeidsgiverperiode is 16 calendar days (folketrygdloven § 8-19).
+pub const EMPLOYER_PERIOD_DAYS: i64 = 16;
+
+/// A SUGGESTED arbeidsgiverperiode from the forespørsel's egenmelding and
+/// sykmelding periods: their first 16 calendar days, oldest first. Days
+/// absent count across a gap of fewer than 16 days at work (§ 8-19
+/// third paragraph: «Når arbeidstakeren har vært arbeidsfør i mindre enn
+/// 16 kalenderdager mellom to fraværsperioder, skal fraværsdagene i den
+/// nye perioden regnes med»); a gap of 16 days or more starts a new count.
+/// A person confirms the result: Nav only asks for it, and the employer
+/// knows about absences regnmed does not.
+pub fn employer_period(periods: &[(NaiveDate, NaiveDate)]) -> Vec<(NaiveDate, NaiveDate)> {
+    let mut sorted: Vec<_> = periods.iter().copied().filter(|(f, t)| f <= t).collect();
+    sorted.sort();
+    let mut merged: Vec<(NaiveDate, NaiveDate)> = Vec::new();
+    for (from, to) in sorted {
+        match merged.last_mut() {
+            Some(last) if from <= last.1 + chrono::Days::new(1) => last.1 = last.1.max(to),
+            _ => merged.push((from, to)),
+        }
+    }
+    let mut out: Vec<(NaiveDate, NaiveDate)> = Vec::new();
+    let mut counted = 0;
+    for (from, to) in merged {
+        // 16 or more days at work in between (from - last - 1) start a new count.
+        if let Some(&(_, last)) = out.last()
+            && (from - last).num_days() > EMPLOYER_PERIOD_DAYS
+        {
+            out.clear();
+            counted = 0;
+        }
+        let days = (to - from).num_days() + 1;
+        let take = days.min(EMPLOYER_PERIOD_DAYS - counted);
+        out.push((from, from + chrono::Days::new(take as u64 - 1)));
+        counted += take;
+        if counted == EMPLOYER_PERIOD_DAYS {
+            break;
+        }
+    }
+    out
+}
+
+/// Nav's own check on `arbeidsgiverTlf` (navikt/hag-domene-inntektsmelding,
+/// `ValidateUtils.kt`): 8–15 digits, or 10–17 digits after a `+` or `00`
+/// prefix (the prefix's zeros counted). Spaces are not digits; strip them
+/// first with [`normalize_phone`].
+pub fn is_valid_phone(phone: &str) -> bool {
+    let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(rest) = phone.strip_prefix('+') {
+        all_digits(rest) && (10..=17).contains(&rest.len())
+    } else if phone.starts_with("00") {
+        all_digits(phone) && (10..=17).contains(&phone.len())
+    } else {
+        all_digits(phone) && (8..=15).contains(&phone.len())
+    }
+}
+
+/// "22 22 22 22" -> "22222222": what is stored and sent.
+pub fn normalize_phone(phone: &str) -> String {
+    phone.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
 /// Half away from zero, as everywhere in payroll.
 fn div_round(n: i64, d: i64) -> i64 {
     let (q, r) = (n / d, n % d);
@@ -320,5 +382,54 @@ mod tests {
         assert_eq!(income.departures, vec![Departure::HolidayDeduction]);
         // Suggested, never applied: the person sets the ordinary salary.
         assert_eq!(income.average_ore, Some(3_666_667));
+    }
+    #[test]
+    fn the_employer_period_is_the_first_sixteen_days_of_absence() {
+        let p = |a: &str, b: &str| (d(a), d(b));
+        // One long sykmelding: its first 16 days (the live case, 2026-12-16).
+        assert_eq!(
+            employer_period(&[p("2026-11-16", "2026-12-06")]),
+            vec![p("2026-11-16", "2026-12-01")]
+        );
+        // Egenmelding first, then sykmelding right after: one run of days.
+        assert_eq!(
+            employer_period(&[p("2026-11-16", "2026-12-06"), p("2026-11-13", "2026-11-15")]),
+            vec![p("2026-11-13", "2026-11-28")]
+        );
+        // A short gap at work: both periods count, the gap does not.
+        assert_eq!(
+            employer_period(&[p("2026-10-01", "2026-10-05"), p("2026-10-10", "2026-10-31")]),
+            vec![p("2026-10-01", "2026-10-05"), p("2026-10-10", "2026-10-20")]
+        );
+        // Sixteen days at work start the count again.
+        assert_eq!(
+            employer_period(&[p("2026-09-01", "2026-09-03"), p("2026-09-20", "2026-10-31")]),
+            vec![p("2026-09-20", "2026-10-05")]
+        );
+        // Fewer than 16 days of absence in all: all of them.
+        assert_eq!(
+            employer_period(&[p("2026-11-02", "2026-11-04")]),
+            vec![p("2026-11-02", "2026-11-04")]
+        );
+        assert!(employer_period(&[]).is_empty());
+    }
+
+    #[test]
+    fn phone_numbers_follow_navs_rule() {
+        for ok in ["22222222", "+4722222222", "004722222222", "123456789012345"] {
+            assert!(is_valid_phone(ok), "{ok}");
+        }
+        for bad in [
+            "2222222",
+            "1234567890123456",
+            "+47222222",
+            "22 22 22 22",
+            "",
+            "+",
+            "abcdefgh",
+        ] {
+            assert!(!is_valid_phone(bad), "{bad}");
+        }
+        assert_eq!(normalize_phone(" 22 22 22 22 "), "22222222");
     }
 }

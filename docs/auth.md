@@ -288,6 +288,8 @@ sitert i en revisjon, og ingen leser koden for å kontrollere den.
 | `LONNSSLIPP_LES_ALLE` | Se alles lønnsslipper | — | — | ✅ | ✅ | ✅ | ✅ |
 | `LONN_SKRIV` | Registrere ansatte | — | — | — | ✅ | ✅ | ✅ |
 | `LONN_KJOR` | Kjøre lønn | — | — | — | ✅ | ✅ | ✅ |
+| `LONN_SYKEPENGER_LES` | Se forespørsler om inntektsmelding fra Nav og lage utkast | — | — | — | ✅ | ✅ | ✅ |
+| `LONN_SYKEPENGER_SEND` | Sende inntektsmelding for sykepenger til Nav | — | — | — | ✅ | ✅ | ✅ |
 | **Dimensjoner** | | | | | | | |
 | `DIMENSJON_LES` | Se avdelinger og prosjekter | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `DIMENSJON_SKRIV` | Endre avdelinger og prosjekter | — | — | — | — | ✅ | ✅ |

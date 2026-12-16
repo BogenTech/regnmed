@@ -1,22 +1,32 @@
 <script>
-  // Inntektsmelding til Nav (docs/inntektsmelding.md, #184): bare
-  // forhåndsvisningen av månedsinntekten etter folketrygdloven § 8-28,
-  // regnet av regnmeds egne lønnslinjer. Innsending er ikke bygget —
-  // meldingen sendes på nav.no. Vises bare for LONN_KJOR: en revisor
-  // leser lønn, men skal ikke vite hvem som er syk.
-  import { api } from "../../lib/api.js";
-  import { kr, formatDate } from "../../lib/format.js";
+  // Inntektsmelding for sykepenger til Nav (docs/inntektsmelding.md, #184):
+  // forespørslene Nav har sendt, et forslag til svar og innsending.
+  // Vises bare med LONN_SYKEPENGER_LES — en revisor leser lønn, men skal
+  // ikke vite hvem som er syk. Å sende krever LONN_SYKEPENGER_SEND.
+  import { api, post } from "../../lib/api.js";
+  import { kr, formatDate, oreOrNull } from "../../lib/format.js";
+  import { bekreft } from "../../lib/dialog.svelte.js";
   import Card from "../../components/Card.svelte";
 
-  let { companyId, ansatte } = $props();
+  let { companyId } = $props();
 
+  const STATUS = {
+    AKTIV: ["Venter på svar", "badge-warning"],
+    BESVART: ["Besvart", "badge-success"],
+    FORKASTET: ["Trukket av Nav", "badge-ghost"],
+  };
+  const INNSENDT = {
+    MOTTATT: ["Mottatt av Nav", "badge-info"],
+    GODKJENT: ["Godkjent", "badge-success"],
+    FEILET: ["Avvist av Nav", "badge-error"],
+    ikke_sendt: ["Ikke sendt", "badge-error"],
+    ukjent: ["Uvisst om Nav fikk den", "badge-warning"],
+  };
   const AARSAK = {
     Nyansatt: "Nyansatt i perioden",
     VarigLoennsendring: "Varig lønnsendring",
     Ferietrekk: "Ferietrekk",
   };
-
-  // Hvilket tidsrom snittet bygger på (folketrygdloven § 8-28).
   const GRUNNLAG = {
     tre_maneder: "sum / 3",
     kortere_periode: "bare hele måneder etter start eller lønnsendring",
@@ -24,42 +34,80 @@
     ingen: "ingen hel måned og ingen avtalt månedslønn",
   };
 
-  let ansattId = $state("");
-  let dato = $state("");
-  let svar = $state(null);
+  let data = $state(null);
   let feil = $state(null);
-  let arbeider = $state(false);
+  let henter = $state(false);
+  let hentet = $state(null);
 
-  // Et svar for en annen ansatt eller dato skal ikke stå igjen.
-  $effect(() => {
-    ansattId;
-    dato;
-    svar = null;
+  let valgt = $state(null); // navReferanseId
+  let utkast = $state(null);
+  let utkastFeil = $state(null);
+  let sender = $state(false);
+  let sendFeil = $state(null);
+
+  // Skjemaet: beløp skrives i kroner slik de leses.
+  let agp = $state([]);
+  let inntekt = $state("");
+  let aarsaker = $state([]);
+  let refusjon = $state(true);
+  let refusjonBelop = $state("");
+  let refusjonSlutt = $state("");
+
+  async function last() {
     feil = null;
-  });
-
-  let aktive = $derived(ansatte.filter((a) => !a.ansatt_til || a.ansatt_til >= dato));
-  // En ansatt datoen filtrerte bort skal ikke regnes for i det skjulte.
-  $effect(() => {
-    if (ansattId && !aktive.some((a) => a.id === ansattId)) ansattId = "";
-  });
-
-  async function beregn(e) {
-    e.preventDefault();
-    arbeider = true;
-    feil = null;
-    const [id, d] = [ansattId, dato];
     try {
-      const r = await api(
-        "/companies/" + companyId + "/employees/" + id +
-          "/income-report?inntektsdato=" + encodeURIComponent(d),
-      );
-      // Et svar for valg som er endret underveis, vises ikke.
-      if (id === ansattId && d === dato) svar = r;
-    } catch (error) {
-      if (id === ansattId && d === dato) feil = error.message;
+      data = await api("/companies/" + companyId + "/payroll/sick-pay");
+    } catch (e) {
+      data = null;
+      feil = e.status === 403 ? null : e.message;
+    }
+  }
+  $effect(() => {
+    companyId;
+    valgt = null;
+    last();
+  });
+
+  async function hent() {
+    henter = true;
+    hentet = null;
+    try {
+      const r = await post("/companies/" + companyId + "/payroll/sick-pay/fetch");
+      hentet = {
+        ok: !r.feilet.length,
+        tekst:
+          (r.nye ? "Nye eller endrede forespørsler: " + r.nye + "." : "Ingen nye forespørsler.") +
+          (r.feilet.length ? " Feilet: " + r.feilet.join("; ") : ""),
+      };
+      await last();
+    } catch (e) {
+      hentet = { ok: false, tekst: e.message };
     } finally {
-      arbeider = false;
+      henter = false;
+    }
+  }
+
+  async function aapne(id) {
+    if (valgt === id) {
+      valgt = null;
+      return;
+    }
+    valgt = id;
+    utkast = null;
+    utkastFeil = null;
+    sendFeil = null;
+    try {
+      const u = await api("/companies/" + companyId + "/payroll/sick-pay/" + id + "/draft");
+      if (valgt !== id) return;
+      utkast = u;
+      agp = u.agp_forslag.map((p) => ({ ...p }));
+      inntekt = "";
+      aarsaker = [];
+      refusjon = true;
+      refusjonBelop = u.refusjon_forslag_ore == null ? "" : kr(u.refusjon_forslag_ore);
+      refusjonSlutt = "";
+    } catch (e) {
+      if (valgt === id) utkastFeil = e.message;
     }
   }
 
@@ -67,88 +115,312 @@
     const navn = AARSAK[a.aarsak] ?? a.aarsak;
     return a.gjelderFra ? navn + " fra " + formatDate(a.gjelderFra) : navn;
   }
+
+  function perioder(ps) {
+    return ps.map((p) => formatDate(p.fom) + "–" + formatDate(p.tom)).join(", ");
+  }
+
+  let agpDager = $derived(
+    agp.reduce((sum, p) => {
+      const d = (new Date(p.tom) - new Date(p.fom)) / 86400000 + 1;
+      return sum + (Number.isFinite(d) && d > 0 ? d : 0);
+    }, 0),
+  );
+  let ventende = $derived(utkast?.innsendinger.some((s) => s.status === "MOTTATT"));
+
+  async function send(e) {
+    e.preventDefault();
+    sendFeil = null;
+    const inntektOre = utkast.inntekt_paakrevd ? oreOrNull(inntekt) : 0;
+    if (utkast.inntekt_paakrevd && inntektOre == null) {
+      sendFeil = "Skriv inn månedsinntekten.";
+      return;
+    }
+    const refusjonOre = refusjon ? oreOrNull(refusjonBelop) : null;
+    if (refusjon && refusjonOre == null) {
+      sendFeil = "Skriv inn refusjonsbeløpet, eller ta bort haken for refusjon.";
+      return;
+    }
+    const endring = utkast.innsendinger.some((s) => s.status === "GODKJENT") || utkast.status === "BESVART";
+    const ok = await bekreft(
+      (endring ? "En endret inntektsmelding" : "Inntektsmeldingen") + " for " +
+        (utkast.ansatt?.navn ?? "den ansatte") +
+        " sendes til Nav i selskapets navn, med deg som kontaktperson.",
+      { tittel: endring ? "Send endring til Nav" : "Send til Nav", ok: "Send" },
+    );
+    if (!ok) return;
+    sender = true;
+    const id = valgt;
+    try {
+      await post("/companies/" + companyId + "/payroll/sick-pay/" + id + "/submit", {
+        agp: utkast.agp_paakrevd ? agp : [],
+        inntekt_ore: inntektOre,
+        endringsaarsaker: aarsaker,
+        refusjon: refusjon
+          ? {
+              beloep_per_maaned_ore: refusjonOre,
+              endringer: refusjonSlutt ? [{ beloep_ore: 0, startdato: refusjonSlutt }] : [],
+            }
+          : null,
+      });
+      await last();
+      valgt = null;
+      await aapne(id);
+    } catch (err) {
+      sendFeil = err.message;
+    } finally {
+      sender = false;
+    }
+  }
+
+  async function oppdaterStatus(sid) {
+    try {
+      await post("/companies/" + companyId + "/payroll/sick-pay/submissions/" + sid + "/status");
+      const id = valgt;
+      valgt = null;
+      await Promise.all([last(), aapne(id)]);
+    } catch (e) {
+      sendFeil = e.message;
+    }
+  }
 </script>
 
-<Card title="Inntektsmelding til Nav">
-  <p class="text-sm opacity-70 mb-2">
-    Beregnet månedsinntekt (folketrygdloven § 8-28): snittet av fastlønn og timelønn utbetalt de
-    tre kalendermånedene før inntektsdatoen — bare hele måneder etter at den ansatte begynte eller
-    fikk varig lønnsendring. Bare en forhåndsvisning — inntektsmeldingen sendes foreløpig på
-    nav.no.
-  </p>
-  <form class="flex flex-wrap items-end gap-2 mb-3" onsubmit={beregn}>
-    <label class="flex flex-col gap-1 text-sm">
-      Ansatt
-      <select class="select select-sm" bind:value={ansattId} required>
-        <option value="" disabled>Velg ansatt</option>
-        {#each aktive as a (a.id)}
-          <option value={a.id}>{a.navn}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="flex flex-col gap-1 text-sm">
-      Inntektsdato (fra Navs forespørsel)
-      <input type="date" class="input input-sm" bind:value={dato} required
-        aria-describedby="inntektsdato-hjelp" />
-    </label>
-    <button class="btn btn-sm btn-primary" disabled={arbeider}>
-      {#if arbeider}<span class="loading loading-spinner loading-xs"></span>{/if}
-      Beregn
-    </button>
-  </form>
-  <p id="inntektsdato-hjelp" class="text-xs opacity-60 -mt-2 mb-3">
-    Står i Navs forespørsel om inntektsmelding, som arbeidsgiveren får på Min side – arbeidsgiver på nav.no. Den er vanligvis
-    første fraværsdag, men kan være en tidligere dag når sykefraværet kommer tilbake innen 16 dager.
-  </p>
-  {#if feil}
-    <div role="alert" class="alert alert-error alert-soft text-sm">{feil}</div>
-  {:else if svar}
-    <div class="overflow-x-auto">
-      <table class="table table-sm">
-        <thead><tr><th>Utbetalt i</th><th class="text-right">Fastlønn og timelønn</th></tr></thead>
-        <tbody>
-          {#each svar.maneder as m (m.maned)}
-            <tr>
-              <td class:opacity-50={!m.telles}>
-                {m.maned}
-                {#if !m.telles}<span class="text-xs"> (teller ikke)</span>{/if}
-                {#if m.feriepenger}<span class="badge badge-sm badge-outline ml-1">feriepenger</span>{/if}
-              </td>
-              <td class="text-right">
-                {#if m.belop_ore === null}
-                  <span class="opacity-60">ingen lønnskjøring i regnmed</span>
-                {:else}
-                  {kr(m.belop_ore)}
-                {/if}
-              </td>
-            </tr>
+{#if data || feil}
+  <Card title="Sykepenger: inntektsmelding til Nav">
+    {#if feil}
+      <div role="alert" class="alert alert-error alert-soft text-sm">{feil}</div>
+    {:else}
+      <p class="text-sm opacity-70 mb-2">
+        Når en ansatt er syk lenger enn arbeidsgiverperioden, ber Nav om en inntektsmelding.
+        Forespørslene hentes fra Nav hver dag. Du kontrollerer forslaget og sender.
+      </p>
+      {#if !data.satt_opp}
+        <p class="text-sm mb-2">
+          Henting fra Nav er ikke slått på her ennå. Inntektsmeldingen sendes foreløpig på nav.no.
+        </p>
+      {:else}
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+          <button class="btn btn-sm" onclick={hent} disabled={henter}>
+            {#if henter}<span class="loading loading-spinner loading-xs"></span>{/if}
+            Hent fra Nav nå
+          </button>
+          {#each data.hentinger as h (h.underenhet)}
+            <span class="text-xs opacity-70">
+              {h.underenhet}: {h.ok === false ? "feilet" : "hentet"}
+              {formatDate(h.tidspunkt.slice(0, 10))}
+            </span>
           {/each}
-          <tr class="font-semibold">
-            <td>Beregnet månedsinntekt ({GRUNNLAG[svar.grunnlag] ?? svar.grunnlag})</td>
-            <td class="text-right">
-              {svar.gjennomsnitt_ore === null ? "må settes for hånd" : kr(svar.gjennomsnitt_ore)}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    {#if svar.maneder.some((m) => m.feriepenger && m.telles)}
-      <p class="text-xs opacity-70 mt-1">
-        Feriepenger ble utbetalt i en av månedene. Ble lønnen redusert med ferietrekk der, skal den
-        ordinære lønnen brukes for den måneden (nav.no) — juster beløpet for hånd.
-      </p>
+        </div>
+        {#if hentet}
+          <div role="status" class={"alert alert-soft text-sm mb-2 " + (hentet.ok ? "alert-success" : "alert-error")}>
+            {hentet.tekst}
+          </div>
+        {/if}
+      {/if}
+      {#if data.satt_opp && !data.telefon}
+        <div role="alert" class="alert alert-warning alert-soft text-sm mb-2">
+          Nav krever selskapets telefonnummer i inntektsmeldingen. Legg det inn under
+          <a class="link" href={"#/c/" + companyId + "/admin/firma"}>Firmaopplysninger</a>.
+        </div>
+      {/if}
+      {#if data.uten_underenhet.length}
+        <p class="text-xs opacity-70 mb-2">
+          Nav kan ikke spørre om {data.uten_underenhet.map((a) => a.navn).join(", ")}: ingen
+          underenhet (virksomhet) er registrert på arbeidsforholdet.
+        </p>
+      {/if}
+
+      {#if !data.forespoersler.length}
+        <p class="text-sm opacity-70">Ingen forespørsler fra Nav.</p>
+      {:else}
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr><th>Ansatt</th><th>Sykmeldt</th><th>Inntektsdato</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+              {#each data.forespoersler as f (f.id)}
+                {@const siste = f.innsendinger[0]}
+                <tr class:bg-base-200={valgt === f.id}>
+                  <td>{f.ansatt?.navn ?? "Ukjent ansatt (underenhet " + f.underenhet + ")"}</td>
+                  <td>{perioder(f.sykmeldt)}</td>
+                  <td>{formatDate(f.inntektsdato)}</td>
+                  <td>
+                    <span class={"badge badge-sm badge-soft " + STATUS[f.status][1]}>{STATUS[f.status][0]}</span>
+                    {#if siste}
+                      <span class={"badge badge-sm badge-soft " + (INNSENDT[siste.status]?.[1] ?? "")}>
+                        {INNSENDT[siste.status]?.[0] ?? siste.status}
+                      </span>
+                    {/if}
+                  </td>
+                  <td class="text-right">
+                    {#if f.status !== "FORKASTET"}
+                      <button class="btn btn-xs" aria-expanded={valgt === f.id} onclick={() => aapne(f.id)}>
+                        {valgt === f.id ? "Lukk" : f.status === "BESVART" ? "Endre" : "Svar"}
+                      </button>
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+
+      {#if valgt}
+        <div class="border border-base-300 rounded-box p-3 mt-3">
+          {#if utkastFeil}
+            <div role="alert" class="alert alert-error alert-soft text-sm">{utkastFeil}</div>
+          {:else if !utkast}
+            <span class="loading loading-spinner" aria-label="Laster forslaget"></span>
+          {:else}
+            <h3 class="font-semibold mb-1">{utkast.ansatt?.navn ?? "Ukjent ansatt"}</h3>
+            <p class="text-sm opacity-70 mb-3">
+              Sykmeldt {perioder(utkast.sykmeldt)}{utkast.egenmeldt.length
+                ? ", egenmeldt " + perioder(utkast.egenmeldt)
+                : ""}. Inntektsdato {formatDate(utkast.inntektsdato)}.
+            </p>
+            {#if !utkast.ansatt}
+              <div role="alert" class="alert alert-warning alert-soft text-sm mb-2">
+                Ingen ansatt i regnmed har dette fødselsnummeret på denne underenheten. Kontroller
+                arbeidsforholdet før du svarer.
+              </div>
+            {/if}
+            <form onsubmit={send} class="flex flex-col gap-3">
+              {#if utkast.agp_paakrevd}
+                <fieldset class="fieldset">
+                  <legend class="fieldset-legend">Arbeidsgiverperioden ({agpDager} av 16 dager)</legend>
+                  {#each agp as p, i (i)}
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input type="date" class="input input-sm w-40" bind:value={p.fom} aria-label="Fra" required />
+                      –
+                      <input type="date" class="input input-sm w-40" bind:value={p.tom} aria-label="Til" required />
+                      <button type="button" class="btn btn-xs btn-ghost" onclick={() => agp.splice(i, 1)}>
+                        Fjern
+                      </button>
+                    </div>
+                  {/each}
+                  <button type="button" class="btn btn-xs w-fit" onclick={() => agp.push({ fom: "", tom: "" })}>
+                    Legg til periode
+                  </button>
+                  <p class="label text-wrap">
+                    Forslaget er de første 16 fraværsdagene i forespørselen. Rett det hvis du vet om
+                    annet fravær.
+                  </p>
+                </fieldset>
+              {/if}
+
+              {#if utkast.inntekt_paakrevd}
+                <fieldset class="fieldset">
+                  <legend class="fieldset-legend">Beregnet månedsinntekt (kr)</legend>
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p class="text-xs font-semibold">Rapportert til a-ordningen (Nav)</p>
+                      {#if utkast.nav?.feil}
+                        <p class="text-xs text-error">{utkast.nav.feil}</p>
+                      {:else if utkast.nav}
+                        {#each utkast.nav.maneder as m (m.maned)}
+                          <p class="text-xs">{m.maned}: {m.belop_ore == null ? "–" : kr(m.belop_ore)}</p>
+                        {/each}
+                        <button type="button" class="btn btn-xs mt-1" onclick={() => (inntekt = kr(utkast.nav.gjennomsnitt_ore))}>
+                          Bruk {kr(utkast.nav.gjennomsnitt_ore)}
+                        </button>
+                      {:else}
+                        <p class="text-xs opacity-60">Ikke hentet.</p>
+                      {/if}
+                    </div>
+                    <div>
+                      <p class="text-xs font-semibold">Lønnskjøringene i regnmed</p>
+                      {#if utkast.regnmed}
+                        {#each utkast.regnmed.maneder as m (m.maned)}
+                          <p class="text-xs" class:opacity-50={!m.telles}>
+                            {m.maned}: {m.belop_ore == null ? "ingen lønnskjøring" : kr(m.belop_ore)}
+                            {#if m.feriepenger}<span class="badge badge-xs badge-outline">feriepenger</span>{/if}
+                          </p>
+                        {/each}
+                        <p class="text-xs opacity-70">{GRUNNLAG[utkast.regnmed.grunnlag] ?? ""}</p>
+                        {#if utkast.regnmed.gjennomsnitt_ore != null}
+                          <button type="button" class="btn btn-xs mt-1" onclick={() => (inntekt = kr(utkast.regnmed.gjennomsnitt_ore))}>
+                            Bruk {kr(utkast.regnmed.gjennomsnitt_ore)}
+                          </button>
+                        {/if}
+                      {:else}
+                        <p class="text-xs opacity-60">Ingen ansatt å regne for.</p>
+                      {/if}
+                    </div>
+                  </div>
+                  <input class="input input-sm w-40 mt-2" inputmode="decimal" bind:value={inntekt}
+                    aria-label="Månedsinntekt i kroner" required />
+                  {#if utkast.regnmed?.endringsaarsaker.length}
+                    <p class="text-xs mt-2">Avviker beløpet fra snittet, oppgi hvorfor:</p>
+                    {#each utkast.regnmed.endringsaarsaker as a, i (i)}
+                      <label class="label text-sm">
+                        <input type="checkbox" class="checkbox checkbox-sm"
+                          checked={aarsaker.includes(a)}
+                          onchange={(e) => (aarsaker = e.target.checked ? [...aarsaker, a] : aarsaker.filter((x) => x !== a))} />
+                        {aarsak(a)}
+                      </label>
+                    {/each}
+                  {/if}
+                </fieldset>
+              {/if}
+
+              <fieldset class="fieldset">
+                <legend class="fieldset-legend">Refusjon</legend>
+                <label class="label text-sm">
+                  <input type="checkbox" class="checkbox checkbox-sm" bind:checked={refusjon} />
+                  Selskapet betaler lønn under sykefraværet og krever refusjon fra Nav
+                </label>
+                {#if refusjon}
+                  <div class="flex flex-wrap items-end gap-2">
+                    <label class="flex flex-col gap-1 text-sm">
+                      Per måned (kr)
+                      <input class="input input-sm w-40" inputmode="decimal" bind:value={refusjonBelop} required />
+                    </label>
+                    <label class="flex flex-col gap-1 text-sm">
+                      Opphører fra (valgfritt)
+                      <input type="date" class="input input-sm w-40" bind:value={refusjonSlutt} />
+                    </label>
+                  </div>
+                {/if}
+              </fieldset>
+
+              {#if sendFeil}
+                <div role="alert" class="alert alert-error alert-soft text-sm">{sendFeil}</div>
+              {/if}
+              {#if data.kan_sende}
+                <button class="btn btn-sm btn-primary w-fit" disabled={sender || ventende || !data.telefon || !data.satt_opp}>
+                  {#if sender}<span class="loading loading-spinner loading-xs"></span>{/if}
+                  {utkast.status === "BESVART" ? "Send endring til Nav" : "Send til Nav"}
+                </button>
+                {#if ventende}
+                  <p class="text-xs opacity-70">Nav har ikke svart på den forrige ennå. Oppdater statusen først.</p>
+                {/if}
+              {:else}
+                <p class="text-xs opacity-70">Å sende krever rettigheten «Sende inntektsmelding for sykepenger til Nav».</p>
+              {/if}
+            </form>
+
+            {#if utkast.innsendinger.length}
+              <h4 class="font-semibold text-sm mt-4">Sendt</h4>
+              <ul class="text-sm">
+                {#each utkast.innsendinger as s (s.id)}
+                  <li class="flex flex-wrap items-center gap-2">
+                    {formatDate(s.sendt.slice(0, 10))} · {s.type} · {s.sendt_av}
+                    <span class={"badge badge-sm badge-soft " + (INNSENDT[s.status]?.[1] ?? "")}>
+                      {INNSENDT[s.status]?.[0] ?? s.status}
+                    </span>
+                    {#if s.feilkode || s.feil}<span class="text-xs text-error">{s.feilkode ?? ""} {s.feil ?? ""}</span>{/if}
+                    {#if s.status === "MOTTATT" && data.satt_opp}
+                      <button class="btn btn-xs" onclick={() => oppdaterStatus(s.id)}>Oppdater status</button>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+        </div>
+      {/if}
     {/if}
-    {#if svar.maneder.some((m) => m.telles && m.belop_ore === null)}
-      <p class="text-xs opacity-70 mt-1">
-        En måned uten lønnskjøring i regnmed teller som null. Ble lønnen kjørt i et annet system, er
-        tallet for lavt — Nav sammenligner med det som er rapportert i a-ordningen.
-      </p>
-    {/if}
-    {#if svar.endringsaarsaker.length}
-      <p class="text-sm mt-2">
-        Kan gi grunn til å avvike fra snittet: {svar.endringsaarsaker.map(aarsak).join(", ")}. Beløpet
-        må da justeres for hånd.
-      </p>
-    {/if}
-  {/if}
-</Card>
+  </Card>
+{/if}

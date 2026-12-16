@@ -40,6 +40,8 @@ fn right_for(kind: Kind) -> Right {
         Kind::GarnishmentFetch => Right::PayrollRead,
         Kind::DeadlineFetch => Right::ReportRead,
         Kind::ReminderRun => Right::ReminderRead,
+        // Counts and Nav's error text; who is sick is behind the same right.
+        Kind::SickPayFetch => Right::SickPayRead,
     }
 }
 

@@ -134,6 +134,10 @@ pub enum Right {
     PayslipReadAll,
     PayrollWrite,
     PayrollRun,
+    /// Forespørsler from Nav and drafting the answer: who is sick.
+    SickPayRead,
+    /// Sending the inntektsmelding: a declaration, so a person.
+    SickPaySubmit,
     // Budget
     // Budsjett
     BudgetRead,
@@ -171,7 +175,7 @@ pub enum Right {
     MigrationAdmin,
 }
 
-static ALL_RIGHTS: [Right; 76] = [
+static ALL_RIGHTS: [Right; 78] = [
     Right::VoucherRead,
     Right::AttachmentWrite,
     Right::VoucherUpload,
@@ -227,6 +231,8 @@ static ALL_RIGHTS: [Right; 76] = [
     Right::PayslipReadAll,
     Right::PayrollWrite,
     Right::PayrollRun,
+    Right::SickPayRead,
+    Right::SickPaySubmit,
     Right::BudgetRead,
     Right::BudgetWrite,
     Right::DimensionRead,
@@ -311,6 +317,8 @@ impl Right {
             PayslipReadAll => "LONNSSLIPP_LES_ALLE",
             PayrollWrite => "LONN_SKRIV",
             PayrollRun => "LONN_KJOR",
+            SickPayRead => "LONN_SYKEPENGER_LES",
+            SickPaySubmit => "LONN_SYKEPENGER_SEND",
             BudgetRead => "BUDSJETT_LES",
             BudgetWrite => "BUDSJETT_SKRIV",
             DimensionRead => "DIMENSJON_LES",
@@ -358,9 +366,9 @@ impl Right {
             | ReminderRead | SubledgerRead | BankRead | OcrRead | PaymentRead | CurrencyRead
             | ProductRead | InventoryRead | AssetRead | TimesheetReadOwn | TimesheetReadAll
             | TimesheetReportRead | ExpenseReadOwn | ExpenseReadAll | PayrollRead
-            | PayslipReadOwn | PayslipReadAll | BudgetRead | DimensionRead | ShareRegisterRead
-            | ApprovalRead | InboundMailRead | AnchorRead | CompanyRead | EngagementRead
-            | IntegrationRead => false,
+            | PayslipReadOwn | PayslipReadAll | SickPayRead | BudgetRead | DimensionRead
+            | ShareRegisterRead | ApprovalRead | InboundMailRead | AnchorRead | CompanyRead
+            | EngagementRead | IntegrationRead => false,
 
             // Governance of the company — open even when the abonnement
             // is blocked (see above).
@@ -392,8 +400,8 @@ impl Right {
             | CurrencyWrite | ProductWrite | InventoryWrite | AssetWrite | TimesheetWriteOwn
             | TimesheetWriteAll | TimesheetBill | TimesheetRateWrite | TimesheetLock
             | ExpenseWriteOwn | ExpenseApprove | ExpensePay | PayrollWrite | PayrollRun
-            | BudgetWrite | DimensionWrite | ShareRegisterWrite | ApprovalPerform
-            | ApprovalAdmin | MigrationAdmin => true,
+            | SickPaySubmit | BudgetWrite | DimensionWrite | ShareRegisterWrite
+            | ApprovalPerform | ApprovalAdmin | MigrationAdmin => true,
         }
     }
 
@@ -425,6 +433,7 @@ impl Right {
                 | Right::VatReturnSubmit
                 | Right::AnnualAccountsSubmit
                 | Right::TaxReturnSubmit
+                | Right::SickPaySubmit
         )
     }
 
@@ -489,6 +498,8 @@ impl Right {
             PayslipReadAll => "Lønn",
             PayrollWrite => "Lønn",
             PayrollRun => "Lønn",
+            SickPayRead => "Lønn",
+            SickPaySubmit => "Lønn",
             BudgetRead => "Rapporter",
             BudgetWrite => "Rapporter",
             DimensionRead => "Dimensjoner",
@@ -579,6 +590,8 @@ impl Right {
             PayslipReadAll => "Se alles lønnsslipper",
             PayrollWrite => "Registrere ansatte",
             PayrollRun => "Kjøre lønn",
+            SickPayRead => "Se forespørsler om inntektsmelding fra Nav og lage utkast",
+            SickPaySubmit => "Sende inntektsmelding for sykepenger til Nav",
             BudgetRead => "Se budsjett og avviksrapport",
             BudgetWrite => "Lage og fastsette budsjett",
             DimensionRead => "Se avdelinger og prosjekter",
@@ -735,6 +748,10 @@ pub const PAYROLL_BUNDLE: &[Right] = &[
     Right::PayrollRun,
     Right::PayslipReadAll,
     Right::TimesheetReadAll,
+    // Sick pay is payroll work, and NOT in AUDITOR_BUNDLE: a revisor reads
+    // payroll but has no business knowing who is sick (§4).
+    Right::SickPayRead,
+    Right::SickPaySubmit,
 ];
 
 /// What bokføring adds: everything that changes the hovedbok or ends there.
@@ -771,6 +788,8 @@ const BOOKKEEPING_BUNDLE: &[Right] = &[
     Right::PayslipReadAll,
     Right::PayrollWrite,
     Right::PayrollRun,
+    Right::SickPayRead,
+    Right::SickPaySubmit,
     Right::VatReturnSubmit,
     Right::AnnualAccountsSubmit,
     Right::TaxReturnSubmit,

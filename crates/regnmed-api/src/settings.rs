@@ -41,6 +41,7 @@ pub async fn get_settings(
         "bank_account": s.bank_account,
         "orgform": s.org_form,
         "email": s.email,
+        "telefon": s.phone,
         // KID is a bank agreement, not a property of the invoice number
         // (#104): off means the document carries no KID at all.
         "kid_avtale": s.kid_agreement,
@@ -100,6 +101,9 @@ pub struct UpdateSettingsRequest {
     quote_text: Option<String>,
     #[serde(rename = "eposttekst")]
     email_text: Option<String>,
+    /// Sent to Nav with every inntektsmelding; "" clears it.
+    #[serde(rename = "telefon")]
+    phone: Option<String>,
 }
 
 pub async fn update_settings(
@@ -126,6 +130,14 @@ pub async fn update_settings(
         email_text: request.email_text.as_deref(),
     };
     regnmed_db::check_document_settings(&documents).map_err(ApiError::domain)?;
+    if let Some(phone) = &request.phone {
+        let phone = regnmed_core::sick_pay::normalize_phone(phone);
+        if !phone.is_empty() && !regnmed_core::sick_pay::is_valid_phone(&phone) {
+            return Err(ApiError::BadRequest(
+                "Telefonnummeret skal ha 8–15 siffer, eller 10–17 med +/00 foran.".into(),
+            ));
+        }
+    }
     let kid_format = request.kid_length.is_some() || request.kid_check.is_some();
     if kid_format {
         regnmed_db::check_kid_format(
@@ -160,6 +172,11 @@ pub async fn update_settings(
     }
     if let Some(limit) = request.match_difference_limit_ore {
         regnmed_db::set_match_difference_limit(&state.pool, company_id, limit)
+            .await
+            .map_err(ApiError::domain)?;
+    }
+    if let Some(phone) = &request.phone {
+        regnmed_db::sick_pay::set_company_phone(&state.pool, company_id, phone)
             .await
             .map_err(ApiError::domain)?;
     }

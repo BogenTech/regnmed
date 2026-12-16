@@ -103,6 +103,7 @@ pub async fn test_state(idp: &TestIdp) -> Option<AppState> {
         shareholder_return: None,
         tax_card: None,
         garnishment: None,
+        sick_pay: None,
         deadlines: None,
         contractor_payments: None,
         control_submission: None,
