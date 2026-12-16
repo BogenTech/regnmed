@@ -731,7 +731,7 @@ pub async fn submit(
         benefits_in_kind: vec![],
         nin: f.nin.clone(),
         kind,
-        contact: Some(by.to_string()),
+        contact: regnmed_core::sick_pay::contact_name(by),
         employer_phone: phone,
         sender: Sender {
             system_name: "regnmed".into(),
