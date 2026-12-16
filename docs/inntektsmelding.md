@@ -464,8 +464,10 @@ Klienten (`SickPayClient`) har de fire kallene regnmed trenger: hent
 forespørsler for en underenhet, hent Navs inntektstall, send og hent
 status. Et svar som ikke lar seg lese, siteres aldri i feilmeldingen:
 en forespørsel bærer fødselsnummer og sykmeldingsperioder. Den leser `SYKEPENGER_API_URL` og faller tilbake til TESTmiljøet.
-**Den er ikke koblet til noe**, ingen rute og ingen jobb kaller den, og
-den er bare prøvd mot en lokal etterligning av Navs API. Den bruker en
+**Den er ikke koblet til noe**, ingen rute og ingen jobb kaller den.
+Den er prøvd mot Navs testmiljø (se «Det du må gjøre før noe kan prøves
+mot Nav» under), og testen er `crates/regnmed-gov/tests/sick_pay_live.rs`.
+Den bruker en
 systembruker-token med nøyaktig `nav:helseytelser/sykepenger`, så skinnen
 trenger sin egen `TokenProvider` når den kobles inn.
 
@@ -534,9 +536,29 @@ til arbeidsgiveren uten egenmeldingsdager (21 dager er over 16 alene)
 og sendte søknaden. Kort etter svarte `POST /v1/forespoersler` for
 314752538 med én forespørsel: status `AKTIV`, sykmeldingsperioden
 over, `inntektsdato` 2026-11-16 og `arbeidsgiverperiodePaakrevd: true`.
-Det som gjenstår før §7, er at samme person blir ansatt i regnmeds
-testmiljø med samme fødselsnummer og underenhet, og at svaret på
-klientsystem-spørsmålet i steg 5 kommer.
+**Klienten mot Navs testmiljø, samme dag.** `tests/sick_pay_live.rs`
+(kjøres for hånd, aldri i CI) leste forespørselen og Navs eget
+inntektstall: 50 000 kr for august, september og oktober 2026, snitt
+50 000. Første kjøring fant en feil ingen test kunne fange: Nav sender
+`opprettetTid` som lokal tid uten tidssone (`2026-12-16T10:40:16.536710`),
+selv om skjemaet sier `date-time`, og modellen avviste derfor alle
+svar. Den leses nå som lokal tid, og enhetstesten bærer formen Nav
+faktisk sendte. Deretter svarte klienten på forespørselen med en
+inntektsmelding (`Ny`: arbeidsgiverperiode 16.11.–01.12., inntekt og
+refusjon 50 000 kr), som ble `GODKJENT` etter 8 sekunder, og
+forespørselen ble `BESVART`. En korrigering (`Endring`: refusjonen
+stopper 07.12.2026) ble også `GODKJENT`, etter 12 sekunder.
+
+Samme person er ansatt i regnmeds testmiljø (311032240, underenhet
+314752538, samme fødselsnummer). Forhåndsvisningen gir 0 kr, fordi
+regnmed ikke har lønnskjøringer for de tre månedene, og viser dem som
+«ingen lønnskjøring i regnmed». Det er riktig etter §6, og viser hvorfor
+Navs tall må stå ved siden av regnmeds.
+
+§7 er altså oppfylt for KLIENTEN, men ikke for regnmed: ingen rute eller
+jobb henter forespørsler eller sender inntektsmeldinger ennå, og
+lagringen venter på avgjørelsene i §4. Svaret på
+klientsystem-spørsmålet i steg 5 er heller ikke kommet.
 
 Navs wiki (lest 2026-12-16) svarer på to av spørsmålene i steg 5. FAQ-en
 sier at bare sykepenger har API for inntektsmelding («pr nå så er det kun
