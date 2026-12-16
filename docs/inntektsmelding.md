@@ -505,7 +505,27 @@ også dette:
 
 ### Det du må gjøre før noe kan prøves mot Nav
 
-Ingenting av dette er gjort, og ingenting er sendt til Nav. I rekkefølge:
+**Status 2026-12-16:** steg 1 og 2 er gjort. Scopet ligger på
+testklienten `regnmed-test`, ressursen ligger i systemets `rights` i
+TT02, og testselskapet (311032240) godkjente endringen med TestID.
+Et systembruker-token for 311032240 med scopet fikk svar 200 og en tom
+liste fra `POST /v1/forespoersler` i Navs testmiljø for underenheten
+314752538: veien gjennom Maskinporten, Altinn og Nav virker, men det
+finnes ingen forespørsel å svare på før testdataene i steg 4 er laget.
+E-postene i steg 3, 4 og 5 ble sendt samme dag: kontaktinformasjonen
+til nav.prosjekt.2.inntektsmelding@nav.no (med spørsmålet om klientsystem,
+siden ingen annen kanal er navngitt for leverandører og GitHub-issuene i
+repoet knapt besvares), og organisasjonsnummeret til dolly@nav.no. Begge
+venter på svar; testdataene i steg 4 lages når Dolly-tilgangen er gitt.
+
+Navs wiki (lest 2026-12-16) svarer på to av spørsmålene i steg 5. FAQ-en
+sier at bare sykepenger har API for inntektsmelding («pr nå så er det kun
+sykepenger»; siden er fra juli 2025), så foreldre- og pleiepenger er
+utenfor inntil Nav sier noe annet. Om API-et godtar systembruker for
+klientsystem, står ikke noe sted, og det er derfor det eneste som
+gjenstår å spørre om.
+
+I rekkefølge:
 
 1. **Maskinporten (test):** huk av `nav:helseytelser/sykepenger` på
    testklienten i Samarbeidsportalen («Tilgjengelig for alle» må være

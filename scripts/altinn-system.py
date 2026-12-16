@@ -83,18 +83,18 @@ SYSTEM = {
     "description": {
         "nb": "Regnskapssystem for små og mellomstore virksomheter og deres regnskapsførere. "
         "Leverer a-melding, aksjonærregisteroppgaven, skattemeldingen, opplysninger om "
-        "betalinger til selvstendig næringsdrivende og SAF-T ved kontroll, og henter "
+        "betalinger til selvstendig næringsdrivende, SAF-T ved kontroll og inntektsmelding til Nav, og henter "
         "skattekort, trekkpålegg og frister.",
         "nn": "Rekneskapssystem for små og mellomstore verksemder og rekneskapsførarane deira. "
         "Leverer a-melding, aksjonærregisteroppgåva, skattemeldinga, opplysningar om "
-        "betalingar til sjølvstendig næringsdrivande og SAF-T ved kontroll, og hentar "
+        "betalingar til sjølvstendig næringsdrivande, SAF-T ved kontroll og inntektsmelding til Nav, og hentar "
         "skattekort, trekkpålegg og fristar.",
         "en": "Accounting system for small and medium-sized businesses and their accountants. "
         "Files the a-melding, the shareholder register return and the tax return, reports "
-        "payments to self-employed people, delivers SAF-T for tax audits, and fetches tax "
+        "payments to self-employed people, delivers SAF-T for tax audits, sends the inntektsmelding to Nav, and fetches tax "
         "cards, garnishment orders and deadlines.",
     },
-    # Egen virksomhet: Skatteetatens ressurser (API-dokumentasjonen, ikke gjettet).
+    # Egen virksomhet: Skatteetatens og Navs ressurser (API-dokumentasjonen, ikke gjettet).
     "rights": [
         {"resource": [{"id": "urn:altinn:resource", "value": r}]}
         for r in (
@@ -113,6 +113,9 @@ SYSTEM = {
             # Payments to self-employed people, former RF-1321 (third-party reporting,
             # docs/gov.md); scope ordered in SSV-6691, not yet granted.
             "ske-innrapportering-betalinger-selvstendig-naeringsdrivende",
+            # Nav's inntektsmelding for sykepenger (#184, docs/inntektsmelding.md);
+            # scope nav:helseytelser/sykepenger is open to all, added in test 2026-12-16.
+            "nav_sykepenger_inntektsmelding",
         )
     ],
     # Regnskapsfører: de tre pakkene ER-rollen gir, alle fra REGN (regel 2).
