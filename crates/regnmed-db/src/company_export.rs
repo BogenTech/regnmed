@@ -239,6 +239,12 @@ const TABLES: &[(&str, &str, Rows)] = &[
         "tax_return_filing_event",
         Of("filing_id", "tax_return_filing"),
     ),
+    ("innsendinger", "control_submission", Company),
+    (
+        "innsendinger",
+        "control_submission_event",
+        Of("submission_id", "control_submission"),
+    ),
     ("innsendinger", "deadline_fetch", Company),
     (
         "innsendinger",

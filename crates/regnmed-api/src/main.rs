@@ -165,6 +165,16 @@ async fn main() -> Result<()> {
         std::sync::Arc::new(rail)
     });
 
+    // SAF-T delivered in a control (docs/saft/README.md): same client, its
+    // own scope, TEST unless CONTROL_SUBMISSION_URL says otherwise.
+    let control_submission = regnmed_db::control_submission::Rail::from_env()?.map(|rail| {
+        println!(
+            "SAF-T delivery to controls is on ({})",
+            rail.client.base_url
+        );
+        std::sync::Arc::new(rail)
+    });
+
     // Asking companies to approve regnmed in Altinn: same client, its own scopes.
     let system_user = match std::env::var("MASKINPORTEN_CLIENT_ID") {
         Ok(_) => {
@@ -270,6 +280,7 @@ async fn main() -> Result<()> {
         garnishment,
         deadlines,
         contractor_payments,
+        control_submission,
         bank_feed,
         peppol_webhook_secret,
         system_user,

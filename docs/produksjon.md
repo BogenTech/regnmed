@@ -147,6 +147,7 @@ skjema, så de hører hjemme i hemmeligheten som slår det på (avsnitt 3).
 | `DIALOGPORTEN_URL` | `https://platform.tt02.altinn.no/dialogporten/api/v1` | `https://platform.altinn.no/dialogporten/api/v1` |
 | `AMELDING_URL` | `https://innrapporteringamelding.api.skatteetaten-test.no` | `https://innrapporteringamelding.api.skatteetaten.no` |
 | `CONTRACTOR_PAYMENTS_URL` | `https://innrapporteringbetalingernaeringsdrivende.api.skatteetaten-test.no/v1` | `https://innrapporteringbetalingernaeringsdrivende.api.skatteetaten.no/v1` |
+| `CONTROL_SUBMISSION_URL` | `https://innrapporteringkontroll.api.skatteetaten-test.no/api/v1` | `https://innrapporteringkontroll.api.skatteetaten.no/api/v1` |
 | `AKSJONAERREGISTER_URL` | `https://api-test.sits.no/api/aksjonaerregister/v1` | `https://api.skatteetaten.no/api/aksjonaerregister/v1` |
 | `SKATTEKORT_URL` | `https://api-test.sits.no/api/forskudd` | `https://api.skatteetaten.no/api/forskudd` |
 | `TREKKPALEGG_URL` | `https://api-test.sits.no/api/trekkpaalegg/v1` | `https://api.skatteetaten.no/api/trekkpaalegg/v1` |

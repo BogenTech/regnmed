@@ -105,6 +105,7 @@ pub async fn test_state(idp: &TestIdp) -> Option<AppState> {
         garnishment: None,
         deadlines: None,
         contractor_payments: None,
+        control_submission: None,
         bank_feed: None,
         peppol_webhook_secret: None,
         system_user: None,
