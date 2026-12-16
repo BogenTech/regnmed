@@ -71,6 +71,8 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/periodiseringer/{id}/stopp` | `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/reminders/automatic` | `PURRING_LES` |
 | PUT | `/companies/{company_id}/reminders/automatic` | `SELSKAP_ADMIN` |
+| GET | `/companies/{company_id}/saft/submissions` | `RAPPORT_LES` |
+| POST | `/companies/{company_id}/saft/submit` | `SKATTEMELDING_SEND` |
 | GET | `/companies/{company_id}/settings` | `SELSKAP_LES` |
 | PUT | `/companies/{company_id}/settings` | `SELSKAP_ADMIN` |
 | DELETE | `/companies/{company_id}/settings/logo` | `SELSKAP_ADMIN` |

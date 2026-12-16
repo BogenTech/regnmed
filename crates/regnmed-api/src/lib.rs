@@ -24,6 +24,7 @@ pub mod chart_of_accounts;
 pub mod chat;
 pub mod client_invitation;
 pub mod contractor_payments;
+pub mod control_submission;
 pub mod currency;
 pub mod deadlines;
 pub mod dimension;
@@ -132,6 +133,9 @@ pub struct AppState {
     /// Payments to self-employed people (docs/selvstendig.md). None when
     /// MASKINPORTEN_* is unset.
     pub contractor_payments: Option<Arc<regnmed_db::contractor_payments::Rail>>,
+    /// SAF-T delivered in a control (docs/saft/README.md). None when
+    /// MASKINPORTEN_* is unset.
+    pub control_submission: Option<Arc<regnmed_db::control_submission::Rail>>,
     /// Direct bank connection (docs/bank.md tier 2): the configured providers,
     /// in priority order. None when there is none — the portal then shows no
     /// bank-connection card at all.
@@ -1141,6 +1145,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/terms/accept",
             axum::routing::post(terms::accept),
+        )
+        .route(
+            "/companies/{company_id}/saft/submit",
+            axum::routing::post(control_submission::submit),
+        )
+        .route(
+            "/companies/{company_id}/saft/submissions",
+            get(control_submission::list),
         )
         .route(
             "/companies/{company_id}/reports/selvstendig",

@@ -34,6 +34,7 @@ pub mod company_card;
 pub mod company_closure;
 pub mod company_export;
 pub mod contractor_payments;
+pub mod control_submission;
 pub mod currency;
 pub mod customer_advance;
 pub mod deadlines;

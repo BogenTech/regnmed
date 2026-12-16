@@ -45,6 +45,7 @@ pub mod annual_accounts;
 pub mod bankfeed;
 pub mod brreg;
 pub mod contractor_payments;
+pub mod control_submission;
 pub mod deadlines;
 pub mod enablebanking;
 pub mod finanstilsynet;

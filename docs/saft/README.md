@@ -127,9 +127,10 @@ har også `ske-kontroll` i `rights` for egen-virksomhet-ruten (lagt til
    `KLAR_TIL_INNSENDING`. En fil som feiler får `VALIDERING_FEILET` med
    `feilliste` (XSD-meldingen med linje og kolonne, kode `GLD_010`).
 4. `PUT /innsending` med innsending-id-en → `dialogId` + `forsendelseId`.
-   Krever minst én godkjent opplasting (`GLD_1067`). Eksempelet viser en
-   UUID lik `dialogid` i kroppen, men skjemaet sier `InnsendingId` — vi
-   følger skjemaet og bekrefter i test.
+   Krever minst én godkjent opplasting (`GLD_1067`). Kroppen er
+   innsending-id-en som en bar JSON-streng: skjemaet `InnsendingId` er
+   `type: string, format: uuid`, «Id som representerer en innsending»
+   (OpenAPI 1.0.0, lest 2026-12-16). Eksempelets bare UUID passer med det.
 5. Kvitteringen hentes med
    `GET /dialoger/{dialogId}/forsendelser/{forsendelseId}/dokumenter/{dokumentId}`;
    dokument-id-en kommer fra Dialogporten. Kvitteringen
@@ -146,7 +147,9 @@ id-en hentes derfra (`digdir:dialogporten`, bestilt i #180) eller limes
 inn av brukeren fra Altinn-innboksen. Bekreftes før koden skrives.
 
 **Størrelsesgrense: ikke dokumentert** — verken i API-dokumentasjonen
-eller i OpenAPI-en. Den eneste grensen Skatteetaten oppgir (15 MB per
+eller i OpenAPI-en (0.0.1, 1.0.0 og den upubliserte 1.1.0, lest
+2026-12-16: opplastingen er `format: binary-stream` uten grense, ingen
+413-respons, ingen grense på antall opplastinger). Den eneste grensen Skatteetaten oppgir (15 MB per
 fil, 10 filer, ikke zip) gjelder **e-posttestinnsendingen** til
 `saft.testinnsending@skatteetaten.no`, ikke API-et.
 
@@ -163,4 +166,49 @@ hvilken id `PUT /innsending` skal ha. `ske-kontroll` er lagt til
 systemets `rights` i TT02 2026-11-27, og testselskapets systembruker
 har fått den (endringsforespørselen godkjent samme dag, docs/gov.md).
 
-Ingen kode skrives før svarene foreligger.
+SSV-6691 behandlet bare den avkryssede tjenesten; kontrollsaken og
+spørsmålene sto i fritekst og ble ikke besvart. **Ny sak 2026-12-16,
+SSV-6958** (Innrapportering → Spørsmål til tjenesten, Kontrollopplysninger,
+Testdata): kontrollsak på 311032240, hvor `dialogid` finnes, og største
+filstørrelse. `PUT /innsending` er avgjort av skjemaet (over) og ikke
+spurt om igjen. Levering i test venter på kontrollsaken.
+
+**Bygget 2026-12-16 (#183), bevist mot en etterligning av API-et, ikke
+mot Skatteetaten ennå.**
+
+- `POST /companies/{id}/saft/submit?year=` med `{dialogid, kontaktnavn?,
+  epost?}` lager årets SAF-T fra hovedboken (samme rendring som
+  nedlastingen, `reports::render_saft`) og kjører de fire kallene over i
+  `regnmed-gov::control_submission`. Kontaktpersonen er den som leverer,
+  med navn og e-post fra innloggingen med mindre andre er oppgitt.
+  `dialogid` limes inn fra Skatteetatens henvendelse; vi slår den ikke
+  opp i Dialogporten.
+- **Retten er `SKATTEMELDING_SEND`**: leveringen taler til Skatteetaten
+  på selskapets vegne, slik skattemeldingen gjør, og en maskin får den
+  aldri (`kan_delegeres`). Nedlastingen av samme fil er fortsatt
+  `RAPPORT_LES`, så den som ikke har retten kan levere filen selv. Som de
+  andre innsendingene stoppes den av et sperret abonnement; nedlastingen
+  gjør ikke det.
+- **Lagret før sending** (migrasjon 0140, innsettings-bart):
+  `control_submission` har år, dialog, filnavn, størrelse og SHA-256 av
+  nøyaktig de bytene som sendes; `control_submission_event` har
+  kvitteringen (innsending-id, forsendelse-id) eller feilen med
+  Skatteetatens svar som det kom. Selve filen lagres ikke: hovedboken den
+  er laget fra er append-only, og hashen viser hvilken rendring som gikk.
+- En fil Skatteetaten ikke godtar (`VALIDERING_FEILET`/`TEKNISK_FEIL`)
+  sendes aldri inn, og feillisten vises som tekst. Ingen
+  idempotensnøkkel finnes i API-et, så et nytt forsøk er en ny innsending;
+  en innsending som aldri ble validert blir liggende usendt hos
+  Skatteetaten (ingen `DELETE`).
+- `GET /companies/{id}/saft/submissions` (`RAPPORT_LES`) lister
+  leveransene. Portalen: Rapporter → SAF-T, under nedlastingen.
+- Kvitteringsdokumentet (`hentHoveddokument`) hentes ikke ennå:
+  dokument-id-en kommer fra Dialogporten.
+- **Bevisst utsatt:** valideringen polles inne i forespørselen (opptil
+  60 × 2 s), og serveren hindrer ikke to samtidige leveranser (portalen
+  sperrer knappen mens den sender). Begge vurderes når vi har ekte
+  tider fra testmiljøet.
+- Test: `regnmed-gov` (flyten og en feilet validering mot en
+  etterligning) og `tests/grupper/control_submission.rs` (vilkår, rett,
+  at hashen er de bytene som gikk, og at en avvist fil ikke sendes inn).
+  Alle tre vaktene er sett feile.

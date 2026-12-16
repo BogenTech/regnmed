@@ -14,6 +14,8 @@ mod bank;
 mod bank_feed;
 #[path = "grupper/contractor_payments.rs"]
 mod contractor_payments;
+#[path = "grupper/control_submission.rs"]
+mod control_submission;
 #[path = "grupper/valuta.rs"]
 mod currency;
 #[path = "grupper/ocr.rs"]

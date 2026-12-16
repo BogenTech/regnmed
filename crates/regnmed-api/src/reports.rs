@@ -240,29 +240,17 @@ pub async fn saft_export(
         ));
     }
 
-    // The exporting person is the natural header contact.
-    let (first, last) = match (&query.contact_first, &query.contact_last) {
-        (Some(first), Some(last)) => (first.clone(), last.clone()),
-        _ => person
-            .name
+    let (filename, xml) = render_saft(
+        &state,
+        &person,
+        company_id,
+        (start, end),
+        query
+            .contact_first
             .as_deref()
-            .and_then(|n| n.trim().rsplit_once(' '))
-            .map(|(first, last)| (first.to_string(), last.to_string()))
-            .ok_or_else(|| {
-                ApiError::BadRequest(
-                    "no full name on the token; pass contact_first= and contact_last=".into(),
-                )
-            })?,
-    };
-
-    let input =
-        regnmed_db::load_saft_input(&state.pool, company_id, start, end, &first, &last).await?;
-    let filename = format!(
-        "SAF-T Financial_{}_{}.xml",
-        input.orgnumber,
-        chrono::Utc::now().format("%Y%m%d%H%M%S")
-    );
-    let xml = regnmed_core::saft::render(&input).map_err(ApiError::BadRequest)?;
+            .zip(query.contact_last.as_deref()),
+    )
+    .await?;
     // Which næringsspesifikasjon list grouped the accounts, and whether it
     // stands in for a year Skatteetaten has not published one for (#418);
     // the file itself says the same in HeaderComment.
@@ -276,6 +264,41 @@ pub async fn saft_export(
         headers.insert("x-saft-code-list-fallback", year.into());
     }
     Ok(response)
+}
+
+/// SAF-T Financial for `period` as the ledger stands now: (file name, XML).
+/// Shared by the download and the delivery to a control
+/// (`control_submission`), so both hand over the same file.
+pub(crate) async fn render_saft(
+    state: &AppState,
+    person: &AuthPerson,
+    company_id: Uuid,
+    (start, end): (NaiveDate, NaiveDate),
+    contact: Option<(&str, &str)>,
+) -> Result<(String, String), ApiError> {
+    // The exporting person is the natural header contact.
+    let (first, last) = match contact {
+        Some((first, last)) => (first.to_string(), last.to_string()),
+        None => person
+            .name
+            .as_deref()
+            .and_then(|n| n.trim().rsplit_once(' '))
+            .map(|(first, last)| (first.to_string(), last.to_string()))
+            .ok_or_else(|| {
+                ApiError::BadRequest(
+                    "no full name on the token; pass contact_first= and contact_last=".into(),
+                )
+            })?,
+    };
+    let input =
+        regnmed_db::load_saft_input(&state.pool, company_id, start, end, &first, &last).await?;
+    let filename = format!(
+        "SAF-T Financial_{}_{}.xml",
+        input.orgnumber,
+        chrono::Utc::now().format("%Y%m%d%H%M%S")
+    );
+    let xml = regnmed_core::saft::render(&input).map_err(ApiError::BadRequest)?;
+    Ok((filename, xml))
 }
 
 fn xml_download(xml: String, filename: &str) -> Response {
