@@ -266,7 +266,7 @@ stå `AKTIV`, så den nye meldingen er `Ny`, ikke `Endring`.
 | Refusjon | **Felt i skjemaet**, forhåndsutfylt med avtalt månedslønn. Om selskapet betaler lønn under sykefraværet er en avgjørelse per ansatt. Hverken kravet eller Navs utbetaling bokføres (egen sak, §4) |
 | Naturalytelser | Lønnen har ingen naturalytelser (docs/lonn.md), så listen er alltid tom. Det er riktig for regnmeds lønn |
 | `arbeidsgiverTlf` (påkrevd) | `company.phone` (migrasjon 0142), satt under Firmaopplysninger og sjekket med Navs egen regel |
-| `kontaktinformasjon` | Navnet på personen som sender, speilet fra regnid |
+| `kontaktinformasjon` | Navnet på personen som sender, speilet fra regnid og tilpasset Navs tegnsett `[.A-Za-zæøåÆØÅ0-9, _-]{2,64}` (`regnmed_core::sick_pay::contact_name`: «André» blir «Andre», andre tegn faller bort, og et navn med under to tegn igjen sendes ikke). Navs skjema sier ikke dette; det ble funnet da test-Nav avviste «André Biseth» med 400 `UGYLDIG_INNSENDING` 2026-12-16 |
 | Tilgang | `LONN_SYKEPENGER_LES` og `LONN_SYKEPENGER_SEND` (§4) |
 | Token | `regnmed-api` bygger én `TokenProvider` per skinne med skinnens egne scope (`amelding::SCOPES`, `tax_card::SCOPES`, i `main.rs`). Sykepenger blir én til, med `nav:helseytelser/sykepenger` alene |
 

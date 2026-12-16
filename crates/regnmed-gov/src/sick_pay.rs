@@ -314,6 +314,14 @@ impl Request {
                 self.employer_phone
             ));
         }
+        if let Some(contact) = &self.contact
+            && regnmed_core::sick_pay::contact_name(contact).as_deref() != Some(contact.as_str())
+        {
+            return Err(format!(
+                "Kontaktnavnet «{contact}» godtas ikke av Nav: bare bokstaver, \
+                 sifre, mellomrom og . , _ - (2–64 tegn)."
+            ));
+        }
         let amount_ok = |ore: i64| (0..MAX_AMOUNT_ORE).contains(&ore);
         if let Some(agp) = &self.employer_period {
             let mut days = 0;
@@ -798,6 +806,7 @@ mod tests {
             assert!(e.contains(needle), "{needle}: {e}");
         };
         refused(&|r| r.employer_phone = "1234567".into(), "Telefonnummeret");
+        refused(&|r| r.contact = Some("André".into()), "Kontaktnavnet");
         refused(
             &|r| {
                 r.employer_period.as_mut().unwrap().periods =

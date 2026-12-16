@@ -240,6 +240,58 @@ pub fn normalize_phone(phone: &str) -> String {
     phone.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// Nav's pattern for `kontaktinformasjon`: `^[.A-Za-zæøåÆØÅ0-9, _-]{2,64}$`
+/// (learned from a 400 in test: «André» was refused). Folds accented
+/// Latin letters to their base letter, drops anything else, and gives
+/// None when fewer than two characters are left -- the field is optional,
+/// and a name is better missing than refused.
+pub fn contact_name(name: &str) -> Option<String> {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "æøåÆØÅ., _-".contains(c);
+    let fold = |c: char| -> &'static str {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'ā' | 'ă' | 'ą' => "a",
+            'ç' | 'ć' | 'č' => "c",
+            'ď' | 'đ' => "d",
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => "e",
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' => "i",
+            'ł' | 'ľ' | 'ĺ' => "l",
+            'ñ' | 'ń' | 'ň' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ő' => "o",
+            'ŕ' | 'ř' => "r",
+            'ś' | 'š' | 'ş' => "s",
+            'ß' => "ss",
+            'ť' | 'ţ' => "t",
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' => "u",
+            'ý' | 'ÿ' => "y",
+            'ź' | 'ż' | 'ž' => "z",
+            _ => "",
+        }
+    };
+    let mut out = String::new();
+    for c in name.chars() {
+        if allowed(c) {
+            out.push(c);
+        } else if c.is_uppercase() {
+            let lower = c.to_lowercase().next().unwrap_or(c);
+            out.push_str(&fold(lower).to_uppercase());
+        } else if c.is_whitespace() {
+            out.push(' ');
+        } else {
+            out.push_str(fold(c));
+        }
+    }
+    let out: String = out
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(64)
+        .collect();
+    let out = out.trim_end().to_string();
+    (out.chars().count() >= 2).then_some(out)
+}
+
 /// Half away from zero, as everywhere in payroll.
 fn div_round(n: i64, d: i64) -> i64 {
     let (q, r) = (n / d, n % d);
@@ -249,6 +301,26 @@ fn div_round(n: i64, d: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_contact_name_fits_navs_pattern() {
+        assert_eq!(
+            contact_name("André Biseth").as_deref(),
+            Some("Andre Biseth")
+        );
+        assert_eq!(contact_name("Kari Lønn").as_deref(), Some("Kari Lønn"));
+        assert_eq!(
+            contact_name("ÉMILE Öberg-Weiß").as_deref(),
+            Some("EMILE Oberg-Weiss")
+        );
+        assert_eq!(
+            contact_name("  Ola   (regnskap)  Nordmann ").as_deref(),
+            Some("Ola regnskap Nordmann")
+        );
+        assert_eq!(contact_name("李"), None);
+        assert_eq!(contact_name("A"), None);
+        assert_eq!(contact_name(&"x".repeat(80)).map(|s| s.len()), Some(64));
+    }
 
     fn d(s: &str) -> NaiveDate {
         s.parse().unwrap()
