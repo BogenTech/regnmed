@@ -10,17 +10,16 @@
 //! scope, and it must not be exchanged for an Altinn token. The rail
 //! therefore needs its own `TokenProvider`, like `tax_card` and `amelding`.
 //!
-//! **Not wired and not proven against Nav.** Nothing calls this client
-//! yet: the test scope, the Altinn resource on regnmed's system and a
-//! forespørsel in Nav's test environment are all outstanding
-//! (docs/inntektsmelding.md §5). The request and answers follow the
-//! published schema only.
+//! **Proven against Nav's test environment, not wired.** On 2026-12-16
+//! `tests/sick_pay_live.rs` read a real forespørsel and Nav's income
+//! figures, answered it and corrected the answer, both `GODKJENT`
+//! (docs/inntektsmelding.md §6). Nothing in regnmed calls the client yet.
 //!
 //! Amounts are integer øre in regnmed and `number` kroner on the wire; the
 //! conversion happens only in [`kroner`].
 
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::NaiveDate;
 use regnmed_core::sick_pay::Departure;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -429,8 +428,13 @@ pub struct Forespoersel {
     pub employer_period_required: bool,
     #[serde(rename = "inntektPaakrevd")]
     pub income_required: bool,
+    /// Verbatim. Nav sends local time with no offset
+    /// (`2026-12-16T10:40:16.536710`) although the schema says
+    /// `date-time`; a typed field refused every answer in the test
+    /// environment on 2026-12-16. Nothing reads it, so it stays text and
+    /// cannot fail the list whichever form Nav settles on.
     #[serde(rename = "opprettetTid")]
-    pub created: DateTime<Utc>,
+    pub created: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -684,15 +688,27 @@ mod tests {
             "inntektsdato": "2026-10-01",
             "arbeidsgiverperiodePaakrevd": true,
             "inntektPaakrevd": true,
-            "opprettetTid": "2026-11-02T08:15:00Z"
+            // The shape Nav's test environment sent on 2026-12-16, not the
+            // schema's: no offset, microseconds.
+            "opprettetTid": "2026-11-02T09:15:00.536710"
         })
     }
 
     #[test]
     fn navs_answers_parse() {
-        validate("ForespoerselResponse", &forespoersel()).unwrap();
+        // Nav's schema says `date-time` (RFC 3339, offset required) and
+        // refuses Nav's own answer; the rest of the shape is checked
+        // with an offset added.
+        let real = forespoersel();
+        let refused = validate("ForespoerselResponse", &real).unwrap_err();
+        assert!(refused.contains("opprettetTid"), "{refused}");
+        let mut with_offset = real;
+        with_offset["opprettetTid"] = json!("2026-11-02T09:15:00.536710+01:00");
+        validate("ForespoerselResponse", &with_offset).unwrap();
         let f: Forespoersel = serde_json::from_value(forespoersel()).unwrap();
         assert_eq!(f.status, ForespoerselStatus::Active);
+        // The schema's own form is read too, should Nav start sending it.
+        serde_json::from_value::<Forespoersel>(with_offset).unwrap();
         assert_eq!(f.sick_leave_periods[0].to, d("2026-10-31"));
 
         let nav = json!({
