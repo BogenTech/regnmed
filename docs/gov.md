@@ -285,9 +285,9 @@ til noe og ikke prøvd mot Nav.
 
 | Scope | Altinn-ressurs | Til | Status |
 | --- | --- | --- | --- |
-| `nav:helseytelser/sykepenger` | `nav_sykepenger_inntektsmelding` | inntektsmelding for sykepenger (#184) | ikke lagt på klienten |
-| `nav:inntektsmelding/foreldrepenger` | `nav_foreldrepenger_inntektsmelding` | foreldre- og svangerskapspenger | ikke avklart om åpent for leverandører |
-| `nav:inntektsmelding/sif` | `nav_sykdom-i-familien_inntektsmelding` | omsorgs-, pleie- og opplæringspenger | ikke avklart om åpent for leverandører |
+| `nav:helseytelser/sykepenger` | `nav_sykepenger_inntektsmelding` | inntektsmelding for sykepenger (#184) | på testklienten og godkjent for testselskapet 2026-12-16; `POST /v1/forespoersler` svarer 200 (ingen forespørsler ennå) |
+| `nav:inntektsmelding/foreldrepenger` | `nav_foreldrepenger_inntektsmelding` | foreldre- og svangerskapspenger | ikke åpent for leverandører (Navs FAQ, juli 2025) |
+| `nav:inntektsmelding/sif` | `nav_sykdom-i-familien_inntektsmelding` | omsorgs-, pleie- og opplæringspenger | ikke åpent for leverandører (Navs FAQ, juli 2025) |
 
 ### Det som IKKE er Skatteetaten-scope
 
