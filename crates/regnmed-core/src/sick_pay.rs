@@ -251,16 +251,17 @@ pub fn contact_name(name: &str) -> Option<String> {
         match c {
             'à' | 'á' | 'â' | 'ã' | 'ä' | 'ā' | 'ă' | 'ą' => "a",
             'ç' | 'ć' | 'č' => "c",
-            'ď' | 'đ' => "d",
+            'ď' | 'đ' | 'ð' => "d",
             'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => "e",
-            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' => "i",
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' | 'ı' => "i",
             'ł' | 'ľ' | 'ĺ' => "l",
-            'ñ' | 'ń' | 'ň' => "n",
+            'ñ' | 'ń' | 'ň' | 'ŋ' => "n",
             'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ő' => "o",
             'ŕ' | 'ř' => "r",
             'ś' | 'š' | 'ş' => "s",
             'ß' => "ss",
-            'ť' | 'ţ' => "t",
+            'ť' | 'ţ' | 'ŧ' => "t",
+            'þ' => "th",
             'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' => "u",
             'ý' | 'ÿ' => "y",
             'ź' | 'ż' | 'ž' => "z",
@@ -273,7 +274,12 @@ pub fn contact_name(name: &str) -> Option<String> {
             out.push(c);
         } else if c.is_uppercase() {
             let lower = c.to_lowercase().next().unwrap_or(c);
-            out.push_str(&fold(lower).to_uppercase());
+            let base = if allowed(lower) {
+                lower.to_string()
+            } else {
+                fold(lower).into()
+            };
+            out.push_str(&base.to_uppercase());
         } else if c.is_whitespace() {
             out.push(' ');
         } else {
@@ -317,6 +323,7 @@ mod tests {
             contact_name("  Ola   (regnskap)  Nordmann ").as_deref(),
             Some("Ola regnskap Nordmann")
         );
+        assert_eq!(contact_name("Áŋŋá İnger").as_deref(), Some("Anna Inger"));
         assert_eq!(contact_name("李"), None);
         assert_eq!(contact_name("A"), None);
         assert_eq!(contact_name(&"x".repeat(80)).map(|s| s.len()), Some(64));
