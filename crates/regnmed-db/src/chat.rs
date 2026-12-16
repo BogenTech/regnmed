@@ -209,7 +209,7 @@ pub async fn conversations(pool: &PgPool, me: Uuid) -> Result<Vec<Conversation>>
              select body, author_person_id, created_at from chat_message
              where conversation_id = c.id order by created_at desc, id desc limit 1
          ) lm on true
-         where mine.person_id = $1
+         where mine.person_id = $1 and c.direct_key is not null
          order by coalesce(lm.created_at, c.created_at) desc",
     )
     .bind(me)
@@ -274,7 +274,7 @@ pub async fn membership(pool: &PgPool, me: Uuid, id: Uuid) -> Result<Option<(Opt
          from chat_participant mine
          join chat_conversation c on c.id = mine.conversation_id
          join chat_participant other on other.conversation_id = c.id and other.person_id <> $1
-         where mine.person_id = $1 and c.id = $2",
+         where mine.person_id = $1 and c.id = $2 and c.direct_key is not null",
     )
     .bind(me)
     .bind(id)
@@ -462,6 +462,8 @@ pub struct Author<'a> {
 pub struct AgentTarget {
     pub person_id: Uuid,
     pub company_id: Uuid,
+    /// The group's name when the order was given in a group (#250).
+    pub group: Option<String>,
 }
 
 /// Who to ring about a new message: everyone in the conversation.
@@ -588,12 +590,12 @@ async fn participants_in(
     tx: &mut Transaction<'_, Postgres>,
     conversation: Uuid,
 ) -> Result<Vec<Uuid>> {
-    Ok(
-        sqlx::query_scalar("select person_id from chat_participant where conversation_id = $1")
-            .bind(conversation)
-            .fetch_all(&mut **tx)
-            .await?,
-    )
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select p.person_id from chat_participant p where p.conversation_id = $1 and {IN_GROUP}"
+    )))
+    .bind(conversation)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Turns a message to an agent into work for it.
@@ -619,6 +621,11 @@ async fn order_agent(
 
     // «Ny samtale»: nothing before the newest restart reaches the agent,
     // not even a question it is still waiting on.
+    let integration_id: Uuid =
+        sqlx::query_scalar("select id from integration where person_id = $1")
+            .bind(target.person_id)
+            .fetch_one(&mut **tx)
+            .await?;
     let restarted: Option<DateTime<Utc>> =
         sqlx::query_scalar("select max(created_at) from chat_restart where conversation_id = $1")
             .bind(conversation)
@@ -629,13 +636,15 @@ async fn order_agent(
                 (select h.status from agent_oppgave_hendelse h where h.oppgave_id = m.task_id
                  order by h.created_at desc, h.id desc limit 1)
          from chat_message m
-         where m.conversation_id = $1 and m.task_id is not null
+         join agent_oppgave o on o.id = m.task_id
+         where m.conversation_id = $1 and o.integration_id = $3
            and ($2::timestamptz is null or m.created_at > $2)
          order by m.created_at desc, m.id desc
          limit 1",
     )
     .bind(conversation)
     .bind(restarted)
+    .bind(integration_id)
     .fetch_optional(&mut **tx)
     .await?;
     if let Some((task_id, Some(status))) = open
@@ -667,10 +676,16 @@ async fn order_agent(
     .bind(restarted)
     .fetch_all(&mut **tx)
     .await?;
-    let mut order = format!(
-        "{} skrev til deg i meldinger:\n\n{text}\n\nSvaret ditt legges i samtalen med {}.",
-        author.name, author.name
-    );
+    let mut order = match &target.group {
+        Some(group) => format!(
+            "{} skrev til deg i gruppen «{group}» i meldinger:\n\n{text}\n\nSvaret ditt legges i gruppen, der alle medlemmene leser det.",
+            author.name
+        ),
+        None => format!(
+            "{} skrev til deg i meldinger:\n\n{text}\n\nSvaret ditt legges i samtalen med {}.",
+            author.name, author.name
+        ),
+    };
     if !context.is_empty() {
         order.push_str("\n\nTidligere i samtalen:\n");
         order.push_str(
@@ -682,11 +697,6 @@ async fn order_agent(
         );
     }
 
-    let integration_id: Uuid =
-        sqlx::query_scalar("select id from integration where person_id = $1")
-            .bind(target.person_id)
-            .fetch_one(&mut **tx)
-            .await?;
     let task_id = Uuid::now_v7();
     // The same row agent_task::create_task writes; inline because it must
     // be in this transaction, and the caller's reach check already proved
@@ -753,6 +763,9 @@ pub async fn mirror_task_answer(
          join agent_oppgave o on o.id = m.task_id
          join integration i on i.id = o.integration_id
          where m.task_id = $1 and o.integration_id = $2
+           -- An archived group takes no new messages; the answer stays in the task.
+           and not exists (select 1 from chat_group_change g
+                           where g.conversation_id = m.conversation_id and g.kind = 'archived')
          order by m.created_at desc, m.id desc
          limit 1",
     )
@@ -878,4 +891,303 @@ pub async fn set_firm_contacts(
     .execute(pool)
     .await?;
     Ok(())
+}
+
+// ---- Groups (#250, docs/meldinger.md §11) ----
+
+/// SQL: participant `p` is still in the conversation. A direct
+/// conversation has no changes, so both sides are always in it; in a
+/// group the newest added/left row decides.
+const IN_GROUP: &str = "coalesce((select g.kind from chat_group_change g
+     where g.conversation_id = p.conversation_id and g.person_id = p.person_id
+     order by g.created_at desc, g.id desc limit 1), 'added') = 'added'";
+
+/// Everyone who works on `company` today: its active members, its agents
+/// with an active grant, and the active people of every byrå with an
+/// active engagement. A group in the company is among these and only
+/// these; whoever falls out of the set stops seeing the group.
+pub async fn works_on(pool: &PgPool, company: Uuid) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "select person_id from company_member where company_id = $1 and active
+         union
+         select i.person_id from integration_grant g join integration i on i.id = g.integration_id
+         where g.company_id = $1 and g.valid_from <= current_date
+           and (g.valid_to is null or g.valid_to > current_date)
+         union
+         select fm.person_id from engagement e
+         join firm_member fm on fm.firm_id = e.firm_id and fm.active
+         where e.company_id = $1 and e.valid_from <= current_date
+           and (e.valid_to is null or e.valid_to > current_date)",
+    )
+    .bind(company)
+    .fetch_all(pool)
+    .await?)
+}
+
+#[derive(Debug, Clone)]
+pub struct Member {
+    pub person_id: Uuid,
+    pub name: String,
+    pub agent: bool,
+    pub avatar_color: Option<String>,
+    pub avatar_icon: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub company_name: String,
+    pub name: String,
+    pub archived: bool,
+    pub created_by: Option<Uuid>,
+    /// Everyone still in the group, whether or not they still work on
+    /// the company; the caller filters against [`works_on`].
+    pub members: Vec<Member>,
+}
+
+/// The group, if `id` is one.
+pub async fn group(pool: &PgPool, id: Uuid) -> Result<Option<Group>> {
+    let Some(row) = sqlx::query(
+        "select c.company_id, co.name as company_name, c.name, c.created_by,
+                exists (select 1 from chat_group_change g
+                        where g.conversation_id = c.id and g.kind = 'archived') as archived
+         from chat_conversation c join company co on co.id = c.company_id
+         where c.id = $1 and c.direct_key is null",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let members = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select p.person_id, coalesce(i.navn, pe.name, pe.oidc_sub) as name,
+                i.id is not null as agent, i.avatar_farge, i.avatar_ikon
+         from chat_participant p
+         join person pe on pe.id = p.person_id
+         left join integration i on i.person_id = p.person_id
+         where p.conversation_id = $1 and {IN_GROUP}
+         order by 2"
+    )))
+    .bind(id)
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|r| Member {
+        person_id: r.get("person_id"),
+        name: r.get("name"),
+        agent: r.get("agent"),
+        avatar_color: r.get("avatar_farge"),
+        avatar_icon: r.get("avatar_ikon"),
+    })
+    .collect();
+    Ok(Some(Group {
+        id,
+        company_id: row.get("company_id"),
+        company_name: row.get("company_name"),
+        name: row.get("name"),
+        archived: row.get("archived"),
+        created_by: row.get("created_by"),
+        members,
+    }))
+}
+
+async fn add_in(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation: Uuid,
+    by: Uuid,
+    people: &[Uuid],
+) -> Result<Vec<Uuid>> {
+    let mut added = Vec::new();
+    for person in people {
+        // Joining now: what was said before is there to read, not unread.
+        let fresh = sqlx::query(
+            "insert into chat_participant (conversation_id, person_id, read_until)
+             values ($1, $2, now()) on conflict do nothing",
+        )
+        .bind(conversation)
+        .bind(person)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected()
+            == 1;
+        let inside: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select {IN_GROUP} from chat_participant p
+             where p.conversation_id = $1 and p.person_id = $2"
+        )))
+        .bind(conversation)
+        .bind(person)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !fresh && !inside {
+            // Back after leaving: what was said meanwhile is read too.
+            sqlx::query(
+                "update chat_participant set read_until = greatest(coalesce(read_until, '-infinity'), now())
+                 where conversation_id = $1 and person_id = $2",
+            )
+            .bind(conversation)
+            .bind(person)
+            .execute(&mut **tx)
+            .await?;
+        }
+        if fresh || !inside {
+            sqlx::query(
+                "insert into chat_group_change (id, conversation_id, kind, person_id, by_person_id)
+                 values ($1, $2, 'added', $3, $4)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(conversation)
+            .bind(person)
+            .bind(by)
+            .execute(&mut **tx)
+            .await?;
+            added.push(*person);
+        }
+    }
+    Ok(added)
+}
+
+/// A new group in `company`, with the creator and `members` in it. The
+/// caller has checked that each member works on the company and is in
+/// the creator's reach.
+pub async fn create_group(
+    pool: &PgPool,
+    company: Uuid,
+    name: &str,
+    creator: Uuid,
+    members: &[Uuid],
+) -> Result<Uuid> {
+    let name = name.trim();
+    ensure!(!name.is_empty(), "gi gruppen et navn");
+    ensure!(
+        name.chars().count() <= 100,
+        "navnet er for langt (maks 100 tegn)"
+    );
+    let mut people = vec![creator];
+    for m in members {
+        if !people.contains(m) {
+            people.push(*m);
+        }
+    }
+    ensure!(
+        people.len() >= 3,
+        "en gruppe har minst tre deltakere; skriv direkte til én person i stedet"
+    );
+    let id = Uuid::now_v7();
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "insert into chat_conversation (id, company_id, name, created_by) values ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(company)
+    .bind(name)
+    .bind(creator)
+    .execute(&mut *tx)
+    .await?;
+    add_in(&mut tx, id, creator, &people).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Adds people to a group; returns those who were not in it already.
+pub async fn add_to_group(pool: &PgPool, id: Uuid, by: Uuid, people: &[Uuid]) -> Result<Vec<Uuid>> {
+    let mut tx = pool.begin().await?;
+    let added = add_in(&mut tx, id, by, people).await?;
+    tx.commit().await?;
+    Ok(added)
+}
+
+/// `person` leaves the group. A row, never a delete.
+pub async fn leave_group(pool: &PgPool, id: Uuid, person: Uuid) -> Result<()> {
+    sqlx::query(
+        "insert into chat_group_change (id, conversation_id, kind, person_id, by_person_id)
+         values ($1, $2, 'left', $3, $3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(id)
+    .bind(person)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Closes the group for new messages and members. It stays readable.
+pub async fn archive_group(pool: &PgPool, id: Uuid, by: Uuid) -> Result<()> {
+    sqlx::query(
+        "insert into chat_group_change (id, conversation_id, kind, by_person_id)
+         values ($1, $2, 'archived', $3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(id)
+    .bind(by)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupSummary {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub company_name: String,
+    pub name: String,
+    pub archived: bool,
+    /// Everyone still in the group; the caller counts those in reach.
+    pub member_ids: Vec<Uuid>,
+    /// Filled in by the caller from `member_ids`.
+    pub members_in_reach: usize,
+    pub created_at: DateTime<Utc>,
+    pub last_text: Option<String>,
+    pub last_author: Option<Uuid>,
+    pub last_author_name: Option<String>,
+    pub last_at: Option<DateTime<Utc>>,
+    pub unread: i64,
+}
+
+/// The groups `me` is in, newest message first. Includes groups in
+/// companies `me` no longer works on; the caller filters them against
+/// [`works_on`].
+pub async fn groups(pool: &PgPool, me: Uuid) -> Result<Vec<GroupSummary>> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select c.id, c.company_id, co.name as company_name, c.name, c.created_at,
+                exists (select 1 from chat_group_change g
+                        where g.conversation_id = c.id and g.kind = 'archived') as archived,
+                array(select p.person_id from chat_participant p
+                      where p.conversation_id = c.id and {IN_GROUP}) as member_ids,
+                lm.body, lm.author_person_id, lm.author_name, lm.created_at as last_at,
+                (select count(*) from chat_message m
+                 where m.conversation_id = c.id and m.author_person_id <> $1
+                   and m.created_at > coalesce(p.read_until, '-infinity')) as unread
+         from chat_participant p
+         join chat_conversation c on c.id = p.conversation_id and c.direct_key is null
+         join company co on co.id = c.company_id
+         left join lateral (
+             select body, author_person_id, author_name, created_at from chat_message
+             where conversation_id = c.id order by created_at desc, id desc limit 1
+         ) lm on true
+         where p.person_id = $1 and {IN_GROUP}
+         order by coalesce(lm.created_at, c.created_at) desc"
+    )))
+    .bind(me)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| GroupSummary {
+            id: r.get("id"),
+            company_id: r.get("company_id"),
+            company_name: r.get("company_name"),
+            name: r.get("name"),
+            archived: r.get("archived"),
+            member_ids: r.get("member_ids"),
+            members_in_reach: 0,
+            created_at: r.get("created_at"),
+            last_text: r.get("body"),
+            last_author: r.get("author_person_id"),
+            last_author_name: r.get("author_name"),
+            last_at: r.get("last_at"),
+            unread: r.get("unread"),
+        })
+        .collect())
 }

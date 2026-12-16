@@ -395,6 +395,7 @@ pub async fn post(
         (true, Some(company_id)) => Some(db::AgentTarget {
             person_id: other.person_id,
             company_id,
+            group: None,
         }),
         _ => None,
     };
@@ -477,6 +478,24 @@ pub async fn notifications(
             })
         })
         .collect();
+    // Groups (#250): one item per group with something unread.
+    varsler.extend(
+        crate::chat_group::reachable(&state, person.person_id)
+            .await?
+            .iter()
+            .filter(|g| g.unread > 0)
+            .map(|g| {
+                json!({
+                    "type": "gruppe",
+                    "conversation_id": g.id,
+                    "fra": g.name,
+                    "agent": false,
+                    "tekst": g.last_text,
+                    "tidspunkt": g.last_at.map(|t| t.to_rfc3339()),
+                    "uleste": g.unread,
+                })
+            }),
+    );
     // Threads on a bilag, faktura or utlegg (#96) the person takes part in.
     varsler.extend(crate::anchor_thread::waiting(&state, person.person_id).await?);
     Ok(Json(json!({ "varsler": varsler })))
@@ -487,8 +506,11 @@ pub async fn unread(
     person: AuthPerson,
 ) -> Result<Json<Value>, ApiError> {
     let rows = reachable(&state, person.person_id).await?;
-    let unread: i64 = rows.iter().map(|(c, _)| c.unread).sum();
-    let conversations = rows.iter().filter(|(c, _)| c.unread > 0).count();
+    let groups = crate::chat_group::reachable(&state, person.person_id).await?;
+    let unread: i64 = rows.iter().map(|(c, _)| c.unread).sum::<i64>()
+        + groups.iter().map(|g| g.unread).sum::<i64>();
+    let conversations = rows.iter().filter(|(c, _)| c.unread > 0).count()
+        + groups.iter().filter(|g| g.unread > 0).count();
     Ok(Json(
         json!({ "unread": unread, "conversations": conversations }),
     ))
