@@ -129,6 +129,9 @@ pub struct AppState {
     /// Trekkpålegg from Skatteetaten (docs/trekkpalegg.md §2). None when
     /// MASKINPORTEN_* is unset.
     pub garnishment: Option<Arc<regnmed_db::garnishment::Rail>>,
+    /// Nav's sykepenger API (docs/inntektsmelding.md). None without
+    /// MASKINPORTEN_* and SYKEPENGER_API_URL.
+    pub sick_pay: Option<Arc<regnmed_db::sick_pay::Rail>>,
     /// Skatteetaten's Frister API (docs/frister.md); None without Maskinporten.
     pub deadlines: Option<Arc<regnmed_db::deadlines::Rail>>,
     /// Payments to self-employed people (docs/selvstendig.md). None when
@@ -1027,6 +1030,26 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/payroll",
             get(payroll::list_payroll).post(payroll::run_payroll),
+        )
+        .route(
+            "/companies/{company_id}/payroll/sick-pay",
+            get(sick_pay::list),
+        )
+        .route(
+            "/companies/{company_id}/payroll/sick-pay/fetch",
+            axum::routing::post(sick_pay::fetch),
+        )
+        .route(
+            "/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/draft",
+            get(sick_pay::draft),
+        )
+        .route(
+            "/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/submit",
+            axum::routing::post(sick_pay::submit),
+        )
+        .route(
+            "/companies/{company_id}/payroll/sick-pay/submissions/{submission_id}/status",
+            axum::routing::post(sick_pay::status),
         )
         .route(
             "/companies/{company_id}/payroll/garnishments",

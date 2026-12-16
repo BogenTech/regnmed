@@ -186,6 +186,8 @@ pub struct CompanySettings {
     pub org_form: Option<String>,
     /// Reply-to for utsendelser — the company's address, never regnmed's.
     pub email: Option<String>,
+    /// `arbeidsgiverTlf` in the inntektsmelding to Nav (#184).
+    pub phone: Option<String>,
     /// Has the company a KID/OCR agreement with its bank? Governs
     /// whether a KID is printed at all (#104).
     pub kid_agreement: bool,
@@ -207,7 +209,7 @@ pub struct CompanySettings {
 
 pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<CompanySettings> {
     let row = sqlx::query(
-        "select name, orgnr, address, bank_account, orgform, email, kid_avtale,
+        "select name, orgnr, address, bank_account, orgform, email, phone, kid_avtale,
                 kid_length, kid_check, match_difference_limit_ore, invoice_due_days,
                 invoice_text, quote_text, email_text,
                 exists (select 1 from company_logo l where l.company_id = company.id) as has_logo
@@ -223,6 +225,7 @@ pub async fn company_settings(pool: &PgPool, company_id: Uuid) -> Result<Company
         bank_account: row.get("bank_account"),
         org_form: row.get("orgform"),
         email: row.get("email"),
+        phone: row.get("phone"),
         kid_agreement: row.get("kid_avtale"),
         kid_length: row.get("kid_length"),
         kid_check: row.get("kid_check"),

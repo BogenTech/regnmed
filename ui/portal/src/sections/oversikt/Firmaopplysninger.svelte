@@ -23,6 +23,7 @@
 
   let address = $state(untrack(() => settings.address || ""));
   let email = $state(untrack(() => settings.email || ""));
+  let telefon = $state(untrack(() => settings.telefon || ""));
   let bankAccount = $state(untrack(() => settings.bank_account || ""));
   let orgform = $state(untrack(() => settings.orgform || ""));
   // KID hører til bankavtalen, ikke til fakturanummeret (#104): uten
@@ -72,6 +73,7 @@
         bank_account: bankAccount,
         orgform,
         email,
+        telefon,
         kid_avtale: kidAvtale,
         kid_length: kidLength ? Number(kidLength) : 0,
         kid_check: kidCheck,
@@ -131,6 +133,10 @@
     <fieldset class="fieldset py-0" disabled={!kanEndre}>
       <legend class="fieldset-legend">E-post (svaradresse på utsendelser)</legend>
       <input class="input input-sm w-full" type="email" autocomplete="email" bind:value={email} />
+    </fieldset>
+    <fieldset class="fieldset py-0" disabled={!kanEndre}>
+      <legend class="fieldset-legend">Telefon (sendes til Nav i inntektsmeldingen)</legend>
+      <input class="input input-sm w-full" type="tel" autocomplete="tel" bind:value={telefon} />
     </fieldset>
     <div class="flex flex-wrap gap-x-2">
       <fieldset class="fieldset py-0 flex-1 min-w-44" disabled={!kanEndre}>

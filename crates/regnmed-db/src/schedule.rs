@@ -68,6 +68,16 @@ pub fn rules(kind: Kind) -> Option<Rules> {
             applies: "exists (select 1 from altinn_system_user s
                         where s.company_id = $1 and s.status = 'Accepted')",
         }),
+        Kind::SickPayFetch => Some(Rules {
+            name: "Daglig henting av forespørsler om inntektsmelding fra Nav",
+            max_per_day: 1,
+            // Nav answers only with the company's approved systembruker,
+            // and only about underenheter employees are reported on.
+            applies: "exists (select 1 from altinn_system_user s
+                        where s.company_id = $1 and s.status = 'Accepted')
+                  and exists (select 1 from employee e
+                        where e.company_id = $1 and e.business_unit_orgnumber is not null)",
+        }),
         Kind::ReminderRun => Some(Rules {
             name: "Automatisk purring",
             max_per_day: 1,

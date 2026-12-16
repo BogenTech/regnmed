@@ -52,6 +52,8 @@ pub enum Kind {
     TaxReturnSubmit,
     /// The company's daily automatic payment follow-up (docs/purring.md).
     ReminderRun,
+    /// The daily fetch of forespørsler from Nav (docs/inntektsmelding.md §3).
+    SickPayFetch,
 }
 
 impl Kind {
@@ -70,6 +72,7 @@ impl Kind {
             Kind::DeadlineFetch => "deadline_fetch",
             Kind::TaxReturnSubmit => "tax_return_submit",
             Kind::ReminderRun => "reminder_run",
+            Kind::SickPayFetch => "sick_pay_fetch",
         }
     }
     pub fn parse(s: &str) -> Option<Kind> {
@@ -87,6 +90,7 @@ impl Kind {
             "deadline_fetch" => Some(Kind::DeadlineFetch),
             "tax_return_submit" => Some(Kind::TaxReturnSubmit),
             "reminder_run" => Some(Kind::ReminderRun),
+            "sick_pay_fetch" => Some(Kind::SickPayFetch),
             _ => None,
         }
     }
@@ -448,6 +452,8 @@ pub struct Runtime {
     pub annual_accounts: Option<std::sync::Arc<crate::annual_accounts_filing::Rail>>,
     /// Skatteetaten's skattemelding app; None until it is configured.
     pub tax_return: Option<std::sync::Arc<crate::tax_return_filing::Rail>>,
+    /// Nav's sykepenger API; None without Maskinporten and SYKEPENGER_API_URL.
+    pub sick_pay: Option<std::sync::Arc<crate::sick_pay::Rail>>,
 }
 
 async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Value> {
@@ -540,6 +546,22 @@ async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Valu
                 "upcoming": view.upcoming.len(),
                 "overdue": view.overdue.len(),
             }))
+        }
+        Some(Kind::SickPayFetch) => {
+            let rail = runtime
+                .sick_pay
+                .as_deref()
+                .context("henting av forespørsler fra Nav er ikke satt opp på denne arbeideren")?;
+            let summary = crate::sick_pay::fetch(
+                pool,
+                job.company_id,
+                rail,
+                &job.created_by,
+                // Its schedule applies only with the company's own system user.
+                crate::altinn_agent::Acting::Unattended,
+            )
+            .await?;
+            Ok(serde_json::to_value(summary)?)
         }
         Some(Kind::ReminderRun) => {
             let mail = runtime

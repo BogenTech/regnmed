@@ -51,6 +51,7 @@ i klyngen (avsnitt 4). Scopene:
 | `skatteetaten:innleveringkontroll` | SAF-T ved kontroll (#183, levering ikke bygget) | Skatteetaten, Innrapportering |
 | `skatteetaten:frister` | frister på Oversikt | Skatteetaten, Hente data. **Allerede gitt for produksjon** (SSV-6690) |
 | `skatteetaten:trekkpaalegg` | trekkpålegg | Skatteetaten, Hente data; gitt i test 2026-12-07 og i produksjon 2026-12-11 (SSV-6690); ikke prøvd mot Maskinporten i produksjon |
+| `nav:helseytelser/sykepenger` | inntektsmelding for sykepenger (Nav krever at tokenet har dette scopet alene) | Selvbetjent i Samarbeidsportalen («Tilgjengelig for alle»); gitt i test 2026-12-16, ikke bestilt i produksjon. Nav regner bruksvilkårene som oppfylt først når kontaktinformasjonen er sendt (docs/inntektsmelding.md §5) |
 | `altinn:authentication/systemregister.write`, `altinn:authentication/systemuser.request.read` og `.write` | registrere systemet, og be kundene om systembruker | Digdir, registreringsskjemaet (2.3) |
 | `altinn:accessmanagement/authorizedparties` | klientdelegering for byråer (ikke prøvd i test ennå) | Digdir |
 | `altinn:events.subscribe`, `digdir:dialogporten` | svar fra Skatteetaten som hendelser og dialoger | Digdir |
@@ -110,7 +111,7 @@ manifestene: mangler hemmeligheten, er skinnen av og sier fra.
 
 | Hemmelighet | Nøkler | Brukes av | Slår på |
 | --- | --- | --- | --- |
-| `maskinporten-credentials` (lages av `scripts/maskinporten-cluster-key.sh`, avsnitt 4) | `key.pem`, `client-id`, `kid` | API, arbeideren | a-melding, skattekort, RF-1086, selvstendige, frister, trekkpålegg, systembruker |
+| `maskinporten-credentials` (lages av `scripts/maskinporten-cluster-key.sh`, avsnitt 4) | `key.pem`, `client-id`, `kid` | API, arbeideren | a-melding, skattekort, RF-1086, selvstendige, frister, trekkpålegg, inntektsmelding, systembruker |
 | `idporten-filing` | `IDPORTEN_CLIENT_ID`, `IDPORTEN_CLIENT_SECRET`, `IDPORTEN_REDIRECT_URI`, `IDPORTEN_SEALING_KEY`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | API | godkjenning med ID-porten for mva-melding, skattemelding og årsregnskap |
 | `vat-filing-worker` | `IDPORTEN_SEALING_KEY` (samme som over), `MVA_INSTANCES_URL`, `SKATTEMELDING_APP_URL`, `AARSREGNSKAP_APP_URL`, `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING` | arbeideren | innsendingen av de tre skjemaene |
 | `peppol-provider` | `RECOMMAND_API_KEY`, `RECOMMAND_API_SECRET`, `RECOMMAND_TEAM_ID` (ikke `PEPPOL_SML_ZONE`, standarden er produksjonsnettet) | arbeideren | EHF ut og inn |
@@ -151,6 +152,7 @@ skjema, så de hører hjemme i hemmeligheten som slår det på (avsnitt 3).
 | `AKSJONAERREGISTER_URL` | `https://api-test.sits.no/api/aksjonaerregister/v1` | `https://api.skatteetaten.no/api/aksjonaerregister/v1` |
 | `SKATTEKORT_URL` | `https://api-test.sits.no/api/forskudd` | `https://api.skatteetaten.no/api/forskudd` |
 | `TREKKPALEGG_URL` | `https://api-test.sits.no/api/trekkpaalegg/v1` | `https://api.skatteetaten.no/api/trekkpaalegg/v1` |
+| `SYKEPENGER_API_URL` | `https://sykepenger-api.ekstern.dev.nav.no` | `https://sykepenger-api.nav.no` |
 | `FRISTER_URL` | `https://frister.api.skatteetaten-test.no/v1` | `https://frister.api.skatteetaten.no/v1` |
 | `MVA_VALIDATION_URL` | `https://idporten-api-test.sits.no/api/mva/grensesnittstoette/mva-melding/valider` | `https://idporten.api.skatteetaten.no/api/mva/grensesnittstoette/mva-melding/valider` |
 | `MVA_INSTANCES_URL` (hemmelighet, ingen standard) | `https://skd.apps.tt02.altinn.no/skd/mva-melding-innsending-test/instances` | `https://skd.apps.altinn.no/skd/mva-melding-innsending-v1/instances`. **Appnavnet er et annet i produksjon** (`-v1`, ikke `-test`) |
@@ -183,7 +185,7 @@ I tillegg, også på plass (#414):
   `MASKINPORTEN_CLIENT_ID` tom, alle Maskinporten-skinnene står av og sier
   fra, og podden starter. Når hemmeligheten opprettes, slås **alle** på
   samtidig (a-melding, skattekort, RF-1086, systembruker, frister,
-  trekkpålegg, betalinger til selvstendige).
+  trekkpålegg, betalinger til selvstendige, inntektsmelding til Nav).
 - **`ALTINN_EVENTS_ENDPOINT`** = `https://api.regnmed.no/webhooks/altinn`,
   i samme fil.
 - **`scripts/altinn-system.py --env prod <kommando>`** går mot

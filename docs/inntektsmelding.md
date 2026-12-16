@@ -1,12 +1,15 @@
 # Inntektsmelding til Nav
 
-**Status: DELVIS BYGGET** (2026-11-29, #184). Det som ikke trenger
-tilgang hos Nav er bygget (§6): beregningen av månedsinntekten fra
-lønnslinjene, Navs modeller validert mot Navs publiserte skjema, en
-klient som ikke er koblet til noe, og en forhåndsvisning i portalen.
-Innsending er IKKE bygget, og til den er det må selskapet sende
-inntektsmeldingen selv, på nav.no eller i et annet system. docs/lonn.md
-sier det samme. Forslaget til resten står i §3–§5.
+**Status: BYGGET** (2026-12-16, #184). regnmed henter forespørslene fra
+Nav hver dag, foreslår et svar, og sender inntektsmeldingen når et
+menneske har kontrollert den (§6, «Skinnen»). Nav svarer `GODKJENT` på
+både `Ny` og `Endring` i testmiljøet. I produksjon peker skinnen på Navs
+produksjonsadresse (deploy/prod/gov-addresses.env), men Nav svarer nei
+til stegene i §6 er gjort der også: scopet på produksjonsklienten og
+ressursen i systemets `rights` i Altinn. To ting i §3 er
+bevisst ikke bygget: varsling (steg 2) og henting av inntektsmeldinger
+sendt utenfor regnmed (steg 6). Bokføringen av refusjonen og Navs
+oppgjørsrapport er en egen sak (§4).
 
 Når en ansatt er syk lenger enn arbeidsgiverperioden (16 dager), ber Nav
 arbeidsgiveren om en **inntektsmelding**: hvilken arbeidsgiverperiode
@@ -256,15 +259,15 @@ stå `AKTIV`, så den nye meldingen er `Ny`, ikke `Endring`.
 | --- | --- |
 | Underenhet (`orgnr` i forespørselen) | `employee.business_unit_orgnumber` (migrasjon 0073). Kolonnen kan være tom, og en ansatt uten underenhet blir aldri spurt etter |
 | Den sykmeldte | `employee.fodselsnummer`, matchet mot `fnr` i forespørselen |
-| Arbeidsgiverperioden | **Mangler.** regnmed registrerer ikke fravær i det hele tatt: ingen sykefravær, egenmelding eller permisjon. Forespørselen bærer sykmeldings- og egenmeldingsperiodene, og arbeidsgiverperioden må bekreftes av et menneske |
+| Arbeidsgiverperioden | **Forslag.** regnmed registrerer ikke fravær selv. De første 16 fraværsdagene i forespørselens egenmeldings- og sykmeldingsperioder foreslås (`regnmed-core::sick_pay::employer_period`, § 8-19), og et menneske bekrefter eller retter |
 | Redusert lønn i arbeidsgiverperioden | **Mangler.** Lønnskjøringen betaler fast månedslønn eller førte timer og vet ikke om noen ble trukket for fravær |
 | Månedsinntekt (§ 8-28) | **Delvis.** `payroll_line` har det regnmed selv har utbetalt, per utbetalingsmåned som i a-meldingen. Feriepenger skal ikke med, så regnmeds tall må skille lønn fra feriepenger, ikke summere alt. Måneder fra før selskapet tok i bruk regnmed finnes ikke. `GET /v1/inntekt` gir Navs eget tall |
 | Årsak til å fravike hovedregelen | **Delvis.** `employee.last_salary_change` (0073) kan foreslå `VarigLoennsendring`, og `ansatt_fra` (0035) `Nyansatt`. Stillingsprosenten finnes (0073), men bare den gjeldende, så en endring har ingen dato. Ferie og permisjon er ikke registrert |
-| Refusjon | **Mangler.** Om selskapet betaler lønn under sykefraværet er en avgjørelse per ansatt. Hverken kravet eller Navs utbetaling bokføres i dag |
+| Refusjon | **Felt i skjemaet**, forhåndsutfylt med avtalt månedslønn. Om selskapet betaler lønn under sykefraværet er en avgjørelse per ansatt. Hverken kravet eller Navs utbetaling bokføres (egen sak, §4) |
 | Naturalytelser | Lønnen har ingen naturalytelser (docs/lonn.md), så listen er alltid tom. Det er riktig for regnmeds lønn |
-| `arbeidsgiverTlf` (påkrevd) | **Mangler.** Verken selskapet eller personene har telefonnummer |
+| `arbeidsgiverTlf` (påkrevd) | `company.phone` (migrasjon 0142), satt under Firmaopplysninger og sjekket med Navs egen regel |
 | `kontaktinformasjon` | Navnet på personen som sender, speilet fra regnid |
-| Tilgang | Ingen rett for fravær. `LONN_LES` er nærmest, men revisor har den |
+| Tilgang | `LONN_SYKEPENGER_LES` og `LONN_SYKEPENGER_SEND` (§4) |
 | Token | `regnmed-api` bygger én `TokenProvider` per skinne med skinnens egne scope (`amelding::SCOPES`, `tax_card::SCOPES`, i `main.rs`). Sykepenger blir én til, med `nav:helseytelser/sykepenger` alene |
 
 ## 3. Flyten i regnmed
@@ -305,7 +308,10 @@ stå `AKTIV`, så den nye meldingen er `Ny`, ikke `Endring`.
 
 ## 4. Avgjørelser
 
-Disse er brukerens:
+Tatt av brukeren 2026-12-16: alle forslagene under, telefonnummeret på
+selskapet, oppbevaring i fem år som lønn, og bokføringen av refusjonen
+som egen sak. Begge rettighetene ligger også i `lonn`-rollen: den kjører
+lønn, og sykepenger er lønnsarbeid.
 
 - **Bare sykepenger i første omgang?** Forslaget er ja: det er det eneste
   API-et Nav dokumenterer for leverandører. Foreldre- og pleiepenger
@@ -334,10 +340,10 @@ Disse er brukerens:
   `nav_utbetaling_oppgjorsrapport-refusjon-arbeidsgiver`, i de samme
   pakkene), og den må avstemmes mot banken.
 - **Oppbevaring.** Forespørsler og inntektsmeldinger er særlige
-  kategorier (docs/kundevilkar.md, bilag 1). Når refusjonen bokføres,
-  dokumenterer inntektsmeldingen et krav, og kan da være
-  regnskapsmateriale. Hvor lenge de skal lagres, må bestemmes sammen
-  med det, før det bygges.
+  kategorier (docs/kundevilkar.md, bilag 1). Inntektsmeldingen
+  dokumenterer et refusjonskrav og er dermed regnskapsmateriale
+  (bokføringsloven § 13): den oppbevares i fem år som lønnen, i
+  innsettings-bare tabeller uten sletting.
 
 ## 5. Før noe kan prøves i Navs testmiljø
 
@@ -475,35 +481,67 @@ trenger sin egen `TokenProvider` når den kobles inn.
 
 `GET /companies/{id}/employees/{eid}/income-report?inntektsdato=` gir
 de tre månedene, gjennomsnittet, foreslåtte årsaker og `inntekt`-blokken
-akkurat slik Nav ville fått den. Portalen viser den under Lønn →
-«Inntektsmelding til Nav».
+akkurat slik Nav ville fått den. Den krever `LONN_SYKEPENGER_LES` og
+sjekkes uten abonnementssperren: et utløpt abonnement stopper endringer,
+aldri lesing (docs/abonnement.md). Inntektsdatoen lagres ikke, og svaret
+bærer ikke fødselsnummeret (integrasjonstesten fester begge deler).
 
-Den krever **`LONN_KJOR`** (`bokforing`, `admin`), ikke `LONN_LES`.
-`LONN_KJOR` er en endrende rett, men dette er lesing, så den sjekkes uten
-abonnementssperren: et utløpt abonnement stopper endringer, aldri lesing
-(docs/abonnement.md). Testen fester det.
-Revisor har `LONN_LES` og kan lese lønnslinjene, men en forespørsel om
-månedsinntekt fra en bestemt dato sier i praksis at noen er syk.
-Inntektsdatoen lagres ikke, og svaret bærer ikke fødselsnummeret
-(integrasjonstesten fester begge deler).
+### Skinnen
 
-### Hvorfor ingen ny rettighet ennå
+**Lagring** (migrasjon 0142, alle tabeller innsettings-bare med
+`forbid_ledger_mutation`):
 
-#184 ber om en egen rett i `LONN_*`-familien, og §4 foreslår to. De
-trengs når regnmed **lagrer** helseopplysninger, altså forespørslene
-med sykmeldings- og egenmeldingsperioder. Forhåndsvisningen lagrer
-ingenting, og `LONN_KJOR` holder allerede revisor ute. En ny rett nå
-ville vært en tom rett, så den kommer sammen med lagringen. Da gjelder
-også dette:
+| Tabell | Hva |
+| --- | --- |
+| `sick_pay_fetch` + `_outcome` | Ett kall per underenhet, skrevet **før** kallet; svar eller feil etterpå |
+| `sick_pay_request` | Forespørselen ordrett (`raw`), én rad per (forespørsel, status): at den ble `BESVART` eller `FORKASTET` er en ny rad |
+| `sick_pay_submission` + `_event` | Inntektsmeldingen slik den ble sendt, skrevet **før** kallet; `MOTTATT`, `GODKJENT`, `FEILET` eller `ikke_sendt` etterpå |
+| `sick_pay_access_log` | Hver lesing av lagrede forespørsler (listen og utkastet) |
 
-- **Minst mulig lagret.** Forespørselen lagres slik Nav sendte den, uten
-  noe ekstra. regnmed henter ikke sykmelding eller søknad (§4).
-- **Bare de med retten leser**, og hver lesing logges, slik
-  plattformtilgang logges (docs/auth.md §8).
-- **Fødselsnummeret** brukes bare til å finne den ansatte og til
-  innsendingen, som i a-meldingen, og vises aldri i lister.
-- **Oppbevaringstid** avgjøres sammen med bokføringen av refusjonen
-  (§4), før lagringen bygges.
+regnmed henter aldri sykmelding eller søknad. Fødselsnummeret brukes til
+å finne den ansatte (sammen med underenheten) og til innsendingen, og
+står aldri i et API-svar. Registeret i vilkårene §7.1 viser kallene, men
+aldri hvem de gjelder (docs/vilkar-teknisk.md).
+
+**Rettighetene.** `LONN_SYKEPENGER_LES` gir listen, hentingen, utkastet
+og statusoppdateringen, og kan delegeres til en agent.
+`LONN_SYKEPENGER_SEND` sender, og kan ikke delegeres: inntektsmeldingen
+er en erklæring fra arbeidsgiveren med en person som kontakt. Begge
+ligger i `lonn`, `bokforing` og `admin`, aldri hos `revisor` eller `les`.
+
+**Rutene** (docs/api.md):
+
+- `GET …/payroll/sick-pay`: forespørslene med siste status og
+  innsendinger, ansatte uten underenhet, og siste henting per underenhet.
+- `POST …/payroll/sick-pay/fetch`: henter nå, og setter opp den daglige
+  jobben (`sick_pay_fetch`, i arbeideren). Jobben gjelder bare selskaper
+  med godkjent systembruker og minst én ansatt med underenhet. Samme
+  henting spør Nav på nytt om innsendinger som står på `MOTTATT`.
+- `GET …/payroll/sick-pay/{navReferanseId}/draft`: forslaget —
+  arbeidsgiverperioden, Navs inntektstall og regnmeds ved siden av
+  hverandre (ingen velges stille), foreslåtte endringsårsaker, avtalt
+  månedslønn som refusjon, og telefonnummeret.
+- `POST …/payroll/sick-pay/{navReferanseId}/submit`: bygger
+  inntektsmeldingen, sjekker Navs egne regler **før** Nav ser den
+  (`Request::check`: telefonnummer, beløp under 1 000 000 kr, høyst 16
+  dager arbeidsgiverperiode, refusjon høyst inntekten, endringer ikke før
+  inntektsdatoen), og sender. `aarsakInnsending` følger forespørselen:
+  `Ny` mens den er `AKTIV`, `Endring` når den er `BESVART` eller en
+  tidligere melding er `GODKJENT`. En ny melding nektes mens den forrige
+  står på `MOTTATT`. Blokkene sendes bare når Nav har bedt om dem.
+- `POST …/payroll/sick-pay/submissions/{id}/status`: spør Nav nå.
+
+Kallene går gjennom samme veivalg som de andre skinnene
+(`altinn_agent::route`): selskapets egen systembruker, eller
+regnskapsførerens klient-systembruker når vilkårene for det holder.
+Uten godtatte kundevilkår kalles ikke Nav. Portalen viser det hele som
+kortet «Sykepenger: inntektsmelding til Nav» under Lønn.
+
+Integrasjonstesten (`tests/grupper/sick_pay_rail.rs`) går hele veien mot
+en etterligning av Nav: henting, forslag, avvist telefonnummer, Navs
+regel som stopper en for høy refusjon før kallet (sett feile med
+sjekken fjernet), `Ny`, status, `BESVART`, `Endring`, registeret og
+lesingsloggen.
 
 ### Det du må gjøre før noe kan prøves mot Nav
 
@@ -556,10 +594,11 @@ regnmed ikke har lønnskjøringer for de tre månedene, og viser dem som
 «ingen lønnskjøring i regnmed». Det er riktig etter §6, og viser hvorfor
 Navs tall må stå ved siden av regnmeds.
 
-§7 er altså oppfylt for KLIENTEN, men ikke for regnmed: ingen rute eller
-jobb henter forespørsler eller sender inntektsmeldinger ennå, og
-lagringen venter på avgjørelsene i §4. Svaret på
-klientsystem-spørsmålet i steg 5 er heller ikke kommet.
+§7 var da oppfylt for KLIENTEN, men ikke for regnmed. Skinnen over ble
+bygget samme dag. En lokal regnmed med samme selskap hentet den samme
+forespørselen gjennom «Hent fra Nav nå» og viste forslaget med Navs
+50 000 kr og arbeidsgiverperioden 16.11.–01.12. Svaret på
+klientsystem-spørsmålet i steg 5 er ikke kommet.
 
 Navs wiki (lest 2026-12-16) svarer på to av spørsmålene i steg 5. FAQ-en
 sier at bare sykepenger har API for inntektsmelding («pr nå så er det kun

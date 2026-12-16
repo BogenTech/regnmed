@@ -91,7 +91,7 @@
   <Skattekort {companyId} ansatte={data.ansatte} onDone={reload} />
   <Trekkpalegg {companyId} employees={data.ansatte} />
   <Sammenstilling {companyId} />
-  {#if harRett(companyId, "LONN_KJOR")}
-    <Inntektsmelding {companyId} ansatte={data.ansatte} />
+  {#if harRett(companyId, "LONN_SYKEPENGER_LES")}
+    <Inntektsmelding {companyId} />
   {/if}
 {/if}

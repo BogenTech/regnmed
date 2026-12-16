@@ -148,6 +148,14 @@ async fn main() -> Result<()> {
         std::sync::Arc::new(rail)
     });
 
+    // Inntektsmelding to Nav (docs/inntektsmelding.md): same client, its
+    // own scope, and Nav's TEST environment unless SYKEPENGER_API_URL says
+    // otherwise.
+    let sick_pay = regnmed_db::sick_pay::Rail::from_env()?.map(|rail| {
+        println!("Nav sykepenger is on ({})", rail.client.base_url);
+        std::sync::Arc::new(rail)
+    });
+
     // Frister (docs/frister.md): same client, its own scope, and
     // Skatteetatens TEST environment unless FRISTER_URL says otherwise.
     let deadlines = regnmed_db::deadlines::Rail::from_env()?.map(|rail| {
@@ -278,6 +286,7 @@ async fn main() -> Result<()> {
         shareholder_return,
         tax_card,
         garnishment,
+        sick_pay,
         deadlines,
         contractor_payments,
         control_submission,

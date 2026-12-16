@@ -37,15 +37,16 @@ async fn forespoersel_from_the_test_environment() {
     let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
     config.scopes = SCOPES.into();
     let provider = TokenProvider::new(config);
-    let tokens = &provider;
+    let tokens = provider.own();
     let client = SickPayClient::from_env();
 
     let all = client
-        .forespoersler(tokens, COMPANY, BUSINESS_UNIT)
+        .forespoersler(&tokens, COMPANY, BUSINESS_UNIT)
         .await
         .expect("forespørsler");
     let f = all
         .iter()
+        .map(|f| &f.request)
         .filter(|f| f.nin == SICK)
         .max_by_key(|f| f.serial)
         .expect("Dolly's forespørsel for the sick test person is gone");
@@ -62,7 +63,7 @@ async fn forespoersel_from_the_test_environment() {
     );
 
     let nav = client
-        .nav_income(tokens, COMPANY, f.nav_reference_id, f.income_date)
+        .nav_income(&tokens, COMPANY, f.nav_reference_id, f.income_date)
         .await
         .expect("Nav's income figures");
     println!("Nav: {:?} average {:?}", nav.per_month, nav.average_ore);
@@ -125,7 +126,7 @@ async fn forespoersel_from_the_test_environment() {
         },
     };
     let receipt = client
-        .submit(tokens, COMPANY, &request)
+        .submit(&tokens, COMPANY, &request)
         .await
         .expect("submit");
     println!("{kind:?} sent: {}", receipt.submission_id);
@@ -133,7 +134,7 @@ async fn forespoersel_from_the_test_environment() {
     for _ in 0..30 {
         tokio::time::sleep(std::time::Duration::from_secs(4)).await;
         let s = client
-            .status(tokens, COMPANY, &receipt.submission_id)
+            .status(&tokens, COMPANY, &receipt.submission_id)
             .await
             .expect("status");
         println!("status {:?} {:?}", s.status, s.error);
