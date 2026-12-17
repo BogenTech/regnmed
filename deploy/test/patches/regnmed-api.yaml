@@ -60,6 +60,10 @@ spec:
             # not the API host.
             - name: PORTAL_BASE_URL
               value: https://test.regnmed.no
+            # «Start møte» in Meldinger (#251, docs/meldinger.md §12).
+            # Test first; prod gets it once the meetings are tried here.
+            - name: GLUGG_URL
+              value: https://meet.glugg.no
             # Must match patches/abonnement-cronjob.yaml: invoices issued
             # in one ledger and payments posted in another never settle.
             - name: REGNMED_DRIFT_ORGNR

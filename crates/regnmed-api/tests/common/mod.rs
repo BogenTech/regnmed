@@ -87,6 +87,7 @@ pub async fn test_state(idp: &TestIdp) -> Option<AppState> {
         stripe: None,
         ops_orgnumber: None,
         portal_base: None,
+        glugg_url: Some("https://meet.example".into()),
         // A fixed test key: the sealing is exercised for real, and a
         // test that needs the rail OFF rebuilds the state without it.
         sealing_key: Some(

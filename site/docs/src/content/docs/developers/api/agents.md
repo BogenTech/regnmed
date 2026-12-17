@@ -16,6 +16,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/chat/conversations` | — |
 | POST | `/chat/conversations` | — |
 | GET | `/chat/conversations/{conversation_id}` | — |
+| POST | `/chat/conversations/{conversation_id}/meeting` | — |
 | POST | `/chat/conversations/{conversation_id}/messages` | — |
 | POST | `/chat/conversations/{conversation_id}/read` | — |
 | POST | `/chat/conversations/{conversation_id}/restart` | — |
@@ -24,6 +25,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/chat/groups/{conversation_id}` | — |
 | POST | `/chat/groups/{conversation_id}/archive` | `SELSKAP_ADMIN` |
 | POST | `/chat/groups/{conversation_id}/leave` | — |
+| POST | `/chat/groups/{conversation_id}/meeting` | — |
 | POST | `/chat/groups/{conversation_id}/members` | — |
 | POST | `/chat/groups/{conversation_id}/messages` | — |
 | POST | `/chat/groups/{conversation_id}/read` | — |

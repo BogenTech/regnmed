@@ -1190,3 +1190,238 @@ async fn a_group_lives_in_one_company_and_follows_its_reach() {
         ]
     );
 }
+
+/// «Start møte» (docs/meldinger.md §12): the Glugg link reaches the
+/// people in the conversation, and never an agent -- not in the thread
+/// it reads, and not in the order a mention gives it, which is what goes
+/// to the customer's LLM provider. The link's fragment is the meeting key.
+#[tokio::test]
+async fn a_meeting_link_reaches_people_and_never_an_agent() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let tag = Uuid::new_v4().simple().to_string()[..6].to_string();
+    let n = |s: &str| format!("{s} {tag}");
+
+    let company = regnmed_db::create_company(pool, &unique_orgnumber(), "Møtet AS")
+        .await
+        .unwrap();
+    let (anne, eva) = (
+        person(&state, &idp, &n("Anne")).await,
+        person(&state, &idp, &n("Eva")).await,
+    );
+    regnmed_db::ensure_company_member(pool, company, anne.id, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(pool, company, eva.id, "ansatt")
+        .await
+        .unwrap();
+    let agent_client = format!("moteagent-{}", Uuid::new_v4());
+    let agent_token = idp.token(&agent_client, "");
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/companies/{company}/integrations"),
+        &anne.token,
+        Some(json!({"client_id": agent_client, "navn": n("Assistenten"), "access": "bokforing"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let agent: Uuid = sqlx::query_scalar("select i.person_id from integration i join person p on p.id = i.person_id where p.oidc_sub = $1")
+        .bind(&agent_client)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+
+    let (_, config) = call(&state, "GET", "/portal-config", &anne.token, None).await;
+    assert_eq!(config["moter"], true, "{config}");
+
+    // ---- One to one: the link is made here, on the configured host ----
+    let (_, opened) = call(
+        &state,
+        "POST",
+        "/chat/conversations",
+        &anne.token,
+        Some(json!({"person_id": eva.id})),
+    )
+    .await;
+    let direct = opened["conversation_id"].as_str().unwrap().to_string();
+    let (status, started) = call(
+        &state,
+        "POST",
+        &format!("/chat/conversations/{direct}/meeting"),
+        &anne.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = started["meeting_url"].as_str().unwrap().to_string();
+    let key = url
+        .strip_prefix("https://meet.example/#")
+        .expect("on the configured host");
+    assert_eq!(key.len(), 22, "128 bits, base64url without padding");
+    assert!(
+        key.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    );
+    let (_, thread) = call(
+        &state,
+        "GET",
+        &format!("/chat/conversations/{direct}"),
+        &eva.token,
+        None,
+    )
+    .await;
+    let last = thread["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(last["meeting_url"], url.as_str(), "{last}");
+    assert_eq!(last["text"], "Startet et møte.");
+    assert!(!last["text"].as_str().unwrap().contains('#'));
+    let (_, unread) = call(&state, "GET", "/chat/unread", &eva.token, None).await;
+    assert_eq!(unread["unread"], 1, "a meeting rings like a message");
+
+    // An agent does not join calls.
+    let (_, opened) = call(
+        &state,
+        "POST",
+        "/chat/conversations",
+        &anne.token,
+        Some(json!({"person_id": agent, "company_id": company})),
+    )
+    .await;
+    let with_agent = opened["conversation_id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/conversations/{with_agent}/meeting"),
+        &anne.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // ---- A group with an agent in it ----
+    let (status, made) = call(
+        &state,
+        "POST",
+        "/chat/groups",
+        &anne.token,
+        Some(json!({"company_id": company, "name": "Styret", "person_ids": [eva.id, agent]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let group = made["conversation_id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/meeting"),
+        &agent_token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "an agent starts no meeting"
+    );
+    let (status, started) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/meeting"),
+        &eva.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = started["meeting_url"].as_str().unwrap().to_string();
+    let key = url.rsplit('#').next().unwrap().to_string();
+
+    let (_, seen) = call(
+        &state,
+        "GET",
+        &format!("/chat/groups/{group}"),
+        &anne.token,
+        None,
+    )
+    .await;
+    let last = seen["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["meeting_url"], url.as_str(), "{last}");
+    let (status, seen) = call(
+        &state,
+        "GET",
+        &format!("/chat/groups/{group}"),
+        &agent_token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let last = seen["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["text"], "Startet et møte.");
+    assert_eq!(
+        last["meeting_url"],
+        Value::Null,
+        "the agent never sees the key"
+    );
+
+    // The order a mention gives carries the conversation, not the key.
+    let (status, posted) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/messages"),
+        &anne.token,
+        Some(json!({"text": format!("@{} oppsummer møtet", n("Assistenten"))})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    let task_id = posted["task_id"].as_str().expect("an order").to_string();
+    let order: String = sqlx::query_scalar("select melding from agent_oppgave where id = $1")
+        .bind(Uuid::parse_str(&task_id).unwrap())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(order.contains("Startet et møte."), "{order}");
+    assert!(
+        !order.contains(&key),
+        "the meeting key reached an agent: {order}"
+    );
+
+    // ---- Closed and unconfigured ----
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/archive"),
+        &anne.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/chat/groups/{group}/meeting"),
+        &eva.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "archived");
+
+    let mut off = state.clone();
+    off.glugg_url = None;
+    let (status, body) = call(
+        &off,
+        "POST",
+        &format!("/chat/conversations/{direct}/meeting"),
+        &anne.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (_, config) = call(&off, "GET", "/portal-config", &anne.token, None).await;
+    assert_eq!(config["moter"], false);
+}

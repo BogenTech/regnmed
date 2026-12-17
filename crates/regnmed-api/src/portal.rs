@@ -134,6 +134,8 @@ pub async fn portal_config(State(state): State<AppState>) -> Json<serde_json::Va
         // images.yml sets REGNMED_VERSION to the tag or sha-<short>).
         // "dev" is the truthful local answer, not a missing value.
         "versjon": option_env!("REGNMED_VERSION").unwrap_or("dev"),
+        // «Start møte» in Meldinger shows only where meetings are set up.
+        "moter": state.glugg_url.is_some(),
     }))
 }
 

@@ -296,6 +296,9 @@ pub struct Message {
     /// The task's newest status, so the thread shows what the agent is
     /// doing with the order.
     pub task_status: Option<String>,
+    /// The Glugg link when this message started a meeting (§12). Never
+    /// in `body`, which is what an agent's order carries.
+    pub meeting_url: Option<String>,
 }
 
 /// One page of a conversation, oldest first.
@@ -320,6 +323,7 @@ pub async fn messages(
 ) -> Result<Vec<Message>> {
     let rows = sqlx::query(
         "select m.id, m.author_person_id, m.author_name, m.body, m.created_at, m.task_id,
+                m.meeting_url,
                 case when m.task_id is null then null else
                     coalesce((select h.status from agent_oppgave_hendelse h
                               where h.oppgave_id = m.task_id
@@ -363,6 +367,7 @@ pub async fn messages(
                 documents: serde_json::from_str(r.get("documents"))?,
                 task_id: r.get("task_id"),
                 task_status: r.get("task_status"),
+                meeting_url: r.get("meeting_url"),
             })
         })
         .collect::<Result<_>>()?;
@@ -445,6 +450,7 @@ pub async fn agent_history(
             documents: serde_json::json!([]),
             task_id: r.get("task_id"),
             task_status: r.get("task_status"),
+            meeting_url: None,
         })
         .collect();
     if since.is_none() {
@@ -584,6 +590,51 @@ pub async fn post(
         },
         task_id,
     ))
+}
+
+/// What a meeting message says. The link is beside it, never in it.
+pub const MEETING_TEXT: &str = "Startet et møte.";
+
+/// Writes the message that starts a Glugg meeting (§12): [`MEETING_TEXT`]
+/// as its body and `url` beside it, so the link reaches the people in the
+/// conversation and never an agent's order. No agent is ordered by it.
+pub async fn start_meeting(
+    pool: &PgPool,
+    conversation: Uuid,
+    author: &Author<'_>,
+    url: &str,
+) -> Result<Announcement> {
+    let mut tx = pool.begin().await?;
+    let message_id = Uuid::now_v7();
+    sqlx::query(
+        "insert into chat_message
+             (id, conversation_id, author_person_id, author_name, body, meeting_url)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(message_id)
+    .bind(conversation)
+    .bind(author.person_id)
+    .bind(author.name)
+    .bind(MEETING_TEXT)
+    .bind(url)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "update chat_participant
+            set read_until = greatest(coalesce(read_until, '-infinity'), now())
+          where conversation_id = $1 and person_id = $2",
+    )
+    .bind(conversation)
+    .bind(author.person_id)
+    .execute(&mut *tx)
+    .await?;
+    let person_ids = participants_in(&mut tx, conversation).await?;
+    tx.commit().await?;
+    Ok(Announcement {
+        conversation_id: conversation,
+        message_id,
+        person_ids,
+    })
 }
 
 async fn participants_in(

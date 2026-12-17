@@ -252,7 +252,6 @@ Meldinger, som med en kollega.**
 | Hva | Sak |
 | --- | --- |
 | Et rom for hele selskapet (alle som jobber i det, uten å legges til) | valgt bort i #250; en gruppe med alle dekker det |
-| Møter med Glugg fra en samtale (nøkkelen i lenken er det vanskelige) | #251 |
 | Byrået: kø over alle klienter, internt byrårom | #252 |
 | Varsel om nye meldinger på e-post, senere push | #253 |
 | MCP-verktøy så agenter kan lese og skrive meldinger selv | #254 |
@@ -396,3 +395,74 @@ gruppe» (navn, selskap, deltakere); en åpen gruppe har «Legg til»,
 
 Ikke bygget: å gi nytt navn, å fjerne andre (man forlater selv), og
 «Ny samtale» med en agent inne i en gruppe.
+
+## 12. Møter med Glugg (#251, bygget 2026-12-17)
+
+«Start møte» i en samtale eller gruppe åpner et
+[Glugg](https://github.com/BogenTech/glugg)-møte for dem som er i den,
+så kunden, regnskapsføreren og kollegaene kan gå fra tekst til video
+uten å forlate regnmed.
+
+**Nøkkelen er det vanskelige.** I Glugg *er* fragmentet i lenken møtet
+(`https://meet.glugg.no/#<128 bit>`): av det avledes rom-id,
+signaleringsnøkkel og nøklene per avsender, og Glugg-serveren ser det
+aldri. Tre måter å dele lenken på ble vurdert:
+
+1. Lagre lenken i regnmed og vise den til dem i samtalen.
+2. Lagre bare en markør og dele lenken bare med dem som er pålogget i
+   øyeblikket, uten å lagre den.
+3. Full ende-til-ende: et nøkkelpar per nettleser, og lenken kryptert
+   til hver deltakers enheter.
+
+**Valgt for v1: (1), med prisen sagt rett ut.** regnmed lagrer lenken,
+så regnmed — og den som kan lese tabellen, også en databaseadministrator
+— kan bli med i ethvert møte startet herfra. Glugg sin
+ende-til-ende-egenskap holder da mot Glugg-serveren, ikke mot regnmed.
+(2) beskytter ikke mot operatøren heller (lenken går gjennom serveren),
+og den som kommer senere finner ingen lenke. (3) er målet, men krever en
+historie for nye og tapte enheter som vi ikke har.
+
+**Det som ikke er et valg: lenken når aldri en agent.** En melding til en
+agent tar med de ti siste meldingene i samtalen som bestilling, og den
+går til kundens egen modellleverandør. Derfor:
+
+- Møtet er en vanlig melding (migrasjon 0143, bare innsetting, samme
+  tråd, samme bjelle) med teksten «Startet et møte.». Lenken ligger i en
+  egen kolonne, `chat_message.meeting_url`, og **aldri i `body`** — det er
+  bare `body` en agents bestilling leser.
+- Lesing av tråden (`chat::message_json`) viser `meeting_url` bare til
+  mennesker; en agent med maskintoken ser `null`. Det gjelder også MCP-
+  verktøyene for meldinger når de kommer (#254).
+- En agent kan ikke starte et møte, og en samtale med en agent har ingen
+  møteknapp: agenter blir ikke med i møter.
+
+**Lenken lages på serveren**, ikke i nettleseren: 128 tilfeldige bit
+(base64url uten utfylling, slik Glugg skriver dem) på verten i
+`GLUGG_URL`. Da kan «Bli med i møtet» aldri peke noe annet sted enn til
+den Glugg-en som er satt opp. Uten `GLUGG_URL` svarer endepunktene 400,
+og `/portal-config` sier `moter: false` så knappen ikke vises. Satt i
+test (`https://meet.glugg.no`); prod får den når møtene er prøvd der.
+
+Å starte et møte i Glugg krever en Glugg-konto (e-postkode); de andre
+kommer inn som gjester når verten er der. Det er Glugg sin regel, ikke
+vår.
+
+| Endepunkt | Hva |
+| --- | --- |
+| `POST /chat/conversations/{id}/meeting` | start et møte i en samtale (ikke med en agent) |
+| `POST /chat/groups/{id}/meeting` | start et møte i en gruppe (ikke arkivert) |
+
+Begge svarer `{message_id, meeting_url}`, og portalen åpner møtet i en ny
+fane. Selskapets dataeksport tar med `meeting_url` som resten av
+`chat_message`.
+
+Ikke bygget: **slutten på møtet.** Glugg sier ikke fra til regnmed når et
+møte er over, så tråden viser bare at det startet; lenken virker så lenge
+Glugg slipper inn i rommet. Heller ikke: referat eller sammendrag tilbake
+i samtalen (et eget steg, siden agenter ikke er med i møtet).
+
+Testen `a_meeting_link_reaches_people_and_never_an_agent` fester at
+lenken ligger på riktig vert med 128-bits nøkkel, at mennesker ser den og
+agenten ikke (sett feile uten filteret), at en `@agent`-bestilling etter
+møtet ikke inneholder nøkkelen, og at agent, agentsamtale, arkivert
+gruppe og manglende `GLUGG_URL` blir avvist.

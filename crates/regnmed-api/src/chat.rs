@@ -6,6 +6,7 @@
 //! - GET  /chat/conversations/{id}?since=         its messages
 //! - POST /chat/conversations/{id}/messages       write `{text, documents}`
 //! - POST /chat/conversations/{id}/read           move my read mark
+//! - POST /chat/conversations/{id}/meeting        start a Glugg meeting
 //! - GET  /chat/unread                            the badge
 //! - GET  /chat/stream                            server-sent events: "look now"
 //! - GET  /firms/{fid}/contacts                   the byrå's contact per client
@@ -334,16 +335,7 @@ pub async fn messages(
         // Older messages exist beyond this page (only meaningful when
         // paging back, not on a live poll).
         "older": query.since.is_none() && more,
-        "messages": messages.iter().map(|m| json!({
-            "message_id": m.id,
-            "author_id": m.author_person_id,
-            "author": m.author_name,
-            "text": m.body,
-            "created_at": m.created_at.to_rfc3339(),
-            "documents": m.documents,
-            "task_id": m.task_id,
-            "task_status": m.task_status,
-        })).collect::<Vec<_>>(),
+        "messages": messages.iter().map(|m| message_json(m, &person)).collect::<Vec<_>>(),
     })))
 }
 
@@ -419,6 +411,74 @@ pub async fn post(
         crate::agent_task::nudge(&state, company_id, task_id, message_id).await;
     }
     Ok(Json(json!({ "message_id": message_id, "task_id": task })))
+}
+
+/// One message as the portal reads it, shared by one-to-one and group
+/// threads. A meeting's link is never shown to an agent: its key would
+/// then sit in whatever the agent hands its LLM provider.
+pub fn message_json(m: &db::Message, reader: &AuthPerson) -> Value {
+    json!({
+        "message_id": m.id,
+        "author_id": m.author_person_id,
+        "author": m.author_name,
+        "text": m.body,
+        "created_at": m.created_at.to_rfc3339(),
+        "documents": m.documents,
+        "task_id": m.task_id,
+        "task_status": m.task_status,
+        "meeting_url": m.meeting_url.as_ref().filter(|_| reader.integration.is_none()),
+    })
+}
+
+/// A new Glugg meeting link: the configured host and a fresh 128-bit key
+/// in the fragment, base64url without padding as Glugg writes it. Made
+/// here rather than in the browser so the «Bli med» button can never
+/// point anywhere but the configured Glugg.
+pub fn meeting_link(state: &AppState) -> Result<String, ApiError> {
+    use base64::Engine;
+    let host = state.glugg_url.as_deref().ok_or_else(|| {
+        ApiError::BadRequest("møter er ikke satt opp her (GLUGG_URL mangler)".into())
+    })?;
+    // 244 random bits from the OS (vat_filing::random), hashed down to
+    // the 128 Glugg expects.
+    let random = crate::vat_filing::random();
+    let key = &regnmed_core::hash::sha256(random.as_bytes())[..16];
+    Ok(format!(
+        "{host}/#{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key)
+    ))
+}
+
+/// «Start møte» in a one-to-one conversation (docs/meldinger.md §12).
+/// Agents do not join calls, so a conversation with one has no meeting.
+pub async fn start_meeting(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(conversation): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let (_, other) = guard(&state, person.person_id, conversation).await?;
+    if person.integration.is_some() || other.agent {
+        return Err(ApiError::BadRequest(
+            "en agent blir ikke med i møter".into(),
+        ));
+    }
+    let url = meeting_link(&state)?;
+    let posted = db::start_meeting(
+        &state.pool,
+        conversation,
+        &db::Author {
+            person_id: person.person_id,
+            name: person.display(),
+        },
+        &url,
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    let message_id = posted.message_id;
+    announce(&state, posted).await;
+    Ok(Json(
+        json!({ "message_id": message_id, "meeting_url": url }),
+    ))
 }
 
 #[derive(Deserialize)]
