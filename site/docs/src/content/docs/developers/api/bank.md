@@ -2,6 +2,7 @@
 title: "Bank og betaling"
 description: "Bankavstemming, OCR-giro, betalingslister, kort og valuta."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 5
 ---

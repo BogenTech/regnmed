@@ -2,6 +2,7 @@
 title: "Share register and assets"
 description: "Shareholders, share events, dividends, RF-1086 and the fixed-asset register."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 8
 ---

@@ -31,3 +31,10 @@
    Two rules on purpose: a browser without :has() drops only the second. */
 :root:not([data-theme="dark"]) img[src$="-light.png"] + img[src$="-dark.png"] { display: none; }
 :root[data-theme="dark"] img[src$="-light.png"]:has(+ img[src$="-dark.png"]) { display: none; }
+
+/* The API reference pages are wide tables with no TOC (gen-api-reference.py sets tableOfContents: false):
+   give them the freed sidebar width, so the Rett column is not scrolled out of view. */
+:root[data-has-sidebar]:not([data-has-toc]) { --sl-content-width: 64rem; }  /* data-has-sidebar keeps the splash pages out */
+/* Even at 64rem the longest paths do not fit beside the sidebar, so wrap at every width rather than hide the
+   Rett column behind a sideways scroll. A break can fall inside a word: a code span has no place to offer one at "/". */
+.sl-markdown-content :is(td, th) code { overflow-wrap: anywhere; }

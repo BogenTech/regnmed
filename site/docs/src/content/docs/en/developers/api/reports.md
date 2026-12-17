@@ -2,6 +2,7 @@
 title: "Accounting and reports"
 description: "Statutory specifications, income statement and balance sheet, VAT and the VAT return, SAF-T, key figures, budget and the audit report."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 4
 ---

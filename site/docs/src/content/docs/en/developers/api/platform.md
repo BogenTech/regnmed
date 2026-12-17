@@ -2,6 +2,7 @@
 title: "Platform (the vendor console)"
 description: "Requires an active platform role (`support` reads and grants new memberships, `systemadmin` changes). Every call is logged and none of the endpoints reach a ledger. Not part of the integration API."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 11
 ---

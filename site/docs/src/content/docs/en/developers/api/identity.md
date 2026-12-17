@@ -2,6 +2,7 @@
 title: "Identity and access"
 description: "Who am I and who may do what: `/me`, members, roles, invitations, firm, engagement, subscription and the public terms pages."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 1
 ---

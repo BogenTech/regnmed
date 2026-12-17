@@ -2,6 +2,7 @@
 title: "Inbox, import and jobs"
 description: "The voucher inbox, suggestions, inbound e-mail, SAF-T and CSV import and background jobs."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 7
 ---

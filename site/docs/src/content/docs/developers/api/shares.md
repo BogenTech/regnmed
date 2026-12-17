@@ -2,6 +2,7 @@
 title: "Aksjeeierbok og anlegg"
 description: "Aksjonærer, aksjehendelser, utbytte, RF-1086 og anleggsregisteret."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 8
 ---

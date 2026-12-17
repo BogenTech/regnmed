@@ -1070,6 +1070,22 @@ docs/README.md). Every milestone updates the relevant document **in the
 same change**, like tests. Vendored authority artifacts (XSDs, code
 lists) live under docs/ next to the document that explains them.
 
+**REVISED 2026-12-17: every feature and every behavior change ships with
+its documentation in the same PR — not only milestones.** A PR is not
+done, and is not merged, until each layer it touches is current:
+
+| The change touches | Update |
+| --- | --- |
+| What the system guarantees, enforces or stores | `docs/` (audit-facing, Norwegian) |
+| Anything a user sees or does in the portal | `site/docs/src/content/docs/brukerveiledning/` |
+| A route, request/response shape or required right | `python3 site/docs/scripts/gen-api-reference.py` + the developer pages (nb and `en/`) |
+| A CLI command, flag or deploy step | the doc that documents it (`docs/deploy.md` etc.) |
+
+Run `python3 scripts/stale-docs.py` before pushing and fix any span that
+names code which no longer exists. The review (below) checks the docs as
+part of the diff; "docs later" is a deferred finding and must be named in
+the PR description with a reason. The PR template carries the checklist.
+
 ### Review policy (agreed 2026-11-12)
 
 **Every change that goes into `main` is reviewed before it merges** —
@@ -1078,6 +1094,9 @@ the PR is merged (and before "merge when green" is acted on). Each
 finding is fixed in the same PR or named in the PR description as
 deliberately deferred, with the reason. A green CI is not a review: CI
 proves the tests pass, not that the tests ask the right questions.
+
+The review covers the documentation too: a change whose docs are missing
+or stale under the Documentation policy above is a finding like any other.
 
 ### Testing policy (agreed 2026-07-22)
 

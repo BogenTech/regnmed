@@ -2,6 +2,7 @@
 title: "Payroll, time and expenses"
 description: "Employees, payroll runs and the a-melding, tax cards, timesheets and expenses."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 6
 ---
