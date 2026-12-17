@@ -1,7 +1,7 @@
 //! Group conversations in Meldinger (#250, docs/meldinger.md §11).
 //!
 //! - GET  /chat/groups                     my groups, newest message first
-//! - POST /chat/groups                     create `{company_id, name, person_ids}`
+//! - POST /chat/groups                     create `{company_id | firm_id, name, person_ids}`
 //! - GET  /chat/groups/{id}?since=&before= its messages and members
 //! - POST /chat/groups/{id}/messages       write `{text, documents}`; `@Agent` orders it
 //! - POST /chat/groups/{id}/members        add `{person_ids}`
@@ -10,7 +10,8 @@
 //! - POST /chat/groups/{id}/read           move my read mark
 //! - POST /chat/groups/{id}/meeting        start a Glugg meeting
 //!
-//! A group belongs to ONE company. The guard is the same kind of reach as
+//! A group belongs to ONE company -- or to one byrå, as its own room that
+//! no client sees (#252). The guard is the same kind of reach as
 //! for one-to-one conversations, recomputed on every call: a person sees
 //! the group while they are in it AND work on its company now (member,
 //! agent, or the byrå's people on an active engagement). Whoever falls
@@ -41,13 +42,14 @@ fn member_json(m: &db::Member) -> Value {
     })
 }
 
-/// The group, with only the members who still work on its company, if
-/// `me` is one of them. Anything else is 404.
+/// The group, with only the members who are still in its scope (they
+/// work on its company, or are in its byrå), if `me` is one of them.
+/// Anything else is 404.
 async fn guard(state: &AppState, me: Uuid, id: Uuid) -> Result<db::Group, ApiError> {
     let mut group = db::group(&state.pool, id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let works: HashSet<Uuid> = db::works_on(&state.pool, group.company_id)
+    let works: HashSet<Uuid> = db::in_scope(&state.pool, group.scope)
         .await?
         .into_iter()
         .collect();
@@ -61,15 +63,15 @@ async fn guard(state: &AppState, me: Uuid, id: Uuid) -> Result<db::Group, ApiErr
 /// More than this in one group is a mailing list, not a conversation.
 const MAX_PEOPLE: usize = 100;
 
-/// Checks that everyone in `people` may join a group in `company` on
-/// `me`'s say-so: they work on the company and `me` reaches them.
+/// Checks that everyone in `people` may join a group in `scope` on
+/// `me`'s say-so: they are in the scope and `me` reaches them.
 async fn check_joiners(
     state: &AppState,
     me: Uuid,
-    company: Uuid,
+    scope: db::Scope,
     people: &[Uuid],
 ) -> Result<(), ApiError> {
-    let works: HashSet<Uuid> = db::works_on(&state.pool, company)
+    let works: HashSet<Uuid> = db::in_scope(&state.pool, scope)
         .await?
         .into_iter()
         .collect();
@@ -80,15 +82,18 @@ async fn check_joiners(
     }
     let contacts = db::contacts(&state.pool, me).await?;
     for person in people.iter().filter(|p| **p != me) {
-        if !works.contains(person) || db::find(&contacts, *person, Some(company)).is_none() {
+        if !works.contains(person) || db::find(&contacts, *person, scope.company()).is_none() {
             let name = contacts
                 .iter()
                 .find(|c| c.person_id == *person)
                 .map(|c| c.name.as_str())
                 .unwrap_or("En av dem du valgte");
-            return Err(ApiError::BadRequest(format!(
-                "{name} jobber ikke i selskapet eller er ikke noen du kan skrive til"
-            )));
+            return Err(ApiError::BadRequest(match scope {
+                db::Scope::Company(_) => {
+                    format!("{name} jobber ikke i selskapet eller er ikke noen du kan skrive til")
+                }
+                db::Scope::Firm(_) => format!("{name} er ikke med i byrået"),
+            }));
         }
     }
     Ok(())
@@ -105,8 +110,10 @@ pub async fn list(
             .map(|g| json!({
                 "conversation_id": g.id,
                 "name": g.name,
-                "company_id": g.company_id,
-                "company": g.company_name,
+                "company_id": g.scope.company(),
+                "company": g.scope.company().map(|_| &g.owner_name),
+                "firm_id": g.scope.firm(),
+                "firm": g.scope.firm().map(|_| &g.owner_name),
                 "archived": g.archived,
                 "members": g.members_in_reach,
                 "last_text": g.last_text,
@@ -119,17 +126,17 @@ pub async fn list(
     })))
 }
 
-/// My groups in companies I still work on.
+/// My groups whose scope I am still in.
 pub async fn reachable(state: &AppState, me: Uuid) -> Result<Vec<db::GroupSummary>, ApiError> {
     let groups = db::groups(&state.pool, me).await?;
-    let mut works: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    let mut works: HashMap<db::Scope, HashSet<Uuid>> = HashMap::new();
     let mut out = Vec::new();
     for mut g in groups {
-        if !works.contains_key(&g.company_id) {
-            let people = db::works_on(&state.pool, g.company_id).await?;
-            works.insert(g.company_id, people.into_iter().collect());
+        if !works.contains_key(&g.scope) {
+            let people = db::in_scope(&state.pool, g.scope).await?;
+            works.insert(g.scope, people.into_iter().collect());
         }
-        let people = &works[&g.company_id];
+        let people = &works[&g.scope];
         if people.contains(&me) {
             g.members_in_reach = g.member_ids.iter().filter(|p| people.contains(p)).count();
             out.push(g);
@@ -140,7 +147,9 @@ pub async fn reachable(state: &AppState, me: Uuid) -> Result<Vec<db::GroupSummar
 
 #[derive(Deserialize)]
 pub struct CreateRequest {
-    company_id: Uuid,
+    /// Exactly one of these: a client company's group, or a byrå's own.
+    company_id: Option<Uuid>,
+    firm_id: Option<Uuid>,
     name: String,
     person_ids: Vec<Uuid>,
 }
@@ -155,22 +164,19 @@ pub async fn create(
             "en agent oppretter ikke grupper".into(),
         ));
     }
-    if !db::works_on(&state.pool, request.company_id)
+    let scope = db::Scope::from_ids(request.company_id, request.firm_id).ok_or_else(|| {
+        ApiError::BadRequest("en gruppe hører til ett selskap eller ett byrå".into())
+    })?;
+    if !db::in_scope(&state.pool, scope)
         .await?
         .contains(&person.person_id)
     {
         return Err(ApiError::NotFound);
     }
-    check_joiners(
-        &state,
-        person.person_id,
-        request.company_id,
-        &request.person_ids,
-    )
-    .await?;
+    check_joiners(&state, person.person_id, scope, &request.person_ids).await?;
     let id = db::create_group(
         &state.pool,
-        request.company_id,
+        scope,
         &request.name,
         person.person_id,
         &request.person_ids,
@@ -210,13 +216,16 @@ pub async fn messages(
         "group": {
             "conversation_id": group.id,
             "name": group.name,
-            "company_id": group.company_id,
-            "company": group.company_name,
+            "company_id": group.scope.company(),
+            "company": group.scope.company().map(|_| &group.owner_name),
+            "firm_id": group.scope.firm(),
+            "firm": group.scope.firm().map(|_| &group.owner_name),
             "archived": group.archived,
             "created_by": group.created_by,
             "members": group.members.iter().map(member_json).collect::<Vec<_>>(),
         },
-        "attach_to": [group.company_id],
+        // A byrå's room has no innboks: attachments belong to a company.
+        "attach_to": group.scope.company().into_iter().collect::<Vec<_>>(),
         "older": query.since.is_none() && more,
         "messages": messages.iter().map(|m| crate::chat::message_json(m, &person)).collect::<Vec<_>>(),
     })))
@@ -232,7 +241,7 @@ pub struct NewMessage {
 
 /// Whether `text` holds `@name` as a whole name: «@Bok» does not name
 /// «Bokføreren», nor the other way round.
-fn mentions(text: &str, name: &str) -> bool {
+pub(crate) fn mentions(text: &str, name: &str) -> bool {
     let tag = format!("@{name}");
     text.match_indices(&tag).any(|(at, _)| {
         !text[at + tag.len()..]
@@ -278,12 +287,13 @@ pub async fn post(
     if group.archived {
         return Err(ApiError::BadRequest("gruppen er arkivert".into()));
     }
-    let agent = match addressed_agent(&group, &request.text)? {
-        Some(agent) => {
+    let company = group.scope.company();
+    let agent = match (addressed_agent(&group, &request.text)?, company) {
+        (Some(agent), Some(company_id)) => {
             // Ordering an agent is what a direct message to it would be:
             // the author must reach it themselves.
             let contacts = db::contacts(&state.pool, person.person_id).await?;
-            if db::find(&contacts, agent.person_id, Some(group.company_id)).is_none() {
+            if db::find(&contacts, agent.person_id, Some(company_id)).is_none() {
                 return Err(ApiError::BadRequest(format!(
                     "du kan ikke gi {} oppgaver",
                     agent.name
@@ -291,11 +301,11 @@ pub async fn post(
             }
             Some(db::AgentTarget {
                 person_id: agent.person_id,
-                company_id: group.company_id,
+                company_id,
                 group: Some(group.name.clone()),
             })
         }
-        None => None,
+        _ => None,
     };
     let (posted, task) = db::post(
         &state.pool,
@@ -306,15 +316,15 @@ pub async fn post(
         },
         &request.text,
         &request.documents,
-        &[group.company_id],
+        &company.into_iter().collect::<Vec<_>>(),
         agent.as_ref(),
     )
     .await
     .map_err(ApiError::domain)?;
     let message_id = posted.message_id;
     crate::chat::announce(&state, posted).await;
-    if let Some(task_id) = task {
-        crate::agent_task::nudge(&state, group.company_id, task_id, message_id).await;
+    if let (Some(task_id), Some(company_id)) = (task, company) {
+        crate::agent_task::nudge(&state, company_id, task_id, message_id).await;
     }
     Ok(Json(json!({ "message_id": message_id, "task_id": task })))
 }
@@ -372,13 +382,7 @@ pub async fn add_members(
             "nye medlemmer kan ikke legges til her".into(),
         ));
     }
-    check_joiners(
-        &state,
-        person.person_id,
-        group.company_id,
-        &request.person_ids,
-    )
-    .await?;
+    check_joiners(&state, person.person_id, group.scope, &request.person_ids).await?;
     let added = db::add_to_group(&state.pool, id, person.person_id, &request.person_ids)
         .await
         .map_err(ApiError::domain)?;
@@ -404,12 +408,17 @@ pub async fn archive(
     if group.archived {
         return Ok(Json(json!({ "ok": true })));
     }
-    let admin = crate::access::lookup(&state, person.person_id, group.company_id)
-        .await?
-        .is_some_and(|a| a.has(crate::access::Right::CompanyAdmin));
+    let admin = match group.scope {
+        db::Scope::Company(c) => crate::access::lookup(&state, person.person_id, c)
+            .await?
+            .is_some_and(|a| a.has(crate::access::Right::CompanyAdmin)),
+        db::Scope::Firm(f) => {
+            regnmed_db::firm_members::is_firm_admin(&state.pool, person.person_id, f).await?
+        }
+    };
     if group.created_by != Some(person.person_id) && !admin {
         return Err(ApiError::BadRequest(
-            "bare den som opprettet gruppen eller selskapets admin kan arkivere den".into(),
+            "bare den som opprettet gruppen eller en admin kan arkivere den".into(),
         ));
     }
     db::archive_group(&state.pool, id, person.person_id).await?;

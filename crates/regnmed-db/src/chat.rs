@@ -32,6 +32,7 @@ pub struct Link {
     pub via: String,
     pub company_id: Option<Uuid>,
     pub company_name: Option<String>,
+    pub firm_id: Option<Uuid>,
     pub firm_name: Option<String>,
 }
 
@@ -117,7 +118,8 @@ pub async fn contacts(pool: &PgPool, me: Uuid) -> Result<Vec<Contact>> {
                   from eng e join mf using (firm_id)
                   join agents a on a.company_id = e.company_id
               )
-         select r.person_id, r.via, r.company_id, c.name as company_name, f.name as firm_name,
+         select r.person_id, r.via, r.company_id, c.name as company_name,
+                r.firm_id, f.name as firm_name,
                 coalesce(i.navn, p.name, p.oidc_sub) as name, i.id is not null as agent,
                 i.avatar_farge, i.avatar_ikon
          from reach r
@@ -126,7 +128,7 @@ pub async fn contacts(pool: &PgPool, me: Uuid) -> Result<Vec<Contact>> {
          left join company c on c.id = r.company_id
          left join firm f on f.id = r.firm_id
          where r.person_id <> $1
-         order by 6, c.name nulls first",
+         order by 7, c.name nulls first",
     )
     .bind(me)
     .fetch_all(pool)
@@ -143,6 +145,7 @@ pub async fn contacts(pool: &PgPool, me: Uuid) -> Result<Vec<Contact>> {
             via: r.get("via"),
             company_id,
             company_name: r.get("company_name"),
+            firm_id: r.get("firm_id"),
             firm_name: r.get("firm_name"),
         };
         match index.get(&key) {
@@ -975,6 +978,52 @@ pub async fn works_on(pool: &PgPool, company: Uuid) -> Result<Vec<Uuid>> {
     .await?)
 }
 
+/// Whom a group belongs to: one company, or one byrå's own room (#252).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scope {
+    Company(Uuid),
+    Firm(Uuid),
+}
+
+impl Scope {
+    pub fn from_ids(company: Option<Uuid>, firm: Option<Uuid>) -> Option<Self> {
+        match (company, firm) {
+            (Some(c), None) => Some(Self::Company(c)),
+            (None, Some(f)) => Some(Self::Firm(f)),
+            _ => None,
+        }
+    }
+
+    pub fn company(self) -> Option<Uuid> {
+        match self {
+            Self::Company(c) => Some(c),
+            Self::Firm(_) => None,
+        }
+    }
+
+    pub fn firm(self) -> Option<Uuid> {
+        match self {
+            Self::Firm(f) => Some(f),
+            Self::Company(_) => None,
+        }
+    }
+}
+
+/// Everyone who may be in a group of `scope` today: [`works_on`] for a
+/// company, the byrå's active members for a byrå. Never a client: a
+/// byrå's room is the one place its people talk without the client.
+pub async fn in_scope(pool: &PgPool, scope: Scope) -> Result<Vec<Uuid>> {
+    match scope {
+        Scope::Company(c) => works_on(pool, c).await,
+        Scope::Firm(f) => Ok(sqlx::query_scalar(
+            "select person_id from firm_member where firm_id = $1 and active",
+        )
+        .bind(f)
+        .fetch_all(pool)
+        .await?),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Member {
     pub person_id: Uuid,
@@ -987,23 +1036,27 @@ pub struct Member {
 #[derive(Debug, Clone)]
 pub struct Group {
     pub id: Uuid,
-    pub company_id: Uuid,
-    pub company_name: String,
+    pub scope: Scope,
+    /// The company's or the byrå's name.
+    pub owner_name: String,
     pub name: String,
     pub archived: bool,
     pub created_by: Option<Uuid>,
-    /// Everyone still in the group, whether or not they still work on
-    /// the company; the caller filters against [`works_on`].
+    /// Everyone still in the group, whether or not they are still in its
+    /// scope; the caller filters against [`in_scope`].
     pub members: Vec<Member>,
 }
 
 /// The group, if `id` is one.
 pub async fn group(pool: &PgPool, id: Uuid) -> Result<Option<Group>> {
     let Some(row) = sqlx::query(
-        "select c.company_id, co.name as company_name, c.name, c.created_by,
+        "select c.company_id, c.firm_id, coalesce(co.name, f.name) as owner_name, c.name,
+                c.created_by,
                 exists (select 1 from chat_group_change g
                         where g.conversation_id = c.id and g.kind = 'archived') as archived
-         from chat_conversation c join company co on co.id = c.company_id
+         from chat_conversation c
+         left join company co on co.id = c.company_id
+         left join firm f on f.id = c.firm_id
          where c.id = $1 and c.direct_key is null",
     )
     .bind(id)
@@ -1033,10 +1086,12 @@ pub async fn group(pool: &PgPool, id: Uuid) -> Result<Option<Group>> {
         avatar_icon: r.get("avatar_ikon"),
     })
     .collect();
+    let scope = Scope::from_ids(row.get("company_id"), row.get("firm_id"))
+        .ok_or_else(|| anyhow::anyhow!("group {id} has neither company nor firm"))?;
     Ok(Some(Group {
         id,
-        company_id: row.get("company_id"),
-        company_name: row.get("company_name"),
+        scope,
+        owner_name: row.get("owner_name"),
         name: row.get("name"),
         archived: row.get("archived"),
         created_by: row.get("created_by"),
@@ -1099,12 +1154,12 @@ async fn add_in(
     Ok(added)
 }
 
-/// A new group in `company`, with the creator and `members` in it. The
-/// caller has checked that each member works on the company and is in
-/// the creator's reach.
+/// A new group in `scope`, with the creator and `members` in it. The
+/// caller has checked that each member is in the scope and in the
+/// creator's reach.
 pub async fn create_group(
     pool: &PgPool,
-    company: Uuid,
+    scope: Scope,
     name: &str,
     creator: Uuid,
     members: &[Uuid],
@@ -1128,10 +1183,12 @@ pub async fn create_group(
     let id = Uuid::now_v7();
     let mut tx = pool.begin().await?;
     sqlx::query(
-        "insert into chat_conversation (id, company_id, name, created_by) values ($1, $2, $3, $4)",
+        "insert into chat_conversation (id, company_id, firm_id, name, created_by)
+         values ($1, $2, $3, $4, $5)",
     )
     .bind(id)
-    .bind(company)
+    .bind(scope.company())
+    .bind(scope.firm())
     .bind(name)
     .bind(creator)
     .execute(&mut *tx)
@@ -1180,8 +1237,8 @@ pub async fn archive_group(pool: &PgPool, id: Uuid, by: Uuid) -> Result<()> {
 #[derive(Debug, Clone)]
 pub struct GroupSummary {
     pub id: Uuid,
-    pub company_id: Uuid,
-    pub company_name: String,
+    pub scope: Scope,
+    pub owner_name: String,
     pub name: String,
     pub archived: bool,
     /// Everyone still in the group; the caller counts those in reach.
@@ -1196,12 +1253,12 @@ pub struct GroupSummary {
     pub unread: i64,
 }
 
-/// The groups `me` is in, newest message first. Includes groups in
-/// companies `me` no longer works on; the caller filters them against
-/// [`works_on`].
+/// The groups `me` is in, newest message first. Includes groups whose
+/// scope `me` has left; the caller filters them against [`in_scope`].
 pub async fn groups(pool: &PgPool, me: Uuid) -> Result<Vec<GroupSummary>> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "select c.id, c.company_id, co.name as company_name, c.name, c.created_at,
+        "select c.id, c.company_id, c.firm_id, coalesce(co.name, f.name) as owner_name,
+                c.name, c.created_at,
                 exists (select 1 from chat_group_change g
                         where g.conversation_id = c.id and g.kind = 'archived') as archived,
                 array(select p.person_id from chat_participant p
@@ -1212,7 +1269,8 @@ pub async fn groups(pool: &PgPool, me: Uuid) -> Result<Vec<GroupSummary>> {
                    and m.created_at > coalesce(p.read_until, '-infinity')) as unread
          from chat_participant p
          join chat_conversation c on c.id = p.conversation_id and c.direct_key is null
-         join company co on co.id = c.company_id
+         left join company co on co.id = c.company_id
+         left join firm f on f.id = c.firm_id
          left join lateral (
              select body, author_person_id, author_name, created_at from chat_message
              where conversation_id = c.id order by created_at desc, id desc limit 1
@@ -1223,21 +1281,131 @@ pub async fn groups(pool: &PgPool, me: Uuid) -> Result<Vec<GroupSummary>> {
     .bind(me)
     .fetch_all(pool)
     .await?;
+    rows.iter()
+        .map(|r| {
+            let id: Uuid = r.get("id");
+            Ok(GroupSummary {
+                id,
+                scope: Scope::from_ids(r.get("company_id"), r.get("firm_id"))
+                    .ok_or_else(|| anyhow::anyhow!("group {id} has neither company nor firm"))?,
+                owner_name: r.get("owner_name"),
+                name: r.get("name"),
+                archived: r.get("archived"),
+                member_ids: r.get("member_ids"),
+                members_in_reach: 0,
+                created_at: r.get("created_at"),
+                last_text: r.get("body"),
+                last_author: r.get("author_person_id"),
+                last_author_name: r.get("author_name"),
+                last_at: r.get("last_at"),
+                unread: r.get("unread"),
+            })
+        })
+        .collect()
+}
+
+/// A conversation where a client is waiting on the byrå (#252).
+#[derive(Debug, Clone)]
+pub struct Waiting {
+    pub conversation_id: Uuid,
+    /// The client company, for a group; None for a direct conversation,
+    /// whose client the caller finds through the other person's reach.
+    pub company_id: Option<Uuid>,
+    pub company_name: Option<String>,
+    /// The group's name, or None for a direct conversation.
+    pub group_name: Option<String>,
+    /// The other person, for a direct conversation.
+    pub other: Option<Uuid>,
+    /// The first client message after the byrå last spoke.
+    pub since: DateTime<Utc>,
+    pub count: i64,
+    pub last_text: String,
+    pub last_author_name: String,
+    /// What those waiting messages say, newest first (at most 50), so the
+    /// caller can tell whether one names `me`.
+    pub bodies: Vec<String>,
+    pub unread: i64,
+}
+
+/// `me`'s conversations where a client is waiting on byrå `firm`: the
+/// newest words in them came from outside the byrå, since anyone in the
+/// byrå last spoke. Direct conversations with a person outside the byrå
+/// (the caller keeps those whose other side is this byrå's client) and
+/// groups in a company the byrå has an active engagement with. Only the
+/// client's own words wait: the other person in a direct conversation, the
+/// company's members in a group -- not an agent, and not another byrå
+/// (a revisor) on the same company. A byrå colleague's answer in a group
+/// is an answer. Nothing here grants reach: these are conversations `me` is
+/// already in.
+pub async fn firm_queue(pool: &PgPool, me: Uuid, firm: Uuid) -> Result<Vec<Waiting>> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "with fp as (select person_id from firm_member where firm_id = $2 and active),
+              clients as (select company_id from engagement
+                          where firm_id = $2 and valid_from <= current_date
+                            and (valid_to is null or valid_to > current_date)),
+              convs as (
+                  select c.id, null::uuid as company_id, null::text as name,
+                         other.person_id as other, mine.read_until
+                  from chat_participant mine
+                  join chat_conversation c on c.id = mine.conversation_id
+                       and c.direct_key is not null and c.company_id is null
+                  join chat_participant other on other.conversation_id = c.id
+                       and other.person_id <> $1
+                  where mine.person_id = $1
+                    and other.person_id not in (select person_id from fp)
+                  union all
+                  select c.id, c.company_id, c.name, null, p.read_until
+                  from chat_participant p
+                  join chat_conversation c on c.id = p.conversation_id and c.direct_key is null
+                  where p.person_id = $1 and {IN_GROUP}
+                    and c.company_id in (select company_id from clients)
+              )
+         select v.id, v.company_id, co.name as company_name, v.name, v.other, w.since, w.n, w.texts[1] as last_text,
+                w.authors[1] as last_author, w.texts[1:50] as bodies,
+                (select count(*) from chat_message m
+                 where m.conversation_id = v.id and m.author_person_id <> $1
+                   and m.created_at > coalesce(v.read_until, '-infinity')) as unread
+         from convs v
+         left join company co on co.id = v.company_id
+         left join lateral (
+             select max(m.created_at) as at from chat_message m
+             where m.conversation_id = v.id and m.author_person_id in (select person_id from fp)
+         ) lf on true
+         join lateral (
+             select min(m.created_at) as since, count(*) as n,
+                    array_agg(m.body order by m.created_at desc, m.id desc) as texts,
+                    array_agg(m.author_name order by m.created_at desc, m.id desc) as authors
+             from chat_message m
+             where m.conversation_id = v.id
+               and m.created_at > coalesce(lf.at, '-infinity')
+               and m.author_person_id not in (select person_id from fp)
+               -- The CLIENT speaking: the other person in a direct
+               -- conversation, the company's own people in a group. Not
+               -- an agent, not another byrå on the same company.
+               and (m.author_person_id = v.other
+                    or exists (select 1 from company_member cm
+                               where cm.company_id = v.company_id
+                                 and cm.person_id = m.author_person_id and cm.active))
+         ) w on w.n > 0
+         order by w.since"
+    )))
+    .bind(me)
+    .bind(firm)
+    .fetch_all(pool)
+    .await?;
     Ok(rows
         .iter()
-        .map(|r| GroupSummary {
-            id: r.get("id"),
+        .map(|r| Waiting {
+            conversation_id: r.get("id"),
             company_id: r.get("company_id"),
             company_name: r.get("company_name"),
-            name: r.get("name"),
-            archived: r.get("archived"),
-            member_ids: r.get("member_ids"),
-            members_in_reach: 0,
-            created_at: r.get("created_at"),
-            last_text: r.get("body"),
-            last_author: r.get("author_person_id"),
-            last_author_name: r.get("author_name"),
-            last_at: r.get("last_at"),
+            group_name: r.get("name"),
+            other: r.get("other"),
+            since: r.get("since"),
+            count: r.get("n"),
+            last_text: r.get("last_text"),
+            last_author_name: r.get("last_author"),
+            bodies: r.get("bodies"),
             unread: r.get("unread"),
         })
         .collect())

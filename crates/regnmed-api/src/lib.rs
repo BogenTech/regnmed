@@ -390,6 +390,7 @@ pub fn router(state: AppState) -> Router {
         .route("/chat/read-all", axum::routing::post(chat::read_all))
         .route("/chat/stream", get(chat::stream))
         .route("/firms/{firm_id}/contacts", get(chat::firm_contacts))
+        .route("/firms/{firm_id}/chat/queue", get(chat::firm_queue))
         .route(
             "/firms/{firm_id}/engagements/{engagement_id}/contacts",
             axum::routing::put(chat::set_firm_contacts),

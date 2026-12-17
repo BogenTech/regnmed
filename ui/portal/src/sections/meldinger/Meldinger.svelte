@@ -422,36 +422,52 @@
 
   let newGroup = $state(false);
   let groupName = $state("");
-  let groupCompany = $state(null);
+  // Where the group belongs: "c:<company>" or "f:<byrå>" (#252, a byrå's
+  // own room that no client sees).
+  let groupScope = $state(null);
   let groupPeople = $state([]);
 
-  // The companies I can start a group in: those my contacts link me to.
-  const groupCompanies = $derived.by(() => {
+  // Where I can start a group: the companies my contacts link me to, and
+  // the byråer I share with colleagues.
+  const groupScopes = $derived.by(() => {
     const seen = new Map();
     for (const c of contacts || [])
-      for (const l of c.links) if (l.company_id && !seen.has(l.company_id)) seen.set(l.company_id, l.company);
+      for (const l of c.links) {
+        if (l.company_id && !seen.has("c:" + l.company_id)) seen.set("c:" + l.company_id, l.company);
+        if (l.via === "firm_colleague" && l.firm_id && !seen.has("f:" + l.firm_id))
+          seen.set("f:" + l.firm_id, "Byrå: " + l.firm);
+      }
     return [...seen.entries()];
   });
-  // Who can join a group in a company: those reached through it, and my
-  // byrå colleagues (the server checks that they work on it).
-  function candidates(company, except = []) {
+  const scopeOf = (group) => (group.firm_id ? "f:" + group.firm_id : "c:" + group.company_id);
+  // Who can join: in a company, those reached through it and my byrå
+  // colleagues; in a byrå, only its people (the server checks both).
+  function candidates(scope, except = []) {
+    const id = scope?.slice(2);
     return (contacts || []).filter(
       (c) =>
         !except.includes(c.person_id) &&
-        (c.agent
-          ? c.company_id === company
-          : c.links.some((l) => l.company_id === company || l.via === "firm_colleague")),
+        (scope?.startsWith("f:")
+          ? !c.agent && c.links.some((l) => l.via === "firm_colleague" && l.firm_id === id)
+          : c.agent
+            ? c.company_id === id
+            : c.links.some((l) => l.company_id === id || l.via === "firm_colleague")),
     );
   }
   $effect(() => {
-    if (newGroup && !groupCompany && groupCompanies.length)
-      untrack(() => (groupCompany = companyId && groupCompanies.some(([id]) => id === companyId) ? companyId : groupCompanies[0][0]));
+    if (newGroup && !groupScope && groupScopes.length)
+      untrack(
+        () =>
+          (groupScope =
+            companyId && groupScopes.some(([s]) => s === "c:" + companyId) ? "c:" + companyId : groupScopes[0][0]),
+      );
   });
 
   async function createGroup() {
     try {
+      const id = groupScope.slice(2);
       const made = await post("/chat/groups", {
-        company_id: groupCompany,
+        ...(groupScope.startsWith("f:") ? { firm_id: id } : { company_id: id }),
         name: groupName,
         person_ids: groupPeople,
       });
@@ -468,9 +484,9 @@
   async function addMembers() {
     if (!contacts) await loadContacts();
     const inside = thread.group.members.map((m) => m.person_id);
-    const options = candidates(thread.group.company_id, inside);
+    const options = candidates(scopeOf(thread.group), inside);
     if (!options.length) {
-      toast("Det er ingen flere du kan legge til fra " + thread.group.company, true);
+      toast("Det er ingen flere du kan legge til fra " + (thread.group.company ?? thread.group.firm), true);
       return;
     }
     const svar = await skjema(
@@ -543,10 +559,20 @@
     loadList();
   }
 
+  // My byråer and my role in each: who may archive a byrå's room. Display
+  // only; the server decides.
+  let myFirms = $state([]);
+  api("/firms/mine")
+    .then((r) => (myFirms = r.firms))
+    .catch(() => {});
+
   const canArchive = $derived(
     !!thread?.group &&
       !thread.group.archived &&
-      (thread.group.created_by === thread.me || harRett(thread.group.company_id, "SELSKAP_ADMIN")),
+      (thread.group.created_by === thread.me ||
+        (thread.group.firm_id
+          ? myFirms.some((f) => f.firm_id === thread.group.firm_id && f.role === "admin")
+          : harRett(thread.group.company_id, "SELSKAP_ADMIN"))),
   );
   const agentIds = $derived(new Set((thread?.group?.members || []).filter((m) => m.agent).map((m) => m.person_id)));
 
@@ -639,7 +665,7 @@
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="text-sm truncate flex-1 {c.unread ? '' : 'opacity-60'}">
-                      {#if c.last_text}{c.last_from_me ? "Du: " : c.group ? c.last_author + ": " : ""}{c.last_text}{:else if c.group}{c.company} · {c.members} deltakere{:else}{via(c.with)}{/if}
+                      {#if c.last_text}{c.last_from_me ? "Du: " : c.group ? c.last_author + ": " : ""}{c.last_text}{:else if c.group}{c.company ?? c.firm} · {c.members} deltakere{:else}{via(c.with)}{/if}
                     </span>
                     {#if c.unread}
                       <span class="badge badge-sm badge-primary" aria-label="{c.unread} uleste">{c.unread}</span>
@@ -665,7 +691,7 @@
         </button>
       </div>
       {#if newGroup}
-        <!-- A group belongs to one company: only people who work on it
+        <!-- A group belongs to one company or one byrå: only people in it
              can be in it, and it closes for those who stop. -->
         <form
           class="p-3 flex flex-col gap-3 flex-1 min-h-0"
@@ -678,11 +704,11 @@
             Navn
             <input class="input w-full" bind:value={groupName} maxlength="100" required placeholder="F.eks. Årsoppgjøret 2026" />
           </label>
-          {#if groupCompanies.length > 1}
+          {#if groupScopes.length > 1}
             <label class="flex flex-col gap-1 text-sm">
-              Selskap
-              <select class="select w-full" bind:value={groupCompany} onchange={() => (groupPeople = [])}>
-                {#each groupCompanies as [id, name] (id)}
+              Selskap eller byrå
+              <select class="select w-full" bind:value={groupScope} onchange={() => (groupPeople = [])}>
+                {#each groupScopes as [id, name] (id)}
                   <option value={id}>{name}</option>
                 {/each}
               </select>
@@ -693,7 +719,7 @@
             {#if !contacts}
               <span class="loading loading-spinner loading-md"></span>
             {:else}
-              {#each candidates(groupCompany) as c (c.person_id + (c.company_id || ""))}
+              {#each candidates(groupScope) as c (c.person_id + (c.company_id || ""))}
                 <label class="flex gap-3 items-center px-1 py-1.5 cursor-pointer">
                   <input type="checkbox" class="checkbox checkbox-sm" value={c.person_id} bind:group={groupPeople} />
                   <Agentansikt navn={c.name} farge={c.avatar_color} ikon={c.avatar_icon} storrelse="w-8" />
@@ -703,7 +729,7 @@
                   </span>
                 </label>
               {:else}
-                <p class="text-sm opacity-80">Ingen andre jobber i dette selskapet ennå.</p>
+                <p class="text-sm opacity-80">Ingen andre er med her ennå.</p>
               {/each}
             {/if}
           </fieldset>
@@ -780,7 +806,7 @@
             <h2 class="font-semibold truncate">{thread.with.name}</h2>
             <p class="text-xs opacity-60 truncate">
               {#if thread.group}
-                {thread.group.company} · {thread.group.members.map((m) => (m.person_id === thread.me ? "deg" : m.name)).join(", ")}
+                {thread.group.company ?? thread.group.firm} · {thread.group.members.map((m) => (m.person_id === thread.me ? "deg" : m.name)).join(", ")}
               {:else}{via(thread.with)}{/if}
             </p>
           </div>

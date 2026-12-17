@@ -61,6 +61,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | PUT | `/firms/{firm_id}/billing` | — |
 | POST | `/firms/{firm_id}/billing/clients/{company_id}` | — |
 | POST | `/firms/{firm_id}/billing/clients/{company_id}/end` | — |
+| GET | `/firms/{firm_id}/chat/queue` | — |
 | GET | `/firms/{firm_id}/client-invitations` | — |
 | POST | `/firms/{firm_id}/client-invitations` | — |
 | POST | `/firms/{firm_id}/client-invitations/{invitation_id}/resend` | — |
