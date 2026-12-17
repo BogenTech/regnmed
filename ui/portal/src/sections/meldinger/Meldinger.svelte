@@ -523,21 +523,24 @@
     // Opened now, inside the click, or the browser blocks it as a pop-up;
     // pointed at the meeting once the server has made the link.
     const win = window.open("", "_blank");
+    let meeting_url;
     try {
-      const { meeting_url } = await post(path(openId) + "/meeting", {});
-      if (win) {
-        win.opener = null;
-        win.location.href = meeting_url;
-      }
-      await loadThread(false);
-      scroller?.scrollTo({ top: scroller.scrollHeight });
-      loadList();
+      ({ meeting_url } = await post(path(openId) + "/meeting", {}));
     } catch (e) {
+      // Only a meeting that never started closes its tab.
       win?.close();
       toast(e.message, false);
-    } finally {
       startingMeeting = false;
+      return;
     }
+    if (win) {
+      win.opener = null;
+      win.location.href = meeting_url;
+    }
+    startingMeeting = false;
+    await loadThread(false);
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+    loadList();
   }
 
   const canArchive = $derived(
