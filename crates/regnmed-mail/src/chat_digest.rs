@@ -148,7 +148,19 @@ async fn send_one(
     }
     let covered_until = messages.iter().map(|m| m.created_at).max().unwrap_or(now);
     let (subject, text) = digest_text(&first.person_name, &lines, portal);
-    let id = Uuid::now_v7();
+    // The same person and the same last message give the same id, and the
+    // id is the Nats-Msg-Id: when the commit fails after the publish, the
+    // Job's retry within the stream's two-minute window is dropped as a
+    // duplicate instead of mailing twice.
+    let id = Uuid::new_v5(
+        &Uuid::NAMESPACE_OID,
+        format!(
+            "chat-digest:{}:{}",
+            first.person_id,
+            covered_until.to_rfc3339()
+        )
+        .as_bytes(),
+    );
     let mut tx = pool.begin().await?;
     if !db::record_digest_in(
         &mut tx,
@@ -341,6 +353,10 @@ mod tests {
             Duration::minutes(30),
         )
         .await;
+        // Ola shares no company with Eva: his message is out of her reach.
+        let ola = person("Ola", Some(format!("ola-{tag}@digest.example"))).await;
+        let stranger = db::open(&pool, ola, eva, None).await.unwrap();
+        say(stranger, ola, "Ola", "Hei Eva", Duration::minutes(30)).await;
         let to_nomail = db::open(&pool, eva, nomail, None).await.unwrap();
         say(to_nomail, eva, "Eva", "Hei", Duration::minutes(30)).await;
 
@@ -355,6 +371,11 @@ mod tests {
         );
         assert!(eva_mail.text.contains(&format!("/#/meldinger/{direct}")));
         assert!(!eva_mail.text.contains("Hemmelig"), "never the text");
+        assert!(
+            !eva_mail.text.contains("Ola"),
+            "only people Eva can still reach: {}",
+            eva_mail.text
+        );
         assert!(
             !eva_mail.text.contains("Årsoppgjøret"),
             "Eva was not named in the group"
@@ -371,6 +392,20 @@ mod tests {
 
         // At most one an hour, and never the same messages twice.
         assert!(mine(&run(now).await.unwrap(), eva).is_none());
+        let (id, covered): (Uuid, DateTime<Utc>) =
+            sqlx::query_as("select id, covered_until from chat_email_digest where person_id = $1")
+                .bind(eva)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            id,
+            Uuid::new_v5(
+                &Uuid::NAMESPACE_OID,
+                format!("chat-digest:{eva}:{}", covered.to_rfc3339()).as_bytes()
+            ),
+            "a retried digest carries the same Nats-Msg-Id"
+        );
         let later = run(now + Duration::minutes(61)).await.unwrap();
         let eva_later = mine(&later, eva)
             .expect("the fresh message is due now")

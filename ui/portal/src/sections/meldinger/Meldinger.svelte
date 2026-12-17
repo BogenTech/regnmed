@@ -564,11 +564,13 @@
   api("/chat/settings")
     .then((r) => (digest = r))
     .catch(() => {});
-  async function setDigest(on) {
+  async function setDigest(input) {
+    const on = input.checked;
     try {
       digest = await sendJson("PUT", "/chat/settings", { email_digest: on });
       toast(on ? "Du får e-post når noen skriver til deg" : "Du får ikke lenger e-post om meldinger", true);
     } catch (e) {
+      input.checked = !on; // the server kept the old choice
       toast(e.message, false);
     }
   }
@@ -698,7 +700,7 @@
           type="checkbox"
           class="toggle toggle-sm mt-0.5"
           checked={digest.email_digest}
-          onchange={(e) => setDigest(e.currentTarget.checked)}
+          onchange={(e) => setDigest(e.currentTarget)}
         />
         <span>
           E-post til {digest.email} når noen skriver til deg

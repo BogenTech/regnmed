@@ -567,7 +567,14 @@ transaksjon som publiserer e-posten, og `(person, covered_until)` er
 unik. En kjøring som overlapper eller kjøres på nytt, får derfor ikke
 sendt de samme meldingene en gang til, og en publisering som feiler,
 ruller raden tilbake så neste kjøring prøver igjen. Radens id er
-e-postens `Nats-Msg-Id`.
+e-postens `Nats-Msg-Id`, og den er avledet av personen og den nyeste
+meldingen (UUID v5), så samme e-post alltid får samme id. Det dekker
+det ene hullet transaksjonen har: publiseringen lyktes, men
+`commit` feilet. Jobben feiler da, Kubernetes kjører den på nytt etter
+sekunder, og strømmen forkaster kopien fordi id-en er sett innenfor
+dens to minutters vindu. Kommer forsøket senere enn det, kan
+mottakeren få samme varsel to ganger; det er et varsel, ikke et bilag,
+og prisen er valgt framfor å miste det.
 
 **Valget er personens eget.** E-posten er på til personen slår den av,
 med bryteren nederst i samtalelisten i Meldinger. Valget lagres i
