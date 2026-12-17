@@ -1331,9 +1331,11 @@ pub struct Waiting {
 /// newest words in them came from outside the byrå, since anyone in the
 /// byrå last spoke. Direct conversations with a person outside the byrå
 /// (the caller keeps those whose other side is this byrå's client) and
-/// groups in a company the byrå has an active engagement with. An agent's
-/// answer is nobody waiting; a byrå colleague's answer in a group is an
-/// answer. Nothing here grants reach: these are conversations `me` is
+/// groups in a company the byrå has an active engagement with. Only the
+/// client's own words wait: the other person in a direct conversation, the
+/// company's members in a group -- not an agent, and not another byrå
+/// (a revisor) on the same company. A byrå colleague's answer in a group
+/// is an answer. Nothing here grants reach: these are conversations `me` is
 /// already in.
 pub async fn firm_queue(pool: &PgPool, me: Uuid, firm: Uuid) -> Result<Vec<Waiting>> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -1377,7 +1379,13 @@ pub async fn firm_queue(pool: &PgPool, me: Uuid, firm: Uuid) -> Result<Vec<Waiti
              where m.conversation_id = v.id
                and m.created_at > coalesce(lf.at, '-infinity')
                and m.author_person_id not in (select person_id from fp)
-               and not exists (select 1 from integration i where i.person_id = m.author_person_id)
+               -- The CLIENT speaking: the other person in a direct
+               -- conversation, the company's own people in a group. Not
+               -- an agent, not another byrå on the same company.
+               and (m.author_person_id = v.other
+                    or exists (select 1 from company_member cm
+                               where cm.company_id = v.company_id
+                                 and cm.person_id = m.author_person_id and cm.active))
          ) w on w.n > 0
          order by w.since"
     )))

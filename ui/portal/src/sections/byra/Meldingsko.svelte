@@ -1,8 +1,8 @@
 <script>
-  // Byråets kø over klientsamtalene (#252, docs/meldinger.md §13): der en
-  // kunde venter på svar fra byrået, lengst ventetid først, samlet per
-  // klient. Bare samtaler jeg selv er med i — kollegers direktesamtaler
-  // forblir deres.
+  // The byrå's queue over its client conversations (#252,
+  // docs/meldinger.md §13): where a client waits on the byrå, longest wait
+  // first, grouped per client. Only conversations I am in myself; a
+  // colleague's direct conversations stay theirs.
   import Card from "../../components/Card.svelte";
   import LoadError from "../../components/LoadError.svelte";
   import { api } from "../../lib/api.js";
@@ -11,17 +11,17 @@
   let { firmId } = $props();
 
   let queue = $state(null);
-  let feil = $state(null);
+  let error = $state(null);
 
   async function load() {
     const id = firmId;
     try {
-      const svar = await api("/firms/" + id + "/chat/queue");
+      const response = await api("/firms/" + id + "/chat/queue");
       if (id !== firmId) return;
-      queue = svar.queue;
-      feil = null;
+      queue = response.queue;
+      error = null;
     } catch (e) {
-      if (id === firmId) feil = e.message;
+      if (id === firmId) error = e.message;
     }
   }
 
@@ -31,30 +31,31 @@
     load();
   });
 
-  // Per klient, i rekkefølgen den lengst ventende står i.
-  const perKlient = $derived.by(() => {
-    const grupper = new Map();
+  // Per client, in the order its longest wait stands in. Keyed by the
+  // company's id: two clients can share a name.
+  const byClient = $derived.by(() => {
+    const clients = new Map();
     for (const item of queue || []) {
       const key = item.company_id || "";
-      if (!grupper.has(key)) grupper.set(key, { company: item.company || "Ukjent klient", items: [] });
-      grupper.get(key).items.push(item);
+      if (!clients.has(key)) clients.set(key, { key, company: item.company || "Ukjent klient", items: [] });
+      clients.get(key).items.push(item);
     }
-    return [...grupper.values()];
+    return [...clients.values()];
   });
 </script>
 
 <Card title="Venter på svar">
-  {#if feil}
-    <LoadError error={feil} retry={load} />
+  {#if error}
+    <LoadError {error} retry={load} />
   {:else if !queue}
     <span class="loading loading-spinner loading-md" aria-label="Henter køen"></span>
   {:else if !queue.length}
     <p class="text-sm opacity-80">Ingen kunder venter på svar fra byrået i samtalene dine.</p>
   {:else}
-    {#each perKlient as klient (klient.company)}
-      <h3 class="font-medium text-sm mt-2 first:mt-0">{klient.company}</h3>
-      <ul class="divide-y divide-base-200" aria-label={"Venter hos " + klient.company}>
-        {#each klient.items as item (item.conversation_id)}
+    {#each byClient as client (client.key)}
+      <h3 class="font-medium text-sm mt-2 first:mt-0">{client.company}</h3>
+      <ul class="divide-y divide-base-200" aria-label={"Venter hos " + client.company}>
+        {#each client.items as item (item.conversation_id)}
           <li>
             <a class="flex gap-3 items-start py-2 hover:bg-base-200 rounded-box px-1" href={"#/meldinger/" + item.open}>
               <span class="min-w-0 flex-1">

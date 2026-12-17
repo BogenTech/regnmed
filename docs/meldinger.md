@@ -483,11 +483,13 @@ først, samlet per klient.
 - **Hvem som er klienten:** en gruppe hører til ett selskap. En
   direktesamtale har ikke noe selskap, så klienten er selskapet den andre
   er medlem av *gjennom dette byrået* (rekkevidden `client` i §1), som
-  også beviser at hun fortsatt er innen rekkevidde. Er hun med i to
-  klienter, står samtalen under den første.
-- **Et svar fra hvem som helst i byrået er byråets svar** i en gruppe. En
-  agents svar er ikke noen som venter, og teller ikke som byråets svar
-  heller.
+  også beviser at vedkommende fortsatt er innen rekkevidde. Er
+  vedkommende med i to klienter, står samtalen under den første.
+- **Et svar fra hvem som helst i byrået er byråets svar** i en gruppe.
+- **Bare kunden venter:** den andre i en direktesamtale, selskapets egne
+  medlemmer i en gruppe. En agent venter ikke, og det gjør heller ikke et
+  annet byrå på samme selskap (en revisor) — ingen av dem teller som
+  byråets svar heller.
 - **«Nevnt deg»**: en ventende gruppemelding med `@` og navnet mitt,
   med samme helnavn-regel som for agenter (§11).
 - Ventetiden regnes fra den første kundemeldingen etter byråets siste
@@ -520,8 +522,9 @@ I portalen velger «Ny gruppe» mellom selskapene og «Byrå: …», og
 gruppen vises med byråets navn der et selskap ellers står.
 
 Testen `a_byra_sees_who_is_waiting_and_talks_in_its_own_room` fester at
-en kunde står i køen til byrået svarer og kommer tilbake når hun skriver
-igjen, at en kollegas direktesamtale ikke er min, at en kollegas svar i
-en gruppe tømmer køen, «nevnt deg», at en fremmed og en kunde får 404 på
+en kunde står i køen til byrået svarer og kommer tilbake ved neste
+melding, at en kollegas direktesamtale ikke er min, at en kollegas svar i
+en gruppe tømmer køen, at en revisor fra et annet byrå ikke er en kunde
+som venter (sett feile med den gamle regelen), «nevnt deg», at en fremmed og en kunde får 404 på
 køen (sett feile uten vakten), og at en kunde verken kan være i, lese
 eller opprette byrårommet.

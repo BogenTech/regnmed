@@ -1589,6 +1589,31 @@ async fn a_byra_sees_who_is_waiting_and_talks_in_its_own_room() {
         "Kari answered for the byrå"
     );
 
+    // Another byrå on the same company (a revisor) is not the client.
+    regnmed_db::ensure_engagement(pool, other_firm, company, "revisjon")
+        .await
+        .unwrap();
+    let (status, added) = call(
+        &state,
+        "POST",
+        &format!("{group}/members"),
+        &eva.token,
+        Some(json!({"person_ids": [ola.id]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    say(&ola, group.clone(), "Fikk dere bilagene?").await;
+    assert!(
+        in_queue(&queue(&bjorn).await).is_none(),
+        "a revisor speaking is not the client waiting"
+    );
+    say(&eva, group.clone(), "Ja, alle.").await;
+    let waits = in_queue(&queue(&bjorn).await).expect("the client spoke");
+    assert_eq!(
+        waits["waiting"], 1,
+        "only the client's own message: {waits}"
+    );
+
     // ---- The byrå's own room ----
     let create = |who: &Person, body: Value| {
         let (token, state) = (who.token.clone(), state.clone());
