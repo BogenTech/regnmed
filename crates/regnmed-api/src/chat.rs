@@ -10,6 +10,7 @@
 //! - GET  /chat/unread                            the badge
 //! - GET  /chat/stream                            server-sent events: "look now"
 //! - GET  /firms/{fid}/contacts                   the byrå's contact per client
+//! - GET  /firms/{fid}/chat/queue                 clients waiting on me (#252)
 //! - PUT  /firms/{fid}/engagements/{eid}/contacts choose them (byrå admin)
 //!
 //! The guard here is REACH, not a rettighet: who may talk to whom follows
@@ -97,6 +98,7 @@ fn contact_json(c: &Contact) -> Value {
             "via": l.via,
             "company_id": l.company_id,
             "company": l.company_name,
+            "firm_id": l.firm_id,
             "firm": l.firm_name,
         })).collect::<Vec<_>>(),
     })
@@ -602,6 +604,76 @@ pub async fn stream(person: AuthPerson) -> impl IntoResponse {
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(25)));
     // nginx buffers proxied responses unless told not to, per response.
     ([("x-accel-buffering", "no")], sse)
+}
+
+/// The byrå's queue (#252, docs/meldinger.md §13): my conversations where
+/// a client of byrå `fid` is waiting on the byrå, the longest wait first,
+/// each with the client it belongs to. Only conversations I am already
+/// in, and only while I reach the other side -- no new way to read
+/// anyone's messages, so a colleague's direct conversations stay theirs.
+pub async fn firm_queue(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(firm_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let me = person.person_id;
+    if !regnmed_db::is_firm_member(&state.pool, me, firm_id).await? {
+        return Err(ApiError::NotFound);
+    }
+    let waiting = db::firm_queue(&state.pool, me, firm_id).await?;
+    let contacts = db::contacts(&state.pool, me).await?;
+    let my_name = person.display().to_lowercase();
+    let mut items = Vec::new();
+    for w in &waiting {
+        // Who and which client: a group says so itself; a direct
+        // conversation's client is the other person's company through
+        // THIS byrå, which also proves they are still in reach.
+        let (name, company_id, company) = match (w.other, w.company_id) {
+            (Some(other), _) => {
+                let Some(c) = db::find(&contacts, other, None) else {
+                    continue;
+                };
+                let Some(link) = c
+                    .links
+                    .iter()
+                    .find(|l| l.via == "client" && l.firm_id == Some(firm_id))
+                else {
+                    continue;
+                };
+                (c.name.clone(), link.company_id, link.company_name.clone())
+            }
+            (None, Some(company_id)) => (
+                w.group_name.clone().unwrap_or_default(),
+                Some(company_id),
+                w.company_name.clone(),
+            ),
+            (None, None) => continue,
+        };
+        let mentioned = w.other.is_none()
+            && w.bodies
+                .iter()
+                .any(|b| crate::chat_group::mentions(&b.to_lowercase(), &my_name));
+        let id = match w.other {
+            Some(_) => w.conversation_id.to_string(),
+            None => format!("g-{}", w.conversation_id),
+        };
+        items.push(json!({
+            "conversation_id": w.conversation_id,
+            // The portal's address: `#/meldinger/{open}`.
+            "open": id,
+            "group": w.other.is_none(),
+            "name": name,
+            "company_id": company_id,
+            "company": company,
+            "waiting_since": w.since.to_rfc3339(),
+            "waiting": w.count,
+            "last_text": w.last_text,
+            "last_author": w.last_author_name,
+            "mentioned": mentioned,
+            "unread": w.unread,
+        }));
+    }
+    Ok(Json(json!({ "queue": items })))
 }
 
 pub async fn firm_contacts(

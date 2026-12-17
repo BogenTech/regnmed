@@ -252,7 +252,6 @@ Meldinger, som med en kollega.**
 | Hva | Sak |
 | --- | --- |
 | Et rom for hele selskapet (alle som jobber i det, uten å legges til) | valgt bort i #250; en gruppe med alle dekker det |
-| Byrået: kø over alle klienter, internt byrårom | #252 |
 | Varsel om nye meldinger på e-post, senere push | #253 |
 | MCP-verktøy så agenter kan lese og skrive meldinger selv | #254 |
 
@@ -466,3 +465,63 @@ lenken ligger på riktig vert med 128-bits nøkkel, at mennesker ser den og
 agenten ikke (sett feile uten filteret), at en `@agent`-bestilling etter
 møtet ikke inneholder nøkkelen, og at agent, agentsamtale, arkivert
 gruppe og manglende `GLUGG_URL` blir avvist.
+
+## 13. Byråets side: køen og byrårommet (#252, bygget 2026-12-17)
+
+Et byrå med seksti klienter har seksti samtaler og ingen plass å se hvor
+noen venter. To ting løser det, og ingen av dem gir ny tilgang.
+
+**Køen** (`GET /firms/{fid}/chat/queue`, kortet «Venter på svar» øverst
+på Byrå-siden) er samtalene der en kunde venter på byrået: de nyeste
+ordene kom utenfra, etter at noen i byrået sist sa noe. Lengst ventetid
+først, samlet per klient.
+
+- **Bare samtaler jeg selv er med i.** Køen leser ingen andres meldinger:
+  en kollegas direktesamtale med en kunde forblir deres. Det er samme
+  regel som overalt ellers (§1) — lesing krever å være i samtalen — og en
+  kø som så alle byråets samtaler ville vært en ny vei inn.
+- **Hvem som er klienten:** en gruppe hører til ett selskap. En
+  direktesamtale har ikke noe selskap, så klienten er selskapet den andre
+  er medlem av *gjennom dette byrået* (rekkevidden `client` i §1), som
+  også beviser at hun fortsatt er innen rekkevidde. Er hun med i to
+  klienter, står samtalen under den første.
+- **Et svar fra hvem som helst i byrået er byråets svar** i en gruppe. En
+  agents svar er ikke noen som venter, og teller ikke som byråets svar
+  heller.
+- **«Nevnt deg»**: en ventende gruppemelding med `@` og navnet mitt,
+  med samme helnavn-regel som for agenter (§11).
+- Ventetiden regnes fra den første kundemeldingen etter byråets siste
+  ord, og antallet er alle kundemeldingene siden da.
+
+**Byrårommet** er en gruppe som hører til **byrået** i stedet for et
+selskap (migrasjon 0144: `chat_conversation.firm_id`, og check-en sier
+nå at en gruppe har nøyaktig ett av `company_id` og `firm_id`). Hvem som
+kan være med regnes som all annen rekkevidde, på hvert kall: byråets
+aktive medlemmer (`chat::in_scope`). En kunde kan derfor aldri legges
+til, opprette et slikt rom eller lese det (404), og den som slutter i
+byrået ser det ikke lenger. Alt annet er som i §11: navn, legg til,
+forlat, arkiver (skaperen eller byråets admin), møter (§12).
+
+- Ingen vedlegg: et vedlegg er et dokument i et selskaps bilagsinnboks,
+  og byrårommet har ingen (`attach_to` er tom).
+- Ingen agenter: agenter jobber i et selskap, ikke i et byrå.
+- Byrårommet er ikke i køen: byråets interne prat er ingen som venter.
+
+Ett rom for hele byrået blir ikke laget av seg selv — samme valg som for
+selskapene i #250: en gruppe med alle dekker det, og et rom ingen har
+opprettet er et rom ingen har bedt om.
+
+| Endepunkt | Hva |
+| --- | --- |
+| `GET /firms/{fid}/chat/queue` | samtalene der en kunde venter på byrået (bare byråets medlemmer, ellers 404) |
+| `POST /chat/groups` | `{firm_id, name, person_ids}` gir byrårommet; `company_id` og `firm_id` samtidig er 400 |
+
+I portalen velger «Ny gruppe» mellom selskapene og «Byrå: …», og
+gruppen vises med byråets navn der et selskap ellers står.
+
+Testen `a_byra_sees_who_is_waiting_and_talks_in_its_own_room` fester at
+en kunde står i køen til byrået svarer og kommer tilbake når hun skriver
+igjen, at en kollegas direktesamtale ikke er min, at en kollegas svar i
+en gruppe tømmer køen, «nevnt deg», at en fremmed og en kunde får 404 på
+køen (sett feile uten vakten), og at en kunde verken kan være i, lese
+eller opprette byrårommet.

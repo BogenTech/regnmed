@@ -1425,3 +1425,249 @@ async fn a_meeting_link_reaches_people_and_never_an_agent() {
     let (_, config) = call(&off, "GET", "/portal-config", &anne.token, None).await;
     assert_eq!(config["moter"], false);
 }
+
+/// The byrå's side (docs/meldinger.md §13): one queue over the client
+/// conversations its people are in, where a client waits until anyone in
+/// the byrå answers; and the byrå's own groups, which no client can be in
+/// or see.
+#[tokio::test]
+async fn a_byra_sees_who_is_waiting_and_talks_in_its_own_room() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let tag = Uuid::new_v4().simple().to_string()[..6].to_string();
+    let n = |s: &str| format!("{s} {tag}");
+
+    let company = regnmed_db::create_company(pool, &unique_orgnumber(), "Klienten AS")
+        .await
+        .unwrap();
+    let eva = person(&state, &idp, &n("Eva")).await;
+    regnmed_db::ensure_company_member(pool, company, eva.id, "admin")
+        .await
+        .unwrap();
+    let firm = regnmed_db::ensure_firm(pool, &unique_orgnumber(), "Køen Regnskap AS", "regnskap")
+        .await
+        .unwrap();
+    let (bjorn, kari, per) = (
+        person(&state, &idp, &n("Bjørn")).await,
+        person(&state, &idp, &n("Kari")).await,
+        person(&state, &idp, &n("Per")).await,
+    );
+    regnmed_db::ensure_firm_member(pool, firm, bjorn.id, "admin")
+        .await
+        .unwrap();
+    for p in [&kari, &per] {
+        regnmed_db::ensure_firm_member(pool, firm, p.id, "ansatt")
+            .await
+            .unwrap();
+    }
+    regnmed_db::ensure_engagement(pool, firm, company, "regnskap")
+        .await
+        .unwrap();
+    let other_firm = regnmed_db::ensure_firm(pool, &unique_orgnumber(), "Andre AS", "regnskap")
+        .await
+        .unwrap();
+    let ola = person(&state, &idp, &n("Ola")).await;
+    regnmed_db::ensure_firm_member(pool, other_firm, ola.id, "admin")
+        .await
+        .unwrap();
+
+    let queue = |who: &Person| {
+        let (token, state) = (who.token.clone(), state.clone());
+        async move {
+            let (status, body) = call(
+                &state,
+                "GET",
+                &format!("/firms/{firm}/chat/queue"),
+                &token,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body["queue"].as_array().unwrap().clone()
+        }
+    };
+    let say = |who: &Person, path: String, text: &str| {
+        let (token, state, body) = (who.token.clone(), state.clone(), json!({ "text": text }));
+        async move {
+            let (status, posted) = call(
+                &state,
+                "POST",
+                &format!("{path}/messages"),
+                &token,
+                Some(body),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{posted}");
+        }
+    };
+
+    // ---- A client writes to the byrå: it waits until the byrå answers ----
+    let (_, opened) = call(
+        &state,
+        "POST",
+        "/chat/conversations",
+        &eva.token,
+        Some(json!({"person_id": bjorn.id})),
+    )
+    .await;
+    let direct = format!(
+        "/chat/conversations/{}",
+        opened["conversation_id"].as_str().unwrap()
+    );
+    assert!(queue(&bjorn).await.is_empty(), "nobody is waiting yet");
+    say(&eva, direct.clone(), "Når kommer årsoppgjøret?").await;
+    let q = queue(&bjorn).await;
+    assert_eq!(q.len(), 1, "{q:?}");
+    assert_eq!(q[0]["name"], n("Eva"));
+    assert_eq!(q[0]["company"], "Klienten AS");
+    assert_eq!(q[0]["group"], false);
+    assert_eq!(q[0]["waiting"], 1);
+    assert_eq!(q[0]["last_text"], "Når kommer årsoppgjøret?");
+    assert!(
+        queue(&kari).await.is_empty(),
+        "a colleague's direct conversation stays theirs"
+    );
+    let (status, _) = call(
+        &state,
+        "GET",
+        &format!("/firms/{firm}/chat/queue"),
+        &ola.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not this byrå's member");
+    let (status, _) = call(
+        &state,
+        "GET",
+        &format!("/firms/{firm}/chat/queue"),
+        &eva.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a client has no byrå queue");
+
+    say(&bjorn, direct.clone(), "Neste uke.").await;
+    assert!(queue(&bjorn).await.is_empty(), "answered");
+    say(&eva, direct.clone(), "Takk!").await;
+    say(&eva, direct.clone(), "En ting til.").await;
+    let q = queue(&bjorn).await;
+    assert_eq!(q[0]["waiting"], 2, "counted from the byrå's last answer");
+    assert_eq!(q[0]["last_text"], "En ting til.");
+
+    // ---- A client group: any colleague's answer is the byrå's ----
+    let (status, made) = call(
+        &state,
+        "POST",
+        "/chat/groups",
+        &bjorn.token,
+        Some(
+            json!({"company_id": company, "name": "Årsoppgjøret", "person_ids": [eva.id, kari.id]}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let group = format!("/chat/groups/{}", made["conversation_id"].as_str().unwrap());
+    say(
+        &eva,
+        group.clone(),
+        &format!("@{} kan du se på bilaget?", n("Kari")),
+    )
+    .await;
+    let in_queue = |q: &[Value]| q.iter().find(|i| i["group"] == true).cloned();
+    let kari_sees = in_queue(&queue(&kari).await).expect("the group waits for Kari");
+    assert_eq!(kari_sees["mentioned"], true, "{kari_sees}");
+    assert_eq!(kari_sees["name"], "Årsoppgjøret");
+    assert_eq!(kari_sees["company"], "Klienten AS");
+    let bjorn_sees = in_queue(&queue(&bjorn).await).expect("and for Bjørn");
+    assert_eq!(bjorn_sees["mentioned"], false);
+    say(&kari, group.clone(), "Ser på det nå.").await;
+    assert!(
+        in_queue(&queue(&bjorn).await).is_none(),
+        "Kari answered for the byrå"
+    );
+
+    // ---- The byrå's own room ----
+    let create = |who: &Person, body: Value| {
+        let (token, state) = (who.token.clone(), state.clone());
+        async move { call(&state, "POST", "/chat/groups", &token, Some(body)).await }
+    };
+    let (status, _) = create(
+        &bjorn,
+        json!({"firm_id": firm, "name": "Internt", "person_ids": [kari.id, eva.id]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a client is never in it");
+    let (status, _) = create(
+        &bjorn,
+        json!({"company_id": company, "firm_id": firm, "name": "Begge", "person_ids": [kari.id, per.id]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "one company or one byrå");
+    let (status, _) = create(
+        &eva,
+        json!({"firm_id": firm, "name": "Inn", "person_ids": [bjorn.id, kari.id]}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "not the client's byrå to talk in"
+    );
+    let (status, made) = create(
+        &kari,
+        json!({"firm_id": firm, "name": "Internt", "person_ids": [bjorn.id, per.id]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let room_id = made["conversation_id"].as_str().unwrap().to_string();
+    let room = format!("/chat/groups/{room_id}");
+    say(&per, room.clone(), "Hvem tar Klienten AS i år?").await;
+    let (status, seen) = call(&state, "GET", &room, &bjorn.token, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!(seen["group"]["firm"], "Køen Regnskap AS");
+    assert_eq!(seen["group"]["company_id"], Value::Null);
+    assert_eq!(seen["attach_to"], json!([]), "no innboks in a byrå's room");
+    let (status, _) = call(&state, "GET", &room, &eva.token, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a client never sees it");
+    let (_, listed) = call(&state, "GET", "/chat/groups", &bjorn.token, None).await;
+    let row = listed["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["conversation_id"] == room_id.as_str())
+        .expect("listed")
+        .clone();
+    assert_eq!(row["firm"], "Køen Regnskap AS");
+    assert!(
+        queue(&bjorn)
+            .await
+            .iter()
+            .all(|i| i["conversation_id"] != room_id.as_str()),
+        "the byrå's own talk is nobody waiting"
+    );
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("{room}/members"),
+        &kari.token,
+        Some(json!({"person_ids": [eva.id]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "nor added later");
+
+    // Archiving: the creator or the byrå's admin, not any member.
+    let (status, _) = call(&state, "POST", &format!("{room}/archive"), &per.token, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("{room}/archive"),
+        &bjorn.token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the byrå's admin");
+}

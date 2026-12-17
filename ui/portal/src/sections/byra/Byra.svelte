@@ -11,6 +11,7 @@
   import LoadError from "../../components/LoadError.svelte";
   import PlattformInnsyn from "../brukere/PlattformInnsyn.svelte";
   import Foresporsler from "./Foresporsler.svelte";
+  import Meldingsko from "./Meldingsko.svelte";
   import Klienter from "./Klienter.svelte";
   import InviterKlient from "./InviterKlient.svelte";
   import Medlemmer from "./Medlemmer.svelte";
@@ -96,6 +97,7 @@
       </span>
     </div>
   {:else}
+    <Meldingsko {firmId} />
     <Foresporsler {firmId} pending={data.pending} admin={data.admin} onDone={load} />
     <Klienter
       {firmId}
