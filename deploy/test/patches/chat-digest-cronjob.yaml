@@ -1,0 +1,16 @@
+# The chat digest links to the conversations on this environment's own portal.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: regnmed-chat-digest
+  namespace: regnmed
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: chat-digest
+              env:
+                - name: PORTAL_BASE_URL
+                  value: https://test.regnmed.no

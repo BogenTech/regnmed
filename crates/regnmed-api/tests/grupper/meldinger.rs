@@ -1696,3 +1696,46 @@ async fn a_byra_sees_who_is_waiting_and_talks_in_its_own_room() {
     .await;
     assert_eq!(status, StatusCode::OK, "the byrå's admin");
 }
+
+/// The e-mail digest (docs/meldinger.md §14) is on until the person turns
+/// it off, and it is theirs alone: the newest choice wins.
+#[tokio::test]
+async fn the_email_digest_is_each_persons_own_choice() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let tag = Uuid::new_v4().simple().to_string()[..6].to_string();
+    let eva = person(&state, &idp, &format!("Eva {tag}")).await;
+    let kari = person(&state, &idp, &format!("Kari {tag}")).await;
+    let get = |who: &Person| {
+        let (token, state) = (who.token.clone(), state.clone());
+        async move {
+            let (status, body) = call(&state, "GET", "/chat/settings", &token, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body["email_digest"].clone()
+        }
+    };
+    assert_eq!(get(&eva).await, true, "on until turned off");
+    let (status, body) = call(
+        &state,
+        "PUT",
+        "/chat/settings",
+        &eva.token,
+        Some(json!({"email_digest": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["email_digest"], false);
+    assert_eq!(get(&eva).await, false);
+    assert_eq!(get(&kari).await, true, "Eva's choice is hers alone");
+    call(
+        &state,
+        "PUT",
+        "/chat/settings",
+        &eva.token,
+        Some(json!({"email_digest": true})),
+    )
+    .await;
+    assert_eq!(get(&eva).await, true, "the newest choice wins");
+}

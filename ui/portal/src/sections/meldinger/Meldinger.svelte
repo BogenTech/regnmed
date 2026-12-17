@@ -10,7 +10,7 @@
   // agent er en oppgave; svaret kommer tilbake i samme samtale. Vedlegg
   // legges i innboksen til et selskap begge jobber i før meldingen sendes.
   import { tick, untrack } from "svelte";
-  import { api, post } from "../../lib/api.js";
+  import { api, post, send as sendJson } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { chat, refreshUnread } from "../../lib/chat.svelte.js";
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
@@ -559,6 +559,20 @@
     loadList();
   }
 
+  // The e-mail digest of messages to me (#253): on until I turn it off.
+  let digest = $state(null);
+  api("/chat/settings")
+    .then((r) => (digest = r))
+    .catch(() => {});
+  async function setDigest(on) {
+    try {
+      digest = await sendJson("PUT", "/chat/settings", { email_digest: on });
+      toast(on ? "Du får e-post når noen skriver til deg" : "Du får ikke lenger e-post om meldinger", true);
+    } catch (e) {
+      toast(e.message, false);
+    }
+  }
+
   // My byråer and my role in each: who may archive a byrå's room. Display
   // only; the server decides.
   let myFirms = $state([]);
@@ -678,6 +692,20 @@
         </ul>
       {/if}
     </div>
+    {#if digest?.email}
+      <label class="flex items-start gap-2 p-3 border-t border-base-200 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          class="toggle toggle-sm mt-0.5"
+          checked={digest.email_digest}
+          onchange={(e) => setDigest(e.currentTarget.checked)}
+        />
+        <span>
+          E-post til {digest.email} når noen skriver til deg
+          <span class="block text-xs opacity-70">Høyst én i timen, uten selve teksten.</span>
+        </span>
+      </label>
+    {/if}
   </aside>
 
   <section class="{openId || isNew ? 'flex' : 'hidden ' + pane.wide} flex-1 flex-col min-w-0 min-h-0">

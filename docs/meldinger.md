@@ -252,7 +252,7 @@ Meldinger, som med en kollega.**
 | Hva | Sak |
 | --- | --- |
 | Et rom for hele selskapet (alle som jobber i det, uten å legges til) | valgt bort i #250; en gruppe med alle dekker det |
-| Varsel om nye meldinger på e-post, senere push | #253 |
+| Push-varsel til mobilen (PWA) — e-posten finnes (§14) | #253, andre steg |
 | MCP-verktøy så agenter kan lese og skrive meldinger selv | #254 |
 
 ## 9. Tester
@@ -323,8 +323,8 @@ Migrasjon 0139 · `regnmed-db::anchor_thread` ·
   «Marker alle som lest» gjelder trådene også. Bjella sjekker tilgangen
   til ankeret på nytt, så en tråd i et selskap du har mistet tilgangen
   til, forsvinner.
-- **Ikke bygget:** e-post om nye meldinger (#253, samme som for
-  samtalene), sanntid (portalen henter bjella hvert 30. sekund og når
+- **Ikke bygget:** e-post om nye meldinger i en tråd (e-posten i §14
+  gjelder samtalene og gruppene), sanntid (portalen henter bjella hvert 30. sekund og når
   fanen blir synlig), vedlegg i en tråd (et vedlegg hører hjemme i
   innboksen), byråets kø på tvers av klientene (#252), og sider i lange
   tråder (hele tråden sendes; en tråd på ett bilag er kort).
@@ -528,3 +528,66 @@ en gruppe tømmer køen, at en revisor fra et annet byrå ikke er en kunde
 som venter (sett feile med den gamle regelen), «nevnt deg», at en fremmed og en kunde får 404 på
 køen (sett feile uten vakten), og at en kunde verken kan være i, lese
 eller opprette byrårommet.
+
+## 14. E-post når noen skriver til deg (#253, bygget 2026-12-17)
+
+Bjella og menymerket virker bare når portalen er åpen. E-posten er
+dørklokken når den ikke er det.
+
+**Hva som ringer.** Det som er skrevet *til deg* og fortsatt er ulest:
+
+- en melding i en direktesamtale, fra et menneske eller en agent;
+- en melding i en gruppe som nevner deg med `@` og hele navnet ditt
+  (samme regel som for agenter, §11). Resten av praten i en gruppe ringer
+  ikke.
+
+Og bare det som fortsatt når deg, etter samme regel som bjella: en
+samtale med noen utenfor rekkevidde, eller en gruppe i et selskap eller
+byrå du ikke lenger er i, sender ingenting.
+
+**Når.** En melding må ha ventet i 15 minutter (svarer du i portalen før
+det, kommer ingen e-post), være yngre enn en uke (en dørklokke, ikke et
+arkiv) og komme etter forrige e-post. Hver person får **høyst én e-post i
+timen**, og den samler alt som er kommet: én linje per samtale med hvem
+som skrev og en lenke dit.
+
+**Aldri teksten.** E-posten sier hvem og hvor, ikke hva. Det som står i
+meldingene, blir bak innloggingen, som hendelsen på NATS som ringer i
+portalen. Gruppenavnet og avsenderens navn står i e-posten.
+
+**Én skinne ut.** E-posten går på den samme utgående e-postskinnen som
+alt annet (`regnid.mail.send` gjennom `regnmed-mail`), til adressen
+IdP-en ga ved innlogging. En integrasjon (agent) får ingen.
+
+**Aldri to ganger.** `regnmed chat-digest` kjøres hvert 10. minutt
+(CronJob `regnmed-chat-digest`, `concurrencyPolicy: Forbid`). Hver e-post
+får en rad i `chat_email_digest` (migrasjon 0145, bare innsetting) med
+tidspunktet for den nyeste meldingen den dekker. Raden skrives i samme
+transaksjon som publiserer e-posten, og `(person, covered_until)` er
+unik. En kjøring som overlapper eller kjøres på nytt, får derfor ikke
+sendt de samme meldingene en gang til, og en publisering som feiler,
+ruller raden tilbake så neste kjøring prøver igjen. Radens id er
+e-postens `Nats-Msg-Id`.
+
+**Valget er personens eget.** E-posten er på til personen slår den av,
+med bryteren nederst i samtalelisten i Meldinger. Valget lagres i
+regnmed (`chat_email_setting`, bare innsetting, nyeste rad gjelder),
+aldri i IdP-en.
+
+| Endepunkt | Hva |
+| --- | --- |
+| `GET /chat/settings` | `{email_digest, email}`: om e-posten er på, og adressen den går til |
+| `PUT /chat/settings` | `{email_digest}` slår den av eller på; en integrasjon får 400 |
+
+**Ikke bygget:** push-varsel til PWA-en (docs/portal.md, #48), og e-post
+om tråder på et bilag, en faktura eller et utlegg (§10).
+
+Testene: `chat_digest::tests` i `regnmed-mail` kjører mot en ekte
+nats-server og fester at e-posten nevner den som skrev og ikke teksten,
+at en melding som er under 15 minutter gammel venter til neste e-post, at
+gruppepraten som ikke nevner deg ikke ringer (sett feile uten
+navnesjekken), at ingen adresse gir ingen e-post, at det går minst en
+time mellom to e-poster og at samme meldinger aldri sendes to ganger, og
+at en lest melding og en avslått e-post ikke gir noe. I API-et fester
+`the_email_digest_is_each_persons_own_choice` at valget er på til det
+slås av, og at det er personens eget.

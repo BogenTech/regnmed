@@ -1410,3 +1410,161 @@ pub async fn firm_queue(pool: &PgPool, me: Uuid, firm: Uuid) -> Result<Vec<Waiti
         })
         .collect())
 }
+
+/// Whether `text` holds `@name` as a whole name: «@Bok» does not name
+/// «Bokføreren», nor the other way round.
+pub fn mentions(text: &str, name: &str) -> bool {
+    let tag = format!("@{name}");
+    text.match_indices(&tag).any(|(at, _)| {
+        !text[at + tag.len()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// One unread message that may go in a person's e-mail digest (#253,
+/// docs/meldinger.md §14). The caller keeps only what still reaches the
+/// person: a direct conversation whose other side is still in reach, or a
+/// group whose scope the person is still in where the message names them.
+#[derive(Debug, Clone)]
+pub struct DigestMessage {
+    pub person_id: Uuid,
+    pub person_name: String,
+    pub recipient: String,
+    pub conversation_id: Uuid,
+    /// The other person, for a direct conversation; None for a group.
+    pub other: Option<Uuid>,
+    /// The conversation's company (an agent's direct conversation, or a
+    /// company group) and byrå (a byrå's room).
+    pub company_id: Option<Uuid>,
+    pub firm_id: Option<Uuid>,
+    pub group_name: Option<String>,
+    pub author_name: String,
+    pub body: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Unread messages to people who are due a digest at `now`: messages to
+/// them, by someone else, that have waited at least 15 minutes, are no
+/// older than a week (a doorbell, not an archive), and came after the
+/// last digest the person got. A person gets no digest within an hour of
+/// the last, none without an e-mail address, none after turning it off,
+/// and an agent none at all. Oldest first, per person.
+pub async fn digest_due(pool: &PgPool, now: DateTime<Utc>) -> Result<Vec<DigestMessage>> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "with people as (
+             select pe.id, coalesce(pe.name, '') as name, pe.email,
+                    (select max(d.covered_until) from chat_email_digest d
+                     where d.person_id = pe.id) as covered
+             from person pe
+             where pe.kind = 'menneske' and coalesce(pe.email, '') <> ''
+               and coalesce((select s.enabled from chat_email_setting s
+                             where s.person_id = pe.id
+                             order by s.set_at desc, s.id desc limit 1), true)
+               and not exists (select 1 from chat_email_digest d
+                               where d.person_id = pe.id
+                                 and d.sent_at > $1 - interval '1 hour')
+         )
+         select pe.id as person_id, pe.name as person_name, pe.email as recipient,
+                c.id as conversation_id, other.person_id as other, c.company_id, c.firm_id,
+                c.name as group_name, m.author_name, m.body, m.created_at
+         from people pe
+         join chat_participant p on p.person_id = pe.id
+         join chat_conversation c on c.id = p.conversation_id
+         left join chat_participant other on c.direct_key is not null
+              and other.conversation_id = c.id and other.person_id <> pe.id
+         join chat_message m on m.conversation_id = c.id
+         where m.author_person_id <> pe.id
+           and m.created_at > coalesce(p.read_until, '-infinity')
+           and m.created_at > coalesce(pe.covered, '-infinity')
+           and m.created_at <= $1 - interval '15 minutes'
+           and m.created_at > $1 - interval '7 days'
+           and (c.direct_key is not null or {IN_GROUP})
+         order by pe.id, m.created_at, m.id"
+    )))
+    .bind(now)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| DigestMessage {
+            person_id: r.get("person_id"),
+            person_name: r.get("person_name"),
+            recipient: r.get("recipient"),
+            conversation_id: r.get("conversation_id"),
+            other: r.get("other"),
+            company_id: r.get("company_id"),
+            firm_id: r.get("firm_id"),
+            group_name: r.get("group_name"),
+            author_name: r.get("author_name"),
+            body: r.get("body"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+/// Logs a digest inside the transaction that publishes it. False when
+/// these messages were already mailed (an overlapping or retried run):
+/// the caller then sends nothing.
+pub async fn record_digest_in(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    person: Uuid,
+    recipient: &str,
+    covered_until: DateTime<Utc>,
+    conversations: i32,
+    now: DateTime<Utc>,
+) -> Result<bool> {
+    let done = sqlx::query(
+        "insert into chat_email_digest
+             (id, person_id, recipient, covered_until, conversations, sent_at)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (person_id, covered_until) do nothing",
+    )
+    .bind(id)
+    .bind(person)
+    .bind(recipient)
+    .bind(covered_until)
+    .bind(conversations)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Whether `person` gets the e-mail digest: the newest choice, yes when
+/// there is none.
+pub async fn email_digest_enabled(pool: &PgPool, person: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "select coalesce((select enabled from chat_email_setting where person_id = $1
+                          order by set_at desc, id desc limit 1), true)",
+    )
+    .bind(person)
+    .fetch_one(pool)
+    .await?)
+}
+
+pub async fn set_email_digest(pool: &PgPool, person: Uuid, enabled: bool) -> Result<()> {
+    sqlx::query("insert into chat_email_setting (id, person_id, enabled) values ($1, $2, $3)")
+        .bind(Uuid::now_v7())
+        .bind(person)
+        .bind(enabled)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mentions;
+
+    #[test]
+    fn a_mention_is_a_whole_name() {
+        assert!(mentions("@bok kan du", "bok"));
+        assert!(mentions("hei @bok, kan du", "bok"));
+        assert!(mentions("til @bokføreren", "bokføreren"));
+        assert!(!mentions("til @bokføreren", "bok"));
+        assert!(!mentions("bok uten krøllalfa", "bok"));
+    }
+}

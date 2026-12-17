@@ -407,6 +407,10 @@ const LEFT_OUT: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "a person's own e-mail settings and digests, not the company's",
+        &["chat_email_digest", "chat_email_setting"],
+    ),
+    (
         "the operator's own staff and settings",
         &["platform_member", "platform_setting"],
     ),
