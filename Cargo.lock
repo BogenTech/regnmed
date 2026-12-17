@@ -2172,7 +2172,7 @@ dependencies = [
  "anyhow",
  "async-nats",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dotenvy",
  "futures-util",
@@ -2262,7 +2262,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "boon",
  "chrono",
  "jsonwebtoken",
@@ -2283,7 +2283,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-nats",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures-util",
  "regnmed-db",
@@ -2299,7 +2299,7 @@ name = "regnmed-mcp"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "hex",
  "reqwest",
  "serde",

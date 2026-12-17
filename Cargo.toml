@@ -125,7 +125,7 @@ tower-http = { version = "0.7", default-features = false, features = [
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 
 # dev-dependencies (test-only)
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.10"
 rsa = "0.10"
 tower = { version = "0.5", features = ["util"] }
