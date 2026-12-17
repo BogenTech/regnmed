@@ -31,3 +31,9 @@
    Two rules on purpose: a browser without :has() drops only the second. */
 :root:not([data-theme="dark"]) img[src$="-light.png"] + img[src$="-dark.png"] { display: none; }
 :root[data-theme="dark"] img[src$="-light.png"]:has(+ img[src$="-dark.png"]) { display: none; }
+
+/* The API reference pages are wide tables with no TOC (gen-api-reference.py sets tableOfContents: false):
+   give them the freed sidebar width, so the Rett column is not scrolled out of view. */
+:root:not([data-has-toc]) { --sl-content-width: 64rem; }
+/* Narrow screens: let long API paths wrap rather than hide columns behind a sideways scroll. */
+.sl-markdown-content :is(td, th) code { overflow-wrap: anywhere; }

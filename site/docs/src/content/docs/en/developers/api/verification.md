@@ -2,6 +2,7 @@
 title: "Anchoring and verification"
 description: "The public anchoring feed and per-company verification."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 10
 ---

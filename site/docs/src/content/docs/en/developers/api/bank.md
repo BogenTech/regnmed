@@ -2,6 +2,7 @@
 title: "Bank and payments"
 description: "Bank reconciliation, OCR giro, payment lists, cards and currency."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 5
 ---

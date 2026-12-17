@@ -222,7 +222,7 @@ def emit(loc):
     for key, a in AREAS.items():
         title, desc = a[loc]
         rows = sorted(by[key], key=lambda r: (r[0], r[1]))
-        lines = [f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\ndescription: {json.dumps(desc, ensure_ascii=False)}\neditUrl: false\nsidebar:\n  order: {a['order']}\n---\n", f"{desc}\n", t["intro"].format(base=t["base"]), t["hdr"] + "\n| --- | --- | --- |"]
+        lines = [f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\ndescription: {json.dumps(desc, ensure_ascii=False)}\neditUrl: false\ntableOfContents: false\nsidebar:\n  order: {a['order']}\n---\n", f"{desc}\n", t["intro"].format(base=t["base"]), t["hdr"] + "\n| --- | --- | --- |"]
         for path, meth, h in rows:
             r = t["platform"] if key == "platform" else (t["public"] if path in PUBLIC else (right_of(h) or "—"))
             if r not in (t["public"], "—", t["platform"]):

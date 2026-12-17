@@ -2,6 +2,7 @@
 title: "Company and general ledger"
 description: "Company onboarding, chart of accounts, vouchers, attachments, period lock, dimensions, accruals, year-end close, balance documentation and cash-register settlement."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 2
 ---

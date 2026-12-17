@@ -2,6 +2,7 @@
 title: "Integrations, agents and messages"
 description: "Machine access, agents and tasks, conversations."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 9
 ---

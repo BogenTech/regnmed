@@ -2,6 +2,7 @@
 title: "Integrasjoner, agenter og meldinger"
 description: "Maskintilgang, agenter og oppgaver, samtaler."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 9
 ---

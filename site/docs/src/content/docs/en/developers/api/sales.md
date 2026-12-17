@@ -2,6 +2,7 @@
 title: "Sales and subledger"
 description: "Invoices, quotes and orders, products and inventory, customers and suppliers, open items and matching."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 3
 ---

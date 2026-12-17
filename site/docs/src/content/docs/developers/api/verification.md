@@ -2,6 +2,7 @@
 title: "Forankring og verifisering"
 description: "Den åpne forankringsfeeden og verifisering per selskap."
 editUrl: false
+tableOfContents: false
 sidebar:
   order: 10
 ---
