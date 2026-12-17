@@ -794,6 +794,52 @@ pub async fn restarts(pool: &PgPool, conversation: Uuid) -> Result<Vec<DateTime<
     .await?)
 }
 
+/// The room an order to an agent was given in (#254): the conversation
+/// of the message that carried the task, while `agent` is still in it --
+/// a group it was taken out of is closed to it, as to anyone else.
+pub struct TaskRoom {
+    pub conversation_id: Uuid,
+    /// The group's name; None for a one-to-one conversation.
+    pub group: Option<String>,
+}
+
+pub async fn task_room(pool: &PgPool, task: Uuid, agent: Uuid) -> Result<Option<TaskRoom>> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select c.id, c.name
+         from chat_message m
+         join chat_conversation c on c.id = m.conversation_id
+         join chat_participant p on p.conversation_id = c.id and p.person_id = $2
+         where m.task_id = $1 and (c.direct_key is not null or {IN_GROUP})
+         order by m.created_at desc, m.id desc
+         limit 1"
+    )))
+    .bind(task)
+    .bind(agent)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| TaskRoom {
+        conversation_id: r.get("id"),
+        group: r.get("name"),
+    }))
+}
+
+/// Where paging back from `message` starts: its own time, if it is in
+/// `conversation`.
+pub async fn message_position(
+    pool: &PgPool,
+    conversation: Uuid,
+    message: Uuid,
+) -> Result<Option<(DateTime<Utc>, Uuid)>> {
+    let at: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "select created_at from chat_message where id = $1 and conversation_id = $2",
+    )
+    .bind(message)
+    .bind(conversation)
+    .fetch_optional(pool)
+    .await?;
+    Ok(at.map(|at| (at, message)))
+}
+
 /// Puts an agent's answer to an order from a conversation back into it.
 ///
 /// None when the task did not come from a conversation, the event is not
@@ -808,7 +854,11 @@ pub async fn mirror_task_answer(
     note: Option<&str>,
     speaker: Uuid,
 ) -> Result<Option<Announcement>> {
-    if status == "pagar" {
+    // A bare `pagar` is "started", not something anybody said; with a
+    // note it is progress the room should see (#254), and the task stays
+    // open.
+    let note = note.map(str::trim).filter(|n| !n.is_empty());
+    if status == "pagar" && note.is_none() {
         return Ok(None);
     }
     let origin = sqlx::query(
@@ -833,7 +883,7 @@ pub async fn mirror_task_answer(
     let conversation: Uuid = origin.get("conversation_id");
     // At most 8000 characters a message (0091); a longer report is cut
     // rather than lost, and the full note stays in the task.
-    let body: String = match note.map(str::trim).filter(|n| !n.is_empty()) {
+    let body: String = match note {
         Some(n) => n.chars().take(8000).collect(),
         None => "Ferdig.".to_string(),
     };

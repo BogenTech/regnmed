@@ -141,10 +141,10 @@ workerens katalog viser samme meny for samme rolle.
 
 | Rolle på grantet | Verktøy tilbudt |
 | --- | --- |
-| `ansatt` | 16 — egne timer og utlegg, prosjektlisten, bilagsopplasting, egne oppgaver |
-| `les` | 31 — all lesing, ingen skriving utover `oppgave_svar` |
-| `bokforing` | 49 — alt unntatt migrering og timelås |
-| `admin` | 54 — hele tabellen |
+| `ansatt` | 17 — egne timer og utlegg, prosjektlisten, bilagsopplasting, egne oppgaver |
+| `les` | 32 — all lesing, ingen skriving utover `oppgave_svar` |
+| `bokforing` | 50 — alt unntatt migrering og timelås |
+| `admin` | 55 — hele tabellen |
 
 Grunnen er den samme som for at tabellen er kuratert: **en verktøyliste
 er en prompt**. En ansatt-agent som får 54 verktøy der 41 blir nektet,
@@ -185,8 +185,10 @@ endepunktets egen og måles ikke her. Testen er sett feile på feil
 deklarasjon både for lesing (`prosjekter` med `TIMER_LAAS`) og skriving
 (`timer_registrer` med `TIMER_SKRIV_ALLE`).
 
-Oppgaveverktøyene (`oppgaver`, `oppgave`, `oppgave_svar`) tilbys **alle**
-agenter: en agent når sin egen kø på tilgang til selskapet alene (§5).
+Oppgaveverktøyene (`oppgaver`, `oppgave`, `oppgave_samtale`,
+`oppgave_svar`) tilbys **alle** agenter: en agent når sin egen kø på
+tilgang til selskapet alene (§5). `oppgave_samtale` (#254) leser samtalen
+i Meldinger som oppgaven ble gitt i — docs/meldinger.md §3.
 
 ### Timer og prosjekter (2026-11-16)
 
@@ -475,7 +477,10 @@ spurte står i `opprettet_av`. En agent starter ikke samtaler selv.
 - `GET  /companies/{id}/agent/oppgaver?apne=` — køen
 - `POST /companies/{id}/agent/oppgaver` — `{melding, integration_id?, frist?}`
 - `GET  /companies/{id}/agent/oppgaver/{oid}` — oppgaven + hele sporet
-- `POST /companies/{id}/agent/oppgaver/{oid}/svar` — `{status, notat?}`
+- `POST /companies/{id}/agent/oppgaver/{oid}/svar` — `{status, notat?}`;
+  `pagar` med notat står i samtalen oppgaven kom fra (#254)
+- `GET  /companies/{id}/agent/oppgaver/{oid}/samtale?eldre_enn=&antall=` —
+  samtalen oppgaven ble gitt i, bare for agenten den ble gitt til (#254)
 
 I portalen: Administrasjon → Oppdrag og integrasjoner, kortet «Oppgaver
 til en agent». Å gi, trekke tilbake og svare krever `INTEGRASJON_ADMIN`;

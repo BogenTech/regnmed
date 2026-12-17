@@ -412,6 +412,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(agent_task::answer),
         )
         .route(
+            "/companies/{company_id}/agent/oppgaver/{task_id}/samtale",
+            get(agent_task::room),
+        )
+        .route(
             "/companies/{company_id}/integrations/{integration_id}",
             axum::routing::put(integration::endre),
         )
