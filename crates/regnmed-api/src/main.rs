@@ -280,6 +280,10 @@ async fn main() -> Result<()> {
         stripe,
         ops_orgnumber: std::env::var("REGNMED_DRIFT_ORGNR").ok(),
         portal_base: std::env::var("PORTAL_BASE_URL").ok(),
+        glugg_url: std::env::var("GLUGG_URL")
+            .ok()
+            .map(|u| u.trim_end_matches('/').to_string())
+            .filter(|u| !u.is_empty()),
         sealing_key,
         regnid,
         amelding,

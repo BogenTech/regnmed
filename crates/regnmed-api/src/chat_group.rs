@@ -8,6 +8,7 @@
 //! - POST /chat/groups/{id}/leave          leave it
 //! - POST /chat/groups/{id}/archive        close it (creator or company admin)
 //! - POST /chat/groups/{id}/read           move my read mark
+//! - POST /chat/groups/{id}/meeting        start a Glugg meeting
 //!
 //! A group belongs to ONE company. The guard is the same kind of reach as
 //! for one-to-one conversations, recomputed on every call: a person sees
@@ -217,16 +218,7 @@ pub async fn messages(
         },
         "attach_to": [group.company_id],
         "older": query.since.is_none() && more,
-        "messages": messages.iter().map(|m| json!({
-            "message_id": m.id,
-            "author_id": m.author_person_id,
-            "author": m.author_name,
-            "text": m.body,
-            "created_at": m.created_at.to_rfc3339(),
-            "documents": m.documents,
-            "task_id": m.task_id,
-            "task_status": m.task_status,
-        })).collect::<Vec<_>>(),
+        "messages": messages.iter().map(|m| crate::chat::message_json(m, &person)).collect::<Vec<_>>(),
     })))
 }
 
@@ -325,6 +317,42 @@ pub async fn post(
         crate::agent_task::nudge(&state, group.company_id, task_id, message_id).await;
     }
     Ok(Json(json!({ "message_id": message_id, "task_id": task })))
+}
+
+/// «Start møte» in a group (docs/meldinger.md §12): the link goes to the
+/// people in it. Agents in the group see that a meeting started, never
+/// the link.
+pub async fn start_meeting(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let group = guard(&state, person.person_id, id).await?;
+    if person.integration.is_some() {
+        return Err(ApiError::BadRequest(
+            "en agent blir ikke med i møter".into(),
+        ));
+    }
+    if group.archived {
+        return Err(ApiError::BadRequest("gruppen er arkivert".into()));
+    }
+    let url = crate::chat::meeting_link(&state)?;
+    let posted = db::start_meeting(
+        &state.pool,
+        id,
+        &db::Author {
+            person_id: person.person_id,
+            name: person.display(),
+        },
+        &url,
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    let message_id = posted.message_id;
+    crate::chat::announce(&state, posted).await;
+    Ok(Json(
+        json!({ "message_id": message_id, "meeting_url": url }),
+    ))
 }
 
 #[derive(Deserialize)]

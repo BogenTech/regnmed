@@ -15,6 +15,7 @@
   import { chat, refreshUnread } from "../../lib/chat.svelte.js";
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
   import { harRett } from "../../lib/me.svelte.js";
+  import { session } from "../../lib/auth.svelte.js";
   import { formatTime } from "../../lib/format.js";
   import { download } from "../../lib/download.js";
   import Agentansikt from "../../components/Agentansikt.svelte";
@@ -509,6 +510,39 @@
     }
   }
 
+  // «Start møte» (docs/meldinger.md §12): only where Glugg is set up, never
+  // with an agent, never in an archived group.
+  const canMeet = $derived(
+    !!session.config?.moter && thread && !thread.with?.agent && !thread.group?.archived,
+  );
+  let startingMeeting = $state(false);
+
+  async function startMeeting() {
+    if (startingMeeting) return;
+    startingMeeting = true;
+    // Opened now, inside the click, or the browser blocks it as a pop-up;
+    // pointed at the meeting once the server has made the link.
+    const win = window.open("", "_blank");
+    let meeting_url;
+    try {
+      ({ meeting_url } = await post(path(openId) + "/meeting", {}));
+    } catch (e) {
+      // Only a meeting that never started closes its tab.
+      win?.close();
+      toast(e.message, false);
+      startingMeeting = false;
+      return;
+    }
+    if (win) {
+      win.opener = null;
+      win.location.href = meeting_url;
+    }
+    startingMeeting = false;
+    await loadThread(false);
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+    loadList();
+  }
+
   const canArchive = $derived(
     !!thread?.group &&
       !thread.group.archived &&
@@ -752,6 +786,9 @@
           </div>
           {#if thread.group}
             <div class="ml-auto flex gap-1 shrink-0">
+              {#if canMeet}
+                <button class="btn btn-sm btn-ghost" onclick={startMeeting} disabled={startingMeeting}>Start møte</button>
+              {/if}
               {#if !thread.group.archived}
                 <button class="btn btn-sm btn-ghost" onclick={addMembers}>Legg til</button>
               {/if}
@@ -760,6 +797,11 @@
                 <button class="btn btn-sm btn-ghost" onclick={archiveGroup}>Arkiver</button>
               {/if}
             </div>
+          {/if}
+          {#if !thread.group && canMeet}
+            <button class="btn btn-sm btn-ghost ml-auto" onclick={startMeeting} disabled={startingMeeting}>
+              Start møte
+            </button>
           {/if}
           {#if thread.with.agent}
             <button
@@ -840,6 +882,11 @@
                 >
                   {m.text}
                 </div>
+              {/if}
+              {#if m.meeting_url}
+                <a class="btn btn-sm btn-primary mt-1" href={m.meeting_url} target="_blank" rel="noopener noreferrer">
+                  Bli med i møtet
+                </a>
               {/if}
               {#each m.documents as d (d.document_id)}
                 <button

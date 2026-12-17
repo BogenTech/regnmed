@@ -103,6 +103,9 @@ pub struct AppState {
     /// the request's Host header: a mail we send must not be addressable
     /// by whoever made the request.
     pub portal_base: Option<String>,
+    /// Where Glugg meetings are held (GLUGG_URL, e.g. https://meet.glugg.no).
+    /// None hides «Start møte» and the endpoints say so (docs/meldinger.md §12).
+    pub glugg_url: Option<String>,
     /// Seals the customer's own LLM key at rest (AGENT_SEALING_KEY, 64 hex
     /// characters — docs/agent.md §8). None when it is unset, and then
     /// the hosted-agent endpoints say so rather than storing a key we
@@ -349,6 +352,10 @@ pub fn router(state: AppState) -> Router {
             "/chat/conversations/{conversation_id}/restart",
             axum::routing::post(chat::restart),
         )
+        .route(
+            "/chat/conversations/{conversation_id}/meeting",
+            axum::routing::post(chat::start_meeting),
+        )
         // Groups (#250): one company per group, the same reach rules.
         .route(
             "/chat/groups",
@@ -374,6 +381,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/chat/groups/{conversation_id}/read",
             axum::routing::post(chat_group::read),
+        )
+        .route(
+            "/chat/groups/{conversation_id}/meeting",
+            axum::routing::post(chat_group::start_meeting),
         )
         .route("/chat/unread", get(chat::unread))
         .route("/chat/read-all", axum::routing::post(chat::read_all))
