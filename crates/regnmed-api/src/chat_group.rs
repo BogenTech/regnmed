@@ -239,18 +239,6 @@ pub struct NewMessage {
     documents: Vec<Uuid>,
 }
 
-/// Whether `text` holds `@name` as a whole name: «@Bok» does not name
-/// «Bokføreren», nor the other way round.
-pub(crate) fn mentions(text: &str, name: &str) -> bool {
-    let tag = format!("@{name}");
-    text.match_indices(&tag).any(|(at, _)| {
-        !text[at + tag.len()..]
-            .chars()
-            .next()
-            .is_some_and(char::is_alphanumeric)
-    })
-}
-
 /// The agent a message names with `@Name`, if any. Two named agents in
 /// one message would be two orders with one task link; that is refused.
 fn addressed_agent<'a>(
@@ -261,7 +249,7 @@ fn addressed_agent<'a>(
     let named: Vec<&db::Member> = group
         .members
         .iter()
-        .filter(|m| m.agent && mentions(&lower, &m.name.to_lowercase()))
+        .filter(|m| m.agent && db::mentions(&lower, &m.name.to_lowercase()))
         .collect();
     match named.as_slice() {
         [] => Ok(None),
@@ -440,18 +428,4 @@ pub async fn read(
     let until = request.until.min(Utc::now());
     db::mark_read(&state.pool, id, person.person_id, until).await?;
     Ok(Json(json!({ "ok": true })))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::mentions;
-
-    #[test]
-    fn a_mention_is_a_whole_name() {
-        assert!(mentions("@bok kan du", "bok"));
-        assert!(mentions("hei @bok, kan du", "bok"));
-        assert!(mentions("til @bokføreren", "bokføreren"));
-        assert!(!mentions("til @bokføreren", "bok"));
-        assert!(!mentions("bok uten krøllalfa", "bok"));
-    }
 }

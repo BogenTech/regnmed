@@ -8,6 +8,7 @@
 //! - POST /chat/conversations/{id}/read           move my read mark
 //! - POST /chat/conversations/{id}/meeting        start a Glugg meeting
 //! - GET  /chat/unread                            the badge
+//! - GET/PUT /chat/settings                       the e-mail digest, on or off (#253)
 //! - GET  /chat/stream                            server-sent events: "look now"
 //! - GET  /firms/{fid}/contacts                   the byrå's contact per client
 //! - GET  /firms/{fid}/chat/queue                 clients waiting on me (#252)
@@ -606,6 +607,39 @@ pub async fn stream(person: AuthPerson) -> impl IntoResponse {
     ([("x-accel-buffering", "no")], sse)
 }
 
+/// Whether I get the e-mail digest of messages to me (#253,
+/// docs/meldinger.md §14), and the address it goes to -- the one the IdP
+/// gave at login, which regnmed does not edit.
+pub async fn settings(
+    State(state): State<AppState>,
+    person: AuthPerson,
+) -> Result<Json<Value>, ApiError> {
+    let enabled = db::email_digest_enabled(&state.pool, person.person_id).await?;
+    Ok(Json(json!({
+        "email_digest": enabled && person.integration.is_none(),
+        "email": person.email,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct SettingsRequest {
+    email_digest: bool,
+}
+
+pub async fn update_settings(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Json(request): Json<SettingsRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if person.integration.is_some() {
+        return Err(ApiError::BadRequest(
+            "en integrasjon får ingen e-post om meldinger".into(),
+        ));
+    }
+    db::set_email_digest(&state.pool, person.person_id, request.email_digest).await?;
+    settings(State(state), person).await
+}
+
 /// The byrå's queue (#252, docs/meldinger.md §13): my conversations where
 /// a client of byrå `fid` is waiting on the byrå, the longest wait first,
 /// each with the client it belongs to. Only conversations I am already
@@ -652,7 +686,7 @@ pub async fn firm_queue(
         let mentioned = w.other.is_none()
             && w.bodies
                 .iter()
-                .any(|b| crate::chat_group::mentions(&b.to_lowercase(), &my_name));
+                .any(|b| db::mentions(&b.to_lowercase(), &my_name));
         let id = match w.other {
             Some(_) => w.conversation_id.to_string(),
             None => format!("g-{}", w.conversation_id),

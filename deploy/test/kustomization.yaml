@@ -79,6 +79,7 @@ patches:
   - path: patches/abonnement-cronjob.yaml
   - path: patches/abonnement-oppfolging-cronjob.yaml
   - path: patches/terms-notice-cronjob.yaml
+  - path: patches/chat-digest-cronjob.yaml
   - path: patches/agent-worker.yaml
   - path: patches/regnmed-worker.yaml
   - path: patches/backup-cronjobs.yaml

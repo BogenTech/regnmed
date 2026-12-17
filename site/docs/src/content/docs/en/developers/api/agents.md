@@ -30,6 +30,8 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | POST | `/chat/groups/{conversation_id}/messages` | — |
 | POST | `/chat/groups/{conversation_id}/read` | — |
 | POST | `/chat/read-all` | — |
+| GET | `/chat/settings` | — |
+| PUT | `/chat/settings` | — |
 | GET | `/chat/stream` | — |
 | GET | `/chat/unread` | — |
 | GET | `/companies/{company_id}/agent/oppgaver` | `INTEGRASJON_LES` |

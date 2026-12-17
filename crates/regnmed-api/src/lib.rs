@@ -387,6 +387,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(chat_group::start_meeting),
         )
         .route("/chat/unread", get(chat::unread))
+        .route(
+            "/chat/settings",
+            get(chat::settings).put(chat::update_settings),
+        )
         .route("/chat/read-all", axum::routing::post(chat::read_all))
         .route("/chat/stream", get(chat::stream))
         .route("/firms/{firm_id}/contacts", get(chat::firm_contacts))

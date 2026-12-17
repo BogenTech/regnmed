@@ -136,6 +136,12 @@ enum Command {
     /// docs/vilkar-teknisk.md). Each company is told once per version;
     /// run daily (CronJob). Needs NATS_URL and PORTAL_BASE_URL.
     TermsNotice,
+    /// E-mail each person a digest of what was written to them in
+    /// Meldinger and is still unread (docs/meldinger.md §14): at most one an
+    /// hour, never the text. Run every 10 minutes (CronJob). Needs NATS_URL
+    /// and PORTAL_BASE_URL.
+    #[command(name = "chat-digest")]
+    ChatDigest,
     /// Grant a platform role (docs/auth.md §8). This is the BOOTSTRAP
     /// path: the first systemadmin cannot arrive through an API only
     /// systemadmins may call. Time-limited by design — --til is required.
@@ -631,6 +637,34 @@ async fn main() -> Result<()> {
             );
             if failed > 0 {
                 anyhow::bail!("{failed} terms notice(s) could not be sent");
+            }
+        }
+        Command::ChatDigest => {
+            let js = regnmed_mail::connect_from_env()
+                .await?
+                .context("NATS_URL is not set: the chat digest cannot be sent")?;
+            let portal = std::env::var("PORTAL_BASE_URL")
+                .context("PORTAL_BASE_URL is not set: the digest has no link to the messages")?;
+            let now: chrono::DateTime<chrono::Utc> =
+                sqlx::query_scalar("select now()").fetch_one(&pool).await?;
+            let outcomes =
+                regnmed_mail::chat_digest::send_chat_digests(&pool, &js, &portal, now).await?;
+            let mut failed = 0usize;
+            for (person, sent) in &outcomes {
+                match sent {
+                    Ok(_) => println!("{person}: chat digest sent"),
+                    Err(e) => {
+                        println!("{person}: chat digest NOT sent: {e:#}");
+                        failed += 1;
+                    }
+                }
+            }
+            println!(
+                "chat digest: {} sent, {failed} failed",
+                outcomes.len() - failed
+            );
+            if failed > 0 {
+                anyhow::bail!("{failed} chat digest(s) could not be sent");
             }
         }
         Command::SubscriptionFollowUp { orgnumber } => {
@@ -1562,6 +1596,7 @@ mod tests {
         ("abonnement-faktura", &["bare-orgnr", "orgnr"]),
         ("abonnement-oppfolging", &["orgnr"]),
         ("terms-notice", &[]),
+        ("chat-digest", &[]),
         ("platform-grant", &["email", "notat", "role", "til"]),
         (
             "idporten-rebind",
