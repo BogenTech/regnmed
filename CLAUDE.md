@@ -1095,6 +1095,9 @@ finding is fixed in the same PR or named in the PR description as
 deliberately deferred, with the reason. A green CI is not a review: CI
 proves the tests pass, not that the tests ask the right questions.
 
+The review covers the documentation too: a change whose docs are missing
+or stale under the Documentation policy above is a finding like any other.
+
 ### Testing policy (agreed 2026-07-22)
 
 Every important change ships with tests in the same commit — not tests
