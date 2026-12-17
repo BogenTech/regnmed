@@ -172,9 +172,11 @@ pub async fn hent(
 #[derive(Deserialize)]
 pub struct RoomQuery {
     /// Page back from this message (a `message_id` from an earlier page).
-    eldre_enn: Option<Uuid>,
+    #[serde(rename = "eldre_enn")]
+    older_than: Option<Uuid>,
     /// Messages per page, default 30, at most 100.
-    antall: Option<i64>,
+    #[serde(rename = "antall")]
+    limit: Option<i64>,
 }
 
 /// The conversation an order was given in (#254, docs/meldinger.md §3),
@@ -205,7 +207,7 @@ pub async fn room(
             ApiError::BadRequest("oppgaven ble ikke gitt i en samtale du fortsatt er med i".into())
         })?;
     let conversation = room.conversation_id;
-    let before = match query.eldre_enn {
+    let before = match query.older_than {
         Some(id) => Some(
             regnmed_db::chat::message_position(&state.pool, conversation, id)
                 .await?
@@ -215,21 +217,21 @@ pub async fn room(
         ),
         None => None,
     };
-    let limit = query.antall.unwrap_or(30).clamp(1, 100);
+    let limit = query.limit.unwrap_or(30).clamp(1, 100);
     let mut messages =
         regnmed_db::chat::messages(&state.pool, conversation, None, before, limit + 1).await?;
-    let mut more = messages.len() as i64 > limit;
-    let skip = messages.len().saturating_sub(limit as usize);
-    messages.drain(..skip);
+    // Cut at the restart BEFORE judging whether more is left, so a page
+    // never promises older messages the agent may not see.
     if let Some(start) = regnmed_db::chat::restarts(&state.pool, conversation)
         .await?
         .last()
         .copied()
     {
-        let before = messages.len();
         messages.retain(|m| m.created_at >= start);
-        more &= messages.len() == before;
     }
+    let more = messages.len() as i64 > limit;
+    let skip = messages.len().saturating_sub(limit as usize);
+    messages.drain(..skip);
     Ok(Json(json!({
         "oppgave_id": task_id,
         "gruppe": room.group,

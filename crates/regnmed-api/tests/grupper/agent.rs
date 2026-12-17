@@ -2020,11 +2020,49 @@ async fn an_agent_reads_the_room_its_order_came_from() {
     let (failed, text) = calls(&server, "oppgave_samtale", json!({"oppgave": plain})).await;
     assert!(failed && text.contains("ikke gitt i en samtale"), "{text}");
 
-    // «Ny samtale»: nothing from before reaches the agent this way either.
+    // Paging back: two at a time, newest page first, no gaps, and the
+    // last page says nothing older is left. Three messages so far: Eva's
+    // two and the progress note.
+    let page = |args: Value| {
+        let server = &server;
+        async move {
+            let (failed, text) = calls(server, "oppgave_samtale", args).await;
+            assert!(!failed, "{text}");
+            serde_json::from_str::<Value>(&text).unwrap()
+        }
+    };
+    let newest = page(json!({"oppgave": task, "antall": 2})).await;
+    assert_eq!(newest["eldre"], true, "{newest}");
+    let oldest_seen = newest["meldinger"][0]["message_id"].clone();
+    let older = page(json!({"oppgave": task, "antall": 2, "eldre_enn": oldest_seen})).await;
+    assert_eq!(older["eldre"], false, "{older}");
+    let texts: Vec<&str> = older["meldinger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(newest["meldinger"].as_array().unwrap())
+        .map(|m| m["tekst"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert!(texts[0].contains("Fjord Rør AS") && texts[2].starts_with("Jeg har bokført"));
+    let (failed, text) = calls(
+        &server,
+        "oppgave_samtale",
+        json!({"oppgave": task, "eldre_enn": plain}),
+    )
+    .await;
+    assert!(
+        failed && text.contains("ingen melding i denne samtalen"),
+        "{text}"
+    );
+
+    // «Ny samtale»: nothing from before reaches the agent this way either,
+    // and no page promises older messages it would then hide.
     regnmed_db::chat::restart(pool, room, eva).await.unwrap();
     let task = say("Ny sak: purr på faktura 12.").await;
-    let (failed, text) = calls(&server, "oppgave_samtale", json!({"oppgave": task})).await;
-    assert!(!failed, "{text}");
+    let after = page(json!({"oppgave": task, "antall": 1})).await;
+    assert_eq!(after["eldre"], false, "{after}");
+    let text = after.to_string();
     assert!(text.contains("purr på faktura 12"), "{text}");
     assert!(
         !text.contains("Fjord Rør AS"),

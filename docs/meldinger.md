@@ -290,8 +290,10 @@ over en ekte MCP-klient gir hele rommet, `pagar` med notat havner i
 samtalen mens oppgaven står åpen, en `pagar` uten notat gjør det ikke,
 agentens `@Annen` gir den andre agenten ingen oppgave, et menneske og en
 annen agent får 404, en oppgave gitt utenfor Meldinger har ikke noe rom,
-og ingenting fra før «Ny samtale» vises — sett feile med det filteret
-fjernet.
+sidene bakover med `eldre_enn` henger sammen uten hull og sier fra når
+det ikke er mer, og ingenting fra før «Ny samtale» vises — heller ikke
+som et løfte om eldre meldinger. Sett feile med filteret fjernet, og med
+`eldre` regnet før filteret.
 `an_agents_task_history_is_its_conversation_and_long_threads_page`: en
 oppgave gitt fra kortet blir samtalen (bestilling, spørsmål, svar,
 resultat i rekkefølge, siste linje i listen), og siden + markøren henter
