@@ -6,7 +6,9 @@ er felles: samme Maskinporten-klient, samme ID-porten-klient, samme
 Altinn-system.
 
 **Status 2026-12-18.** Produksjon kjører v0.36.0 (2026-12-18), med alle
-skinnene **av**. Hver skinne slår seg på når hemmelighetene den leser, finnes i
+skinnene **av**, unntatt Maskinporten: klienten og nøklene kom 2026-12-18
+(2.1), så Maskinporten-skinnene er på, men alt de kaller krever en
+systembruker BogenTech AS ikke har ennå. Hver skinne slår seg på når hemmelighetene den leser, finnes i
 navnerommet `regnmed`, og ikke før. Rettelsene som fikk skattemeldingen og
 årsregnskapet gjennom i TT02 (#404–#410), er med i releasen. ID-porten-klienten
 for produksjon er opprettet, og Innrapportering-tilgangene hos Skatteetaten er
@@ -42,7 +44,29 @@ gitt.
 ### 2.1 Maskinporten-klient (prod)
 
 Opprettes i Samarbeidsportalen for produksjon, med en egen nøkkel generert
-i klyngen (avsnitt 4). Scopene:
+i klyngen (avsnitt 4).
+
+**Opprettet 2026-12-18:** «regnmed - BogenTech AS (Maskinporten)», klient-id
+`76b03e27-f216-4986-9008-650c6bc31f73`, `private_key_jwt`, tokenlevetid 120
+sekunder. Lagt på samme dag, alle
+«Tildelt meg» eller «Tilgjengelig for alle» og brukt av koden:
+`skatteetaten:trekkpaalegg`, `skatteetaten:frister`,
+`altinn:authentication/systemregister.write`,
+`altinn:authentication/systemuser.request.read` og `.write`,
+`altinn:events.subscribe`, `digdir:dialogporten` og
+`altinn:accessmanagement/authorizedparties`. Resten legges på når
+Skatteetaten har innvilget SSV-7015, og `nav:helseytelser/sykepenger` når
+kontaktinformasjonen er sendt til Nav.
+
+Klyngens nøkkel (`maskinporten-credentials`, avsnitt 4) og en egen nøkkel
+på operatørens Mac (`maskinporten-key.sh --env prod`) er registrert samme
+kveld, og `regnmed-api`/`regnmed-worker` er startet på nytt med
+hemmeligheten. `scripts/maskinporten-scope-test.py --env prod` ga GRANTED
+for alle åtte scopene med Mac-nøkkelen. Klyngens nøkkel er ikke prøvd med
+et kall ennå: det skjer først når BogenTech AS har en systembruker (avsnitt
+5 punkt 3–4).
+
+Scopene:
 
 | Scope | Til | Tildeles av |
 | --- | --- | --- |
@@ -224,7 +248,12 @@ I tillegg, også på plass (#414):
    Ingenting endrer seg, siden alle skinnene fortsatt er av. **Gjort:**
    v0.36.0, 2026-12-18.
 2. Maskinporten-hemmeligheten opprettes med
-   `scripts/maskinporten-cluster-key.sh` (avsnitt 4). Kontroller med
+   `KUBECTL=kubectl KUBECONFIG=~/.kube/glugg.yaml
+   scripts/maskinporten-cluster-key.sh regnmed 76b03e27-f216-4986-9008-650c6bc31f73`
+   (avsnitt 4; klienten er opprettet, 2.1). Uten `KUBECTL` bruker skriptet
+   `sudo -n kubectl`, som er testklyngens form, og stopper med «sudo: a
+   password is required» før noe er laget. **Gjort 2026-12-18** (2.1).
+   Kontroller med
    `scripts/maskinporten-scope-test.py --env prod <scope>` at hvert scope
    svarer GRANTED, uten å sende noe. Skriptet bruker en egen nøkkel på Mac-en
    (`scripts/maskinporten-key.sh --env prod`) på samme klient.
