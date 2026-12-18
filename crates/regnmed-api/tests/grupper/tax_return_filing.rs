@@ -594,6 +594,25 @@ async fn read(s: &Setup, id: &str) -> Value {
     .1
 }
 
+/// Runs the worker's reconciliation round until the filing leaves `sendt`.
+/// The round sweeps every filing in the shared database and skips one whose
+/// lock is held, and in a parallel run another test's round holds ours: one
+/// call proves nothing, so poll (CLAUDE.md's testing policy). 30 s like
+/// `settled`: under load one round took several seconds.
+async fn reconciled(s: &Setup, id: &str) -> Value {
+    let started = std::time::Instant::now();
+    loop {
+        regnmed_db::tax_return_filing::reconcile(&s.state.pool, &s.rail)
+            .await
+            .unwrap();
+        let filing = read(s, id).await;
+        if filing["status"] != "sendt" || started.elapsed() > Duration::from_secs(30) {
+            return filing;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
 /// The job runs in the background: wait, in wall time, until it settles.
 async fn settled(s: &Setup, id: &str) -> Value {
     let started = std::time::Instant::now();
@@ -791,10 +810,7 @@ async fn the_tax_return_is_controlled_filed_and_answered() {
             "id": "answer", "dataType": "tilbakemelding", "contentType": "text/xml",
         }));
     }
-    regnmed_db::tax_return_filing::reconcile(&s.state.pool, &s.rail)
-        .await
-        .unwrap();
-    let filing = read(&s, &id).await;
+    let filing = reconciled(&s, &id).await;
     assert_eq!(filing["status"], "kvittert", "{filing}");
     assert_eq!(filing["avvik"], json!([]), "{filing}");
     assert_eq!(
@@ -930,10 +946,7 @@ async fn a_rejected_answer_leaves_the_year_open() {
             "id": "answer", "dataType": "tilbakemelding", "contentType": "text/xml",
         }));
     }
-    regnmed_db::tax_return_filing::reconcile(&s.state.pool, &s.rail)
-        .await
-        .unwrap();
-    let filing = read(&s, &id).await;
+    let filing = reconciled(&s, &id).await;
     assert_eq!(filing["status"], "avvist", "{filing}");
     assert!(
         filing["avvik"].to_string().contains("manglerSkattemelding"),

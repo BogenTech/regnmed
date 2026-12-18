@@ -549,6 +549,25 @@ async fn read(s: &Setup, id: &str) -> Value {
     body
 }
 
+/// Runs the worker's reconciliation round until the filing leaves `sendt`.
+/// The round sweeps every filing in the shared database and skips one whose
+/// lock is held, and in a parallel run another test's round holds ours: one
+/// call proves nothing, so poll (CLAUDE.md's testing policy). 30 s like
+/// `settled`: under load one round took several seconds.
+async fn reconciled(s: &Setup, id: &str) -> Value {
+    let started = std::time::Instant::now();
+    loop {
+        regnmed_db::vat_filing::reconcile(&s.state.pool, &s.worker)
+            .await
+            .unwrap();
+        let filing = read(s, id).await;
+        if filing["status"] != "sendt" || started.elapsed() > Duration::from_secs(30) {
+            return filing;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
 /// The job runs in the background: wait until it has settled. A deadline
 /// in wall time, not a count of polls: on a loaded CI runner a run that
 /// takes a second locally took over ten.
@@ -687,10 +706,7 @@ async fn an_approved_melding_is_filed_and_the_answer_arrives_without_anyone() {
     assert!(stored.contains("pairwise-sub"), "the approver is recorded");
 
     s.mock.lock().unwrap().feedback = true;
-    regnmed_db::vat_filing::reconcile(&s.state.pool, &s.worker)
-        .await
-        .unwrap();
-    let done = read(&s, &id).await;
+    let done = reconciled(&s, &id).await;
     assert_eq!(done["status"], "kvittert", "{done}");
     assert_eq!(grants(&s, &id).await, 0, "the token is gone with the work");
 
@@ -744,10 +760,7 @@ async fn a_delivered_term_is_corrected_with_a_new_complete_melding() {
     );
     assert!(body.to_string().contains("venter på svar"), "{body}");
     s.mock.lock().unwrap().feedback = true;
-    regnmed_db::vat_filing::reconcile(&s.state.pool, &s.worker)
-        .await
-        .unwrap();
-    assert_eq!(read(&s, &first).await["status"], "kvittert");
+    assert_eq!(reconciled(&s, &first).await["status"], "kvittert");
 
     let (status, body) = call(
         &s.state,
@@ -771,10 +784,7 @@ async fn a_delivered_term_is_corrected_with_a_new_complete_melding() {
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     assert_eq!(settled(&s, &second).await["status"], "sendt");
     s.mock.lock().unwrap().feedback = true;
-    regnmed_db::vat_filing::reconcile(&s.state.pool, &s.worker)
-        .await
-        .unwrap();
-    let corrected = read(&s, &second).await;
+    let corrected = reconciled(&s, &second).await;
     assert_eq!(corrected["status"], "kvittert", "{corrected}");
     assert_eq!(
         s.mock.lock().unwrap().creates,
@@ -1489,10 +1499,7 @@ async fn a_result_without_a_receipt_waits_unless_it_is_an_error() {
         m.no_receipt = true;
         m.result = Some(REFUSED);
     }
-    regnmed_db::vat_filing::reconcile(&r.state.pool, &r.worker)
-        .await
-        .unwrap();
-    let done = read(&r, &rejected).await;
+    let done = reconciled(&r, &rejected).await;
     assert_eq!(done["status"], "avvist", "{done}");
     assert_eq!(done["avvik"][0], "Summen stemmer ikke");
 }
@@ -1698,10 +1705,7 @@ async fn one_bad_grant_does_not_stop_reconciliation() {
     let (good, filing) = approved_and_settled(&s).await;
     assert_eq!(filing["status"], "sendt");
     s.mock.lock().unwrap().feedback = true;
-    regnmed_db::vat_filing::reconcile(&s.state.pool, &s.worker)
-        .await
-        .unwrap();
-    assert_eq!(read(&s, &good).await["status"], "kvittert");
+    assert_eq!(reconciled(&s, &good).await["status"], "kvittert");
     assert_eq!(read(&other, &bad).await["status"], "sendt");
 }
 
