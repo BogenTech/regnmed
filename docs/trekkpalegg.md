@@ -66,6 +66,7 @@ dokumentasjonen ikke gjør, står det under med «spesifikasjonen».
 | Metode | Sti | Hva |
 | --- | --- | --- |
 | GET | `/api/trekkpaalegg/v1` | Siste versjon av **samtlige** trekkpålegg for den trekkpliktige (spesifikasjonen), hvert med `trekkstatus` `aktiv` eller `avsluttet`. |
+| GET | `/api/trekkpaalegg/v1/{trekkpliktig}` | Det samme for en navngitt trekkpliktig (API 1.5). Den formen regnmed bruker: et byrås token navngir byrået, så uten stien leses byråets egne pålegg. |
 | GET | `/api/trekkpaalegg/v1/{trekkid}/{trekkversjon}` | Én bestemt versjon. |
 
 `fraSekvensnummer` + `maksAntall` gir bare pålegg «nyere enn» et

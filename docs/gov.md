@@ -1144,8 +1144,10 @@ samme dag (punkt 1 og 4). Resten av listen står:
      og med klientens organisasjonsnummer i stien svarte Skatteetaten 200
      med klientens pålegg (prøvd med skript samme dag). regnmed bruker
      nå den formen også for selskapets egen systembruker, som svarer
-     likt på begge. De to signeringspakkene ble prøvd samtidig og gir
-     ikke trekkpålegg (tabellen over pakkene).
+     likt på begge. `regnskapsforer-med-signeringsrettighet` ble prøvd
+     samtidig og ga 403 også med stien; `uten-signeringsrettighet` ble
+     ikke prøvd, siden Altinns policy utelater den på samme måte
+     (tabellen over pakkene).
    - **Funn i portalen:** «Sjekk i Altinn» viser klientens underenhet
      314752538 som en egen klientrad («–», «Oppdrag i regnmed: Nei»),
      ved siden av 311032240. Altinn lister underenheten for seg, og

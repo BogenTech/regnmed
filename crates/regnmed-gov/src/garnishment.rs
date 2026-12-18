@@ -1,10 +1,9 @@
 //! Skatteetatens API «Trekkpålegg» (docs/trekkpalegg.md §1, #334). OpenAPI
-//! 1.4 on SwaggerHub (`skatteetaten/trekkpaalegg-app`).
+//! 1.5 on SwaggerHub (`skatteetaten/trekkpaalegg-app`).
 //!
 //! One call, with the **systembruker token for the employer**:
 //! `GET {base}/{trekkpliktig}` -- the latest version of EVERY order for the
-//! employer, each
-//! with `trekkstatus` `aktiv` or `avsluttet`. regnmed never pages it
+//! employer, each with `trekkstatus` `aktiv` or `avsluttet`. regnmed never pages it
 //! (`fraSekvensnummer`/`maksAntall` are for employers with thousands of
 //! orders), so every successful answer is the whole list, and an order
 //! missing from it is an anomaly (§2 step 1).
