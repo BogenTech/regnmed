@@ -189,7 +189,9 @@ betalingsinformasjonen. Veiledningen sier:
    hvert selskap som har **sin egen** godkjente systembruker og har
    levert minst én a-melding gjennom regnmed — aldri gjennom et
    regnskapsførerbyrås klient-systembruker (docs/gov.md,
-   «Klient-systembruker»); et byrå henter med knappen. Listen gir siste versjon av samtlige pålegg med
+   «Klient-systembruker»); et byrå henter med knappen. Med
+   `regnskapsforer-lonn` nekter Skatteetaten det (403 `DAS-008` i TT02
+   2026-12-18), så et lønnsbyrå får ikke trekkpålegg for klienten. Listen gir siste versjon av samtlige pålegg med
    status (§1), og et selskap har en håndfull, så det er ingen
    vannmerke å holde rede på og ingen sider å bla gjennom. En versjon
    (`trekkid`, `trekkversjon`) regnmed ikke har, lagres; en den alt

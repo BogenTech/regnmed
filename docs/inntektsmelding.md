@@ -684,11 +684,10 @@ regnskapsfører (REGN) for testselskapet 311032240 i Enhetsregisteret
 
 Dette viser også at `regnskapsforer-lonn`, den smaleste REGN-pakken,
 dekker `nav_sykepenger_inntektsmelding` i TT02. Innsending gjennom
-byrået (`Ny`/`Endring`) er ikke prøvd, og heller ikke hele kjeden
-gjennom regnmed (byråkobling, «Sjekk i Altinn», ruten). Scopet den
-krever, `altinn:accessmanagement/authorizedparties`, ligger på
-testklienten fra samme dag, og Altinn lister 311032240 som byråets
-klient (docs/gov.md).
+byrået (`Ny`/`Endring`) er ikke prøvd. Hentingen er også prøvd
+gjennom hele kjeden i regnmed samme dag (byråkobling, «Sjekk i Altinn»,
+ruten): «Hent fra Nav nå» gikk gjennom byrået 313248593 (docs/gov.md,
+«Gjenstår», punkt 5).
 
 ## 7. Ferdig når
 

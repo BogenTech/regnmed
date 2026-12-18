@@ -943,7 +943,9 @@ flere. Valget står mellom de tre REGN-pakkene systemet er registrert med:
 
 Tabellen samler det som står over (avsnittene om hver ressurs). For
 trekkpålegg (`ske-informasjon-om-trekkpaalegg`) og kontrollopplysninger
-(`ske-kontroll`) er ikke kartlagt hvilken pakke Skatteetaten godtar.
+(`ske-kontroll`) er ikke kartlagt hvilken pakke Skatteetaten godtar,
+bortsett fra at `regnskapsforer-lonn` **ikke** gir trekkpålegg (403
+`DAS-008` i TT02 2026-12-18, punkt 5 under «Gjenstår»).
 
 Daglig leder (eller en med tilgangsstyring) i byrået godkjenner i Altinn
 via `confirmUrl`, akkurat som for egen virksomhet. Bare lenker til
@@ -1065,13 +1067,11 @@ den retningen som betyr noe: Altinn nekter kallet selv om regnmed trodde
 klienten var delegert, og regnmed bruker aldri byråets token for en
 klient uten oppdrag.
 
-**Gjenstår — det brukeren må gjøre.** Steg 3 er delvis kjørt
-2026-12-18, mot Navs sykepenge-API i stedet for a-meldingen: byrået
-313248593 godkjente en klient-systembruker med `regnskapsforer-lonn`,
-delegerte 311032240, og byråets token hentet klientens forespørsler hos
-Nav (docs/inntektsmelding.md §6, «Klient-systembruker mot Nav»).
-`agent-clients` er kjørt samme dag (punkt 1 og 4). A-meldingen gjennom
-byrået er ikke kjørt, og resten av listen står:
+**Gjenstår — det brukeren må gjøre.** Steg 3 er kjørt 2026-12-18,
+først med skriptet mot Navs sykepenge-API (docs/inntektsmelding.md §6,
+«Klient-systembruker mot Nav»), deretter hele kjeden gjennom regnmed
+(«Hele kjeden gjennom regnmed i TT02» under). `agent-clients` er kjørt
+samme dag (punkt 1 og 4). Resten av listen står:
 
 1. **Scope** `altinn:accessmanagement/authorizedparties` på
    Maskinporten-klienten (test først). Uten det feiler klientlisten, og
@@ -1088,7 +1088,8 @@ byrået er ikke kjørt, og resten av listen står:
    `confirmUrl` med TestID → `agent-status <id>` → deleger 311032240 til
    systembrukeren i Altinn → `agent-clients <byrå-orgnr>` skal liste
    311032240 → `scripts/maskinporten-scope-test.py` med byråets
-   systembruker og en a-melding mot 311032240.
+   systembruker og en a-melding mot 311032240. **Gjort 2026-12-18**,
+   gjennom portalen i stedet for skriptene (under).
 4. **Verifisert i TT02 2026-12-18:** en klient delegert til en
    klient-systembruker vises i `authorizedparties`.
    `agent-clients 313248593` listet byrået selv og underenheten
@@ -1096,18 +1097,50 @@ byrået er ikke kjørt, og resten av listen står:
    `regnskapsforer-lonn`. Byråets egne enheter står altså i svaret, og
    regnmed holder dem utenfor klientlisten («3. regnmed leser hvilke
    klienter som er delegert» over).
-   Fortsatt uverifisert mot Altinn: at `DELETE …/request/vendor/{id}` også sletter en avvist
-   klient-forespørsel, at Altinn Events godtar et abonnement på
-   klientens dialoger med byråets token, og hva `AUTH-00004` betyr for en
-   klient-forespørsel (se under).
-5. **Utsatt:** rutevalget logges, men brukes ikke ennå. Oppfølginger
+   Byråets token kan **ikke** lese klientens eksisterende Altinn
+   Events-abonnement: sjekken før a-meldingen fikk 403 på abonnement
+   131480, som selskapet selv opprettet (under). Om byråets token kan
+   **opprette** et abonnement for klienten, er ikke prøvd.
+   Fortsatt uverifisert mot Altinn: at `DELETE …/request/vendor/{id}`
+   også sletter en avvist klient-forespørsel, og hva `AUTH-00004`
+   betyr for en klient-forespørsel (se under).
+5. **Hele kjeden gjennom regnmed i TT02 (2026-12-18).** Testklyngen,
+   med Tenor-byrået FATTIG FORNEM TIGER AS (313248593) og klienten
+   311032240:
+   - Byrået ble lagt rett i testdatabasen med en administrator og et
+     `regnskap`-oppdrag på 311032240. Tenor-byrået står ikke i
+     Finanstilsynets register, så `POST /firms` ville nektet det.
+     `autorisasjon_ref` sier at det er gjort for hånd.
+   - Klient-systembrukeren fra skriptprøven ble slettet i Altinn, så
+     regnmed laget sin egen: «Koble til Altinn» med `regnskapsforer-lonn`
+     → «Godkjenn i Altinn» med TestID som byråets daglig leder →
+     311032240 delegert i Altinn → «Sjekk i Altinn» viste 311032240 med
+     «Oppdrag i regnmed: Ja» og «Delegert i Altinn: Ja».
+   - Selskapets egen systembruker ble satt til en annen status mens
+     prøven pågikk, ellers vinner regel 1 og byrået brukes aldri. Den
+     ble satt tilbake til `Accepted` etterpå.
+   - Fra Lønn-siden, alle med `firm_orgnr = 313248593` i
+     `altinn_call_route`: sykepengeforespørsler fra Nav (OK, ingen nye),
+     skattekort (bestilling BR32995 besvart), og a-meldingen for august
+     2027 sendt som erstatning, **mottatt uten avvik**. Webhooken kom to
+     ganger, og begge oppfølgingene gikk også gjennom byrået
+     (`follow_up`).
+   - **Trekkpålegg feilet**: Skatteetaten svarte 403 `DAS-008` på
+     byråets token. `regnskapsforer-lonn` dekker altså ikke
+     `ske-informasjon-om-trekkpaalegg`; om de to andre REGN-pakkene gjør
+     det, er ikke prøvd.
+   - **Funn i portalen:** «Sjekk i Altinn» viser klientens underenhet
+     314752538 som en egen klientrad («–», «Oppdrag i regnmed: Nei»),
+     ved siden av 311032240. Altinn lister underenheten for seg, og
+     regnmed slår den ikke sammen med hovedenheten.
+6. **Utsatt:** rutevalget logges, men brukes ikke ennå. Oppfølginger
    (svarhenting, webhooken) velger på nytt i stedet for å bruke ruten
    innsendingen gikk gjennom, og Altinn Events-abonnementet er per
    selskap og ressurs uansett hvilken systembruker som opprettet det —
    det abonneres ikke på nytt når ruten skifter. Avsluttes oppdraget
    mellom innsending og svar, må selskapet selv (eller et nytt byrå)
    hente svaret.
-6. Kundevilkårene (docs/kundevilkar.md) gjelder i dag per selskap.
+7. Kundevilkårene (docs/kundevilkar.md) gjelder i dag per selskap.
    Klientens egne vilkår kreves fortsatt før hver innsending; om byrået
    også skal godta vilkår før det kobler til, er en avgjørelse som ikke
    er tatt.
