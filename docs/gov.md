@@ -279,13 +279,13 @@ Navs scope er åpne for alle (`accessibleForAll`) og hukes av på klienten
 i Samarbeidsportalen uten søknad. Tilgangen ligger i Altinn-ressursen på
 systembrukeren. Sykepenge-API-et godtar bare tokens med nøyaktig sitt
 eget scope, så det får sin egen token-leverandør (docs/inntektsmelding.md).
-Klienten finnes (`regnmed-gov::sick_pay`), med modellene validert mot
-Navs publiserte OpenAPI (docs/inntektsmelding/), men den er ikke koblet
-til noe og ikke prøvd mot Nav.
+Klienten (`regnmed-gov::sick_pay`), med modellene validert mot Navs
+publiserte OpenAPI (docs/inntektsmelding/), er koblet til skinnen
+(docs/inntektsmelding.md §6) og prøvd mot Navs testmiljø.
 
 | Scope | Altinn-ressurs | Til | Status |
 | --- | --- | --- | --- |
-| `nav:helseytelser/sykepenger` | `nav_sykepenger_inntektsmelding` | inntektsmelding for sykepenger (#184) | på testklienten og godkjent for testselskapet 2026-12-16; `POST /v1/forespoersler` svarer 200 (ingen forespørsler ennå) |
+| `nav:helseytelser/sykepenger` | `nav_sykepenger_inntektsmelding` | inntektsmelding for sykepenger (#184) | på testklienten og godkjent for testselskapet 2026-12-16; ekte forespørsel besvart og `GODKJENT` 2026-12-16; klient-systembruker prøvd 2026-12-18 |
 | `nav:inntektsmelding/foreldrepenger` | `nav_foreldrepenger_inntektsmelding` | foreldre- og svangerskapspenger | ikke åpent for leverandører (Navs FAQ, juli 2025) |
 | `nav:inntektsmelding/sif` | `nav_sykdom-i-familien_inntektsmelding` | omsorgs-, pleie- og opplæringspenger | ikke åpent for leverandører (Navs FAQ, juli 2025) |
 
@@ -918,8 +918,8 @@ forside (`redirectUrl`), ikke tilbake til selskapet.
 
 Bygget 2026-11-29 (resten av #180). Et regnskapsførerforetak som bruker
 regnmed, kobler regnmed til Altinn **én gang for hele porteføljen**, i
-stedet for at hver klient godkjenner sin egen systembruker. Ingenting her
-er prøvd mot TT02 ennå; hva som gjenstår står nederst.
+stedet for at hver klient godkjenner sin egen systembruker. Kjeden er
+delvis prøvd mot TT02 (2026-12-18, mot Nav); hva som gjenstår står nederst.
 
 **Hvem avgjør hva.** Altinn avgjør om byrået kan rapportere for klienten
 (delegeringen); regnmed avgjør om personen som handler, får gjøre det
@@ -1065,7 +1065,12 @@ den retningen som betyr noe: Altinn nekter kallet selv om regnmed trodde
 klienten var delegert, og regnmed bruker aldri byråets token for en
 klient uten oppdrag.
 
-**Gjenstår — det brukeren må gjøre (ingenting av dette er kjørt):**
+**Gjenstår — det brukeren må gjøre.** Steg 3 er delvis kjørt
+2026-12-18, mot Navs sykepenge-API i stedet for a-meldingen: byrået
+313248593 godkjente en klient-systembruker med `regnskapsforer-lonn`,
+delegerte 311032240, og byråets token hentet klientens forespørsler hos
+Nav (docs/inntektsmelding.md §6, «Klient-systembruker mot Nav»).
+`agent-clients` og a-meldingen er ikke kjørt, og resten av listen står:
 
 1. **Scope** `altinn:accessmanagement/authorizedparties` på
    Maskinporten-klienten (test først). Uten det feiler klientlisten, og

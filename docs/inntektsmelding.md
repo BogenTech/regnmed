@@ -96,10 +96,10 @@ Resten av avsnittet gjelder sykepenger.
   (`scripts/altinn-system.py`) inneholder
   `nav_sykepenger_inntektsmelding`, `nav_foreldrepenger_inntektsmelding`
   og `nav_sykdom-i-familien_inntektsmelding` (Altinns metadata for
-  produksjon; TT02 er ikke sjekket). Nav bekreftet 2026-12-18 at
-  API-et godtar systembruker for klientsystem, så byrået kan bruke sin
-  klient-systembruker (docs/gov.md). Det er ennå ikke prøvd i Navs
-  testmiljø.
+  produksjon; `regnskapsforer-lonn` er sjekket i TT02, se under). Nav
+  bekreftet 2026-12-18 at API-et godtar systembruker for klientsystem,
+  så byrået kan bruke sin klient-systembruker (docs/gov.md). Prøvd i
+  Navs testmiljø samme dag (§6, «Klient-systembruker mot Nav»).
 - **Vilkår.** Bruken reguleres av Navs «Bruksvilkår – Nav sitt API for
   sykepenger – V1» (PDF lenket fra wikiens side «Vilkår for bruk av
   API-et»). Nav anser ikke vilkårene som oppfylt før leverandørens
@@ -618,8 +618,8 @@ steg 3:
 
 - Kontaktinformasjonen er notert. Dermed er vilkåret i steg 3 oppfylt.
 - API-et godtar systembruker for klientsystem. Regnskapsførerens vei
-  (§6, «Skinnen», `altinn_agent::route`) er altså åpen hos Nav. Den er ennå ikke
-  prøvd i testmiljøet.
+  (§6, «Skinnen», `altinn_agent::route`) er altså åpen hos Nav. Den er
+  prøvd samme dag (under).
 - Sykmelding og søknad krever at brukeren har fått delegert
   tilgangspakken `lonn-personopplysninger-saerlig-kategori`. regnmed
   henter dem ikke (§4), så det endrer ingenting.
@@ -657,6 +657,36 @@ I rekkefølge:
 
 Før produksjon: de samme stegene i produksjon, etter at testen er
 `GODKJENT` (§7), som for de andre skinnene (docs/gov.md).
+
+### Klient-systembruker mot Nav (prøvd 2026-12-18)
+
+Regnskapsførerens vei er prøvd mot Navs testmiljø med syntetiske data
+fra Tenor. FATTIG FORNEM TIGER AS (313248593) er registrert
+regnskapsfører (REGN) for testselskapet 311032240 i Enhetsregisteret
+(ppe).
+
+1. `scripts/altinn-system.py request-agent 313248593 regnskapsforer-lonn`
+   ga en klient-systembrukerforespørsel. Byråets daglige leder godkjente
+   den med TestID, og status ble `Accepted`.
+2. Daglig leder la 311032240 til som klient på systemtilgangen i Altinn
+   (Systemtilganger → RegnMed → Legg til klienter).
+3. Et systembrukertoken for BYRÅET (`systemuser_org` 313248593,
+   `externalRef: regnmed-klient`) med `nav:helseytelser/sykepenger` ble
+   utstedt av Maskinporten uten noen endring på klienten.
+4. `POST /v1/forespoersler` for 311032240s underenhet 314752538 svarte
+   **200** med den samme forespørselen som selskapets egen systembruker
+   ser (løpenr 2433, `BESVART`). Navs API lærer klienten av `orgnr` i
+   kallet, slik docs/gov.md beskriver.
+5. Samme token for en underenhet som ikke er delegert (byråets egen,
+   214256312) svarte **401** `IKKE_TILGANG_TIL_RESSURS`. Nav sjekker
+   altså delegeringen per kall, og feiler lukket. `SickPayClient` gir
+   `feilkode` videre uendret.
+
+Dette viser også at `regnskapsforer-lonn`, den smaleste REGN-pakken,
+dekker `nav_sykepenger_inntektsmelding` i TT02. Innsending gjennom
+byrået (`Ny`/`Endring`) er ikke prøvd, og heller ikke hele kjeden
+gjennom regnmed (byråkobling, «Sjekk i Altinn», ruten). Den siste krever
+scopet `altinn:accessmanagement/authorizedparties` (docs/gov.md).
 
 ## 7. Ferdig når
 
