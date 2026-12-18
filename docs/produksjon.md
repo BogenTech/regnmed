@@ -237,8 +237,11 @@ I tillegg, også på plass (#414):
    Ingenting endrer seg, siden alle skinnene fortsatt er av. **Gjort:**
    v0.36.0, 2026-12-18.
 2. Maskinporten-hemmeligheten opprettes med
-   `scripts/maskinporten-cluster-key.sh regnmed 76b03e27-f216-4986-9008-650c6bc31f73`
-   (avsnitt 4; klienten er opprettet, 2.1). Kontroller med
+   `KUBECTL=kubectl KUBECONFIG=~/.kube/glugg.yaml
+   scripts/maskinporten-cluster-key.sh regnmed 76b03e27-f216-4986-9008-650c6bc31f73`
+   (avsnitt 4; klienten er opprettet, 2.1). Uten `KUBECTL` bruker skriptet
+   `sudo -n kubectl`, som er testklyngens form, og stopper med «sudo: a
+   password is required» før noe er laget. Kontroller med
    `scripts/maskinporten-scope-test.py --env prod <scope>` at hvert scope
    svarer GRANTED, uten å sende noe. Skriptet bruker en egen nøkkel på Mac-en
    (`scripts/maskinporten-key.sh --env prod`) på samme klient.
