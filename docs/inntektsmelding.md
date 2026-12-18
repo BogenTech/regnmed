@@ -96,13 +96,19 @@ Resten av avsnittet gjelder sykepenger.
   (`scripts/altinn-system.py`) inneholder
   `nav_sykepenger_inntektsmelding`, `nav_foreldrepenger_inntektsmelding`
   og `nav_sykdom-i-familien_inntektsmelding` (Altinns metadata for
-  produksjon; TT02 er ikke sjekket). Klient-systembrukere er ennå ikke
-  bygget (docs/gov.md), og om Navs API godtar et token for en
-  klient-systembruker, sier ingen av Navs sider. Det må prøves.
+  produksjon; TT02 er ikke sjekket). Nav bekreftet 2026-12-18 at
+  API-et godtar systembruker for klientsystem, så byrået kan bruke sin
+  klient-systembruker (docs/gov.md). Det er ennå ikke prøvd i Navs
+  testmiljø.
 - **Vilkår.** Bruken reguleres av Navs «Bruksvilkår – Nav sitt API for
   sykepenger – V1» (PDF lenket fra wikiens side «Vilkår for bruk av
   API-et»). Nav anser ikke vilkårene som oppfylt før leverandørens
   kontaktinformasjon er sendt til nav.prosjekt.2.inntektsmelding@nav.no.
+  BogenTechs kontaktinformasjon ble sendt 2026-12-16, og Nav bekreftet
+  2026-12-18 at den er notert.
+- **Spørsmål til Nav.** Tekniske spørsmål går i Navs åpne Slack-kanal
+  for leverandører (invitasjonen kom i e-posten fra Nav 2026-12-18), ikke
+  som GitHub-issues, som Nav knapt besvarer.
 - **Testmiljø.** `https://sykepenger-api.ekstern.dev.nav.no`, mot
   Altinn TT02 og test-Maskinporten. Testpersoner med sykmelding lages i
   Navs testdataverktøy Dolly. Tilgang til Dolly bestilles ved å sende
@@ -605,15 +611,27 @@ Navs tall må stå ved siden av regnmeds.
 §7 var da oppfylt for KLIENTEN, men ikke for regnmed. Skinnen over ble
 bygget samme dag. En lokal regnmed med samme selskap hentet den samme
 forespørselen gjennom «Hent fra Nav nå» og viste forslaget med Navs
-50 000 kr og arbeidsgiverperioden 16.11.–01.12. Svaret på
-klientsystem-spørsmålet i steg 5 er ikke kommet.
+50 000 kr og arbeidsgiverperioden 16.11.–01.12.
+
+**Svar fra Nav 2026-12-18** (Seksjon for helseytelser) på e-posten i
+steg 3:
+
+- Kontaktinformasjonen er notert. Dermed er vilkåret i steg 3 oppfylt.
+- API-et godtar systembruker for klientsystem. Regnskapsførerens vei
+  (§3, `altinn_agent::route`) er altså åpen hos Nav. Den er ennå ikke
+  prøvd i testmiljøet.
+- Sykmelding og søknad krever at brukeren har fått delegert
+  tilgangspakken `lonn-personopplysninger-saerlig-kategori`. regnmed
+  henter dem ikke (§4), så det endrer ingenting.
+- Underenheten må oppgis i kallet. regnmed spør allerede per underenhet
+  (`employee.business_unit_orgnumber`).
 
 Navs wiki (lest 2026-12-16) svarer på to av spørsmålene i steg 5. FAQ-en
 sier at bare sykepenger har API for inntektsmelding («pr nå så er det kun
 sykepenger»; siden er fra juli 2025), så foreldre- og pleiepenger er
 utenfor inntil Nav sier noe annet. Om API-et godtar systembruker for
-klientsystem, står ikke noe sted, og det er derfor det eneste som
-gjenstår å spørre om.
+klientsystem, sto ikke noe sted. Det ble spurt om i e-posten i steg 3 og
+besvart 2026-12-18 (over).
 
 I rekkefølge:
 
@@ -634,8 +652,8 @@ I rekkefølge:
    bruke den, og lag en sykmeldt testperson på en underenhet av
    testselskapet slik §5 punkt 4 beskriver.
 5. **Spør Nav** (ekstern.datautveksling@nav.no) om foreldrepenger- og
-   k9-API-ene er åpne for leverandører, og om API-et godtar en
-   klient-systembruker for regnskapsførere.
+   k9-API-ene er åpne for leverandører. (Klient-systembruker er
+   besvart: Nav godtar det, svar 2026-12-18.)
 
 Før produksjon: de samme stegene i produksjon, etter at testen er
 `GODKJENT` (§7), som for de andre skinnene (docs/gov.md).
