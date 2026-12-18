@@ -43,9 +43,10 @@ gitt.
 
 Opprettes i Samarbeidsportalen for produksjon, med en egen nøkkel generert
 i klyngen (avsnitt 4).
+
 **Opprettet 2026-12-18:** «regnmed - BogenTech AS (Maskinporten)», klient-id
 `76b03e27-f216-4986-9008-650c6bc31f73`, `private_key_jwt`, tokenlevetid 120
-sekunder. Ingen nøkkel ennå (avsnitt 5 punkt 2). Lagt på samme dag, alle
+sekunder. Lagt på samme dag, alle
 «Tildelt meg» eller «Tilgjengelig for alle» og brukt av koden:
 `skatteetaten:trekkpaalegg`, `skatteetaten:frister`,
 `altinn:authentication/systemregister.write`,
@@ -54,6 +55,7 @@ sekunder. Ingen nøkkel ennå (avsnitt 5 punkt 2). Lagt på samme dag, alle
 `altinn:accessmanagement/authorizedparties`. Resten legges på når
 Skatteetaten har innvilget SSV-7015, og `nav:helseytelser/sykepenger` når
 kontaktinformasjonen er sendt til Nav.
+
 Klyngens nøkkel (`maskinporten-credentials`, avsnitt 4) og en egen nøkkel
 på operatørens Mac (`maskinporten-key.sh --env prod`) er registrert samme
 kveld, og `regnmed-api`/`regnmed-worker` er startet på nytt med
