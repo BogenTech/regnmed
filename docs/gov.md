@@ -1065,7 +1065,12 @@ den retningen som betyr noe: Altinn nekter kallet selv om regnmed trodde
 klienten var delegert, og regnmed bruker aldri byråets token for en
 klient uten oppdrag.
 
-**Gjenstår — det brukeren må gjøre (ingenting av dette er kjørt):**
+**Gjenstår — det brukeren må gjøre.** Steg 3 er delvis kjørt
+2026-12-18, mot Navs sykepenge-API i stedet for a-meldingen: byrået
+313248593 godkjente en klient-systembruker med `regnskapsforer-lonn`,
+delegerte 311032240, og byråets token hentet klientens forespørsler hos
+Nav (docs/inntektsmelding.md §6, «Klient-systembruker mot Nav»).
+`agent-clients` og a-meldingen er ikke kjørt, og resten av listen står:
 
 1. **Scope** `altinn:accessmanagement/authorizedparties` på
    Maskinporten-klienten (test først). Uten det feiler klientlisten, og
