@@ -189,7 +189,8 @@ og sats med negativt beløp. Fram til 2026-12-18 regnet regnmed fradraget inn
 i `fastsattMerverdiavgift`, men skrev ikke fradragslinjen. TT02 avviste da
 meldingen med to funn: summen av kodelinjene var ikke lik fastsatt
 merverdiavgift (R018), og koden for tjenester kjøpt fra utlandet krevde
-fradrag for inngående avgift i samme termin.
+fradrag for inngående avgift i samme termin. Med fradragslinjen ble samme
+melding (kode 86, grunnlag 800 kr) kvittert uten avvik i TT02 2026-12-18.
 
 Kostnadsmarkørene var tidligere rutet sammen med 8x/9x-kodene, slik at
 en innførsel beregnet avgift to ganger — én gang under kode 21 og én
@@ -456,14 +457,21 @@ navnet fra Altinn-profilen og fikk kvittering uten avvik. Kvitteringen oppgir
 personen som godkjente. Profilen har `party.person.firstName`, `middleName` og
 `lastName`, mens `party.name` har etternavnet først.
 
+**Prøvd mot TT02 2026-12-18** (310857734, termin 5):
+
+- en korrigering med kode 86 ble kvittert uten avvik. Kvitteringen sier at
+  meldingen er «sendt inn av» den samme personen, med fornavnet først, som
+  regnmed satte i konvolutten.
+- et bilag ble tilbakeført 0,1 sekund etter `oppretter_instans`, mens
+  innsendingen var på vei. Arbeideren fant endringen før bekreftelsen, slettet
+  instansen med `DELETE` og lukket innsendingen som `avbrutt`
+  («Regnskapet er endret …»). Altinn godtok slettingen fra personen som
+  godkjente: arbeideren logget ingen feil.
+
 Ikke bekreftet ennå:
 
 - hva som står i konvolutten slik Altinn har lagret den. Den leses ikke tilbake,
   så navnet i den bygger på regnmeds egen hendelseslogg.
-- en innsending med navnet satt sammen med fornavnet først. Innsendingen
-  2026-11-23 brukte `party.name`.
-- at `DELETE` på en instans i bekreftelse er tillatt for personen som
-  godkjente.
 - at svaret normalt kommer innen tokenets levetid.
 - en melding med `primaernaering` fra et selskap som er registrert for
   primærnæring. Testselskapet 310857734 er registrert som alminnelig.
