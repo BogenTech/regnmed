@@ -163,8 +163,7 @@ fn write_period(x: &mut Xml, period: Period, scheme: PeriodScheme) {
     match scheme {
         PeriodScheme::ToManeder => x.leaf("skattleggingsperiodeToMaaneder", periode_name(period)),
         // Both yearly ordninger are skattleggingsperiodeAar in the
-        // schema; primærnæring is a registration matter, not a
-        // structural one (docs/mva.md).
+        // schema; primærnæring shows in `meldingskategori` instead.
         PeriodScheme::Yearly | PeriodScheme::PrimaryIndustry => {
             x.leaf("skattleggingsperiodeAar", "aarlig")
         }
@@ -172,6 +171,16 @@ fn write_period(x: &mut Xml, period: Period, scheme: PeriodScheme) {
     x.close("periode");
     x.leaf("aar", &period.year.to_string());
     x.close("skattleggingsperiode");
+}
+
+/// `meldingskategori`, in the melding and its envelope. Skatteetaten checks it
+/// against the VAT register (R047/R048), so a primærnæring company sending
+/// `alminnelig` is refused.
+fn category(scheme: PeriodScheme) -> &'static str {
+    match scheme {
+        PeriodScheme::PrimaryIndustry => "primaernaering",
+        PeriodScheme::ToManeder | PeriodScheme::Yearly => "alminnelig",
+    }
 }
 
 /// Puts the person Altinn says signed in into every `opprettetAv`. The API
@@ -211,7 +220,7 @@ pub fn render_envelope(
     x.leaf("organisasjonsnummer", orgnumber);
     x.close("norskIdentifikator");
     write_period(&mut x, period, scheme);
-    x.leaf("meldingskategori", "alminnelig");
+    x.leaf("meldingskategori", category(scheme));
     x.leaf("innsendingstype", "komplett");
     x.leaf("instansstatus", "ny");
     x.leaf("opprettetAv", filed_by);
@@ -274,6 +283,20 @@ pub fn render(message: &VatReturn) -> String {
             x.close("merknad");
         }
         x.close("mvaSpesifikasjonslinje");
+        // The deduction a two-sided code carries is its own line under the same
+        // code, without grunnlag and sats (Skatteetaten's mvakode81/86 examples;
+        // R065). Without it the lines do not sum to fastsatt (R018) and the
+        // validation asks for the deduction in the same term.
+        if line.deduction_kr != 0 {
+            x.open("mvaSpesifikasjonslinje");
+            x.leaf("mvaKode", &line.code);
+            x.leaf(
+                "mvaKodeRegnskapsystem",
+                &format!("Fradrag: {}", line.description),
+            );
+            x.leaf("merverdiavgift", &line.deduction_kr.to_string());
+            x.close("mvaSpesifikasjonslinje");
+        }
     }
     x.close("skattegrunnlagOgBeregnetSkatt");
 
@@ -281,7 +304,7 @@ pub fn render(message: &VatReturn) -> String {
     x.open("skattepliktig");
     x.leaf("organisasjonsnummer", &message.orgnumber);
     x.close("skattepliktig");
-    x.leaf("meldingskategori", "alminnelig");
+    x.leaf("meldingskategori", category(message.scheme));
 
     x.depth = 0;
     x.raw("</mvaMeldingDto>");
@@ -437,6 +460,45 @@ mod tests {
             med.assessed_kr, 0,
             "full fradragsrett: kjøpet skal ikke koste avgift"
         );
+        // Rendered as Skatteetaten's mvakode86 example: the computed line with
+        // grunnlag and sats, then the deduction under the same code without
+        // them, so the lines sum to fastsatt (R018). TT02 refused the melding
+        // with only the first line.
+        let xml = render(&med);
+        let lines: Vec<&str> = xml
+            .split("<mvaSpesifikasjonslinje>")
+            .skip(1)
+            .map(|l| l.split("</mvaSpesifikasjonslinje>").next().unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2, "{xml}");
+        assert!(lines[0].contains("<grunnlag>100000</grunnlag>"));
+        assert!(lines[0].contains("<merverdiavgift>25000</merverdiavgift>"));
+        assert!(lines[1].contains("<mvaKode>86</mvaKode>"));
+        assert!(lines[1].contains("<merverdiavgift>-25000</merverdiavgift>"));
+        assert!(!lines[1].contains("<grunnlag>") && !lines[1].contains("<sats>"));
+        assert!(xml.contains("<fastsattMerverdiavgift>0</fastsattMerverdiavgift>"));
+        let file = std::env::temp_dir().join(format!("mvakode86-{}.xml", std::process::id()));
+        std::fs::write(&file, &xml).unwrap();
+        let xsd = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/mva-melding/skattemeldingformerverdiavgift.v1.0.xsd"
+        );
+        let output = std::process::Command::new("xmllint")
+            .args(["--noout", "--schema", xsd])
+            .arg(&file)
+            .output();
+        std::fs::remove_file(&file).ok();
+        match output {
+            Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+            Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+        assert_eq!(
+            render(&message("87"))
+                .matches("<mvaSpesifikasjonslinje>")
+                .count(),
+            1,
+            "uten fradragsrett er det bare den beregnede linjen"
+        );
 
         let without = message("87");
         assert_eq!(
@@ -551,6 +613,70 @@ mod tests {
                 String::from_utf8_lossy(&output.stderr)
             ),
             Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+    }
+
+    /// Skatteetaten refuses a meldingskategori the VAT register does not hold
+    /// (R047/R048): primærnæring says so in the melding AND the envelope, the
+    /// other ordninger stay `alminnelig`. Both files stay schema-valid.
+    #[test]
+    fn primary_industry_is_its_own_message_category() {
+        let mut message = message();
+        message.period = Period {
+            year: 2026,
+            number: 1,
+        };
+        for (scheme, want) in [
+            (PeriodScheme::ToManeder, "alminnelig"),
+            (PeriodScheme::Yearly, "alminnelig"),
+            (PeriodScheme::PrimaryIndustry, "primaernaering"),
+        ] {
+            message.scheme = scheme;
+            let tag = format!("<meldingskategori>{want}</meldingskategori>");
+            let melding = render(&message);
+            let envelope = render_envelope(&message.orgnumber, message.period, scheme, "Kari");
+            assert_eq!(melding.matches(&tag).count(), 1, "{scheme:?}: {melding}");
+            assert_eq!(envelope.matches(&tag).count(), 1, "{scheme:?}: {envelope}");
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "regnmed-mvamelding-primaer-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Altinn wants the envelope without a namespace; the XSD has one.
+        let envelope = render_envelope(
+            &message.orgnumber,
+            message.period,
+            PeriodScheme::PrimaryIndustry,
+            "Kari",
+        )
+        .replace(
+            "<mvaMeldingInnsending>",
+            r#"<mvaMeldingInnsending xmlns="no:skatteetaten:fastsetting:avgift:mva:mvameldinginnsending:v1.0">"#,
+        );
+        for (xml, xsd) in [
+            (render(&message), "skattemeldingformerverdiavgift.v1.0.xsd"),
+            (envelope, "mvameldinginnsending.v1.0.xsd"),
+        ] {
+            let file = dir.join(xsd.replace(".xsd", ".xml"));
+            std::fs::write(&file, &xml).unwrap();
+            let xsd = format!(
+                "{}/../../docs/mva-melding/{xsd}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            match std::process::Command::new("xmllint")
+                .args(["--noout", "--schema", &xsd])
+                .arg(&file)
+                .output()
+            {
+                Ok(output) => assert!(
+                    output.status.success(),
+                    "XSD validation failed:\n{}",
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+                Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+            }
         }
     }
 

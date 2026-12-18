@@ -96,7 +96,12 @@ In `regnmed-core::mva` (pure, no I/O):
   10. april). Spesifikasjonen, mva-meldingen (skattleggingsperiodeAar
   for the yearly ordninger — the schema's own distinction) and the
   portal picker all follow the company's ordning; a periode number
-  outside it is refused. Kortere terminer ved restanse are pålagt
+  outside it is refused. Primærnæring gir også `meldingskategori`
+  `primaernaering` i meldingen og konvolutten (alle andre ordninger gir
+  `alminnelig`): Skatteetaten sjekker kategorien mot Merverdiavgiftsregisteret
+  og avviser et avvik (forretningsreglene R047/R048 i
+  Skatteetaten/mva-meldingen), så ordningen som er registrert her må være
+  den Skatteetaten har innvilget. Kortere terminer ved restanse are pålagt
   individually and deliberately out of scope until asked.
 
 Ledger sign convention throughout: positive = debit. Sales bases are
@@ -176,6 +181,15 @@ den samme setningen etter post 9.
 
 Postnumrene tilhører gamle RF-0002; tosidigheten de beskriver er en
 egenskap ved KODEN og følger med inn i den kodebaserte meldingen.
+
+**I meldingen er det to linjer med samme kode** (#347), slik Skatteetatens
+eksempelfiler `mvakode81.xml` og `mvakode86.xml` viser: den beregnede
+avgiften med grunnlag og sats, og fradraget som en egen linje uten grunnlag
+og sats med negativt beløp. Fram til 2026-12-18 regnet regnmed fradraget inn
+i `fastsattMerverdiavgift`, men skrev ikke fradragslinjen. TT02 avviste da
+meldingen med to funn: summen av kodelinjene var ikke lik fastsatt
+merverdiavgift (R018), og koden for tjenester kjøpt fra utlandet krevde
+fradrag for inngående avgift i samme termin.
 
 Kostnadsmarkørene var tidligere rutet sammen med 8x/9x-kodene, slik at
 en innførsel beregnet avgift to ganger — én gang under kode 21 og én
@@ -451,8 +465,8 @@ Ikke bekreftet ennå:
 - at `DELETE` på en instans i bekreftelse er tillatt for personen som
   godkjente.
 - at svaret normalt kommer innen tokenets levetid.
-- at meldingskategorien alltid skal være `alminnelig`, også for primærnæring.
-  Det er slik `regnmed-core::vat_return` skriver den i dag.
+- en melding med `primaernaering` fra et selskap som er registrert for
+  primærnæring. Testselskapet 310857734 er registrert som alminnelig.
 
 **Et testselskap må ha egen mva-plikt hos Skatteetaten.** Flagget i BRREG og
 Tenor er ikke nok: valideringen svarer da at virksomheten ikke er registrert.
