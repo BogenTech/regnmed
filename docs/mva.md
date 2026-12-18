@@ -96,7 +96,12 @@ In `regnmed-core::mva` (pure, no I/O):
   10. april). Spesifikasjonen, mva-meldingen (skattleggingsperiodeAar
   for the yearly ordninger — the schema's own distinction) and the
   portal picker all follow the company's ordning; a periode number
-  outside it is refused. Kortere terminer ved restanse are pålagt
+  outside it is refused. Primærnæring also sets `meldingskategori` to
+  `primaernaering` in the melding and its envelope (every other ordning
+  is `alminnelig`): Skatteetaten checks the category against the VAT
+  register and refuses a mismatch (forretningsreglene R047/R048 in
+  Skatteetaten/mva-meldingen), so the ordning recorded here must be the
+  one Skatteetaten granted. Kortere terminer ved restanse are pålagt
   individually and deliberately out of scope until asked.
 
 Ledger sign convention throughout: positive = debit. Sales bases are
@@ -451,8 +456,8 @@ Ikke bekreftet ennå:
 - at `DELETE` på en instans i bekreftelse er tillatt for personen som
   godkjente.
 - at svaret normalt kommer innen tokenets levetid.
-- at meldingskategorien alltid skal være `alminnelig`, også for primærnæring.
-  Det er slik `regnmed-core::vat_return` skriver den i dag.
+- en melding med `primaernaering` fra et selskap som er registrert for
+  primærnæring. Testselskapet 310857734 er registrert som alminnelig.
 
 **Et testselskap må ha egen mva-plikt hos Skatteetaten.** Flagget i BRREG og
 Tenor er ikke nok: valideringen svarer da at virksomheten ikke er registrert.
