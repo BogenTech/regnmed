@@ -466,9 +466,12 @@ impl ClientsLister {
     }
 }
 
-/// Every live organisation in an authorizedparties answer, subunits
-/// included, but never the firm itself. Altinn's own example nests `data`
-/// one array deeper than its prose, so any nesting is accepted.
+/// Every live organisation in an authorizedparties answer, but never the
+/// firm itself. A client's `subunits` are not clients of their own: the
+/// system user is delegated by the legal entity, and regnmed's companies
+/// are legal entities, so a subunit would only show up as a client with
+/// no company behind it. Altinn's own example nests `data` one array
+/// deeper than its prose, so any nesting is accepted.
 fn collect_parties(value: &Value, firm_orgnumber: &str, out: &mut Vec<String>) {
     match value {
         Value::Array(items) => items
@@ -479,18 +482,12 @@ fn collect_parties(value: &Value, firm_orgnumber: &str, out: &mut Vec<String>) {
                 return collect_parties(data, firm_orgnumber, out);
             }
             let org = map.get("organizationNumber").and_then(Value::as_str);
-            // The firm and its own subunits are never its clients.
-            if org == Some(firm_orgnumber) {
-                return;
-            }
-            if map.get("isDeleted") != Some(&Value::Bool(true))
+            if org != Some(firm_orgnumber)
+                && map.get("isDeleted") != Some(&Value::Bool(true))
                 && let Some(org) = org
                 && regnmed_core::orgnumber::is_valid(org)
             {
                 out.push(org.to_string());
-            }
-            if let Some(subunits) = map.get("subunits") {
-                collect_parties(subunits, firm_orgnumber, out);
             }
         }
         _ => {}
@@ -553,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn the_firm_and_deleted_parties_are_not_clients() {
+    fn the_firm_subunits_and_deleted_parties_are_not_clients() {
         let body = json!({"links": {"next": null}, "data": [[
             {"organizationNumber": "935115086", "type": "Organization",
              "subunits": [{"organizationNumber": "974760673"}]},
@@ -564,7 +561,9 @@ mod tests {
         ]]});
         let mut out = Vec::new();
         collect_parties(&body, "935115086", &mut out);
-        assert_eq!(out, ["311032240", "314752538"]);
+        // 314752538 is 311032240's underenhet: one client, not two
+        // (seen as a second row in «Sjekk i Altinn» in TT02 2026-12-18).
+        assert_eq!(out, ["311032240"]);
     }
 
     #[test]
