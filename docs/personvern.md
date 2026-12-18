@@ -5,8 +5,9 @@ hvordan kunden tar med seg alt og avslutter. Skrevet for kundens
 personvernansvarlige, for revisor og for oss selv.
 
 Rettsgrunnlagene under er vår lesning av reglene, ikke en juridisk
-vurdering. Vilkårene og databehandleravtalen er fortsatt utkast og går til
-juridisk gjennomgang (docs/kundevilkar-gjennomgang.md).
+vurdering. Vilkårene og databehandleravtalen er gjennomgått internt, uten
+advokat, og gjelder fra utrullingen av versjonen datert 2026-12-18
+(docs/kundevilkar-gjennomgang.md).
 
 ## 1. Hvem som har ansvaret
 
@@ -153,11 +154,12 @@ oppbevaringsplikten løper, går den foran: retten til sletting gjelder ikke
 når behandlingen er nødvendig for å oppfylle en rettslig forpliktelse
 (art. 17 nr. 3 bokstav b).
 
-**Når vi skal slette, er ikke avgjort.** Utkastet til kundevilkår (§ 14.6)
-sier 90 dager etter opphør og legger oppbevaringen på kunden. Alternativet er
-å beholde regnskapet til oppbevaringsfristen er ute. Det er spørsmål 4 til
-advokaten (docs/kundevilkar-gjennomgang.md). Til det er besvart, slettes
-ingenting, og portalen lover ingen frist.
+**Når vi sletter, er avgjort (2026-12-18).** Kundevilkårene § 14.6 sier
+90 dager etter opphør, med varsel minst 30 dager før, og legger
+oppbevaringen på kunden, som kan ta ut alt før fristen (spørsmål 4 i
+docs/kundevilkar-gjennomgang.md). Slettingen er ennå ikke en funksjon:
+den gjøres for hånd i formen under, og ingenting er slettet så langt.
+Funksjonen og påminnelsen om fristen er #510.
 
 Det som er bestemt, er formen. Sletting av et helt selskap blir en operasjon
 rett på databasen med samme disiplin som nødprosedyren (docs/auth.md § 8):

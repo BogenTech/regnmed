@@ -373,6 +373,7 @@ mod tests {
             "f376538b16f2bed77e6efabfd80cd7fd247797893c07644a32ea153dcd4329f9",
             "bec6783875729d4f63883b3595bdbf184c0982c92f01958485badc29e0e456b7",
             "d9a890536ea971eb960c7071f73a254e6aeaa149df14c13af6087a04c63a6f3e",
+            "655edc54c9ccf5eeb84b619a7f1357a835722e839cb68c672220a728763d68d5",
         ];
         for known in KNOWN {
             assert!(
