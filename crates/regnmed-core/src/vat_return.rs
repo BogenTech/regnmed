@@ -639,7 +639,10 @@ mod tests {
             assert_eq!(envelope.matches(&tag).count(), 1, "{scheme:?}: {envelope}");
         }
 
-        let dir = std::env::temp_dir().join("regnmed-mvamelding-primaer-test");
+        let dir = std::env::temp_dir().join(format!(
+            "regnmed-mvamelding-primaer-test-{}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         // Altinn wants the envelope without a namespace; the XSD has one.
         let envelope = render_envelope(

@@ -96,12 +96,12 @@ In `regnmed-core::mva` (pure, no I/O):
   10. april). Spesifikasjonen, mva-meldingen (skattleggingsperiodeAar
   for the yearly ordninger — the schema's own distinction) and the
   portal picker all follow the company's ordning; a periode number
-  outside it is refused. Primærnæring also sets `meldingskategori` to
-  `primaernaering` in the melding and its envelope (every other ordning
-  is `alminnelig`): Skatteetaten checks the category against the VAT
-  register and refuses a mismatch (forretningsreglene R047/R048 in
-  Skatteetaten/mva-meldingen), so the ordning recorded here must be the
-  one Skatteetaten granted. Kortere terminer ved restanse are pålagt
+  outside it is refused. Primærnæring gir også `meldingskategori`
+  `primaernaering` i meldingen og konvolutten (alle andre ordninger gir
+  `alminnelig`): Skatteetaten sjekker kategorien mot Merverdiavgiftsregisteret
+  og avviser et avvik (forretningsreglene R047/R048 i
+  Skatteetaten/mva-meldingen), så ordningen som er registrert her må være
+  den Skatteetaten har innvilget. Kortere terminer ved restanse are pålagt
   individually and deliberately out of scope until asked.
 
 Ledger sign convention throughout: positive = debit. Sales bases are
