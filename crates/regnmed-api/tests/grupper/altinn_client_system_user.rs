@@ -128,7 +128,10 @@ async fn mock_altinn() -> (String, Mock) {
             ),
         )
         // Skatteetaten's trekkpålegg list, for a filing driven end to end.
-        .route("/api/trekkpaalegg/v1", get(|| async { Json(json!([])) }))
+        .route(
+            "/api/trekkpaalegg/v1/{trekkpliktig}",
+            get(|| async { Json(json!([])) }),
+        )
         .with_state(mock.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (base, mock)
