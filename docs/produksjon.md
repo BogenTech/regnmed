@@ -9,8 +9,8 @@ Altinn-system.
 skinnene **av**. Hver skinne slår seg på når hemmelighetene den leser, finnes i
 navnerommet `regnmed`, og ikke før. Rettelsene som fikk skattemeldingen og
 årsregnskapet gjennom i TT02 (#404–#410), er med i releasen. ID-porten-klienten
-for produksjon er opprettet, og tilgangene hos Skatteetaten er bestilt i
-SSV-7015 (avsnitt 2). Hva som er prøvd i testmiljøene, og unntakene, står i
+for produksjon er opprettet, og Innrapportering-tilgangene hos Skatteetaten er
+bestilt i SSV-7015. Hva som alt er gitt, og hva som bevisst venter, står i 2.1. Hva som er prøvd i testmiljøene, og unntakene, står i
 #186.
 Det eneste selskapet i produksjonsdatabasen er BogenTech AS, så ingen kunde
 venter ennå.
@@ -50,7 +50,7 @@ i klyngen (avsnitt 4). Scopene:
 | `skatteetaten:skattekorttilarbeidsgiver` | skattekort | Skatteetaten, Innrapportering |
 | `skatteetaten:innrapporteringaksjonaerregisteroppgave` | RF-1086 | Skatteetaten, Innrapportering |
 | `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende, frist 15. februar | Skatteetaten, Innrapportering |
-| `skatteetaten:innleveringkontroll` | SAF-T ved kontroll (#183, levering ikke bygget) | Skatteetaten, Innrapportering |
+| `skatteetaten:innleveringkontroll` | SAF-T ved kontroll (#183; leveringen er bygget i #480, men bare prøvd mot et etterlignet API) | Skatteetaten, Innrapportering |
 | `skatteetaten:frister` | frister på Oversikt | Skatteetaten, Hente data. **Allerede gitt for produksjon** (SSV-6690) |
 | `skatteetaten:trekkpaalegg` | trekkpålegg | Skatteetaten, Hente data; gitt i test 2026-12-07 og i produksjon 2026-12-11 (SSV-6690); ikke prøvd mot Maskinporten i produksjon |
 | `nav:helseytelser/sykepenger` | inntektsmelding for sykepenger (Nav krever at tokenet har dette scopet alene) | Selvbetjent i Samarbeidsportalen («Tilgjengelig for alle»); gitt i test 2026-12-16, ikke bestilt i produksjon. Nav regner bruksvilkårene som oppfylt først når kontaktinformasjonen er sendt (docs/inntektsmelding.md §5) |
@@ -77,7 +77,9 @@ For skjemaene en person godkjenner: mva-melding, skattemelding og
 **Opprettet 2026-12-18:** «regnmed - BogenTech AS», klient-id
 `50b257c6-bed3-413b-96ef-27f00ef0ac0f`. Type web, `client_secret_post`, bare
 `authorization_code`, PKCE S256, standard levetider. Scopene `openid`,
-`profile`, `altinn:instances.read` og `altinn:instances.write` er lagt på;
+`profile`, `altinn:instances.read` og `altinn:instances.write` er lagt på
+(`profile` fulgte med da klienten ble opprettet; regnmed ber ikke om den, se
+`regnmed-gov::idporten`);
 de to fra Skatteetaten legges på når SSV-7015 er innvilget. Klienthemmeligheten
 lages av operatøren og skrives rett inn i `idporten-filing` (avsnitt 3), aldri
 noe annet sted.
