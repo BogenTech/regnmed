@@ -116,6 +116,15 @@ pub struct SystemUserTokens<'a> {
 }
 
 impl SystemUserTokens<'_> {
+    /// The firm whose client system user these tokens act as; `None` for
+    /// the company's own system user.
+    pub fn firm(&self) -> Option<&str> {
+        match self.route {
+            Route::Own => None,
+            Route::Firm(firm) => Some(firm),
+        }
+    }
+
     /// The token for a call whose party is `orgnumber`.
     pub async fn token_for_systemuser(&self, orgnumber: &str) -> Result<String> {
         match self.route {

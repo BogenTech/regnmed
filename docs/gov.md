@@ -1115,9 +1115,14 @@ samme dag (punkt 1 og 4). Resten av listen står:
    systembrukeren som laget det (`consumer` i svaret), og Altinn svarer
    403, ikke 404, når en annen spør. regnmed tok bare 404 som «ikke
    vårt», så en klient som gikk over til byråets rute, ble stående uten
-   abonnement til selskapets egen systembruker var tilbake. Nå regnes
-   403 likt (`altinn_events::subscription`), og ruten som er i bruk
-   abonnerer én gang for seg selv.
+   abonnement til selskapets egen systembruker var tilbake. Nå har hver
+   rute sitt eget abonnement: `altinn_event_subscription.firm_orgnr`
+   (migrasjon 0146, tom for selskapets egen systembruker) sier hvem som
+   laget raden, og oppslaget tar ruten som er i bruk. Et bytte tilbake
+   finner da sitt gamle abonnement i stedet for å lage et nytt, så to
+   byråer som veksler, gir to abonnementer og ikke ett per bytte. 403
+   regnes likevel som «ikke vårt» (`altinn_events::subscription`), for
+   rader fra før migrasjonen.
    **Byråets token kan opprette et abonnement for klienten** (prøvd med
    skript 2026-12-18): `POST /events/api/v1/subscriptions` med
    `subjectFilter` 311032240 og a-meldingens ressurs, med byråets
