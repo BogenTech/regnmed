@@ -171,7 +171,8 @@ spørsmålene sto i fritekst og ble ikke besvart. **Ny sak 2026-12-16,
 SSV-6958** (Innrapportering → Spørsmål til tjenesten, Kontrollopplysninger,
 Testdata): kontrollsak på 311032240, hvor `dialogid` finnes, og største
 filstørrelse. `PUT /innsending` er avgjort av skjemaet (over) og ikke
-spurt om igjen. Levering i test venter på kontrollsaken.
+spurt om igjen. Levering i test venter på kontrollsaken; saken var
+ubesvart 2026-12-18.
 
 **Bygget 2026-12-16 (#183), bevist mot en etterligning av API-et, ikke
 mot Skatteetaten ennå.**
