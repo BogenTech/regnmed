@@ -21,7 +21,8 @@ nyere) er godtatt.
 nytt. Det gjelder også skrivefeil — det er prisen for at «godtatt»
 alltid betyr én bestemt tekst. Derfor står ingenting som beskriver koden
 eller gjennomgangen av den i selve vilkårene: sporingstabellen og
-spørsmålene til advokaten står i `docs/kundevilkar-gjennomgang.md`.
+spørsmålene fra gjennomgangen, med svarene, står i
+`docs/kundevilkar-gjennomgang.md`.
 
 ## Varsling av nye vilkår (§14.1)
 

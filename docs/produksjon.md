@@ -27,7 +27,7 @@ Ingen hemmelighet skrives i repoet (docs/secrets.md).
 
 | # | Hva | Hvem | Status |
 | --- | --- | --- | --- |
-| 1.1 | Juridisk gjennomgang av kundevilkårene (#359). Altinns bruksvilkår §1.2 krever at hver kunde har en avtale som viderefører dem, og aksepten er bygget (#185) | operatøren | åpen |
+| 1.1 | Gjennomgang av kundevilkårene (#359). Altinns bruksvilkår §1.2 krever at hver kunde har en avtale som viderefører dem, og aksepten er bygget (#185) | operatøren | gjennomgått internt uten advokat 2026-12-18 (docs/kundevilkar-gjennomgang.md); versjonen gjelder fra 2027-01-20 og kan godtas før det |
 | 1.2 | Altinns bruksvilkår for sluttbrukersystemleverandører | operatøren | signert 2026-11-11 (gjelder organisasjonen) |
 | 1.3 | Maskinportens bruksvilkår for private virksomheter | operatøren | sjekkes i Samarbeidsportalen (prod) |
 

@@ -1,7 +1,5 @@
 # Kundevilkår for regnmed
 
-> **UTKAST — ikke juridisk gjennomgått, og gjelder ikke ennå.**
-
 ## 1. Parter og omfang
 
 1.1 Disse vilkårene gjelder mellom **BogenTech AS** (org.nr. 935 115 086),
@@ -248,7 +246,8 @@ purregebyr etter lov, og sperre abonnementet etter §10.4.
 
 12.1 **Avhjelp først.** Er tjenesten mangelfull, skal kunden reklamere
 skriftlig uten ugrunnet opphold etter at kunden oppdaget eller burde ha
-oppdaget mangelen, og senest tre måneder etter. Vi har rett og plikt til
+oppdaget mangelen, og senest tre måneder etter dette tidspunktet. Fristen
+gjelder i tillegg til reglene om foreldelse. Vi har rett og plikt til
 å rette mangelen innen rimelig tid. Reklamerer kunden ikke i tide, tapes
 retten til å gjøre mangelen gjeldende.
 
@@ -260,14 +259,19 @@ tjenester eller annen tredjepart.
 
 12.3 **Indirekte tap og offentlige sanksjoner.** Vi er ikke ansvarlige for
 indirekte tap, herunder tapt fortjeneste, tapte data utover det som kan
-gjenopprettes fra siste sikkerhetskopi, krav fra tredjepart, og
-tilleggsskatt, overtredelsesgebyr, forsinkelsesgebyr, tvangsmulkt og
-renter som myndighetene ilegger kunden.
+gjenopprettes fra siste sikkerhetskopi, og krav fra tredjepart.
+Tilleggsskatt, overtredelsesgebyr, forsinkelsesgebyr, tvangsmulkt og
+renter som myndighetene ilegger kunden, dekker vi bare når de er en
+direkte følge av at vi brøt §12.2, og kunden ikke kunne ha oppdaget feilen
+ved kontrollen etter §2.4 eller ved å følge opp kvitteringen etter
+§3.5–3.6. Slike krav dekkes innenfor ansvarsgrensen i 12.4.
 
 12.4 **Ansvarsgrense.** Vårt samlede ansvar overfor kunden, uansett
 grunnlag og også etter bilag 1, er for hvert kalenderår begrenset til det
-kunden har betalt oss for tjenesten de siste tolv månedene før
-hendelsen som utløste kravet.
+høyeste av 10 000 kroner og det kunden har betalt oss for tjenesten de
+siste tolv månedene før hendelsen som utløste kravet. Grensen gjelder
+mellom partene og begrenser ikke rettighetene til de registrerte etter
+personvernforordningen art. 82.
 
 12.5 Begrensningene i 12.3 og 12.4 gjelder ikke ved forsett eller grov
 uaktsomhet hos oss, eller der ufravikelig lov sier noe annet.
@@ -276,7 +280,8 @@ uaktsomhet hos oss, eller der ufravikelig lov sier noe annet.
 tredjepart — herunder Digdir, Skatteetaten, andre myndigheter og
 registrerte — som skyldes innholdet kunden har registrert eller sendt
 inn, kundens brudd på disse vilkårene, eller misbruk av kundens brukere
-eller integrasjoner.
+eller integrasjoner. Dette gjelder ikke i den grad kravet skyldes vårt
+eget brudd på vilkårene eller bilag 1.
 
 12.7 **Force majeure.** Ingen av partene er ansvarlige for forsinkelse
 eller manglende oppfyllelse som skyldes forhold utenfor partens kontroll
@@ -298,6 +303,8 @@ pålegg fra myndighet eller §7.2.
 minst 30 dager før de trer i kraft. Endringer som Digdir, Skatteetaten
 eller regelverket krever, kan tre i kraft på det tidspunktet kravet
 gjelder fra. Kunden kan si opp dersom kunden ikke godtar en endring.
+Godtar kunden en varslet versjon før den trer i kraft, gjelder den for
+kunden fra aksepten.
 
 14.2 Vi kan overdra avtalen til den som overtar driften av regnmed, eller
 til et selskap i samme konsern. Vi varsler kunden og Skatteetaten, og
@@ -355,7 +362,7 @@ opplysningene er slettet etter vilkårene §14.6.
 | Registrerte | Opplysninger |
 | --- | --- |
 | Kundens ansatte | navn, fødselsnummer/D-nummer, kontaktinformasjon, arbeidsforhold, lønn, skattetrekk, feriepenger, kontonummer, fravær som inngår i lønn |
-| Kundens ansatte (inntektsmelding, når bygget) | opplysninger om sykefravær og foreldrepermisjon — **særlig kategori (helse)** |
+| Kundens ansatte (inntektsmelding for sykepenger) | sykmeldingsperioder, arbeidsgiverperiode og fravær i forespørsler fra Nav og i inntektsmeldinger — **særlig kategori (helse)** |
 | Aksjonærer | navn, fødselsnummer, adresse, aksjebeholdning, utbytte |
 | Kunder og leverandører som er personer | navn, adresse, e-post, kontonummer, transaksjoner |
 | Kundens brukere | navn, e-post, handlinger i regnmed |
@@ -363,14 +370,19 @@ opplysningene er slettet etter vilkårene §14.6.
 
 **5. Instruks.** Vi behandler opplysningene bare etter kundens
 dokumenterte instruks, som er disse vilkårene og kundens bruk av
-funksjonene i regnmed. Vi sier fra dersom vi mener en instruks er i
-strid med regelverket.
+funksjonene i regnmed, også når det gjelder overføring til land utenfor
+EØS (punkt 11). Pålegger lov oss en annen behandling, varsler vi kunden
+før behandlingen, med mindre loven forbyr det. Vi sier fra dersom vi
+mener en instruks er i strid med regelverket.
 
 **6. Sikkerhet (art. 32).** Blant annet: kryptert transport (TLS);
 innlogging gjennom OpenID Connect; rollebasert tilgang håndhevet i én
 vakt (docs/auth.md); append-only hovedbok med hashkjede og ekstern
 forankring (docs/ledger.md, docs/anchoring.md); fødselsnummer vises ikke
-i portalen og brukes bare der innsendingen krever det; ingen hemmeligheter
+i portalen og brukes bare der innsendingen krever det; opplysninger om
+sykefravær kan bare leses av brukere med en egen rettighet for det, og
+registeret over kall til myndighetene viser aldri hvem en inntektsmelding
+gjelder; ingen hemmeligheter
 i kildekoden (docs/secrets.md); kontinuerlig arkivering av databasen og
 nattlig sikkerhetskopi med 30 dagers oppbevaring, og jevnlig verifisert
 gjenoppretting (docs/deploy.md).
@@ -380,7 +392,9 @@ taushetsplikt.
 
 **8. Underdatabehandlere.** Kunden godkjenner underdatabehandlerne under.
 Vi varsler kunden minst 30 dager før vi bytter eller legger til en, og
-kunden kan protestere og si opp.
+kunden kan protestere og si opp. Vi pålegger hver underdatabehandler de
+samme pliktene som følger av denne avtalen, og er fullt ansvarlige overfor
+kunden for at de oppfylles.
 
 | Underdatabehandler | Formål | Sted |
 | --- | --- | --- |
@@ -410,7 +424,9 @@ varsle Datatilsynet.
 samtykke og et gyldig overføringsgrunnlag.
 
 **12. Ved opphør.** Opplysningene gjøres tilgjengelige for eksport og
-slettes deretter etter vilkårene §14.6.
+slettes deretter etter vilkårene §14.6. Registreringene i vilkårene §7.1
+oppbevares til fristen der er ute, fordi Digdirs og Skatteetatens vilkår
+krever det.
 
 **13. Revisjon.** Vi gir kunden opplysningene som trengs for å vise at
 avtalen overholdes. Revisjon hos oss skjer primært skriftlig, ellers med
