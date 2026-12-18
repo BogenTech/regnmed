@@ -6,7 +6,7 @@ personvernansvarlige, for revisor og for oss selv.
 
 Rettsgrunnlagene under er vår lesning av reglene, ikke en juridisk
 vurdering. Vilkårene og databehandleravtalen er gjennomgått internt, uten
-advokat, og gjelder fra utrullingen av versjonen datert 2026-12-18
+advokat, og gjelder fra utrullingen av versjonen datert 2026-12-19
 (docs/kundevilkar-gjennomgang.md).
 
 ## 1. Hvem som har ansvaret

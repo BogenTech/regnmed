@@ -30,7 +30,7 @@ Ingen hemmelighet skrives i repoet (docs/secrets.md).
 
 | # | Hva | Hvem | Status |
 | --- | --- | --- | --- |
-| 1.1 | Gjennomgang av kundevilkårene (#359). Altinns bruksvilkår §1.2 krever at hver kunde har en avtale som viderefører dem, og aksepten er bygget (#185) | operatøren | gjennomgått internt uten advokat 2026-12-18 (docs/kundevilkar-gjennomgang.md); versjonen er datert 2026-12-18 og binder fra utrullingen |
+| 1.1 | Gjennomgang av kundevilkårene (#359). Altinns bruksvilkår §1.2 krever at hver kunde har en avtale som viderefører dem, og aksepten er bygget (#185) | operatøren | gjennomgått internt uten advokat 2026-12-18 (docs/kundevilkar-gjennomgang.md); versjonen er datert 2026-12-19 og binder fra utrullingen |
 | 1.2 | Altinns bruksvilkår for sluttbrukersystemleverandører | operatøren | signert 2026-11-11 (gjelder organisasjonen) |
 | 1.3 | Digdirs «Bruksvilkår for private virksomheter», som dekker Maskinporten og ID-porten | operatøren | signert 2026-11-11 (Samarbeidsportalen → Min profil → Virksomhetens bruksvilkår, sjekket 2026-12-18) |
 
@@ -153,10 +153,10 @@ en del av vilkårene deres.
 
 | # | Hva | Hvem |
 | --- | --- | --- |
-| 2.4.1 | **Avklare Recommands underdatabehandlere i USA** (Postmark og Apollo.io står på listen deres). Våre vilkår §11 lover ingen overføring ut av EØS uten kundens skriftlige samtykke. Finn ut hva Postmark og Apollo.io behandler, før avtalen signeres | operatøren |
+| 2.4.1 | ~~Avklare Recommands underdatabehandlere i USA~~ **Avgjort 2026-12-18** uten å spørre Recommand: fakturaene går ikke til Postmark eller Apollo.io med regnmeds oppsett, og bilag 1 punkt 11 tillater nå underleverandørers overføringer med gyldig grunnlag (docs/kundevilkar-gjennomgang.md) | operatøren |
 | 2.4.2 | Lese og akseptere vilkårene og databehandleravtalen deres, og opprette produksjonskontoen | operatøren |
 | 2.4.3 | Fullføre identitetssjekken for BogenTech AS. En representant med signaturrett i Enhetsregisteret må gjøre det | operatøren |
-| 2.4.4 | Legge Recommand til som underdatabehandler i docs/kundevilkar.md §8. Det gir en ny vilkårsversjon, og den må aksepteres på nytt før innsending (`regnmed-db::terms`) | kode, etter operatørens ja |
+| 2.4.4 | ~~Legge Recommand til som underdatabehandler~~ **Gjort:** bilag 1 punkt 8 i versjonen datert 2026-12-19, som er den første som rulles ut, så ingen må godta på nytt for dette | kode |
 | 2.4.5 | Avgjøre hvem som betaler for dokumentene (docs/efaktura.md §6 punkt 2) | operatøren |
 
 ## 3. Hemmeligheter i produksjon
