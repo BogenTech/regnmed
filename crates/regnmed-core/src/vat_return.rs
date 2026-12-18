@@ -283,6 +283,20 @@ pub fn render(message: &VatReturn) -> String {
             x.close("merknad");
         }
         x.close("mvaSpesifikasjonslinje");
+        // The deduction a two-sided code carries is its own line under the same
+        // code, without grunnlag and sats (Skatteetaten's mvakode81/86 examples;
+        // R065). Without it the lines do not sum to fastsatt (R018) and the
+        // validation asks for the deduction in the same term.
+        if line.deduction_kr != 0 {
+            x.open("mvaSpesifikasjonslinje");
+            x.leaf("mvaKode", &line.code);
+            x.leaf(
+                "mvaKodeRegnskapsystem",
+                &format!("Fradrag: {}", line.description),
+            );
+            x.leaf("merverdiavgift", &line.deduction_kr.to_string());
+            x.close("mvaSpesifikasjonslinje");
+        }
     }
     x.close("skattegrunnlagOgBeregnetSkatt");
 
@@ -445,6 +459,45 @@ mod tests {
         assert_eq!(
             med.assessed_kr, 0,
             "full fradragsrett: kjøpet skal ikke koste avgift"
+        );
+        // Rendered as Skatteetaten's mvakode86 example: the computed line with
+        // grunnlag and sats, then the deduction under the same code without
+        // them, so the lines sum to fastsatt (R018). TT02 refused the melding
+        // with only the first line.
+        let xml = render(&med);
+        let lines: Vec<&str> = xml
+            .split("<mvaSpesifikasjonslinje>")
+            .skip(1)
+            .map(|l| l.split("</mvaSpesifikasjonslinje>").next().unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2, "{xml}");
+        assert!(lines[0].contains("<grunnlag>100000</grunnlag>"));
+        assert!(lines[0].contains("<merverdiavgift>25000</merverdiavgift>"));
+        assert!(lines[1].contains("<mvaKode>86</mvaKode>"));
+        assert!(lines[1].contains("<merverdiavgift>-25000</merverdiavgift>"));
+        assert!(!lines[1].contains("<grunnlag>") && !lines[1].contains("<sats>"));
+        assert!(xml.contains("<fastsattMerverdiavgift>0</fastsattMerverdiavgift>"));
+        let file = std::env::temp_dir().join(format!("mvakode86-{}.xml", std::process::id()));
+        std::fs::write(&file, &xml).unwrap();
+        let xsd = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/mva-melding/skattemeldingformerverdiavgift.v1.0.xsd"
+        );
+        let output = std::process::Command::new("xmllint")
+            .args(["--noout", "--schema", xsd])
+            .arg(&file)
+            .output();
+        std::fs::remove_file(&file).ok();
+        match output {
+            Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+            Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+        assert_eq!(
+            render(&message("87"))
+                .matches("<mvaSpesifikasjonslinje>")
+                .count(),
+            1,
+            "uten fradragsrett er det bare den beregnede linjen"
         );
 
         let without = message("87");

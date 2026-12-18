@@ -182,6 +182,15 @@ den samme setningen etter post 9.
 Postnumrene tilhører gamle RF-0002; tosidigheten de beskriver er en
 egenskap ved KODEN og følger med inn i den kodebaserte meldingen.
 
+**I meldingen er det to linjer med samme kode** (#347), slik Skatteetatens
+eksempelfiler `mvakode81.xml` og `mvakode86.xml` viser: den beregnede
+avgiften med grunnlag og sats, og fradraget som en egen linje uten grunnlag
+og sats med negativt beløp. Fram til 2026-12-18 regnet regnmed fradraget inn
+i `fastsattMerverdiavgift`, men skrev ikke fradragslinjen. TT02 avviste da
+meldingen med to funn: summen av kodelinjene var ikke lik fastsatt
+merverdiavgift (R018), og koden for tjenester kjøpt fra utlandet krevde
+fradrag for inngående avgift i samme termin.
+
 Kostnadsmarkørene var tidligere rutet sammen med 8x/9x-kodene, slik at
 en innførsel beregnet avgift to ganger — én gang under kode 21 og én
 gang under kode 81. De hoppes nå over som kode 0. Kodelisten sier selv
