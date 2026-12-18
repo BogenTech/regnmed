@@ -850,7 +850,6 @@ async fn post_price(
     Json(body): Json<PriceRequest>,
 ) -> Result<StatusCode, ApiError> {
     ctx.require_systemadmin()?;
-    use regnmed_db::plans::PriceRefused as R;
     let today = chrono::Utc::now().date_naive();
     match regnmed_db::plans::add_price(
         &state.pool,
@@ -868,23 +867,7 @@ async fn post_price(
             crate::subscription::invalidate_pricing_cache();
             Ok(StatusCode::CREATED)
         }
-        Err(R::InUse(n)) => Err(ApiError::BadRequest(format!(
-            "{n} selskap er på denne planen, og en ny pris endrer hva de betaler. Bekreft for å fortsette."
-        ))),
-        Err(why) => Err(ApiError::BadRequest(
-            match why {
-                R::UnknownPlan => "ukjent plan",
-                R::BadInterval => "intervallet må være month eller year",
-                R::Negative => "prisen kan ikke være negativ",
-                R::NoSource => "prisen må ha en kilde (hvorfor den settes)",
-                R::InThePast => "prisen kan ikke gjelde bakover i tid; velg i dag eller senere",
-                R::Duplicate => {
-                    "det finnes allerede en pris for denne planen, dette intervallet og denne dagen"
-                }
-                R::InUse(_) => unreachable!("answered above"),
-            }
-            .to_string(),
-        )),
+        Err(why) => Err(ApiError::BadRequest(why.message())),
     }
 }
 

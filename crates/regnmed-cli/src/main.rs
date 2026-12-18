@@ -105,6 +105,10 @@ enum Command {
         /// Decision reference (required when a price is set)
         #[arg(long = "kilde")]
         source: Option<String>,
+        /// Confirm a new price for a plan companies are on today; it changes
+        /// what they pay (the console asks the same)
+        #[arg(long = "bekreft-eksisterende")]
+        confirm_existing: bool,
     },
     /// Invoice the current month for every company with coverage, into
     /// the OPS COMPANY's hovedbok (docs/abonnement.md, #65). Idempotent;
@@ -484,6 +488,7 @@ async fn main() -> Result<()> {
             pris_ore,
             from,
             source,
+            confirm_existing,
         } => {
             if let (Some(plan), Some(pris_ore)) = (&plan, pris_ore) {
                 let source = source
@@ -493,7 +498,26 @@ async fn main() -> Result<()> {
                     .fetch_one(&pool)
                     .await?;
                 let from = from.unwrap_or(today);
-                regnmed_db::subscription::set_price(&pool, plan, pris_ore, from, source).await?;
+                // The console's rules, so the CLI is no way around them.
+                match regnmed_db::plans::add_price(
+                    &pool,
+                    plan,
+                    "month",
+                    pris_ore,
+                    from,
+                    today,
+                    source,
+                    confirm_existing,
+                )
+                .await?
+                {
+                    Ok(()) => {}
+                    Err(regnmed_db::plans::PriceRefused::InUse(n)) => anyhow::bail!(
+                        "{n} selskap er på «{plan}» i dag, og en ny pris endrer hva de betaler; \
+                         legg til --bekreft-eksisterende for å fortsette"
+                    ),
+                    Err(why) => anyhow::bail!("{}", why.message()),
+                }
                 println!(
                     "ny pris for «{plan}»: {},{:02} kr/mnd eks. mva fra {from}",
                     pris_ore / 100,
@@ -1592,7 +1616,10 @@ mod tests {
             "abonnement",
             &["aksjon", "company", "orgnr", "plan", "til", "note"],
         ),
-        ("abonnement-pris", &["fra", "kilde", "plan", "pris-ore"]),
+        (
+            "abonnement-pris",
+            &["bekreft-eksisterende", "fra", "kilde", "plan", "pris-ore"],
+        ),
         ("abonnement-faktura", &["bare-orgnr", "orgnr"]),
         ("abonnement-oppfolging", &["orgnr"]),
         ("terms-notice", &[]),

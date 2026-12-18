@@ -1,4 +1,4 @@
-//! A firm pays for its clients' subscriptions (#423, docs/abonnement.md §7).
+//! A firm pays for its clients' subscriptions (#423, docs/abonnement.md §8).
 //!
 //! What must hold: one invoice a month to the firm with one line per
 //! client, no month billed twice, paying gives no access, and a firm

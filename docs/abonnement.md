@@ -104,16 +104,17 @@ migrasjon 0042) hadde `basis` 49 kr og `standard` 99 kr, funksjonelt
 identiske og bare skilt av e-postsupport. Support er en dårlig
 pakkegrense: en rasjonell kunde velger den billigste, så i praksis
 betaler alle 49 kr. En pakkegrense må være noe som vokser med kundens
-størrelse. Markedets gulv for et betalt regnskapsabonnement var
-150–250 kr i november 2026, og 450–850 kr med lønn og bank; Standard
-til 129 kr ligger godt under det med alt inkludert, mens Liten til
-49 kr beholder inngangen for holdingselskap, enkeltpersonforetak og
-sovende AS.
+størrelse. Et anslag fra sammenligningssider (Smartbyrå, april 2026,
+oppsummert i #279; **ikke verifisert mot leverandørenes egne
+prissider**) setter markedets gulv for et betalt regnskapsabonnement
+til 150–250 kr, og 450–850 kr med lønn og bank. Standard til 129 kr
+er satt under det med alt inkludert, mens Liten til 49 kr beholder
+inngangen for holdingselskap, enkeltpersonforetak og sovende AS.
 
 **Eksisterende kunder beholder sin pakke.** `basis` og `standard` er
 ikke lenger til salgs, men prisradene står, så et selskap på dem
 betaler 49/99 kr videre, uten grenser, også etter et opphold
-(grandfathering ved ny `slug`, §7).
+(grandfathering ved ny `slug`, §7 «Pakker, tillegg og priser i konsollen»).
 
 **Bevisst ikke vedtatt** (#279, brukerbeslutning 2026-12-18):
 pionerpris (de første ~100 selskapene på 49/99 for alltid), årspris
@@ -350,36 +351,12 @@ regnmed abonnement-oppfolging --orgnr <drift>                        # daglig: s
 regnmed abonnement-pris                                              # vis prislisten
 regnmed abonnement-pris --plan stor --pris-ore 34900 \
     --fra 2027-01-01 --kilde "prisvedtak 2026-12-01"                 # prisendring = én kommando
+# Samme regler som konsollen (§7): ingen pris bakover i tid, bare kjente planer,
+# og er noen selskaper på planen i dag, nektes raden uten --bekreft-eksisterende.
 ```
 
 Kunden ser statusen sin i `/me` og som banner i portalen; banneret er
 beskjeden, **serveren er sperren**.
-
-## 7. Hvor det er testet
-
-- `regnmed-core::abonnement`: statusovergangene, inkludert de
-  eksklusive grensedagene og frist-fra-oppsigelse.
-- `crates/regnmed-api/tests/grupper/abonnement.rs`: prøvetiden virker; sperret
-  selskap nektes endringer med forklaring **og bevises å kunne lese,
-  eksportere SAF-T og administrere tilgang**; tegning åpner igjen;
-  oppsigelse gir frist, ikke øyeblikkelig sperre; fakturakjøringen
-  utsteder gjennom egen motor, med prislistens beløp mot kundens orgnr,
-  og samme måned kan ikke faktureres to ganger.
-- Oppfølgingen (§5.3): `regnmed-core::purring` fester kadensen
-  (påminnelse → purring → inkassovarsel → stopp) som ren regel;
-  integrasjonstesten går hele trappen på flyttet klokke — gebyret på
-  purringen, dekningen avsluttet på dag 30 og logget, inkassovarselet
-  etterpå, stillhet etter det, gjenoppretting nøyaktig én gang når
-  betalingen er matchet — og at en OPPSIGELSE aldri gjenopprettes.
-- Byrået betaler (§8): `crates/regnmed-api/tests/grupper/firm_billing.rs`
-  — overtakelse krever fakturaadresse og aktivt oppdrag; klienten ser
-  hvem som betaler og kan ikke bytte pakke så lenge byrået betaler; den
-  samme måneden faktureres byrået ÉN gang med én linje per klient og aldri
-  klienten selv; fakturaen går til byråets e-post; byrået som slipper
-  avslutter dekningen ved månedsskiftet, klienten som tar betalingen
-  tilbake beholder den; et avsluttet oppdrag slipper betalingen; et nytt
-  byrå kan ikke overta før det forrige har betalt ut; en kortkunde
-  nektes til kortabonnementet er sagt opp.
 
 ## 7. Pakker, tillegg og priser i konsollen
 
@@ -506,3 +483,29 @@ medlemmer leser, admin endrer), `POST /firms/{id}/billing/clients/{cid}`
 `POST /companies/{id}/subscription/payer/end` (klienten tar betalingen
 tilbake, `SELSKAP_ADMIN`). Portal: kortet «Abonnement for klientene» i
 byråvisningen, og linjen om hvem som betaler i klientens abonnementskort.
+
+## 9. Hvor det er testet
+
+- `regnmed-core::abonnement`: statusovergangene, inkludert de
+  eksklusive grensedagene og frist-fra-oppsigelse.
+- `crates/regnmed-api/tests/grupper/abonnement.rs`: prøvetiden virker; sperret
+  selskap nektes endringer med forklaring **og bevises å kunne lese,
+  eksportere SAF-T og administrere tilgang**; tegning åpner igjen;
+  oppsigelse gir frist, ikke øyeblikkelig sperre; fakturakjøringen
+  utsteder gjennom egen motor, med prislistens beløp mot kundens orgnr,
+  og samme måned kan ikke faktureres to ganger.
+- Oppfølgingen (§5.3): `regnmed-core::purring` fester kadensen
+  (påminnelse → purring → inkassovarsel → stopp) som ren regel;
+  integrasjonstesten går hele trappen på flyttet klokke — gebyret på
+  purringen, dekningen avsluttet på dag 30 og logget, inkassovarselet
+  etterpå, stillhet etter det, gjenoppretting nøyaktig én gang når
+  betalingen er matchet — og at en OPPSIGELSE aldri gjenopprettes.
+- Byrået betaler (§8): `crates/regnmed-api/tests/grupper/firm_billing.rs`
+  — overtakelse krever fakturaadresse og aktivt oppdrag; klienten ser
+  hvem som betaler og kan ikke bytte pakke så lenge byrået betaler; den
+  samme måneden faktureres byrået ÉN gang med én linje per klient og aldri
+  klienten selv; fakturaen går til byråets e-post; byrået som slipper
+  avslutter dekningen ved månedsskiftet, klienten som tar betalingen
+  tilbake beholder den; et avsluttet oppdrag slipper betalingen; et nytt
+  byrå kan ikke overta før det forrige har betalt ut; en kortkunde
+  nektes til kortabonnementet er sagt opp.

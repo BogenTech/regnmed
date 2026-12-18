@@ -191,6 +191,28 @@ pub enum PriceRefused {
     InUse(i64),
 }
 
+impl PriceRefused {
+    /// The refusal as the console and the CLI show it.
+    pub fn message(&self) -> String {
+        match self {
+            Self::UnknownPlan => "ukjent plan".into(),
+            Self::BadInterval => "intervallet må være month eller year".into(),
+            Self::Negative => "prisen kan ikke være negativ".into(),
+            Self::NoSource => "prisen må ha en kilde (hvorfor den settes)".into(),
+            Self::InThePast => {
+                "prisen kan ikke gjelde bakover i tid; velg i dag eller senere".into()
+            }
+            Self::Duplicate => {
+                "det finnes allerede en pris for denne planen, dette intervallet og denne dagen"
+                    .into()
+            }
+            Self::InUse(n) => format!(
+                "{n} selskap er på denne planen, og en ny pris endrer hva de betaler. Bekreft for å fortsette."
+            ),
+        }
+    }
+}
+
 /// A new price row. Dated data, append-only: a change is another row,
 /// valid from today or later.
 pub async fn add_price(

@@ -842,30 +842,6 @@ pub async fn post_stripe_payment(
     Ok(true)
 }
 
-/// A new row in the price list (the price is dated data — a change is a
-/// new row with its kilde, never a rewrite; docs/abonnement.md §4).
-pub async fn set_price(
-    pool: &PgPool,
-    plan: &str,
-    price_ore_per_month: i64,
-    from: NaiveDate,
-    source: &str,
-) -> Result<()> {
-    ensure!(!source.trim().is_empty(), "prisraden må ha en kilde");
-    ensure!(price_ore_per_month >= 0, "prisen kan ikke være negativ");
-    sqlx::query(
-        "insert into abonnement_pris (plan, pris_ore_per_mnd, valid_from, kilde)
-         values ($1,$2,$3,$4)",
-    )
-    .bind(plan)
-    .bind(price_ore_per_month)
-    .bind(from)
-    .bind(source.trim())
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 #[derive(Debug)]
 pub struct PriceRow {
     pub plan: String,
