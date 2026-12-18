@@ -6,7 +6,8 @@ personvernansvarlige, for revisor og for oss selv.
 
 Rettsgrunnlagene under er vår lesning av reglene, ikke en juridisk
 vurdering. Vilkårene og databehandleravtalen er gjennomgått internt, uten
-advokat, og gjelder fra 2027-01-20 (docs/kundevilkar-gjennomgang.md).
+advokat, og gjelder fra utrullingen av versjonen datert 2026-12-18
+(docs/kundevilkar-gjennomgang.md).
 
 ## 1. Hvem som har ansvaret
 
@@ -158,6 +159,7 @@ når behandlingen er nødvendig for å oppfylle en rettslig forpliktelse
 oppbevaringen på kunden, som kan ta ut alt før fristen (spørsmål 4 i
 docs/kundevilkar-gjennomgang.md). Slettingen er ennå ikke en funksjon:
 den gjøres for hånd i formen under, og ingenting er slettet så langt.
+Funksjonen og påminnelsen om fristen er #510.
 
 Det som er bestemt, er formen. Sletting av et helt selskap blir en operasjon
 rett på databasen med samme disiplin som nødprosedyren (docs/auth.md § 8):

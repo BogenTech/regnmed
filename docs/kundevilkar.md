@@ -269,9 +269,12 @@ ved kontrollen etter §2.4 eller ved å følge opp kvitteringen etter
 12.4 **Ansvarsgrense.** Vårt samlede ansvar overfor kunden, uansett
 grunnlag og også etter bilag 1, er for hvert kalenderår begrenset til det
 høyeste av 10 000 kroner og det kunden har betalt oss for tjenesten de
-siste tolv månedene før hendelsen som utløste kravet. Grensen gjelder
-mellom partene og begrenser ikke rettighetene til de registrerte etter
-personvernforordningen art. 82.
+siste tolv månedene før den første hendelsen det året som utløste et
+krav. Grensen gjelder mellom partene og begrenser ikke rettighetene til de
+registrerte etter personvernforordningen art. 82. Har kunden betalt
+erstatning til en registrert for en skade vi er ansvarlige for, kan kunden
+kreve regress etter art. 82 nr. 5 innenfor grensen, selv om 12.3 utelukker
+krav fra tredjepart.
 
 12.5 Begrensningene i 12.3 og 12.4 gjelder ikke ved forsett eller grov
 uaktsomhet hos oss, eller der ufravikelig lov sier noe annet.

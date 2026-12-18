@@ -22,9 +22,19 @@ ikke juridisk rådgivning. Kommer en advokat inn senere, er spørsmålene og
 svarene her stedet å begynne, og en rettet tekst blir en ny versjon som
 varsles etter §14.1.
 
-**Kildene, lest 2026-12-18:** Digdirs bruksvilkår versjon 1.0 (2025,
-`samarbeid.digdir.no/media/1944/download`) og Skatteetatens bruksvilkår på
-`skatteetaten.no/samarbeidspartnere/sluttbrukersystemer/bruksvilkar/`.
+**Versjonen er datert 2026-12-18 og binder fra utrullingen**, uten 30
+dagers varsel. Varselet i §14.1 gjelder endringer i vilkår som alt binder,
+og ingen tidligere versjon gjorde det: alle sa «gjelder ikke ennå». En
+senere dato ville latt det ikke-bindende utkastet telle som godtatt fram
+til da, slik at et selskap kunne sende inn uten den avtalen Digdirs §1.2
+krever. Et selskap som bare har godtatt et utkast, må godta denne
+versjonen før neste innsending.
+
+**Kildene, lest i sin helhet 2026-12-18:** Digdirs bruksvilkår versjon
+1.0 (2025, `samarbeid.digdir.no/media/1944/download`) og Skatteetatens
+bruksvilkår på
+`skatteetaten.no/samarbeidspartnere/sluttbrukersystemer/bruksvilkar/`
+(overskriftene i tabellen er sidens egne).
 Skatteetaten har varslet en oppdatert versjon fra 1. februar 2027
 (nyhet 16.12.2026): ubrukt tilgang kan slettes etter 18 måneder,
 henvendelser går gjennom deres brukerstøtte, nytt telefonnummer for
@@ -70,8 +80,11 @@ spørsmål.
    *Svar:* et tak på noen hundre kroner risikerer å bli satt til side som
    urimelig. **Endret:** taket er det høyeste av 10 000 kroner og tolv
    måneders vederlag, og det sies uttrykkelig at det ikke begrenser de
-   registrertes rettigheter etter art. 82. Beløpet er et forretningsvalg
-   som kan heves i en senere versjon.
+   registrertes rettigheter etter art. 82, og at kundens regress etter
+   art. 82 nr. 5 dekkes innenfor grensen selv om 12.3 utelukker krav fra
+   tredjepart. Grensen per kalenderår måles fra den første hendelsen det
+   året. Beløpet er et forretningsvalg som kan heves i en senere
+   versjon.
 2. **Offentlige sanksjoner (§12.3).** Vi utelukker tilleggsskatt,
    forsinkelsesgebyr og liknende også når feilen er vår, så lenge den
    ikke er grovt uaktsom. Er det rimelig nok til å stå seg, når en
