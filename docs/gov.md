@@ -945,7 +945,8 @@ Tabellen samler det som står over (avsnittene om hver ressurs). For
 trekkpålegg (`ske-informasjon-om-trekkpaalegg`) og kontrollopplysninger
 (`ske-kontroll`) er ikke kartlagt hvilken pakke Skatteetaten godtar,
 bortsett fra at `regnskapsforer-lonn` **ikke** gir trekkpålegg (403
-`DAS-008` i TT02 2026-12-18, punkt 5 under «Gjenstår»).
+`DAS-008` i TT02 2026-12-18, «Hele kjeden gjennom regnmed i TT02»
+under).
 
 Daglig leder (eller en med tilgangsstyring) i byrået godkjenner i Altinn
 via `confirmUrl`, akkurat som for egen virksomhet. Bare lenker til

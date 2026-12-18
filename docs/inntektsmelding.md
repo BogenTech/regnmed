@@ -687,7 +687,7 @@ dekker `nav_sykepenger_inntektsmelding` i TT02. Innsending gjennom
 byrået (`Ny`/`Endring`) er ikke prøvd. Hentingen er også prøvd
 gjennom hele kjeden i regnmed samme dag (byråkobling, «Sjekk i Altinn»,
 ruten): «Hent fra Nav nå» gikk gjennom byrået 313248593 (docs/gov.md,
-«Gjenstår», punkt 5).
+«Hele kjeden gjennom regnmed i TT02»).
 
 ## 7. Ferdig når
 
