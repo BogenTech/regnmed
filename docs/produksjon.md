@@ -129,10 +129,16 @@ i Innrapportering-saken over. Årsregnskap trenger ikke noe eget scope
    - overvåke/hente fra innboks;
    - systembruker;
    - klientdelegering.
-2. Systemet registreres med `scripts/altinn-system.py`, samme definisjon som
-   i TT02. Skriptet peker bare på TT02 i dag (kode, avsnitt 4).
+2. Systemet registreres med `scripts/altinn-system.py --env prod register`,
+   samme definisjon som i TT02. **Gjort 2026-12-18:** `935115086_regnmed`,
+   knyttet til Maskinporten-klienten `76b03e27…` (2.1), med alle ni
+   ressursene og de tre regnskapsførerpakkene, `isVisible: false`. Lest
+   tilbake med `show`. Ressurser hvis scope ikke er gitt ennå (SSV-7015,
+   Nav) står likevel på systemet: en systembruker får dem, men tokenet
+   virker først når scopet er på klienten.
 3. Etter registreringen: kontroller at godkjenningssiden viser BogenTechs
-   navn. TT02 viste «levert av N/A» (docs/gov.md).
+   navn. Ikke gjort ennå: siden finnes først når BogenTech AS ber om sin
+   systembruker (avsnitt 5 punkt 3). TT02 viste «levert av N/A» (docs/gov.md).
 
 ### 2.4 Peppol-leverandør (prod)
 
@@ -257,8 +263,8 @@ I tillegg, også på plass (#414):
    `scripts/maskinporten-scope-test.py --env prod <scope>` at hvert scope
    svarer GRANTED, uten å sende noe. Skriptet bruker en egen nøkkel på Mac-en
    (`scripts/maskinporten-key.sh --env prod`) på samme klient.
-3. Systemet registreres (2.3). BogenTech AS godkjenner sin egen
-   systembruker fra portalen.
+3. Systemet registreres (2.3; **gjort 2026-12-18**). BogenTech AS
+   godkjenner sin egen systembruker fra portalen.
 4. **Første kontroll er en henting, ikke en innsending:** frister for
    BogenTech AS på Oversikt. Den bare leser.
 5. ID-porten-hemmelighetene opprettes. Første innsending i produksjon er
