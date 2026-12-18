@@ -241,7 +241,7 @@
         {/if}
       </div>
       {#if lastAttempt && lastAttempt.ok === false}
-        <div role="alert" class="alert alert-warning alert-soft text-sm mb-2">
+        <div role="alert" class="alert alert-warning alert-soft text-sm mb-2 wrap-anywhere">
           Siste henting {formatDate(lastAttempt.tidspunkt)} feilet: {lastAttempt.feil}
         </div>
       {/if}

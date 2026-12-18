@@ -722,10 +722,39 @@ pub async fn fetch(
         Ok(answer) => store_list(pool, company_id, fetch_id, &answer).await,
         Err(e) => {
             let e = format!("{e:#}");
-            record_failure(pool, fetch_id, &e, None).await?;
-            bail!("Skatteetaten ga ikke trekkpåleggene: {e}")
+            let message = failure_message(&e, &route);
+            record_failure(pool, fetch_id, &message, None).await?;
+            bail!("{message}")
         }
     }
+}
+
+/// What the portal shows for a failed fetch. A refusal gets a sentence
+/// that says why and what to do, with Skatteetaten's answer kept after it
+/// for support; anything else stays Skatteetaten's own answer.
+fn failure_message(error: &str, route: &regnmed_gov::maskinporten::Route) -> String {
+    use regnmed_gov::maskinporten::Route;
+    if !error.starts_with("403") {
+        return format!("Skatteetaten ga ikke trekkpåleggene: {error}");
+    }
+    let why = match route {
+        // regnskapsforer-lonn is refused (docs/gov.md, «Hele kjeden gjennom
+        // regnmed i TT02»). A delegation removed in Altinn since the firm's
+        // last check is refused the same way, so both causes are named.
+        Route::Firm(orgnr) => format!(
+            "Skatteetaten lar ikke byrået {orgnr} hente trekkpålegg for selskapet. \
+             Enten gir tilgangspakken byrået har godkjent regnmed med i Altinn, \
+             ikke trekkpålegg (Regnskapsfører lønn gjør det ikke), eller så er \
+             selskapet ikke lenger delegert til regnmed i Altinn — «Sjekk i Altinn» \
+             i byråvisningen viser det. Selskapet kan også hente trekkpåleggene \
+             selv når det har godkjent regnmed i Altinn."
+        ),
+        Route::Own => "Skatteetaten lar ikke regnmed hente trekkpålegg for selskapet. \
+             Systembrukeren selskapet har godkjent i Altinn, mangler tilgang til \
+             trekkpålegg."
+            .to_string(),
+    };
+    format!("{why} Svar fra Skatteetaten: {error}")
 }
 
 /// The request row, written before the call.
@@ -1403,4 +1432,37 @@ pub async fn supplier(
         .await?;
     }
     Ok(party_no.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::failure_message;
+    use regnmed_gov::maskinporten::Route;
+
+    const REFUSED: &str = r#"403 Forbidden: {"kode":"DAS-008"}"#;
+
+    #[test]
+    fn a_refusal_names_the_firm_and_keeps_the_answer() {
+        let m = failure_message(REFUSED, &Route::Firm("313248593".into()));
+        assert!(
+            m.starts_with("Skatteetaten lar ikke byrået 313248593"),
+            "{m}"
+        );
+        assert!(m.ends_with(REFUSED), "{m}");
+    }
+
+    #[test]
+    fn a_refusal_on_the_own_route_points_at_the_system_user() {
+        let m = failure_message(REFUSED, &Route::Own);
+        assert!(m.contains("Systembrukeren selskapet har godkjent"), "{m}");
+    }
+
+    #[test]
+    fn other_errors_stay_as_they_were() {
+        let m = failure_message("500 Internal Server Error: x", &Route::Own);
+        assert_eq!(
+            m,
+            "Skatteetaten ga ikke trekkpåleggene: 500 Internal Server Error: x"
+        );
+    }
 }
