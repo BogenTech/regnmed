@@ -5,11 +5,13 @@ produksjon. Én liste i stedet for én per skjema, fordi de fleste skrittene
 er felles: samme Maskinporten-klient, samme ID-porten-klient, samme
 Altinn-system.
 
-**Status 2026-12-06.** Produksjon kjører v0.31.0 (2026-12-04), med alle
+**Status 2026-12-18.** Produksjon kjører v0.36.0 (2026-12-18), med alle
 skinnene **av**. Hver skinne slår seg på når hemmelighetene den leser, finnes i
 navnerommet `regnmed`, og ikke før. Rettelsene som fikk skattemeldingen og
-årsregnskapet gjennom i TT02 (#404–#410), kom etter v0.31.0 og krever en ny
-release først. Hva som er prøvd i testmiljøene, og unntakene, står i #186.
+årsregnskapet gjennom i TT02 (#404–#410), er med i releasen. ID-porten-klienten
+for produksjon er opprettet, og tilgangene hos Skatteetaten er bestilt i
+SSV-7015 (avsnitt 2). Hva som er prøvd i testmiljøene, og unntakene, står i
+#186.
 Det eneste selskapet i produksjonsdatabasen er BogenTech AS, så ingen kunde
 venter ennå.
 
@@ -59,10 +61,26 @@ i klyngen (avsnitt 4). Scopene:
 `skatteetaten:kravogbetalinger` er gitt i test, men ikke bygget, og
 bestilles ikke før noe leser det.
 
+**Bestilt 2026-12-18 i SSV-7015** (Innrapportering, produksjon): a-melding,
+skattekort, RF-1086 og betalinger til selvstendig næringsdrivende, sammen med
+mva-validering og skattemelding (2.2). Skatteetaten gir tilgangen til
+organisasjonen, ikke til en klient, så scopene kan legges på
+Maskinporten-klienten når den er opprettet. `skatteetaten:innleveringkontroll`
+er **ikke** bestilt: leveringen er bare prøvd mot et etterlignet API, og
+kontrollsaken i test venter (SSV-6958).
+
 ### 2.2 ID-porten-klient (prod)
 
 For skjemaene en person godkjenner: mva-melding, skattemelding og
 årsregnskap.
+
+**Opprettet 2026-12-18:** «regnmed - BogenTech AS», klient-id
+`50b257c6-bed3-413b-96ef-27f00ef0ac0f`. Type web, `client_secret_post`, bare
+`authorization_code`, PKCE S256, standard levetider. Scopene `openid`,
+`profile`, `altinn:instances.read` og `altinn:instances.write` er lagt på;
+de to fra Skatteetaten legges på når SSV-7015 er innvilget. Klienthemmeligheten
+lages av operatøren og skrives rett inn i `idporten-filing` (avsnitt 3), aldri
+noe annet sted.
 
 - Scopes:
   - `openid`;
@@ -201,7 +219,8 @@ I tillegg, også på plass (#414):
 ## 5. Rekkefølgen og første kontroll
 
 1. En release med avsnitt 4 (kode) og rettelsene etter v0.31.0 rulles ut.
-   Ingenting endrer seg, siden alle skinnene fortsatt er av.
+   Ingenting endrer seg, siden alle skinnene fortsatt er av. **Gjort:**
+   v0.36.0, 2026-12-18.
 2. Maskinporten-hemmeligheten opprettes med
    `scripts/maskinporten-cluster-key.sh` (avsnitt 4). Kontroller med
    `scripts/maskinporten-scope-test.py --env prod <scope>` at hvert scope
