@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Creates idporten-filing (API) and vat-filing-worker (worker) in prod,
-# docs/produksjon.md §3. Run from the dev Mac; to rotate, delete both secrets
-# first and restart regnmed-api and regnmed-worker afterwards. A new sealing
-# key makes tokens already stored unreadable, so a person logs in again. The client secret is read from the terminal and the
-# sealing key is generated here; neither is printed or written to disk
-# (printf into a pipe: bash 3.2 would spool a heredoc to a temp file).
+# docs/produksjon.md §3. Run from the dev Mac. The client secret is read from
+# the terminal and the sealing key is generated here; neither is printed or
+# written to disk (printf into a pipe: bash 3.2 spools a heredoc to a temp
+# file). To rotate, delete both secrets, run this, and restart regnmed-api
+# and regnmed-worker. A new sealing key makes stored tokens unreadable, so
+# a person signs in again.
 set -euo pipefail
 export KUBECONFIG=~/.kube/glugg.yaml
 ns=regnmed
@@ -38,6 +39,8 @@ printf '%s\n' \
   "SKATTEMELDING_APP_URL=$skattemelding" \
   "AARSREGNSKAP_APP_URL=$aarsregnskap" \
   "AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING=10" \
-  | kubectl -n "$ns" create secret generic vat-filing-worker --from-env-file=/dev/stdin >/dev/null
+  | kubectl -n "$ns" create secret generic vat-filing-worker --from-env-file=/dev/stdin >/dev/null \
+  || { kubectl -n "$ns" delete secret idporten-filing >/dev/null
+       echo "vat-filing-worker failed; removed idporten-filing so a rerun starts clean" >&2; exit 1; }
 unset client_secret sealing_key
 echo "Created idporten-filing and vat-filing-worker in $ns."
