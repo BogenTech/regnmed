@@ -176,9 +176,15 @@ impl TaxReturnClient {
         let response = request
             .send()
             .await
+            // The URL carries the taxpayer, for a person their fødselsnummer.
+            .map_err(reqwest::Error::without_url)
             .context("calling the skattemelding API")?;
         let status = response.status();
-        let body = response.text().await.context("reading the answer")?;
+        let body = response
+            .text()
+            .await
+            .map_err(reqwest::Error::without_url)
+            .context("reading the answer")?;
         if !status.is_success() {
             return Err(Refused {
                 status: status.as_u16(),

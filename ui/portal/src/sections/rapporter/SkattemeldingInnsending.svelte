@@ -27,10 +27,11 @@
   let noAccountingDuty = $state(false);
   let otherBusiness = $state(false);
   let allToOwner = $state(false);
+  let ranAllYear = $state(false);
   let replacesSaved = $state(false);
   let allStated = $derived(
     personal
-      ? noAccountingDuty && otherBusiness && allToOwner && replacesSaved
+      ? noAccountingDuty && otherBusiness && allToOwner && ranAllYear && replacesSaved
       : small !== null && noLosses && notListed && noShareholderTransactions,
   );
 
@@ -48,6 +49,11 @@
   // ikkeKomplett: the owner's return is a draft until they send it themselves.
   const FINISH_PERSONAL =
     "Skattemeldingen din er ikke levert ennå. Logg inn på skatteetaten.no, sjekk den og send den inn før fristen.";
+  // ikkeKomplett: what Skatteetaten took is a draft, not the return.
+  const STATUS_PERSONAL = {
+    sendt: ["Utkastet er sendt til Skatteetaten. Venter på svar …", "info"],
+    kvittert: ["Skatteetaten har tatt imot utkastet. Skattemeldingen er ikke levert før du sender den.", "warning"],
+  };
   const STATUS = {
     opprettet: ["Klar til godkjenning.", "info"],
     godkjent: ["Skatteetaten kontrollerer skattemeldingen …", "info"],
@@ -109,7 +115,7 @@
                 : "Ikke levert ifølge kontroll i Altinn. Du kan starte en ny innsending.",
               "info",
             ]
-          : (STATUS[filing.status] ?? [filing.status, "info"]),
+          : ((filing.personlig && STATUS_PERSONAL[filing.status]) ?? STATUS[filing.status] ?? [filing.status, "info"]),
   );
   const sent = $derived(filing && (filing.status === "sendt" || filing.status === "kvittert"));
 
@@ -173,6 +179,7 @@
               uten_regnskapsplikt: noAccountingDuty,
               annen_naering: otherBusiness,
               hele_inntekten_til_innehaveren: allToOwner,
+              drevet_hele_aaret: ranAllYear,
               erstatter_mellomlagrede_endringer: replacesSaved,
             }
           : {
@@ -368,6 +375,10 @@
           <label class="flex gap-2 items-start text-sm max-w-xl">
             <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={allToOwner} />
             Hele inntekten skal føres på meg som innehaver, ikke fordeles med ektefelle.
+          </label>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={ranAllYear} />
+            Foretaket var i drift hele {year}, ikke startet eller avviklet i løpet av året.
           </label>
           <p class="text-sm opacity-70 max-w-xl">Stemmer ikke dette, leverer du skattemeldingen på skatteetaten.no.</p>
           <label class="flex gap-2 items-start text-sm max-w-xl">

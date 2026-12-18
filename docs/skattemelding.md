@@ -393,7 +393,7 @@ inn i `deploy/`: settes den i testklyngen, kan hvem som helst med
 | --- | --- |
 | `GET /companies/{id}/reports/skattemelding?year=` | `RAPPORT_LES` |
 | `GET /companies/{id}/tax-return-filings?year=` | `RAPPORT_LES` |
-| `POST /companies/{id}/tax-return-filings` (AS: `{year, smaa_foretak, uten_underskudd_og_konsernbidrag, ikke_boersnotert, uten_ytelser_mellom_aksjonaer_og_selskap}`; ENK: `{year, uten_regnskapsplikt, annen_naering, hele_inntekten_til_innehaveren, erstatter_mellomlagrede_endringer}`) | `SKATTEMELDING_SEND` |
+| `POST /companies/{id}/tax-return-filings` (AS: `{year, smaa_foretak, uten_underskudd_og_konsernbidrag, ikke_boersnotert, uten_ytelser_mellom_aksjonaer_og_selskap}`; ENK: `{year, uten_regnskapsplikt, annen_naering, hele_inntekten_til_innehaveren, drevet_hele_aaret, erstatter_mellomlagrede_endringer}`) | `SKATTEMELDING_SEND` |
 | `GET …/tax-return-filings/{fid}` | `RAPPORT_LES` |
 | `POST …/tax-return-filings/{fid}/authorize` | `SKATTEMELDING_SEND` |
 | `POST …/tax-return-filings/{fid}/approve` | `SKATTEMELDING_SEND` |
@@ -435,7 +435,8 @@ og innehaveren sjekker og sender selv på skatteetaten.no. Status `sendt` og
 levert**, og portalen sier det. Skatteetaten skriver at en ny `ikkeKomplett`
 erstatter den forrige, og at endringer innehaveren har mellomlagret på
 skatteetaten.no blir overskrevet; innehaveren må bekrefte det før
-innsendingen opprettes. Fristen er 30. april (sktfvf. § 8-2).
+innsendingen opprettes. Fristen er 31. mai, som for aksjeselskap: en
+personlig skattepliktig med næringsinntekt har den samme fristen (sktfvf. § 8-2).
 
 **Bare innehaveren godkjenner.** Skattemeldingen er personens egen, så en
 regnskapsfører eller en annen bruker med `SKATTEMELDING_SEND` kan ikke
@@ -480,8 +481,12 @@ gjelden er hos en finansinstitusjon, og regnmed skiller dem ikke),
 skattekostnad (ENK betaler skatt gjennom innehaveren), anleggsmidler og
 varelager (som for AS). Innehaveren bekrefter ved opprettelsen at foretaket
 ikke har regnskapsplikt, at næringen ikke er jordbruk, skogbruk, fiske,
-reindrift, familiebarnehage eller skiferproduksjon, og at ingenting skal
-fordeles på ektefelle.
+reindrift, familiebarnehage eller skiferproduksjon, at ingenting skal
+fordeles på ektefelle, og at foretaket var i drift hele året. Det siste
+fordi Skatteetaten reduserer skjermingsfradraget for månedene foretaket
+ikke var i drift (`antallMaanederDrevetIAar`, som regnmed fyller ut med 12);
+et foretak startet eller avviklet i løpet av året leverer på
+skatteetaten.no.
 
 **Testene:** `tax_return::tests::a_sole_proprietor_gets_personinntekt_and_privatkonto`
 regner personinntekt og skjermingsfradrag for hånd og validerer mot XSD;

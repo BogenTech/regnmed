@@ -1227,6 +1227,7 @@ fn owner_stated(year: i32) -> Value {
         "uten_regnskapsplikt": true,
         "annen_naering": true,
         "hele_inntekten_til_innehaveren": true,
+        "drevet_hele_aaret": true,
         "erstatter_mellomlagrede_endringer": true,
     })
 }
@@ -1248,7 +1249,7 @@ async fn a_sole_proprietor_files_with_the_owners_own_return() {
     )
     .await;
     assert_eq!(preview["innsending_mulig"], true, "{preview}");
-    assert_eq!(preview["frist"], "2026-04-30", "{preview}");
+    assert_eq!(preview["frist"], "2026-05-31", "{preview}");
     assert_eq!(
         preview["enkeltpersonforetak"]["privatuttak_ore"], 2_000_00,
         "{preview}"
@@ -1328,6 +1329,43 @@ async fn a_sole_proprietor_files_with_the_owners_own_return() {
         sealed.flatten().is_none(),
         "gone once the token is Altinn's"
     );
+
+    // A new sign-in over a grant that still holds the sealed number takes
+    // the number away with it, as 0147's check requires.
+    let person: uuid::Uuid = sqlx::query_scalar(
+        "select person_id from tax_return_filing_grant where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&s.state.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update tax_return_filing_grant set kind = 'idporten', sealed_national_id = '\\x00'
+         where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&s.state.pool)
+    .await
+    .unwrap();
+    let filing_id: uuid::Uuid = id.parse().unwrap();
+    regnmed_db::tax_return_filing::save_login(
+        &s.state.pool,
+        filing_id,
+        person,
+        &[1; 32],
+        b"sealed",
+        chrono::Utc::now() + chrono::Duration::minutes(5),
+    )
+    .await
+    .unwrap();
+    let sealed: Option<Vec<u8>> = sqlx::query_scalar(
+        "select sealed_national_id from tax_return_filing_grant where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&s.state.pool)
+    .await
+    .unwrap();
+    assert!(sealed.is_none(), "a sign-in keeps no owner number");
 }
 
 /// Only the innehaver approves: someone else with the right in regnmed

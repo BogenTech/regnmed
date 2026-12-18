@@ -128,8 +128,8 @@ pub async fn tax_return(
             "personinntekt_ore": sole.personal_income_ore(taxable),
         })
     });
-    // sktfvf. § 8-2: 30 April for a person, 31 May for upersonlige.
-    let deadline = if personal.is_some() { "04-30" } else { "05-31" };
+    // sktfvf. § 8-2: 31 May for upersonlige and for a person with
+    // næringsinntekt, an enkeltpersonforetak's owner too.
     Ok(Json(json!({
         "ar": year,
         "enkeltpersonforetak": personal,
@@ -150,7 +150,7 @@ pub async fn tax_return(
         "formue_ore": spec.wealth_ore(),
         "gjeld_ore": spec.debt_ore(),
         "advarsler": spec.warnings,
-        "frist": format!("{}-{deadline}", year + 1),
+        "frist": format!("{}-05-31", year + 1),
         "innsending_mulig": filing_obstacle.is_none() && obstacles.is_empty(),
         "hindringer": obstacles,
         "innsending": filing_obstacle,
@@ -315,6 +315,8 @@ pub struct CreateRequest {
     other_business: bool,
     #[serde(rename = "hele_inntekten_til_innehaveren", default)]
     all_to_owner: bool,
+    #[serde(rename = "drevet_hele_aaret", default)]
+    ran_all_year: bool,
     #[serde(rename = "erstatter_mellomlagrede_endringer", default)]
     replaces_saved_changes: bool,
 }
@@ -350,6 +352,11 @@ pub async fn create(
                 request.all_to_owner,
                 "regnmed fører hele næringsinntekten og personinntekten på innehaveren, ingenting \
                  på ektefelle.",
+                ELSEWHERE,
+            ),
+            (
+                request.ran_all_year,
+                "regnmed regner skjermingsfradraget bare for et foretak som var i drift hele året.",
                 ELSEWHERE,
             ),
             (

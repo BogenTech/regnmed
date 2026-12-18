@@ -113,15 +113,22 @@ pub async fn business_specification(
     if is_sole_proprietorship(pool, company_id).await? {
         // A purring's forsinkelsesrente is interest on a kundefordring,
         // which stays in the personinntekt; the rest of 80xx comes out.
+        // Only the rente line booked on a finansinntekt account (80xx)
+        // counts: a purring may book its interest elsewhere, and then it
+        // was never in the finansinntekt it would be taken out of.
         let late_interest: i64 = sqlx::query_scalar(
-            "select coalesce(sum(r.rente_ore), 0)::bigint
+            "select coalesce(-sum(e.amount_ore), 0)::bigint
                from invoice_reminder r
                join voucher v on v.id = r.voucher_id
-              where v.company_id = $1 and v.voucher_date between $2 and $3",
+               join entry e on e.voucher_id = v.id
+               join account a on a.id = e.account_id
+              where v.company_id = $1 and v.voucher_date between $2 and $3
+                and a.number like '80%' and e.description = $4",
         )
         .bind(company_id)
         .bind(start)
         .bind(end)
+        .bind(regnmed_core::reminders::INTEREST_LINE)
         .fetch_one(pool)
         .await?;
         return Ok(BusinessSpecification::for_sole_proprietor(
@@ -232,13 +239,16 @@ pub const STATEMENTS: [&str; 3] = [
 /// § 1-2 første ledd nr. 9: eiendeler under 20 millioner kroner and at
 /// most 20 årsverk); annen næring, not jordbruk, skogbruk, fiske,
 /// reindrift, familiebarnehage or skiferproduksjon; the whole income goes
-/// to the owner, none to a spouse; and that sending replaces changes they
+/// to the owner, none to a spouse; the business ran the whole year, since
+/// the skjermingsfradrag is cut by the months it did not
+/// (`antallMaanederDrevetIAar`); and that sending replaces changes they
 /// have saved but not sent on skatteetaten.no (Skatteetaten: «Mellomlagret
 /// endringer i skattemeldingen vil bli overskrevet»).
-pub const SOLE_PROPRIETOR_STATEMENTS: [&str; 4] = [
+pub const SOLE_PROPRIETOR_STATEMENTS: [&str; 5] = [
     "uten_regnskapsplikt",
     "annen_naering",
     "hele_inntekten_til_innehaveren",
+    "drevet_hele_aaret",
     "erstatter_mellomlagrede_endringer",
 ];
 
@@ -724,7 +734,7 @@ pub async fn save_login(
          on conflict (filing_id) do update
          set person_id = excluded.person_id, kind = excluded.kind,
              state_sha256 = excluded.state_sha256, sealed = excluded.sealed,
-             expires_at = excluded.expires_at",
+             sealed_national_id = null, expires_at = excluded.expires_at",
     )
     .bind(filing_id)
     .bind(person_id)
@@ -1154,27 +1164,28 @@ async fn fetch_current(
     tax: &TaxReturnClient,
     token: &str,
     year: i32,
-    orgnumber: &str,
+    taxpayer: &str,
 ) -> anyhow::Result<regnmed_gov::tax_return::Current> {
     let refused = |e: &anyhow::Error| {
         e.downcast_ref::<regnmed_gov::tax_return::Refused>()
             .is_some_and(|r| r.status == 403)
     };
-    let first = tax.current(token, year, orgnumber).await;
+    let first = tax.current(token, year, taxpayer).await;
     match &first {
         Err(e) if tax.prepares_parties && refused(e) => {}
         _ => return first,
     }
     // The fetch's own refusal stays the answer when preparing does not help.
-    let status = match tax.prepare_party(token, year, orgnumber).await {
+    let status = match tax.prepare_party(token, year, taxpayer).await {
         Ok(status) => status,
         Err(e) => {
-            eprintln!("skattemelding {year} {orgnumber}: klargjoerpart failed: {e:#}");
+            // The taxpayer may be a fødselsnummer, so it is never logged.
+            eprintln!("skattemelding {year}: klargjoerpart failed: {e:#}");
             return first;
         }
     };
     if status != "OK" {
-        eprintln!("skattemelding {year} {orgnumber}: klargjoerpart answered {status:?}");
+        eprintln!("skattemelding {year}: klargjoerpart answered {status:?}");
         // Skatteetaten's verdict (an unsupported year or company type) is
         // the useful half of the answer, so the person sees it too.
         return first.map_err(|e| match e.downcast::<regnmed_gov::tax_return::Refused>() {
@@ -1189,12 +1200,12 @@ async fn fetch_current(
     // The draft follows the OK by some seconds (about 20 seen elsewhere).
     for _ in 0..PREPARE_POLLS {
         tokio::time::sleep(PREPARE_WAIT).await;
-        match tax.current(token, year, orgnumber).await {
+        match tax.current(token, year, taxpayer).await {
             Err(e) if refused(&e) => continue,
             answer => return answer,
         }
     }
-    tax.current(token, year, orgnumber).await
+    tax.current(token, year, taxpayer).await
 }
 
 const PREPARE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);

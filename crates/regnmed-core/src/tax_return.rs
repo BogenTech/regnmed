@@ -1131,6 +1131,11 @@ fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) {
         "aaretsBeregnedePersoninntektFoerFordelingOgSamordning",
         personal,
     );
+    // The owner stated the business ran all year; Skatteetaten cuts the
+    // skjermingsfradrag by the months given here.
+    x.open("antallMaanederDrevetIAar");
+    x.leaf("heltall", "12");
+    x.close("antallMaanederDrevetIAar");
     percent(x, "andelAvPersoninntektTilordnetInnehaver", "100");
     amount(
         x,
@@ -1955,6 +1960,7 @@ mod tests {
             "<skjermingsrente>\n",
             "<prosent>4.60</prosent>",
             "<beloep>349280.00</beloep>",
+            "<antallMaanederDrevetIAar>\n",
         ] {
             assert!(xml.contains(wanted), "{wanted} missing in {xml}");
         }
