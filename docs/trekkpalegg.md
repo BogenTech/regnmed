@@ -320,7 +320,12 @@ betalingsinformasjonen. Veiledningen sier:
   `GET /api/trekkpaalegg/v1` med systembrukertokenet, mot testmiljøet
   med mindre `TREKKPALEGG_URL` sier noe annet. Enhver annen status enn
   2xx er en feil med Skatteetatens svar ordrett; en 404 leses ikke som
-  «ingen pålegg», siden det ikke er avklart hva den betyr (§4).
+  «ingen pålegg», siden det ikke er avklart hva den betyr (§4). En 403
+  får en setning foran svaret som sier hvorfor: gikk kallet gjennom et
+  byrå, at byråets tilgangspakke ikke gir trekkpålegg; ellers at
+  selskapets systembruker mangler tilgangen (`failure_message` i
+  `regnmed-db::garnishment`). Svaret står ordrett etter setningen, også
+  i `garnishment_fetch_outcome`.
 - **Listen leses hel eller ikke i det hele tatt.** Mangler et pålegg
   `trekkid`, `trekkversjon`, `skyldner` eller betalingsinformasjonen,
   eller gjelder det en annen trekkpliktig enn selskapet, lagres hele

@@ -9,7 +9,7 @@
 <div class="toast toast-top toast-end z-50" aria-live="polite">
   {#each toasts as t (t.id)}
     <div role={t.ok ? undefined : "alert"} class="alert {t.ok ? 'alert-success' : 'alert-error'} shadow max-w-sm">
-      <span class="whitespace-normal">{t.message}</span>
+      <span class="min-w-0 whitespace-normal wrap-anywhere">{t.message}</span>
       <button class="btn btn-ghost btn-xs btn-circle" aria-label="Lukk meldingen" onclick={() => closeToast(t.id)}>✕</button>
     </div>
   {/each}
