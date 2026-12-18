@@ -1070,12 +1070,15 @@ klient uten oppdrag.
 313248593 godkjente en klient-systembruker med `regnskapsforer-lonn`,
 delegerte 311032240, og byråets token hentet klientens forespørsler hos
 Nav (docs/inntektsmelding.md §6, «Klient-systembruker mot Nav»).
-`agent-clients` og a-meldingen er ikke kjørt, og resten av listen står:
+`agent-clients` er kjørt samme dag (punkt 1 og 4). A-meldingen gjennom
+byrået er ikke kjørt, og resten av listen står:
 
 1. **Scope** `altinn:accessmanagement/authorizedparties` på
    Maskinporten-klienten (test først). Uten det feiler klientlisten, og
-   regel 2 brukes aldri — feil lukket. Det er ikke bestilt; sjekk i
-   Samarbeidsportalen om det er åpent eller må bestilles.
+   regel 2 brukes aldri — feil lukket. **Gjort i test 2026-12-18:**
+   scopet er «Tilgjengelig for alle» og ble lagt på `regnmed-test`
+   selvbetjent, uten bestilling. Maskinporten utsteder token. Ikke lagt
+   på produksjonsklienten ennå.
 2. Systemregisteret trenger **ingen endring**: `accessPackages` med de
    tre REGN-pakkene og `isVisible: false` ble registrert 2026-11-11.
    Bekreft med `scripts/altinn-system.py show`.
@@ -1086,10 +1089,14 @@ Nav (docs/inntektsmelding.md §6, «Klient-systembruker mot Nav»).
    systembrukeren i Altinn → `agent-clients <byrå-orgnr>` skal liste
    311032240 → `scripts/maskinporten-scope-test.py` med byråets
    systembruker og en a-melding mot 311032240.
-4. Uverifisert mot Altinn: at en klient delegert til en
-   klient-systembruker vises i `authorizedparties` (Altinns side sier
-   endepunktet brukes til å finne klientenes `partyUuid`, men ikke
-   uttrykkelig), at `DELETE …/request/vendor/{id}` også sletter en avvist
+4. **Verifisert i TT02 2026-12-18:** en klient delegert til en
+   klient-systembruker vises i `authorizedparties`.
+   `agent-clients 313248593` listet byrået selv og underenheten
+   214256312 uten pakker, og 311032240 med underenheten 314752538 med
+   `regnskapsforer-lonn`. Byråets egne enheter står altså i svaret, og
+   regnmed holder dem utenfor klientlisten («3. regnmed leser hvilke
+   klienter som er delegert» over).
+   Fortsatt uverifisert mot Altinn: at `DELETE …/request/vendor/{id}` også sletter en avvist
    klient-forespørsel, at Altinn Events godtar et abonnement på
    klientens dialoger med byråets token, og hva `AUTH-00004` betyr for en
    klient-forespørsel (se under).

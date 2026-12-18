@@ -53,7 +53,7 @@ i klyngen (avsnitt 4). Scopene:
 | `skatteetaten:trekkpaalegg` | trekkpålegg | Skatteetaten, Hente data; gitt i test 2026-12-07 og i produksjon 2026-12-11 (SSV-6690); ikke prøvd mot Maskinporten i produksjon |
 | `nav:helseytelser/sykepenger` | inntektsmelding for sykepenger (Nav krever at tokenet har dette scopet alene) | Selvbetjent i Samarbeidsportalen («Tilgjengelig for alle»); gitt i test 2026-12-16, ikke bestilt i produksjon. Nav regner bruksvilkårene som oppfylt først når kontaktinformasjonen er sendt (docs/inntektsmelding.md §5) |
 | `altinn:authentication/systemregister.write`, `altinn:authentication/systemuser.request.read` og `.write` | registrere systemet, og be kundene om systembruker | Digdir, registreringsskjemaet (2.3) |
-| `altinn:accessmanagement/authorizedparties` | klientdelegering for byråer (ikke prøvd i test ennå) | Digdir |
+| `altinn:accessmanagement/authorizedparties` | klientdelegering for byråer | Selvbetjent i Samarbeidsportalen («Tilgjengelig for alle»); lagt på testklienten og prøvd 2026-12-18 (docs/gov.md), ikke lagt på i produksjon |
 | `altinn:events.subscribe`, `digdir:dialogporten` | svar fra Skatteetaten som hendelser og dialoger | Digdir |
 
 `skatteetaten:kravogbetalinger` er gitt i test, men ikke bygget, og
