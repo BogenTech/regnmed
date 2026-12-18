@@ -78,21 +78,48 @@ Migrasjon 0041, tre tabeller med kjente mønstre:
   måned kan ikke faktureres to ganger, og en feilet fakturering
   etterlater ingen rad og prøves igjen.
 
-## 4. Prisen (vedtatt 2026-07-28, migrasjon 0042)
+## 4. Prisen (pakkevedtak 2026-11-18, i kraft 2026-11-19)
 
 Markedet priser **modulene**: konkurrentene annonserer ~200 kr/mnd og
 tar 400–700 når kunden trenger bank, KID, lønn og timer (verifisert
 mot prissidene 2026-07-28 — Tripletex «fra 199», men lønn krever Pro
 479 + 65/lønnsbruker; Fiken 219 + 69 per modul per bruker; Conta
 209/339 årlig fakturert, lønn som tillegg; PowerOffice 425 + 9 kr per
-bilag). regnmed angriper strukturen: **alt er inkludert, brukere
-koster aldri, ingen bilagsgrenser** — og det eneste som prises er det
-eneste som faktisk koster noe per kunde, menneskelig support:
+bilag). regnmed angriper strukturen: **alt er inkludert og brukere
+koster aldri**. Pakkene skiller på størrelse, ikke på funksjoner:
 
-| Plan | Pris (eks. mva, per selskap) | Forskjellen |
-| --- | --- | --- |
-| `basis` | **49 kr/mnd** | alt inkludert, selvbetjent (dokumentasjonen er supporten) |
-| `standard` | **99 kr/mnd** | alt inkludert + e-postsupport |
+| Pakke (`slug`) | Pris (eks. mva, per selskap) | Bilag/år | Ansatte i lønn | Integrasjoner | Support |
+| --- | --- | --- | --- | --- | --- |
+| Liten (`liten`) | **49 kr/mnd** | 150 | 1 | 0 | dokumentasjonen |
+| Standard (`middels`) | **129 kr/mnd** | 1 500 | 5 | 3 | e-post |
+| Stor (`stor`) | **299 kr/mnd** | 10 000 | 25 | ubegrenset | prioritert |
+
+Bilaggrensen er myk og stopper aldri bokføringen; ansatte og
+integrasjoner har en fast grense (§7 «Pakker, tillegg og priser i
+konsollen»). Grensene er satt før det finnes kunder å måle mot, og
+skal måles på nytt når det er rundt 20 selskaper (#279).
+
+**Hvorfor pakkene byttet akse.** Det første prisvedtaket (2026-07-28,
+migrasjon 0042) hadde `basis` 49 kr og `standard` 99 kr, funksjonelt
+identiske og bare skilt av e-postsupport. Support er en dårlig
+pakkegrense: en rasjonell kunde velger den billigste, så i praksis
+betaler alle 49 kr. En pakkegrense må være noe som vokser med kundens
+størrelse. Markedets gulv for et betalt regnskapsabonnement var
+150–250 kr i november 2026, og 450–850 kr med lønn og bank; Standard
+til 129 kr ligger godt under det med alt inkludert, mens Liten til
+49 kr beholder inngangen for holdingselskap, enkeltpersonforetak og
+sovende AS.
+
+**Eksisterende kunder beholder sin pakke.** `basis` og `standard` er
+ikke lenger til salgs, men prisradene står, så et selskap på dem
+betaler 49/99 kr videre, uten grenser, også etter et opphold
+(grandfathering ved ny `slug`, §7).
+
+**Bevisst ikke vedtatt** (#279, brukerbeslutning 2026-12-18):
+pionerpris (de første ~100 selskapene på 49/99 for alltid), årspris
+(10 måneder for 12 — `interval` finnes på `abonnement_pris`, men ingen
+årsrad er lagt inn) og byrårabatt (alternativ H, se under). Hver av dem
+er en ny beslutning med egen sak, ikke en rest av denne.
 
 **Mva legges på etter driftsselskapets EGEN registrering**, aldri som
 en konstant (`abonnement::utgaende_mva`). Prisene over er eks. mva; er
@@ -112,12 +139,11 @@ opprettes med, ellers ville kortet blitt trukket 25 % mer enn fakturaen
 viser og beløpskontrollen i `bokfor_stripe_betaling` slått ut ved hvert
 trekk.
 
-Funksjonelt er planene identiske — skillet håndheves av
-supportkanalen (et menneske som ser på planen), ikke av koden, og skal
-forbli slik: en funksjonssperre ville gjeninnført modulmazen vi
-konkurrerer mot. En prisendring er en ny rad i `abonnement_pris` med
-kilde; eksisterende kunder beholder sin plan — grandfathering er
-gratis når prisen er daterte data.
+Funksjonelt er pakkene identiske, og skal forbli slik: en
+funksjonssperre ville gjeninnført modulmazen vi konkurrerer mot.
+Supportnivået håndheves av supportkanalen (et menneske som ser på
+pakken), ikke av koden. En prisendring er en ny rad i `abonnement_pris`
+med kilde.
 
 Byrået kan nå **betale for klientene** (§8, #423). Bevisst utsatt, med
 retning: **byrårabatt** (#279 alternativ H — regnskapsførerne er
@@ -322,7 +348,7 @@ regnmed abonnement-faktura --orgnr <driftsselskapets orgnr>          # hele mån
 regnmed abonnement-faktura --orgnr <drift> --bare-orgnr 999888777    # etterfakturering
 regnmed abonnement-oppfolging --orgnr <drift>                        # daglig: send, purr, sperr (§5.3)
 regnmed abonnement-pris                                              # vis prislisten
-regnmed abonnement-pris --plan standard --pris-ore 12900 \
+regnmed abonnement-pris --plan stor --pris-ore 34900 \
     --fra 2027-01-01 --kilde "prisvedtak 2026-12-01"                 # prisendring = én kommando
 ```
 
@@ -413,18 +439,6 @@ Pakkene og prisene er data, og systemadmin redigerer dem i plattformkonsollen
   pris og neste daterte endring. Svaret mellomlagres 30 sekunder per prosess og nullstilles ved hver endring.
   Nettsiden leser det ved bygg og bygges på nytt hver sjette time (faller tilbake til
   prisvedtaket som gjelder, aldri til et forslag, hvis API-et ikke svarer), så en endring i konsollen vises der innen få timer.
-
-### Forslag under vurdering: planer etter størrelse (#279)
-
-**Ikke i kraft før de legges inn i konsollen.** PRISVEDTAK 2026-07-28 (Basis 49,
-Standard 99) gjelder, og er det faktureringen bruker. Forslaget i #279 skiller
-pakkene på størrelse i stedet for supportkanal, siden Basis og Standard bare
-skilte på e-postsupport og alle valgte Basis: Liten 49 / Standard 129 / Stor 299 kr
-per måned etter bilag i året (ca. 150 / 1 500 / 10 000), myke grenser, ingen
-funksjon låst. Før det tas i bruk må avgjøres: hva som skjer med eksisterende
-abonnement (grandfathering), grensene og hvordan de måles og varsles, og om pioner-
-og årspris skal finnes. Når beslutningen er tatt, skrives den her og pakkene legges
-inn i konsollen med en dato.
 
 ## 8. Byrået betaler for klientene (#423, migrasjon 0126)
 

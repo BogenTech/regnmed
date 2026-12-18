@@ -186,7 +186,7 @@ tjenesteleverandører. Kravene leverandøren må måles mot:
 | Mottak (C3) med SMP-registrering i ELMA via API | 2030-plikten, og kunder som vil motta før det |
 | Testmiljø med simulert levering, og helst Peppol-testnett | integrasjonstesten kjører mot det |
 | Data lagret i EØS + databehandleravtale | forskriften § 7-5 og docs/kundevilkar.md §8 |
-| Pris per dokument og fast månedspris | prisvedtaket 49/99 kr/mnd inkluderer «alt» (§6) |
+| Pris per dokument og fast månedspris | pakkene (49/129/299 kr/mnd) inkluderer «alt» (§6) |
 
 ### 2.3 Recommand målt mot kravene
 
@@ -860,8 +860,8 @@ hos Recommand, og mottak er av.
 
 1. ~~**Leverandør.**~~ Avgjort 2026-11-21: vi starter med Recommand og
    vurderer valget senere (§2.3). Avtalen er ikke signert.
-2. **Hvem bærer dokumentprisen — fortsatt åpen.** Prisvedtaket
-   (docs/abonnement.md) sier at alt er inkludert i 49/99 kr/mnd. Med
+2. **Hvem bærer dokumentprisen — fortsatt åpen.** Pakkevedtaket
+   (docs/abonnement.md §4) sier at alt er inkludert i 49/129/299 kr/mnd. Med
    Recommand koster et dokument omtrent 0,82–1,70 kr når en betalt plan
    er fullt utnyttet (11,70 NOK/EUR), og både sendte og mottatte teller.
    Dokumenter over planen koster omtrent 3,51 kr på gratisplanen, 2,34 kr
