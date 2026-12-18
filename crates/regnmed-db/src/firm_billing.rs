@@ -1,4 +1,4 @@
-//! A firm pays for its clients' subscriptions (#423, docs/abonnement.md §7).
+//! A firm pays for its clients' subscriptions (#423, docs/abonnement.md §8).
 //!
 //! Coverage (`abonnement`) still decides whether a company is covered and
 //! on which plan; this module only decides WHO IS BILLED. The payer of a
