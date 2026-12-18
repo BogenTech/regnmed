@@ -1089,8 +1089,8 @@ samme dag (punkt 1 og 4). Resten av listen står:
    Maskinporten-klienten (test først). Uten det feiler klientlisten, og
    regel 2 brukes aldri — feil lukket. **Gjort i test 2026-12-18:**
    scopet er «Tilgjengelig for alle» og ble lagt på `regnmed-test`
-   selvbetjent, uten bestilling. Maskinporten utsteder token. Ikke lagt
-   på produksjonsklienten ennå.
+   selvbetjent, uten bestilling. Maskinporten utsteder token. Lagt på
+   produksjonsklienten samme dag (docs/produksjon.md 2.1).
 2. Systemregisteret trenger **ingen endring**: `accessPackages` med de
    tre REGN-pakkene og `isVisible: false` ble registrert 2026-11-11.
    Bekreft med `scripts/altinn-system.py show`.
@@ -1111,11 +1111,26 @@ samme dag (punkt 1 og 4). Resten av listen står:
    klienter som er delegert» over).
    Byråets token kan **ikke** lese klientens eksisterende Altinn
    Events-abonnement: sjekken før a-meldingen fikk 403 på abonnement
-   131480, som selskapet selv opprettet (under). Om byråets token kan
-   **opprette** et abonnement for klienten, er ikke prøvd.
-   Fortsatt uverifisert mot Altinn: at `DELETE …/request/vendor/{id}`
-   også sletter en avvist klient-forespørsel, og hva `AUTH-00004`
-   betyr for en klient-forespørsel (se under).
+   131480, som selskapet selv opprettet (under). Et abonnement tilhører
+   systembrukeren som laget det (`consumer` i svaret), og Altinn svarer
+   403, ikke 404, når en annen spør. regnmed tok bare 404 som «ikke
+   vårt», så en klient som gikk over til byråets rute, ble stående uten
+   abonnement til selskapets egen systembruker var tilbake. Nå regnes
+   403 likt (`altinn_events::subscription`), og ruten som er i bruk
+   abonnerer én gang for seg selv.
+   **Byråets token kan opprette et abonnement for klienten** (prøvd med
+   skript 2026-12-18): `POST /events/api/v1/subscriptions` med
+   `subjectFilter` 311032240 og a-meldingens ressurs, med byråets
+   klient-systembruker, svarte 201 (abonnement 132492, `consumer` =
+   byråets systembruker). Det ble lest tilbake (200) og slettet (200)
+   med samme token.
+   **`DELETE …/request/vendor/{id}` sletter også en avvist
+   klient-forespørsel** (samme kveld): en klient-forespørsel til
+   313248593 med en egen `externalRef`, avvist i Altinn med TestID som
+   byråets daglig leder, sto som `Rejected`; slettingen svarte 202, og
+   `GET …/request/vendor/agent/{id}` svarte deretter 404 `AUTH-00010`.
+   Fortsatt uverifisert: hva `AUTH-00004` betyr for en
+   klient-forespørsel (se under).
 5. **Hele kjeden gjennom regnmed i TT02 (2026-12-18).** Testklyngen,
    med Tenor-byrået FATTIG FORNEM TIGER AS (313248593) og klienten
    311032240:
