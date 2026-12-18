@@ -31,7 +31,7 @@ Ingen hemmelighet skrives i repoet (docs/secrets.md).
 | --- | --- | --- | --- |
 | 1.1 | Gjennomgang av kundevilkårene (#359). Altinns bruksvilkår §1.2 krever at hver kunde har en avtale som viderefører dem, og aksepten er bygget (#185) | operatøren | gjennomgått internt uten advokat 2026-12-18 (docs/kundevilkar-gjennomgang.md); versjonen er datert 2026-12-18 og binder fra utrullingen |
 | 1.2 | Altinns bruksvilkår for sluttbrukersystemleverandører | operatøren | signert 2026-11-11 (gjelder organisasjonen) |
-| 1.3 | Maskinportens bruksvilkår for private virksomheter | operatøren | **signert 2026-11-11** (Samarbeidsportalen → Min profil → Virksomhetens bruksvilkår, sjekket 2026-12-18); bruksvilkårene for sluttbrukersystemleverandører i Altinn er signert samme dag |
+| 1.3 | Digdirs «Bruksvilkår for private virksomheter», som dekker Maskinporten og ID-porten | operatøren | signert 2026-11-11 (Samarbeidsportalen → Min profil → Virksomhetens bruksvilkår, sjekket 2026-12-18) |
 
 ## 2. Bestillinger
 
