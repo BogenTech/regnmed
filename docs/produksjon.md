@@ -42,7 +42,20 @@ gitt.
 ### 2.1 Maskinporten-klient (prod)
 
 Opprettes i Samarbeidsportalen for produksjon, med en egen nøkkel generert
-i klyngen (avsnitt 4). Scopene:
+i klyngen (avsnitt 4).
+**Opprettet 2026-12-18:** «regnmed - BogenTech AS (Maskinporten)», klient-id
+`76b03e27-f216-4986-9008-650c6bc31f73`, `private_key_jwt`, tokenlevetid 120
+sekunder. Ingen nøkkel ennå (avsnitt 5 punkt 2). Lagt på samme dag, alle
+«Tildelt meg» eller «Tilgjengelig for alle» og brukt av koden:
+`skatteetaten:trekkpaalegg`, `skatteetaten:frister`,
+`altinn:authentication/systemregister.write`,
+`altinn:authentication/systemuser.request.read` og `.write`,
+`altinn:events.subscribe`, `digdir:dialogporten` og
+`altinn:accessmanagement/authorizedparties`. Resten legges på når
+Skatteetaten har innvilget SSV-7015, og `nav:helseytelser/sykepenger` når
+kontaktinformasjonen er sendt til Nav.
+
+Scopene:
 
 | Scope | Til | Tildeles av |
 | --- | --- | --- |
@@ -224,7 +237,8 @@ I tillegg, også på plass (#414):
    Ingenting endrer seg, siden alle skinnene fortsatt er av. **Gjort:**
    v0.36.0, 2026-12-18.
 2. Maskinporten-hemmeligheten opprettes med
-   `scripts/maskinporten-cluster-key.sh` (avsnitt 4). Kontroller med
+   `scripts/maskinporten-cluster-key.sh regnmed 76b03e27-f216-4986-9008-650c6bc31f73`
+   (avsnitt 4; klienten er opprettet, 2.1). Kontroller med
    `scripts/maskinporten-scope-test.py --env prod <scope>` at hvert scope
    svarer GRANTED, uten å sende noe. Skriptet bruker en egen nøkkel på Mac-en
    (`scripts/maskinporten-key.sh --env prod`) på samme klient.
