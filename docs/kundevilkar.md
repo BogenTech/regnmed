@@ -163,7 +163,7 @@ internkontrolltiltak for dette.
 6.2 Vi sørger for at ingen får tilgang til kundens opplysninger uten
 tjenstlig behov.
 
-6.3 Kundens opplysninger lagres og driftes i EØS (bilag 1 punkt 8).
+6.3 Kundens opplysninger lagres i EØS (bilag 1 punkt 8 og 11).
 
 ## 7. Registrering, innsyn og revisjon
 
@@ -393,8 +393,10 @@ gjenoppretting (docs/deploy.md).
 **7. Taushetsplikt.** Alle som behandler opplysningene på våre vegne, har
 taushetsplikt.
 
-**8. Underdatabehandlere.** Kunden godkjenner underdatabehandlerne under.
-Vi varsler kunden minst 30 dager før vi bytter eller legger til en, og
+**8. Underdatabehandlere.** Kunden godkjenner underdatabehandlerne under,
+og deres egne underleverandører slik de står i underdatabehandlerens
+liste. Varsler vi får om endringer i den listen, sender vi videre. Vi
+varsler kunden minst 30 dager før vi bytter eller legger til en, og
 kunden kan protestere og si opp. Vi pålegger hver underdatabehandler de
 samme pliktene som følger av denne avtalen, og er fullt ansvarlige overfor
 kunden for at de oppfylles.
@@ -403,6 +405,7 @@ kunden for at de oppfylles.
 | --- | --- | --- |
 | Hetzner Online GmbH | servere, database, dokumentlagring og sikkerhetskopi | Helsingfors, Finland (EØS) |
 | ServeTheWorld AS | virtuell server for utsendelse av e-post (faktura, purring, varsler) | Norge |
+| BRBX BV (Recommand) | aksesspunkt for e-faktura (EHF/Peppol): sending og mottak av fakturaer og kreditnotaer | Belgia; drift og sikkerhetskopier i EU (EØS) |
 
 En LLM-leverandør kunden selv velger for en agent, er kundens valg og
 kundens databehandler, ikke vår underdatabehandler (docs/agent.md). Stripe
@@ -423,8 +426,14 @@ mulig innen 48 timer etter at vi ble kjent med et brudd på
 personopplysningssikkerheten, med opplysningene kunden trenger for å
 varsle Datatilsynet.
 
-**11. Overføring utenfor EØS.** Skjer ikke uten kundens skriftlige
-samtykke og et gyldig overføringsgrunnlag.
+**11. Overføring utenfor EØS.** Vi overfører ikke kundens opplysninger
+ut av EØS uten kundens skriftlige samtykke og et gyldig
+overføringsgrunnlag. Unntaket er underdatabehandlernes egne
+underleverandører: de kan behandle begrensede opplysninger utenfor EØS
+når underdatabehandleren har et gyldig overføringsgrunnlag etter
+personvernforordningen kapittel V, som EUs standardkontrakter.
+Underleverandørene står i underdatabehandlerens egen liste (for
+Recommand: recommand.eu/en/legal/subprocessors).
 
 **12. Ved opphør.** Opplysningene gjøres tilgjengelige for eksport og
 slettes deretter etter vilkårene §14.6. Registreringene i vilkårene §7.1

@@ -22,13 +22,47 @@ ikke juridisk rådgivning. Kommer en advokat inn senere, er spørsmålene og
 svarene her stedet å begynne, og en rettet tekst blir en ny versjon som
 varsles etter §14.1.
 
-**Versjonen er datert 2026-12-18 og binder fra utrullingen**, uten 30
-dagers varsel. Varselet i §14.1 gjelder endringer i vilkår som alt binder,
+**Versjonen som rulles ut, er datert 2026-12-19 og binder fra
+utrullingen**, uten 30 dagers varsel. (Versjonen datert 2026-12-18 kom
+aldri i produksjon; 2026-12-19 legger bare til Recommand, se under.) Varselet i §14.1 gjelder endringer i vilkår som alt binder,
 og ingen tidligere versjon gjorde det: alle sa «gjelder ikke ennå». En
 senere dato ville latt det ikke-bindende utkastet telle som godtatt fram
 til da, slik at et selskap kunne sende inn uten den avtalen Digdirs §1.2
 krever. Et selskap som bare har godtatt et utkast, må godta denne
 versjonen før neste innsending.
+
+**Recommand som underdatabehandler (2026-12-19, #417).** E-faktura sendes
+og mottas gjennom Recommand (BRBX BV, Belgia; docs/efaktura.md), og
+leverandøren står derfor i bilag 1 punkt 8 fra denne versjonen, slik at
+den ikke krever en ny aksept senere. Recommands egen liste
+(recommand.eu/en/legal/subprocessors, gjeldende fra 2026-10-14) har
+plattform og sikkerhetskopier i EU, og databehandleravtalen deres lover
+drift i EØS og EUs standardkontrakter for resten. Listen har også
+underleverandører utenfor EØS, og operatøren vurderte dem slik
+2026-12-18, ut fra listen og Recommands åpne kildekode:
+
+- **Apollo.io (USA)** gjenkjenner besøkende på Recommands nettsted og ser
+  ingen fakturaer.
+- **Postmark (USA)** sender Recommands e-post. Fakturainnhold går den
+  veien bare når avsenderen ber om e-post som reserve for Peppol, eller
+  når noen legger inn varslingsadresser på selskapet hos Recommand.
+  regnmed gjør ingen av delene (kildekoden: `email-fallback.ts` sender
+  bare til adresser avsenderen oppgir, og varslingsadressene opprettes
+  bare med et uttrykkelig API-kall).
+- **Cloudflare («EU/Global»)** terminerer TLS, så en faktura kan i
+  prinsippet dekrypteres på et kantpunkt utenfor EØS. Norsk trafikk går i
+  praksis til nærmeste punkt i Norden.
+- **GitHub og Slack (USA/EU)** brukes til kildekode og intern
+  kommunikasjon, som kan nevne kunder.
+
+Bilag 1 punkt 11 lovet tidligere ingen overføring ut av EØS uten
+skriftlig samtykke, og Cloudflare, GitHub og Slack kunne ikke utelukkes.
+Operatøren valgte derfor å si det som det er, framfor å love mer enn
+leverandøren gjør: punkt 11 gjelder fortsatt regnmeds egne overføringer,
+men underdatabehandlernes egne underleverandører kan behandle begrensede
+opplysninger utenfor EØS med et gyldig grunnlag etter kapittel V, og
+listen deres er lenket. Recommand ble ikke spurt: et svar var ikke
+ventet før 1. januar.
 
 **Kildene, lest i sin helhet 2026-12-18:** Digdirs bruksvilkår versjon
 1.0 (2025, `samarbeid.digdir.no/media/1944/download`) og Skatteetatens
@@ -159,10 +193,10 @@ spørsmål.
 | Art. 28 nr. 3 | Bilag 1 |
 | --- | --- |
 | Gjenstand, varighet, art, formål, opplysningstyper, registrerte | punkt 2–4 |
-| a) bare etter dokumentert instruks, også for overføring; varsel ved lovpålagt behandling | punkt 5 og 11 (varselet lagt til 2026-12-18) |
+| a) bare etter dokumentert instruks, også for overføring; varsel ved lovpålagt behandling | punkt 5 og 11 (varselet lagt til 2026-12-18; underleverandørenes overføringer 2026-12-19) |
 | b) taushetsplikt | punkt 7 |
 | c) tiltak etter art. 32 | punkt 6 |
-| d) underdatabehandlere etter nr. 2 og 4: forhåndsgodkjenning, varsel, innsigelse, samme plikter, fullt ansvar | punkt 8 (samme plikter og fullt ansvar lagt til 2026-12-18) |
+| d) underdatabehandlere etter nr. 2 og 4: forhåndsgodkjenning, varsel, innsigelse, samme plikter, fullt ansvar | punkt 8 (samme plikter og fullt ansvar lagt til 2026-12-18; underleverandørenes egne lister og varslene deres 2026-12-19) |
 | e) bistand med de registrertes rettigheter | punkt 9 |
 | f) bistand med art. 32–36 | punkt 9 og 10 |
 | g) sletting eller tilbakelevering ved opphør | punkt 12 og vilkårene §14.6 |

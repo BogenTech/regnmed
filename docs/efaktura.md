@@ -222,7 +222,7 @@ selskap som er publisert som mottaker.
 | Webhook | **Prøvd:** `document.sent` og `document.received` kom signert med HMAC-SHA256. Etter et 500-svar kom samme levering igjen etter omtrent 40 sekunder med samme `X-Idempotency-Key`. **Kildekoden:** 2xx godtas, tidsavbrudd og 5xx prøves på nytt, alt annet er endelig. Antall forsøk, ventetid og rekkefølge står ikke i repoet, og API-et har ingen avspilling | Regner med minst én levering i vilkårlig rekkefølge, aldri 4xx ved forbigående feil (§3.7) |
 | Mottak med ELMA | Oppgitt støttet: norske mottakere publiseres i ELMA | Fase 3, fortsatt et uttrykkelig valg |
 | Testmiljø | Oppfylt med en grense. **Prøvd 2026-11-22:** et verifisert selskap med `isSmpRecipient: true` på Peppol-testnettet publiseres i test-SMP-en og kan motta. En vanlig playground simulerer leveransen mellom egne selskaper | Integrasjonstesten bruker vanlig playground. Testklyngen bruker testnettet, med `PEPPOL_SML_ZONE` i samme secret som nøkkelen. Levering til et annet aksesspunkt er prøvd mot en offentlig oppført testmottaker |
-| EØS og databehandleravtale | Plattform og sikkerhetskopier i EU. Databehandleravtalen og listen over underdatabehandlere er **ikke lest** | Leses før signering (fase 0) |
+| EØS og databehandleravtale | Plattform og sikkerhetskopier i EU. Databehandleravtalen inngås ved aksept av vilkårene (DPA §16.1). **Lest 2026-12-18:** underleverandørene i USA (Postmark, Apollo.io, GitHub, Slack) og Cloudflare («EU/Global») | Recommand står i kundevilkårenes bilag 1 punkt 8, og punkt 11 dekker underleverandørene (docs/kundevilkar-gjennomgang.md) |
 | Pris | €0 for 25 dokumenter, €29 for 200, €99 for 1 000, €199 for 2 500, €349 for 5 000 per måned, eks. mva. Sendte og mottatte dokumenter teller begge | §6, beslutning 2 |
 
 Kildekoden er lest ved commit `31110814`. Webhook-motoren (`@core`) og
@@ -735,8 +735,17 @@ eller tillatt oppførsel for et aksesspunkt, har vi ikke slått fast. Om en slik
 omskrevet, innholdslik XML oppfyller bokføringsforskriften § 13 annet
 ledd («i sitt opprinnelige format»), er et tolkningsspørsmål for
 operatøren. Formatet (strukturert UBL-XML) er bevart, men bytene er det
-ikke. Det bør tas opp med Recommand: hvorfor dokumentet skrives om, og om
-den mottatte nyttelasten kan beholdes og utleveres.
+ikke.
+
+**Avgjort 2026-12-18 (operatøren, #417):** det innholdslike UBL-dokumentet
+aksesspunktet leverer, regnes som originalen etter § 13 annet ledd.
+Kravet gjelder formatet, og formatet er bevart: strukturert EHF/UBL-XML
+med de samme elementene, attributtene og tekstene, ikke en PDF eller en
+tolkning. Bytene vi lagrer, er de første vi får, og innboksen låser dem
+med SHA-256 fra ankomst, så ingenting endres etter mottak. Recommand ble
+ikke spurt: et svar var ikke ventet før 1. januar. Vurderingen tas opp
+igjen hvis Skatteetaten eller en revisor leser bestemmelsen annerledes,
+eller et aksesspunkt kan levere bytene avsenderen sendte.
 
 **Ikke bygget:** fakturasvar (IMR) og MLR (fase 2), og flytting av en
 ELMA-registrering fra et annet system (må fortsatt gjøres for hånd:
@@ -758,10 +767,10 @@ stien er leverandøravtalen og kundenes verifisering, ikke koden.
   `isSmpRecipient: false` står ikke i SML-en. Levering til et annet
   aksesspunkt er prøvd (§2.3). Oppslaget og avsenderregelen må også
   bekreftes med BogenTech i produksjon.
-- Bekrefte datalagring i EØS og legge leverandøren til som
-  underdatabehandler i docs/kundevilkar.md §8 — **30 dagers varsel** til
-  eksisterende kunder står i vilkårene. Varselet må ut i god tid før
-  1.1.2027, eller utsendelsen kan ikke slås på for dem som protesterer.
+- ~~Bekrefte datalagring i EØS og legge leverandøren til som
+  underdatabehandler~~ **Gjort:** Recommand står i bilag 1 punkt 8 i
+  vilkårsversjonen datert 2026-12-19, den første som rulles ut, så ingen
+  kunde trenger eget varsel (docs/kundevilkar-gjennomgang.md).
 - API-nøkkel og webhook-hemmelighet i klusterets secrets, aldri i repoet
   (docs/secrets.md), adressene registrert i docs/secrets.md.
 
