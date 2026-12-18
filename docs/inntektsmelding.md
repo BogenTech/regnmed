@@ -618,7 +618,7 @@ steg 3:
 
 - Kontaktinformasjonen er notert. Dermed er vilkåret i steg 3 oppfylt.
 - API-et godtar systembruker for klientsystem. Regnskapsførerens vei
-  (§3, `altinn_agent::route`) er altså åpen hos Nav. Den er ennå ikke
+  (§6, «Skinnen», `altinn_agent::route`) er altså åpen hos Nav. Den er ennå ikke
   prøvd i testmiljøet.
 - Sykmelding og søknad krever at brukeren har fått delegert
   tilgangspakken `lonn-personopplysninger-saerlig-kategori`. regnmed
