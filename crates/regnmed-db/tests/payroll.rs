@@ -44,10 +44,27 @@ fn valid_orgnumber() -> String {
         .unwrap()
 }
 
+/// A company under a fresh MOD11-valid org number, and that number. A
+/// random number can be one another test already gave a company in the
+/// same database (`company_orgnr_key`), so a taken number is redrawn.
+async fn new_company(pool: &PgPool) -> (Uuid, String) {
+    loop {
+        let orgnumber = valid_orgnumber();
+        match regnmed_db::create_company(pool, &orgnumber, "Lønnstest AS").await {
+            Ok(id) => return (id, orgnumber),
+            Err(e)
+                if e.downcast_ref::<sqlx::Error>()
+                    .and_then(|e| e.as_database_error())
+                    .and_then(|d| d.code())
+                    .as_deref()
+                    == Some("23505") => {}
+            Err(e) => panic!("create company: {e:#}"),
+        }
+    }
+}
+
 async fn company(pool: &PgPool) -> Uuid {
-    let company = regnmed_db::create_company(pool, &valid_orgnumber(), "Lønnstest AS")
-        .await
-        .unwrap();
+    let (company, _) = new_company(pool).await;
     regnmed_db::ensure_journal(pool, company, "GL", "Hovedbok")
         .await
         .unwrap();
@@ -2430,10 +2447,7 @@ async fn employment_details_are_validated_before_storage() {
     let Some(pool) = pool().await else { return };
     // A MOD11-valid org number for the company itself, or the "own
     // number" case below would be refused by MOD11 and prove nothing.
-    let own = valid_orgnumber();
-    let company = regnmed_db::create_company(&pool, &own, "Lønnstest AS")
-        .await
-        .unwrap();
+    let (company, own) = new_company(&pool).await;
     let id = employee(&pool, company, "26829398612", "Kari Utvikler", 4_000_000).await;
 
     let refused = [
