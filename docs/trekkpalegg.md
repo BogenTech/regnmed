@@ -322,7 +322,8 @@ betalingsinformasjonen. Veiledningen sier:
   2xx er en feil med Skatteetatens svar ordrett; en 404 leses ikke som
   «ingen pålegg», siden det ikke er avklart hva den betyr (§4). En 403
   får en setning foran svaret som sier hvorfor: gikk kallet gjennom et
-  byrå, at byråets tilgangspakke ikke gir trekkpålegg; ellers at
+  byrå, at byråets tilgangspakke ikke gir trekkpålegg eller at
+  selskapet ikke lenger er delegert til byrået i Altinn; ellers at
   selskapets systembruker mangler tilgangen (`failure_message` i
   `regnmed-db::garnishment`). Svaret står ordrett etter setningen, også
   i `garnishment_fetch_outcome`.

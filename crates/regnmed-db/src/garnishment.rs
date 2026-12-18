@@ -738,12 +738,16 @@ fn failure_message(error: &str, route: &regnmed_gov::maskinporten::Route) -> Str
         return format!("Skatteetaten ga ikke trekkpåleggene: {error}");
     }
     let why = match route {
-        // regnskapsforer-lonn is refused (docs/gov.md, «Gjenstår» punkt 5).
+        // regnskapsforer-lonn is refused (docs/gov.md, «Hele kjeden gjennom
+        // regnmed i TT02»). A delegation removed in Altinn since the firm's
+        // last check is refused the same way, so both causes are named.
         Route::Firm(orgnr) => format!(
             "Skatteetaten lar ikke byrået {orgnr} hente trekkpålegg for selskapet. \
-             Tilgangspakken byrået har godkjent regnmed med i Altinn, gir ikke \
-             trekkpålegg (Regnskapsfører lønn gjør det ikke). Selskapet kan hente \
-             dem selv når det har godkjent regnmed i Altinn."
+             Enten gir tilgangspakken byrået har godkjent regnmed med i Altinn, \
+             ikke trekkpålegg (Regnskapsfører lønn gjør det ikke), eller så er \
+             selskapet ikke lenger delegert til regnmed i Altinn — «Sjekk i Altinn» \
+             i byråvisningen viser det. Selskapet kan også hente trekkpåleggene \
+             selv når det har godkjent regnmed i Altinn."
         ),
         Route::Own => "Skatteetaten lar ikke regnmed hente trekkpålegg for selskapet. \
              Systembrukeren selskapet har godkjent i Altinn, mangler tilgang til \
