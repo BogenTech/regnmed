@@ -7,8 +7,8 @@ Altinn-system.
 
 **Status 2026-12-18.** Produksjon kjører v0.36.0 (2026-12-18), med alle
 skinnene **av**, unntatt Maskinporten: klienten og nøklene kom 2026-12-18
-(2.1), så Maskinporten-skinnene er på, men alt de kaller krever en
-systembruker BogenTech AS ikke har ennå. Hver skinne slår seg på når hemmelighetene den leser, finnes i
+(2.1), så Maskinporten-skinnene er på. BogenTech AS har godkjent sin
+systembruker, og den første hentingen (frister) virket (avsnitt 5). Hver skinne slår seg på når hemmelighetene den leser, finnes i
 navnerommet `regnmed`, og ikke før. Rettelsene som fikk skattemeldingen og
 årsregnskapet gjennom i TT02 (#404–#410), er med i releasen. ID-porten-klienten
 for produksjon er opprettet, og Innrapportering-tilgangene hos Skatteetaten er
@@ -129,10 +129,18 @@ i Innrapportering-saken over. Årsregnskap trenger ikke noe eget scope
    - overvåke/hente fra innboks;
    - systembruker;
    - klientdelegering.
-2. Systemet registreres med `scripts/altinn-system.py`, samme definisjon som
-   i TT02. Skriptet peker bare på TT02 i dag (kode, avsnitt 4).
+2. Systemet registreres med `scripts/altinn-system.py --env prod register`,
+   samme definisjon som i TT02. **Gjort 2026-12-18:** `935115086_regnmed`,
+   knyttet til Maskinporten-klienten `76b03e27…` (2.1), med alle ni
+   ressursene og de tre regnskapsførerpakkene, `isVisible: false`. Lest
+   tilbake med `show`. Ressurser hvis scope ikke er gitt ennå (SSV-7015,
+   Nav) står likevel på systemet: en systembruker får dem, men tokenet
+   virker først når scopet er på klienten.
 3. Etter registreringen: kontroller at godkjenningssiden viser BogenTechs
-   navn. TT02 viste «levert av N/A» (docs/gov.md).
+   navn. TT02 viste «levert av N/A» (docs/gov.md). Siden fantes først da
+   BogenTech AS ba om sin systembruker (avsnitt 5 punkt 3, 2026-12-18), og
+   forespørselen ble godkjent der, men leverandørnavnet ble ikke notert:
+   sjekkes ved neste forespørsel.
 
 ### 2.4 Peppol-leverandør (prod)
 
@@ -258,9 +266,14 @@ I tillegg, også på plass (#414):
    svarer GRANTED, uten å sende noe. Skriptet bruker en egen nøkkel på Mac-en
    (`scripts/maskinporten-key.sh --env prod`) på samme klient.
 3. Systemet registreres (2.3). BogenTech AS godkjenner sin egen
-   systembruker fra portalen.
+   systembruker fra portalen. **Begge gjort 2026-12-18:** kundevilkårene
+   godtatt først (uten dem nekter regnmed forespørselen), så «Koble til
+   Altinn» under Administrasjon → Firmaopplysninger og godkjenning i
+   Altinn; status `Accepted`. Forespørselen
+   gikk med klyngens Maskinporten-nøkkel, som dermed er prøvd.
 4. **Første kontroll er en henting, ikke en innsending:** frister for
-   BogenTech AS på Oversikt. Den bare leser.
+   BogenTech AS på Oversikt. Den bare leser. **Gjort 2026-12-18:** 200,
+   «Skatteetaten har ingen frister for selskapet nå».
 5. ID-porten-hemmelighetene opprettes. Første innsending i produksjon er
    en **ekte** innlevering for et ekte selskap og gjøres bare etter
    uttrykkelig godkjenning fra operatøren, skjema for skjema.
