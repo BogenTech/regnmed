@@ -19,11 +19,13 @@ async fn setup() -> Option<(sqlx::PgPool, Uuid)> {
     };
     let pool = regnmed_db::connect(&url).await.unwrap();
     regnmed_db::MIGRATOR.run(&pool).await.unwrap();
-    let n = u32::from_be_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap());
-    let company =
-        regnmed_db::create_company(&pool, &format!("{:09}", n % 1_000_000_000), "Tidsplan AS")
-            .await
-            .unwrap();
+    let company = regnmed_db::create_company(
+        &pool,
+        &regnmed_db::test_support::unique_orgnumber(),
+        "Tidsplan AS",
+    )
+    .await
+    .unwrap();
     Some((pool, company))
 }
 

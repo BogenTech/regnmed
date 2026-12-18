@@ -115,10 +115,8 @@ pub async fn test_state(idp: &TestIdp) -> Option<AppState> {
     })
 }
 
-pub fn unique_orgnumber() -> String {
-    let n = u32::from_be_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap());
-    format!("{:09}", u64::from(n) % 1_000_000_000)
-}
+#[allow(unused_imports)] // each test binary uses one or both
+pub use regnmed_db::test_support::{unique_orgnumber, valid_orgnumber};
 
 /// Gives a test company the master data a salgsdokument legally needs
 /// (bokføringsforskriften §5-1-2, #81): an address, and a recorded

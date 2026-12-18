@@ -116,7 +116,7 @@ mod tests {
         let pool = regnmed_db::connect(&url).await.unwrap();
         // The oldest archived draft: a version every test company may hold.
         const OLD: &str = "f2d730ceb33dde33c066d7cc74bfb9d0c725e3958aea3e0711fab11da3a885cd";
-        let orgnumber = || format!("{:09}", Uuid::new_v4().as_u128() % 1_000_000_000);
+        let orgnumber = regnmed_db::test_support::unique_orgnumber;
         let person = |email: Option<&'static str>| {
             let pool = pool.clone();
             async move {

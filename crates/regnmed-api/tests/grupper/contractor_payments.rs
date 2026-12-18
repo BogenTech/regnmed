@@ -6,7 +6,7 @@
 //!
 //! Requires DATABASE_URL — skips politely otherwise.
 
-use crate::common::{TestIdp, start_nats, test_state, unique_orgnumber};
+use crate::common::{TestIdp, start_nats, test_state};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::NaiveDate;
@@ -51,11 +51,7 @@ async fn call(
     )
 }
 
-fn valid_orgnumber() -> String {
-    std::iter::repeat_with(unique_orgnumber)
-        .find(|n| regnmed_core::orgnumber::is_valid(n))
-        .unwrap()
-}
+use crate::common::valid_orgnumber;
 
 fn line(account: &str, ore: i64, party_no: Option<&str>) -> EntryDraft {
     EntryDraft {

@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::common::{TestIdp, test_state, unique_orgnumber};
+use crate::common::{TestIdp, test_state};
 use regnmed_api::{AppState, router};
 
 /// Altinn as far as a client system user needs it.
@@ -187,11 +187,7 @@ async fn call(
     )
 }
 
-fn valid_orgnumber() -> String {
-    std::iter::repeat_with(unique_orgnumber)
-        .find(|n| regnmed_core::orgnumber::is_valid(n))
-        .unwrap()
-}
+use crate::common::valid_orgnumber;
 
 async fn person(state: &AppState, idp: &TestIdp) -> (Uuid, String) {
     let sub = format!("user|{}", Uuid::new_v4());

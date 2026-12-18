@@ -27,22 +27,13 @@ async fn pool() -> Option<PgPool> {
     Some(pool)
 }
 
-fn unique_orgnumber() -> String {
-    let n = u32::from_be_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap());
-    format!("{:09}", u64::from(n) % 1_000_000_000)
-}
-
 fn date(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
 }
 
 /// MOD11-valid, like every real company's (onboarding checks it) — the
 /// a-melding renderer refuses anything else.
-fn valid_orgnumber() -> String {
-    std::iter::repeat_with(unique_orgnumber)
-        .find(|n| regnmed_core::orgnumber::is_valid(n))
-        .unwrap()
-}
+use regnmed_db::test_support::valid_orgnumber;
 
 /// A company under a fresh MOD11-valid org number, and that number. A
 /// random number can be one another test already gave a company in the

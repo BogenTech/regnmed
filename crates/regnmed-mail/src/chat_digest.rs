@@ -280,7 +280,7 @@ mod tests {
         };
         let company = regnmed_db::create_company(
             &pool,
-            &format!("{:09}", Uuid::new_v4().as_u128() % 1_000_000_000),
+            &regnmed_db::test_support::unique_orgnumber(),
             "Varselet AS",
         )
         .await
