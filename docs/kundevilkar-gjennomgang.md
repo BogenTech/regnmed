@@ -196,7 +196,7 @@ spørsmål.
 | a) bare etter dokumentert instruks, også for overføring; varsel ved lovpålagt behandling | punkt 5 og 11 (varselet lagt til 2026-12-18; underleverandørenes overføringer 2026-12-19) |
 | b) taushetsplikt | punkt 7 |
 | c) tiltak etter art. 32 | punkt 6 |
-| d) underdatabehandlere etter nr. 2 og 4: forhåndsgodkjenning, varsel, innsigelse, samme plikter, fullt ansvar | punkt 8 (samme plikter og fullt ansvar lagt til 2026-12-18) |
+| d) underdatabehandlere etter nr. 2 og 4: forhåndsgodkjenning, varsel, innsigelse, samme plikter, fullt ansvar | punkt 8 (samme plikter og fullt ansvar lagt til 2026-12-18; underleverandørenes egne lister og varslene deres 2026-12-19) |
 | e) bistand med de registrertes rettigheter | punkt 9 |
 | f) bistand med art. 32–36 | punkt 9 og 10 |
 | g) sletting eller tilbakelevering ved opphør | punkt 12 og vilkårene §14.6 |

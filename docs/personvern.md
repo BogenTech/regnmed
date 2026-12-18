@@ -38,8 +38,10 @@ regnmed får dem speilet ved innlogging og endrer dem aldri.
 Fødselsnummer vises ikke i portalen eller i listene API-et gir. Det leses
 når en innsending bygges, og når en administrator tar ut alle data (§ 4).
 
-Alt ligger i EØS. Underdatabehandlerne står i databehandleravtalen punkt 8,
-og sikkerhetskopiene i [deploy.md](deploy.md).
+Alt lagres i EØS. Underdatabehandlerne står i databehandleravtalen punkt 8,
+blant dem Recommand, aksesspunktet for e-faktura; deres egne
+underleverandører kan behandle begrensede opplysninger utenfor EØS
+(punkt 11). Sikkerhetskopiene står i [deploy.md](deploy.md).
 
 ## 3. Hva som er offentlig
 

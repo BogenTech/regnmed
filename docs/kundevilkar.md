@@ -163,7 +163,7 @@ internkontrolltiltak for dette.
 6.2 Vi sørger for at ingen får tilgang til kundens opplysninger uten
 tjenstlig behov.
 
-6.3 Kundens opplysninger lagres og driftes i EØS (bilag 1 punkt 8).
+6.3 Kundens opplysninger lagres i EØS (bilag 1 punkt 8 og 11).
 
 ## 7. Registrering, innsyn og revisjon
 
@@ -393,8 +393,10 @@ gjenoppretting (docs/deploy.md).
 **7. Taushetsplikt.** Alle som behandler opplysningene på våre vegne, har
 taushetsplikt.
 
-**8. Underdatabehandlere.** Kunden godkjenner underdatabehandlerne under.
-Vi varsler kunden minst 30 dager før vi bytter eller legger til en, og
+**8. Underdatabehandlere.** Kunden godkjenner underdatabehandlerne under,
+og deres egne underleverandører slik de står i underdatabehandlerens
+liste. Varsler vi får om endringer i den listen, sender vi videre. Vi
+varsler kunden minst 30 dager før vi bytter eller legger til en, og
 kunden kan protestere og si opp. Vi pålegger hver underdatabehandler de
 samme pliktene som følger av denne avtalen, og er fullt ansvarlige overfor
 kunden for at de oppfylles.
