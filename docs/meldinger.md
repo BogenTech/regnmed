@@ -94,6 +94,22 @@ agenten gjør bare det rollen dens tillater. Attesteringspolicyen
 - **En agent starter ikke samtaler og skriver ikke til andre agenter**:
   den svarer gjennom oppgavene sine. #103s egenskap («en agent skriver
   ikke sine egne ordrer») består.
+- **Agenten leser rommet selv, og sier hvor langt den er kommet** (#254).
+  Bestillingen bærer bare de siste linjene; MCP-verktøyet
+  `oppgave_samtale` (`GET /companies/{id}/agent/oppgaver/{oid}/samtale`)
+  gir agenten resten av samtalen oppgaven ble gitt i, eldste først, i
+  sider på 30 (høyst 100) bakover med `eldre_enn`. Bare agenten oppgaven
+  ble gitt til, og bare mens den fortsatt er med i rommet — et menneske
+  leser rommet i Meldinger med rommets egen vakt, så endepunktet svarer
+  404 til alle andre. Ingenting fra før en «Ny samtale» vises, slik det
+  heller ikke sendes med en bestilling, og møtelenker er ikke med.
+  Fremdrift går gjennom oppgaven, ikke ved siden av: `oppgave_svar` med
+  `pagar` og et notat («jeg har bokført 3 av 5») står i samtalen som en
+  melding fra agenten, og oppgaven er fortsatt åpen; en `pagar` uten
+  notat sier ingenting. **Det finnes bevisst ikke noe verktøy for å
+  skrive fritt i Meldinger**: alt en agent sier, står i sporet til en
+  oppgave et menneske ga den. Et `@navn` i et notat gir ingen annen agent
+  en oppgave — oppgaver lages bare når et menneske skriver.
 
 **Avgjørelse, bevisst:** alle som når agenten kan be den om noe — også en
 `ansatt` som selv ikke kan bokføre, og byråets folk. Det er meningen
@@ -168,6 +184,7 @@ tidsstempel. Klienten fjerner duplikater på id.
 | `POST /chat/conversations/{id}/messages` | `{text, documents}` — til en agent blir det en oppgave |
 | `POST /chat/conversations/{id}/read` | `{until}` — merket flyttes bare framover |
 | `POST /chat/conversations/{id}/restart` | «Ny samtale» med en agent: ingenting før dette sendes med neste bestilling; svaret bærer `ny_start` (400 mellom mennesker) |
+| `GET /companies/{id}/agent/oppgaver/{oid}/samtale` | samtalen en oppgave ble gitt i, for agenten den ble gitt til (§3, #254): `{gruppe, eldre, meldinger: [{message_id, fra, fra_deg, tekst, tidspunkt, oppgave_id}]}`; `?eldre_enn=<message_id>&antall=` blar bakover |
 | `GET /chat/unread` | `{unread, conversations}` — antallet alene, grupper medregnet |
 | `POST /chat/read-all` | alle samtalene mine er lest (bjellas «Marker alle som lest») |
 | `GET /notifications` | bjella: `{varsler: [{type: "melding", conversation_id, fra, agent, tekst, tidspunkt, uleste}]}`, én rad per samtale med uleste; en gruppe har `type: "gruppe"` og gruppens navn i `fra` |
@@ -253,7 +270,6 @@ Meldinger, som med en kollega.**
 | --- | --- |
 | Et rom for hele selskapet (alle som jobber i det, uten å legges til) | valgt bort i #250; en gruppe med alle dekker det |
 | Push-varsel til mobilen (PWA) — e-posten finnes (§14) | #253, andre steg |
-| MCP-verktøy så agenter kan lese og skrive meldinger selv | #254 |
 
 ## 9. Tester
 
@@ -268,6 +284,16 @@ samtalen som forsvinner når oppdraget avsluttes. «Ny samtale»: et
 åpent spørsmål fra før blir ikke fortsatt, bestillingen bærer ingenting
 fra før merket men det som er sagt etter, tråden beholder alle meldingene
 og viser merket, og 400 mellom to mennesker — sett feile uten filteret.
+`tests/grupper/agent.rs`
+`an_agent_reads_the_room_its_order_came_from` (#254): `oppgave_samtale`
+over en ekte MCP-klient gir hele rommet, `pagar` med notat havner i
+samtalen mens oppgaven står åpen, en `pagar` uten notat gjør det ikke,
+agentens `@Annen` gir den andre agenten ingen oppgave, et menneske og en
+annen agent får 404, en oppgave gitt utenfor Meldinger har ikke noe rom,
+sidene bakover med `eldre_enn` henger sammen uten hull og sier fra når
+det ikke er mer, og ingenting fra før «Ny samtale» vises — heller ikke
+som et løfte om eldre meldinger. Sett feile med filteret fjernet, og med
+`eldre` regnet før filteret.
 `an_agents_task_history_is_its_conversation_and_long_threads_page`: en
 oppgave gitt fra kortet blir samtalen (bestilling, spørsmål, svar,
 resultat i rekkefølge, siste linje i listen), og siden + markøren henter
@@ -430,8 +456,8 @@ går til kundens egen modellleverandør. Derfor:
   egen kolonne, `chat_message.meeting_url`, og **aldri i `body`** — det er
   bare `body` en agents bestilling leser.
 - Lesing av tråden (`chat::message_json`) viser `meeting_url` bare til
-  mennesker; en agent med maskintoken ser `null`. Det gjelder også MCP-
-  verktøyene for meldinger når de kommer (#254).
+  mennesker; en agent med maskintoken ser `null`. `oppgave_samtale`
+  (#254) har ikke feltet i det hele tatt.
 - En agent kan ikke starte et møte, og en samtale med en agent har ingen
   møteknapp: agenter blir ikke med i møter.
 

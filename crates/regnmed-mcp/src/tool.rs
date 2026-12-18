@@ -1098,13 +1098,33 @@ pub const TOOLS: &[Tool] = &[
             "oppgave":{"type":"string","description":"oppgave_id"}},"additionalProperties":false}"#,
     },
     Tool {
+        name: "oppgave_samtale",
+        description: "Samtalen i Meldinger som oppgaven ble gitt i, nyeste meldinger sist. \
+                      Bruk den når oppgaven viser til noe som ble sagt tidligere enn de få \
+                      linjene oppgaven selv har med. Den bare leser; den skriver ingenting i \
+                      samtalen. Finnes bare for oppgaver som ble gitt i en samtale.",
+        method: "GET",
+        path: "/companies/{selskap}/agent/oppgaver/{oppgave}/samtale",
+        right: None,
+        body: Body::None,
+        reply: Reply::Text,
+        schema: r#"{"type":"object","required":["oppgave"],"properties":{COMPANY,
+            "oppgave":{"type":"string","description":"oppgave_id"},
+            "eldre_enn":{"type":"string","description":"message_id til den eldste meldingen du har sett, for å bla bakover når `eldre` er true"},
+            "antall":{"type":"integer","description":"Meldinger per side. Standard 30, høyst 100."}},
+            "additionalProperties":false}"#,
+    },
+    Tool {
         name: "oppgave_svar",
-        description: "Rapporterer på en oppgave. `pagar` = jeg har begynt. `sporsmal` = jeg \
+        description: "Rapporterer på en oppgave. `pagar` = jeg har begynt; MED notat står \
+                      notatet i samtalen oppgaven kom fra, som en melding om hvor langt du \
+                      har kommet, og oppgaven er fortsatt åpen. `sporsmal` = jeg \
                       trenger en avgjørelse av et menneske før jeg kan fortsette — BRUK DENNE \
                       I STEDET FOR Å GJETTE. `utfort` = ferdig, med hva du gjorde. `avvist` = \
                       dette kan eller bør jeg ikke gjøre, med hvorfor. `utfort` og `avvist` er \
                       ENDELIGE og kan ikke trekkes tilbake. Begrunnelse er obligatorisk for \
-                      `sporsmal` og `avvist`.",
+                      `sporsmal` og `avvist`. Å nevne en annen agent med @ i et notat gir den \
+                      ingen oppgave: bare et menneske gir oppgaver.",
         method: "POST",
         path: "/companies/{selskap}/agent/oppgaver/{oppgave}/svar",
         right: None,

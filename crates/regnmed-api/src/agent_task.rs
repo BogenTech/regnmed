@@ -4,6 +4,8 @@
 //! - POST /companies/{id}/agent/oppgaver              give one (admin)
 //! - GET  /companies/{id}/agent/oppgaver/{oid}        one task + its trail
 //! - POST /companies/{id}/agent/oppgaver/{oid}/svar   report back
+//! - GET  /companies/{id}/agent/oppgaver/{oid}/samtale the room the order
+//!   came from, for the agent it was given to (#254)
 //!
 //! The authorization here is more specific than any single rettighet
 //! could be, so it is written out instead of invented as a new one:
@@ -163,6 +165,84 @@ pub async fn hent(
             "notat": h.note,
             "av": h.by,
             "tidspunkt": h.created_at.to_rfc3339(),
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct RoomQuery {
+    /// Page back from this message (a `message_id` from an earlier page).
+    #[serde(rename = "eldre_enn")]
+    older_than: Option<Uuid>,
+    /// Messages per page, default 30, at most 100.
+    #[serde(rename = "antall")]
+    limit: Option<i64>,
+}
+
+/// The conversation an order was given in (#254, docs/meldinger.md §3),
+/// for the agent it was given to: more than the last lines the order
+/// carries. Only that agent, and only while it is still in the room --
+/// a human reads the room in Meldinger, where the room's own guard
+/// applies. Nothing from before a «Ny samtale» is shown, as nothing
+/// before it is sent with an order.
+pub async fn room(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, task_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<RoomQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let Some(caller) = person.integration.as_ref() else {
+        return Err(ApiError::NotFound);
+    };
+    require_queue(&state, &person, company_id, Right::IntegrationRead).await?;
+    let task = regnmed_db::agent_task::fetch_task(&state.pool, company_id, task_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if task.integration_id != Some(caller.id) {
+        return Err(ApiError::NotFound);
+    }
+    let room = regnmed_db::chat::task_room(&state.pool, task_id, person.person_id)
+        .await?
+        .ok_or_else(|| {
+            ApiError::BadRequest("oppgaven ble ikke gitt i en samtale du fortsatt er med i".into())
+        })?;
+    let conversation = room.conversation_id;
+    let before = match query.older_than {
+        Some(id) => Some(
+            regnmed_db::chat::message_position(&state.pool, conversation, id)
+                .await?
+                .ok_or_else(|| {
+                    ApiError::BadRequest("eldre_enn er ingen melding i denne samtalen".into())
+                })?,
+        ),
+        None => None,
+    };
+    let limit = query.limit.unwrap_or(30).clamp(1, 100);
+    let mut messages =
+        regnmed_db::chat::messages(&state.pool, conversation, None, before, limit + 1).await?;
+    // Cut at the restart BEFORE judging whether more is left, so a page
+    // never promises older messages the agent may not see.
+    if let Some(start) = regnmed_db::chat::restarts(&state.pool, conversation)
+        .await?
+        .last()
+        .copied()
+    {
+        messages.retain(|m| m.created_at >= start);
+    }
+    let more = messages.len() as i64 > limit;
+    let skip = messages.len().saturating_sub(limit as usize);
+    messages.drain(..skip);
+    Ok(Json(json!({
+        "oppgave_id": task_id,
+        "gruppe": room.group,
+        "eldre": more,
+        "meldinger": messages.iter().map(|m| json!({
+            "message_id": m.id,
+            "fra": m.author_name,
+            "fra_deg": m.author_person_id == person.person_id,
+            "tekst": m.body,
+            "tidspunkt": m.created_at.to_rfc3339(),
+            "oppgave_id": m.task_id,
         })).collect::<Vec<_>>(),
     })))
 }

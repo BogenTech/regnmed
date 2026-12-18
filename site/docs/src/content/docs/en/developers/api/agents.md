@@ -38,6 +38,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/agent/oppgaver` | `INTEGRASJON_LES` |
 | POST | `/companies/{company_id}/agent/oppgaver` | `INTEGRASJON_ADMIN` |
 | GET | `/companies/{company_id}/agent/oppgaver/{task_id}` | `INTEGRASJON_LES` |
+| GET | `/companies/{company_id}/agent/oppgaver/{task_id}/samtale` | `INTEGRASJON_LES` |
 | POST | `/companies/{company_id}/agent/oppgaver/{task_id}/svar` | `INTEGRASJON_ADMIN` |
 | POST | `/companies/{company_id}/agents` | `INTEGRASJON_ADMIN` |
 | GET | `/companies/{company_id}/integrations` | `INTEGRASJON_LES` |

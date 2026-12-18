@@ -489,6 +489,8 @@ async fn every_tool_in_the_table_still_matches_the_api() {
         "apne_poster_importer",
         "timer_fakturer",
         "oppgave_svar",
+        // In an_agent_reads_the_room_its_order_came_from.
+        "oppgave_samtale",
         // In an_agent_files_a_claim_and_a_human_decides_it.
         "utlegg_fra_innboks",
         "utlegg_registrer",
@@ -1856,4 +1858,214 @@ async fn an_agent_reaches_its_own_tasks_whatever_its_role() {
     ));
     let (failed, text) = calls(&off, "oppgaver", json!({})).await;
     assert!(failed && text.contains("svarte 404"), "{text}");
+}
+
+/// #254: an order given in Meldinger carries its last few lines; the
+/// agent reads the rest of the room itself, and reports progress there
+/// without closing the task. Still only through its tasks: naming another
+/// agent in a note gives that agent nothing (#103).
+#[tokio::test]
+async fn an_agent_reads_the_room_its_order_came_from() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let company = regnmed_db::create_company(pool, &unique_orgnumber(), "Rommet AS")
+        .await
+        .unwrap();
+    let eva_sub = format!("test|{}", Uuid::new_v4());
+    let eva = regnmed_db::ensure_person(pool, &eva_sub, Some("Eva Ansatt"), None)
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(pool, company, eva, "admin")
+        .await
+        .unwrap();
+    let mut agents = Vec::new();
+    for name in ["Bokføreren", "Annen"] {
+        let client_id = format!("agent-{}", Uuid::new_v4());
+        let integration = regnmed_db::grant_integration(
+            pool,
+            company,
+            &client_id,
+            name,
+            None,
+            "bokforing",
+            "Eva",
+        )
+        .await
+        .unwrap();
+        let person: Uuid = sqlx::query_scalar("select person_id from integration where id = $1")
+            .bind(integration)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        agents.push((client_id, integration, person));
+    }
+    let (client_id, integration, agent) = agents[0].clone();
+    let base = serve(state.clone()).await;
+    let as_token =
+        |token: String| Server::new(Client::new(&base, Some(company.to_string()), &token));
+    let server = as_token(idp.token(&client_id, ""));
+
+    let room = regnmed_db::chat::open(pool, eva, agent, Some(company))
+        .await
+        .unwrap();
+    let say = |text: &'static str| async move {
+        regnmed_db::chat::post(
+            pool,
+            room,
+            &regnmed_db::chat::Author {
+                person_id: eva,
+                name: "Eva Ansatt",
+            },
+            text,
+            &[],
+            &[company],
+            Some(&regnmed_db::chat::AgentTarget {
+                person_id: agent,
+                company_id: company,
+                group: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .1
+        .expect("a message to an agent is an order")
+    };
+    say("Leverandøren heter Fjord Rør AS.").await;
+    let task = say("Kan du bokføre fakturaen fra dem?").await;
+
+    let (failed, text) = calls(&server, "oppgave_samtale", json!({"oppgave": task})).await;
+    assert!(!failed, "{text}");
+    assert!(
+        text.contains("Fjord Rør AS") && text.contains("Kan du bokføre"),
+        "the whole room, not just the order: {text}"
+    );
+
+    // Progress: in the room, and the task is still open.
+    let (failed, text) = calls(
+        &server,
+        "oppgave_svar",
+        json!({"oppgave": task, "status": "pagar", "notat": "Jeg har bokført 3 av 5. @Annen kan du ta resten?"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    let last = |pool| async move {
+        regnmed_db::chat::messages(pool, room, None, None, 1)
+            .await
+            .unwrap()
+            .pop()
+            .unwrap()
+    };
+    let progress = last(pool).await;
+    assert_eq!(progress.author_person_id, agent);
+    assert!(
+        progress.body.starts_with("Jeg har bokført 3 av 5"),
+        "{}",
+        progress.body
+    );
+    let status: String = sqlx::query_scalar(
+        "select status from agent_oppgave_hendelse where oppgave_id = $1
+         order by created_at desc, id desc limit 1",
+    )
+    .bind(task)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(status, "pagar", "progress does not close the task");
+    let orders: i64 =
+        sqlx::query_scalar("select count(*) from agent_oppgave where integration_id = $1")
+            .bind(agents[1].1)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(orders, 0, "an agent's @ gives another agent no order");
+    // A bare `pagar` is not something anybody said.
+    let (failed, _) = calls(
+        &server,
+        "oppgave_svar",
+        json!({"oppgave": task, "status": "pagar"}),
+    )
+    .await;
+    assert!(!failed);
+    assert_eq!(last(pool).await.id, progress.id);
+
+    // Only the agent the order was given to; never a human (Meldinger is
+    // theirs, with the room's own guard), never another agent.
+    for token in [
+        idp.token(&eva_sub, "Eva Ansatt"),
+        idp.token(&agents[1].0, ""),
+    ] {
+        let (failed, text) = calls(
+            &as_token(token),
+            "oppgave_samtale",
+            json!({"oppgave": task}),
+        )
+        .await;
+        assert!(failed && text.contains("404"), "{text}");
+    }
+    // An order that was not given in a room has none to read.
+    let plain = regnmed_db::agent_task::create_task(
+        pool,
+        company,
+        Some(integration),
+        "Avstem banken.",
+        None,
+        "Eva",
+        None,
+    )
+    .await
+    .unwrap();
+    let (failed, text) = calls(&server, "oppgave_samtale", json!({"oppgave": plain})).await;
+    assert!(failed && text.contains("ikke gitt i en samtale"), "{text}");
+
+    // Paging back: two at a time, newest page first, no gaps, and the
+    // last page says nothing older is left. Three messages so far: Eva's
+    // two and the progress note.
+    let page = |args: Value| {
+        let server = &server;
+        async move {
+            let (failed, text) = calls(server, "oppgave_samtale", args).await;
+            assert!(!failed, "{text}");
+            serde_json::from_str::<Value>(&text).unwrap()
+        }
+    };
+    let newest = page(json!({"oppgave": task, "antall": 2})).await;
+    assert_eq!(newest["eldre"], true, "{newest}");
+    let oldest_seen = newest["meldinger"][0]["message_id"].clone();
+    let older = page(json!({"oppgave": task, "antall": 2, "eldre_enn": oldest_seen})).await;
+    assert_eq!(older["eldre"], false, "{older}");
+    let texts: Vec<&str> = older["meldinger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(newest["meldinger"].as_array().unwrap())
+        .map(|m| m["tekst"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert!(texts[0].contains("Fjord Rør AS") && texts[2].starts_with("Jeg har bokført"));
+    let (failed, text) = calls(
+        &server,
+        "oppgave_samtale",
+        json!({"oppgave": task, "eldre_enn": plain}),
+    )
+    .await;
+    assert!(
+        failed && text.contains("ingen melding i denne samtalen"),
+        "{text}"
+    );
+
+    // «Ny samtale»: nothing from before reaches the agent this way either,
+    // and no page promises older messages it would then hide.
+    regnmed_db::chat::restart(pool, room, eva).await.unwrap();
+    let task = say("Ny sak: purr på faktura 12.").await;
+    let after = page(json!({"oppgave": task, "antall": 1})).await;
+    assert_eq!(after["eldre"], false, "{after}");
+    let text = after.to_string();
+    assert!(text.contains("purr på faktura 12"), "{text}");
+    assert!(
+        !text.contains("Fjord Rør AS"),
+        "from before the restart: {text}"
+    );
 }
