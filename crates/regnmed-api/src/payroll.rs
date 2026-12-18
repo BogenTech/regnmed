@@ -863,13 +863,13 @@ pub(crate) async fn ensure_event_subscription(
             resource,
             TRANSMISSION_CREATED,
             endpoint,
+            tokens.firm(),
         )
         .await?
         {
-            // An error here is not a lost subscription: leave it be. A 404
-            // can also mean the route changed (the company accepted its own
-            // system user after a firm's subscribed): one new subscription
-            // then, since `altinn_agent::route` is fixed per company setup.
+            // An error here is not a lost subscription: leave it be. The row
+            // is this route's own, so `None` means Altinn lost it (404); a
+            // 403 can still come from a row written before migration 0146.
             if events.subscription(tokens, orgnumber, id).await?.is_some() {
                 return Ok(());
             }
@@ -887,6 +887,7 @@ pub(crate) async fn ensure_event_subscription(
             resource,
             TRANSMISSION_CREATED,
             endpoint,
+            tokens.firm(),
             by,
         )
         .await

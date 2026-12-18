@@ -549,17 +549,21 @@ pub async fn event_subscription(
     resource_filter: &str,
     type_filter: &str,
     end_point: &str,
+    firm_orgnr: Option<&str>,
 ) -> Result<Option<i64>> {
+    // Per system user (migration 0146): another one's subscription is not
+    // ours to read or delete, so each route keeps its own.
     Ok(sqlx::query_scalar(
         "select altinn_id from altinn_event_subscription
          where company_id = $1 and resource_filter = $2 and type_filter = $3
-           and end_point = $4
+           and end_point = $4 and firm_orgnr is not distinct from $5
          order by created_at desc, id desc limit 1",
     )
     .bind(company_id)
     .bind(resource_filter)
     .bind(type_filter)
     .bind(end_point)
+    .bind(firm_orgnr)
     .fetch_optional(pool)
     .await?)
 }
@@ -571,12 +575,14 @@ pub async fn record_event_subscription(
     resource_filter: &str,
     type_filter: &str,
     end_point: &str,
+    firm_orgnr: Option<&str>,
     created_by: &str,
 ) -> Result<()> {
     sqlx::query(
         "insert into altinn_event_subscription
-             (id, company_id, altinn_id, resource_filter, type_filter, end_point, created_by)
-         values ($1,$2,$3,$4,$5,$6,$7)",
+             (id, company_id, altinn_id, resource_filter, type_filter, end_point,
+              firm_orgnr, created_by)
+         values ($1,$2,$3,$4,$5,$6,$7,$8)",
     )
     .bind(Uuid::new_v4())
     .bind(company_id)
@@ -584,6 +590,7 @@ pub async fn record_event_subscription(
     .bind(resource_filter)
     .bind(type_filter)
     .bind(end_point)
+    .bind(firm_orgnr)
     .bind(created_by)
     .execute(pool)
     .await?;

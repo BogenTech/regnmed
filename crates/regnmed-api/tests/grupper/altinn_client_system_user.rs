@@ -720,3 +720,46 @@ async fn a_fetch_uses_the_firm_only_for_an_active_member_of_it() {
         ]
     );
 }
+
+/// Each route keeps its own Events subscription (migration 0146): another
+/// system user's is not ours to read or delete, so a switch back finds the
+/// one this route made instead of subscribing again.
+#[tokio::test]
+async fn each_route_finds_its_own_event_subscription() {
+    let Some(s) = setup("regnskap").await else {
+        return;
+    };
+    use regnmed_db::amelding_submission::{event_subscription, record_event_subscription};
+    let (pool, company) = (&s.state.pool, s.client);
+    let (resource, kind, endpoint) = (
+        regnmed_gov::altinn_events::AMELDING_RESOURCE,
+        regnmed_gov::altinn_events::TRANSMISSION_CREATED,
+        "https://api.test.regnmed.no/webhooks/altinn",
+    );
+    let other_firm = valid_orgnumber();
+    let lookup = |firm: Option<String>| async move {
+        event_subscription(pool, company, resource, kind, endpoint, firm.as_deref())
+            .await
+            .unwrap()
+    };
+    record_event_subscription(pool, company, 1, resource, kind, endpoint, None, "test")
+        .await
+        .unwrap();
+    record_event_subscription(
+        pool,
+        company,
+        2,
+        resource,
+        kind,
+        endpoint,
+        Some(&s.firm_orgnumber),
+        "test",
+    )
+    .await
+    .unwrap();
+    // The firm's newer row does not hide the company's own.
+    assert_eq!(lookup(None).await, Some(1));
+    assert_eq!(lookup(Some(s.firm_orgnumber.clone())).await, Some(2));
+    // A firm that never subscribed has nothing to reuse.
+    assert_eq!(lookup(Some(other_firm)).await, None);
+}

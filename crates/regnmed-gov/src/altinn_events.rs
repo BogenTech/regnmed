@@ -101,8 +101,10 @@ impl EventsClient {
     }
 
     /// The subscription as Altinn has it — `validated` says whether events
-    /// are flowing. `None` when Altinn answers 404: it no longer has it (or
-    /// it belongs to another consumer), so no events will come from it.
+    /// are flowing. `None` when it is not this system user's: Altinn answers
+    /// 404 when it no longer has it and 403 when another system user created
+    /// it (TT02, 2026-12-18: a firm's token on the company's own
+    /// subscription). Either way it is not ours to rely on.
     pub async fn subscription(
         &self,
         tokens: &SystemUserTokens<'_>,
@@ -120,7 +122,10 @@ impl EventsClient {
             .send()
             .await?;
         let status = response.status();
-        if status == reqwest::StatusCode::NOT_FOUND {
+        if matches!(
+            status,
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::FORBIDDEN
+        ) {
             return Ok(None);
         }
         let body = response.text().await.unwrap_or_default();
@@ -263,6 +268,50 @@ mod tests {
                 validated: false,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn another_system_users_subscription_is_not_ours() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async {
+                    Json(serde_json::json!({"access_token": "maskinporten", "expires_in": 120}))
+                }),
+            )
+            .route(
+                "/authentication/api/v1/exchange/maskinporten",
+                get(|| async { "altinn-token" }),
+            )
+            .route(
+                "/events/api/v1/subscriptions/{id}",
+                get(
+                    |axum::extract::Path(id): axum::extract::Path<i64>| async move {
+                        match id {
+                            1 => axum::http::StatusCode::FORBIDDEN,
+                            2 => axum::http::StatusCode::NOT_FOUND,
+                            _ => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        }
+                    },
+                ),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (config, _) = crate::maskinporten::tests::test_config(&format!("{base}/token"));
+        let provider = crate::maskinporten::TokenProvider::new(config);
+        let tokens = provider.own();
+        let events = EventsClient::new(base);
+        assert_eq!(
+            events.subscription(&tokens, "311032240", 1).await.unwrap(),
+            None
+        );
+        assert_eq!(
+            events.subscription(&tokens, "311032240", 2).await.unwrap(),
+            None
+        );
+        // Altinn failing is not the subscription being gone.
+        assert!(events.subscription(&tokens, "311032240", 3).await.is_err());
     }
 
     #[test]

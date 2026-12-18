@@ -1119,8 +1119,11 @@ slutten av november 2026, så ingen tilbakemelding kom som hendelse etter
 Sannsynlig årsak, ikke bevist: systembrukeren fikk en ny ressurs
 (trekkpålegg) 26.11, og abonnementet aksjonærregisteroppgaven fikk dagen
 etter, overlevde. Nå leser hver levering abonnementet hos Altinn, og
-svarer Altinn 404, abonneres det på nytt og en ny rad legges inn; den
-nyeste raden gjelder. Andre feil fra oppslaget lar abonnementet stå.
+svarer Altinn 404 (eller 403: en annen systembruker laget det), abonneres
+det på nytt og en ny rad legges inn; den nyeste raden for systembrukeren
+som leverer, gjelder (selskapets egen eller byråets, migrasjon 0146 og
+docs/gov.md «Klient-systembruker»). Andre feil fra oppslaget lar
+abonnementet stå.
 Testmiljøet bekreftet 2026-12-10 at et fjernet abonnement svarer 404
 (`amelding_live`), og
 `the_feedback_arrives_as_an_altinn_event` fester at et tapt abonnement
