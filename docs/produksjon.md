@@ -6,7 +6,9 @@ er felles: samme Maskinporten-klient, samme ID-porten-klient, samme
 Altinn-system.
 
 **Status 2026-12-18.** Produksjon kjører v0.36.0 (2026-12-18), med alle
-skinnene **av**. Hver skinne slår seg på når hemmelighetene den leser, finnes i
+skinnene **av**, unntatt Maskinporten: klienten og nøklene kom 2026-12-18
+(2.1), så Maskinporten-skinnene er på, men alt de kaller krever en
+systembruker BogenTech AS ikke har ennå. Hver skinne slår seg på når hemmelighetene den leser, finnes i
 navnerommet `regnmed`, og ikke før. Rettelsene som fikk skattemeldingen og
 årsregnskapet gjennom i TT02 (#404–#410), er med i releasen. ID-porten-klienten
 for produksjon er opprettet, og Innrapportering-tilgangene hos Skatteetaten er
@@ -250,7 +252,8 @@ I tillegg, også på plass (#414):
    scripts/maskinporten-cluster-key.sh regnmed 76b03e27-f216-4986-9008-650c6bc31f73`
    (avsnitt 4; klienten er opprettet, 2.1). Uten `KUBECTL` bruker skriptet
    `sudo -n kubectl`, som er testklyngens form, og stopper med «sudo: a
-   password is required» før noe er laget. Kontroller med
+   password is required» før noe er laget. **Gjort 2026-12-18** (2.1).
+   Kontroller med
    `scripts/maskinporten-scope-test.py --env prod <scope>` at hvert scope
    svarer GRANTED, uten å sende noe. Skriptet bruker en egen nøkkel på Mac-en
    (`scripts/maskinporten-key.sh --env prod`) på samme klient.

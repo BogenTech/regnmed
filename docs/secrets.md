@@ -11,6 +11,7 @@ like configuration mostly is configuration:
 | --- | --- | --- |
 | `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `BIND_ADDR` | `.env`, from `.env.example` | **No.** Localhost, throwaway dev password. Committed as an example on purpose. |
 | Maskinporten test key + client id | `~/.config/regnmed/` (see below) | **Yes.** |
+| Maskinporten production keys (client `76b03e27…`, 2026-12-18) | The cluster's: secret `maskinporten-credentials` in `regnmed`, made in place by `scripts/maskinporten-cluster-key.sh`, never on disk. The operator Mac's: `~/.config/regnmed/maskinporten-prod-<machine>.pem` + `maskinporten-prod.env`, for `maskinporten-scope-test.py --env prod`. Not backed up: register a new key on the client instead | **Yes.** |
 | `regnmed-agent` client secret (maskinaktør i prod) | `~/.config/regnmed/` (see below) | **Yes.** |
 | Enable Banking application key (bankkobling, docs/bank.md) | SANDBOX app "regnmed test" (created 2026-11-19): `~/.config/regnmed/enablebanking-sandbox.pem`, and the key `ENABLEBANKING_KEY` in the secret `bank-feed` in `regnmed-test` (read by the API and the worker, together with `ENABLEBANKING_APP_ID`). Not backed up: a lost key is replaced by registering a new certificate in Enable Banking's control panel. PRODUCTION app "regnmed" (created 2026-11-19, RESTRICTED mode: only accounts linked in the control panel are reachable, today BogenTech's own Nordea account): `~/.config/regnmed/enablebanking-prod.pem`, and the same two keys in the secret `bank-feed` in `regnmed`. Not backed up either: register a new certificate on the same app and update the secret | **Yes.** |
 | Recommand (Peppol, docs/efaktura.md) | Playground keys: `~/.config/regnmed/recommand-playground.env` and `recommand-sim.env`, mode 600. In a cluster: the secret `peppol-provider` (`RECOMMAND_API_KEY`, `RECOMMAND_API_SECRET`, `RECOMMAND_TEAM_ID`), read only by the worker, and `peppol-webhook` / `secret`, read only by the API. `regnmed-test` uses the Peppol test-network key, so its `peppol-provider` also holds `PEPPOL_SML_ZONE`; change the key and the zone together. The simulated account's values are kept in `peppol-provider-sim` there. Not backed up: a lost key is replaced in Recommand's dashboard | **Yes.** |
@@ -45,8 +46,9 @@ the env file when you need them:
 set -a; . ~/.config/regnmed/maskinporten-test.env; set +a
 ```
 
-The production key does not exist yet; it is blocked on the scope grant
-(docs/gov.md).
+The production keys exist since 2026-12-18 (table above, docs/produksjon.md
+2.1): one in the cluster and one on the operator's Mac, both on the same
+client.
 
 ### regnmed-agent (maskintilgang til prod-API-et)
 
