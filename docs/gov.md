@@ -985,7 +985,11 @@ systembrukertoken for BYRÅET (`systemuser_org` = byråets orgnr +
 `GET /accessmanagement/api/v1/enduser/authorizedparties`. Svaret
 erstatter `altinn_agent_client` i sin helhet (migrasjon 0115) — en klient
 byrået fjernet i Altinn forsvinner også her. Byrået selv, dets egne
-underenheter og slettede enheter regnes aldri som klienter. Svaret følges side for side
+underenheter og slettede enheter regnes aldri som klienter, og heller
+ikke en klients underenheter: systembrukeren delegeres av den juridiske
+enheten, og Altinn lister underenhetene under den. Før 2026-12-18 ble de
+tatt med, og «Sjekk i Altinn» viste underenheten 314752538 som en egen
+klientrad uten oppdrag ved siden av 311032240. Svaret følges side for side
 (`links.next`, bare på Altinns egen vert, siden tokenet sendes med).
 **Nekter Maskinporten eller Altinn** (4xx fra Maskinporten, f.eks.
 MP-303; 401/403 fra Altinn), **tømmes listen** (feil lukket), og kortet
