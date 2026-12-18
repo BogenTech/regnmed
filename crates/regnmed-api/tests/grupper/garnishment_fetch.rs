@@ -13,7 +13,7 @@
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -30,6 +30,8 @@ struct Skatteetaten {
     list: Option<Value>,
     calls: usize,
     bearer: Option<String>,
+    /// The employer the call named in the path.
+    employer: Option<String>,
 }
 
 type Mock = Arc<Mutex<Skatteetaten>>;
@@ -44,10 +46,11 @@ async fn mock_skatteetaten() -> (String, Mock) {
             post(|| async { Json(json!({"access_token": "systembruker-token", "expires_in": 120})) }),
         )
         .route(
-            "/api/trekkpaalegg/v1",
-            get(|State(m): State<Mock>, headers: HeaderMap| async move {
+            "/api/trekkpaalegg/v1/{trekkpliktig}",
+            get(|State(m): State<Mock>, Path(employer): Path<String>, headers: HeaderMap| async move {
                 let mut m = m.lock().unwrap();
                 m.calls += 1;
+                m.employer = Some(employer);
                 m.bearer = headers
                     .get("authorization")
                     .and_then(|v| v.to_str().ok())
@@ -246,6 +249,12 @@ async fn a_fetched_order_is_stored_registered_and_carried_into_the_run() {
     assert_eq!(
         skatteetaten.lock().unwrap().bearer.as_deref(),
         Some("Bearer systembruker-token")
+    );
+    // The employer is named in the path: a firm's token names the firm, so
+    // without it Skatteetaten refuses the call (403 DAS-008).
+    assert_eq!(
+        skatteetaten.lock().unwrap().employer.as_deref(),
+        Some(orgnumber.as_str())
     );
 
     let (code, listed) = call(

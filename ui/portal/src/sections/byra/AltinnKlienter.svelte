@@ -12,9 +12,9 @@
   let { firmId } = $props();
 
   const PAKKER = {
-    "regnskapsforer-med-signeringsrettighet": "Regnskapsfører med signeringsrettighet",
-    "regnskapsforer-uten-signeringsrettighet": "Regnskapsfører uten signeringsrettighet",
-    "regnskapsforer-lonn": "Regnskapsfører lønn (bare a-melding og skattekort)",
+    "regnskapsforer-med-signeringsrettighet": "Regnskapsfører med signeringsrettighet (ikke trekkpålegg)",
+    "regnskapsforer-uten-signeringsrettighet": "Regnskapsfører uten signeringsrettighet (ikke trekkpålegg)",
+    "regnskapsforer-lonn": "Regnskapsfører lønn (a-melding, skattekort og trekkpålegg)",
   };
 
   let state_ = $state(null);

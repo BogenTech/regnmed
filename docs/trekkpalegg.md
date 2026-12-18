@@ -66,6 +66,7 @@ dokumentasjonen ikke gjør, står det under med «spesifikasjonen».
 | Metode | Sti | Hva |
 | --- | --- | --- |
 | GET | `/api/trekkpaalegg/v1` | Siste versjon av **samtlige** trekkpålegg for den trekkpliktige (spesifikasjonen), hvert med `trekkstatus` `aktiv` eller `avsluttet`. |
+| GET | `/api/trekkpaalegg/v1/{trekkpliktig}` | Det samme for en navngitt trekkpliktig (API 1.5). Den formen regnmed bruker: et byrås token navngir byrået, så uten stien leses byråets egne pålegg. |
 | GET | `/api/trekkpaalegg/v1/{trekkid}/{trekkversjon}` | Én bestemt versjon. |
 
 `fraSekvensnummer` + `maksAntall` gir bare pålegg «nyere enn» et
@@ -185,13 +186,16 @@ betalingsinformasjonen. Veiledningen sier:
 ## 2. Flyten i regnmed
 
 1. **Hent.** En jobb i arbeideren henter **hele listen**,
-   `GET /api/trekkpaalegg/v1` uten `fraSekvensnummer`, **daglig** for
+   `GET /api/trekkpaalegg/v1/{trekkpliktig}` uten `fraSekvensnummer`, **daglig** for
    hvert selskap som har **sin egen** godkjente systembruker og har
    levert minst én a-melding gjennom regnmed — aldri gjennom et
    regnskapsførerbyrås klient-systembruker (docs/gov.md,
-   «Klient-systembruker»); et byrå henter med knappen. Med
-   `regnskapsforer-lonn` nekter Skatteetaten det (403 `DAS-008` i TT02
-   2026-12-18), så et lønnsbyrå får ikke trekkpålegg for klienten. Listen gir siste versjon av samtlige pålegg med
+   «Klient-systembruker»); et byrå henter med knappen. Byrået må ha
+   godkjent regnmed med `regnskapsforer-lonn`, den eneste av
+   regnskapsførerpakkene som gir trekkpålegg (docs/gov.md, tabellen over
+   pakkene). Arbeidsgiveren står i stien: et byrås token navngir byrået,
+   og uten stien leser Skatteetaten byråets egne pålegg og svarer 403
+   `DAS-008` (TT02 2026-12-18). Listen gir siste versjon av samtlige pålegg med
    status (§1), og et selskap har en håndfull, så det er ingen
    vannmerke å holde rede på og ingen sider å bla gjennom. En versjon
    (`trekkid`, `trekkversjon`) regnmed ikke har, lagres; en den alt
@@ -319,7 +323,8 @@ betalingsinformasjonen. Veiledningen sier:
 ### Bygget slik (#334, 2026-11-27)
 
 - **Klienten** er `regnmed-gov::garnishment`: ett kall,
-  `GET /api/trekkpaalegg/v1` med systembrukertokenet, mot testmiljøet
+  `GET /api/trekkpaalegg/v1/{trekkpliktig}` med systembrukertokenet (API
+  1.5; arbeidsgiveren i stien, så samme kall virker for et byrå), mot testmiljøet
   med mindre `TREKKPALEGG_URL` sier noe annet. Enhver annen status enn
   2xx er en feil med Skatteetatens svar ordrett; en 404 leses ikke som
   «ingen pålegg», siden det ikke er avklart hva den betyr (§4). En 403

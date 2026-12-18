@@ -641,11 +641,11 @@ Ressursene til den første (fra API-dokumentasjonen, ikke gjettet):
 Til den andre gir ER-rollen «Regnskapsfører» disse tre pakkene, og
 API-ene godtar dem slik:
 
-| Pakke | a-melding | skattekort | aksjonærreg. |
-| --- | --- | --- | --- |
-| `regnskapsforer-med-signeringsrettighet` | ✓ | ✓ | ✓ |
-| `regnskapsforer-uten-signeringsrettighet` | ✓ | ✓ | ✓ |
-| `regnskapsforer-lonn` | ✓ | ✓ | — |
+| Pakke | a-melding | skattekort | aksjonærreg. | trekkpålegg |
+| --- | --- | --- | --- | --- |
+| `regnskapsforer-med-signeringsrettighet` | ✓ | ✓ | ✓ | — |
+| `regnskapsforer-uten-signeringsrettighet` | ✓ | ✓ | ✓ | — |
+| `regnskapsforer-lonn` | ✓ | ✓ | — | ✓ |
 
 **Anbefaling (vår slutning, ikke Altinns instruks): én pakke per
 klient-system.** Med OG-semantikken er et system med `med-` OG `uten-
@@ -939,14 +939,20 @@ flere. Valget står mellom de tre REGN-pakkene systemet er registrert med:
 | --- | --- |
 | `regnskapsforer-med-signeringsrettighet` (standard) | a-melding, skattekort, aksjonærregisteroppgaven, selvstendig næringsdrivende, skattemeldingens signeringssteg |
 | `regnskapsforer-uten-signeringsrettighet` | det samme, uten å kunne signere skattemeldingen |
-| `regnskapsforer-lonn` | a-melding og skattekort, ikke aksjonærregisteret |
+| `regnskapsforer-lonn` | a-melding, skattekort og trekkpålegg, ikke aksjonærregisteret |
 
-Tabellen samler det som står over (avsnittene om hver ressurs). For
-trekkpålegg (`ske-informasjon-om-trekkpaalegg`) og kontrollopplysninger
-(`ske-kontroll`) er ikke kartlagt hvilken pakke Skatteetaten godtar,
-bortsett fra at `regnskapsforer-lonn` **ikke** gir trekkpålegg (403
-`DAS-008` i TT02 2026-12-18, «Hele kjeden gjennom regnmed i TT02»
-under).
+Tabellen samler det som står over (avsnittene om hver ressurs).
+**Trekkpålegg** (`ske-informasjon-om-trekkpaalegg`) gis bare av
+`regnskapsforer-lonn`: Altinns policy for ressursen nevner den og
+`lonn`, ingen av signeringspakkene (lest i ressursregisteret i både TT02
+og produksjon 2026-12-18), og Altinns egen tjenesteliste for
+`regnskapsforer-med-signeringsrettighet` har den ikke. Prøvd i TT02 samme
+dag: med `regnskapsforer-lonn` svarer Skatteetaten 200 med klientens
+pålegg, med `med-signeringsrettighet` 403 `DAS-008`. Et byrå som skal
+hente trekkpålegg, må altså godkjenne regnmed med `regnskapsforer-lonn`,
+og mister da aksjonærregisteroppgaven og skattemeldingen; det er
+Altinns pakkeoppdeling, ikke noe regnmed kan endre. Hvilken pakke
+kontrollopplysninger (`ske-kontroll`) krever, er ikke kartlagt.
 
 Daglig leder (eller en med tilgangsstyring) i byrået godkjenner i Altinn
 via `confirmUrl`, akkurat som for egen virksomhet. Bare lenker til
@@ -1131,9 +1137,17 @@ samme dag (punkt 1 og 4). Resten av listen står:
      ganger, og begge oppfølgingene gikk også gjennom byrået
      (`follow_up`).
    - **Trekkpålegg feilet**: Skatteetaten svarte 403 `DAS-008` på
-     byråets token. `regnskapsforer-lonn` dekker altså ikke
-     `ske-informasjon-om-trekkpaalegg`; om de to andre REGN-pakkene gjør
-     det, er ikke prøvd.
+     byråets token. Årsaken var regnmeds kall, ikke pakken: regnmed
+     spurte `GET /api/trekkpaalegg/v1`, som leser pålegg for den
+     tokenet navngir — og et byrås token navngir byrået. API-et fikk i
+     versjon 1.5 (februar 2026) `GET /api/trekkpaalegg/v1/{trekkpliktig}`,
+     og med klientens organisasjonsnummer i stien svarte Skatteetaten 200
+     med klientens pålegg (prøvd med skript samme dag). regnmed bruker
+     nå den formen også for selskapets egen systembruker, som svarer
+     likt på begge. `regnskapsforer-med-signeringsrettighet` ble prøvd
+     samtidig og ga 403 også med stien; `uten-signeringsrettighet` ble
+     ikke prøvd, siden Altinns policy utelater den på samme måte
+     (tabellen over pakkene).
    - **Funn i portalen:** «Sjekk i Altinn» viser klientens underenhet
      314752538 som en egen klientrad («–», «Oppdrag i regnmed: Nei»),
      ved siden av 311032240. Altinn lister underenheten for seg, og

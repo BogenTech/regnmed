@@ -1,9 +1,9 @@
 //! Skatteetatens API «Trekkpålegg» (docs/trekkpalegg.md §1, #334). OpenAPI
-//! 1.4 on SwaggerHub (`skatteetaten/trekkpaalegg-app`).
+//! 1.5 on SwaggerHub (`skatteetaten/trekkpaalegg-app`).
 //!
 //! One call, with the **systembruker token for the employer**:
-//! `GET {base}` -- the latest version of EVERY order for the employer, each
-//! with `trekkstatus` `aktiv` or `avsluttet`. regnmed never pages it
+//! `GET {base}/{trekkpliktig}` -- the latest version of EVERY order for the
+//! employer, each with `trekkstatus` `aktiv` or `avsluttet`. regnmed never pages it
 //! (`fraSekvensnummer`/`maksAntall` are for employers with thousands of
 //! orders), so every successful answer is the whole list, and an order
 //! missing from it is an anomaly (§2 step 1).
@@ -58,7 +58,10 @@ impl GarnishmentClient {
         let token = tokens.token_for_systemuser(orgnumber).await?;
         let response = self
             .http
-            .get(&self.base_url)
+            // The employer goes in the path (API 1.5): an accounting firm's
+            // token names the FIRM, so the bare `GET {base}` would ask for the
+            // firm's own orders and is refused with 403 DAS-008.
+            .get(format!("{}/{orgnumber}", self.base_url))
             .bearer_auth(token)
             .header("accept", "application/json")
             .send()
