@@ -22,10 +22,7 @@ async fn pool() -> Option<PgPool> {
     Some(pool)
 }
 
-fn unique_orgnumber() -> String {
-    let n = u32::from_be_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap());
-    format!("{:09}", u64::from(n) % 1_000_000_000)
-}
+use regnmed_db::test_support::unique_orgnumber;
 
 /// Fresh company with a journal and a few NS 4102 accounts, isolated from
 /// everything else in the shared dev database.

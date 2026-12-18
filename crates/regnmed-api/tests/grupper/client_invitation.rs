@@ -45,15 +45,8 @@ async fn request(
     )
 }
 
-/// A fresh orgnr that passes MOD11 — the invite route validates it.
-fn unique_orgnumber() -> String {
-    loop {
-        let candidate = crate::common::unique_orgnumber();
-        if regnmed_core::orgnumber::is_valid(&candidate) {
-            return candidate;
-        }
-    }
-}
+// A MOD11-valid orgnr: the invite route validates it.
+use crate::common::valid_orgnumber as unique_orgnumber;
 
 /// The e-mail the TestIdp bakes into a token for this sub.
 fn email_for(sub: &str) -> String {

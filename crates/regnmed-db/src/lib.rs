@@ -90,6 +90,8 @@ pub mod tax_card;
 pub mod tax_return_filing;
 pub mod tenancy;
 pub mod terms;
+#[doc(hidden)]
+pub mod test_support;
 pub mod timesheet;
 pub mod travel;
 pub mod vat;

@@ -27,11 +27,13 @@ async fn pool() -> Option<PgPool> {
 #[tokio::test]
 async fn documents_live_in_the_object_store_and_old_rows_move_there() {
     let Some(pool) = pool().await else { return };
-    let n = u32::from_be_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap());
-    let company =
-        regnmed_db::create_company(&pool, &format!("{:09}", n % 1_000_000_000), "Blob AS")
-            .await
-            .unwrap();
+    let company = regnmed_db::create_company(
+        &pool,
+        &regnmed_db::test_support::unique_orgnumber(),
+        "Blob AS",
+    )
+    .await
+    .unwrap();
     regnmed_db::ensure_journal(&pool, company, "GL", "Hovedbok")
         .await
         .unwrap();
