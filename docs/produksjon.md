@@ -54,6 +54,13 @@ sekunder. Ingen nøkkel ennå (avsnitt 5 punkt 2). Lagt på samme dag, alle
 `altinn:accessmanagement/authorizedparties`. Resten legges på når
 Skatteetaten har innvilget SSV-7015, og `nav:helseytelser/sykepenger` når
 kontaktinformasjonen er sendt til Nav.
+Klyngens nøkkel (`maskinporten-credentials`, avsnitt 4) og en egen nøkkel
+på operatørens Mac (`maskinporten-key.sh --env prod`) er registrert samme
+kveld, og `regnmed-api`/`regnmed-worker` er startet på nytt med
+hemmeligheten. `scripts/maskinporten-scope-test.py --env prod` ga GRANTED
+for alle åtte scopene med Mac-nøkkelen. Klyngens nøkkel er ikke prøvd med
+et kall ennå: det skjer først når BogenTech AS har en systembruker (avsnitt
+5 punkt 3–4).
 
 Scopene:
 
