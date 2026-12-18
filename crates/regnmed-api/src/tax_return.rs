@@ -1,7 +1,8 @@
 //! Næringsspesifikasjonen til skattemeldingen (#11, docs/skattemelding.md):
 //! the resultatregnskap and balanseregnskap an AS files with its
 //! skattemelding, built from the ledger as a preview, and «Godkjenn og send»
-//! through Skatteetaten's Altinn app.
+//! through Skatteetaten's Altinn app. An enkeltpersonforetak's goes with the
+//! owner's own skattemelding (#420), approved by the owner only.
 //!
 //! - GET  /companies/{id}/reports/skattemelding?year=  → JSON preview
 //! - GET  /companies/{id}/tax-return-filings?year=
@@ -57,12 +58,12 @@ async fn obstacles(
         obstacles.push(format!("Inntektsåret {year} er ikke over."));
     }
     let settings = regnmed_db::company_settings(&state.pool, company_id).await?;
-    // ENK files with the owner's personal skattemelding and ANS/DA with a
-    // selskapsmelding: other documents, other people, not built.
+    // ANS/DA file a selskapsmelding: another document, not built.
     match settings.org_form.as_deref() {
-        Some("AS") => {}
+        Some("AS" | "ENK") => {}
         Some(form) => obstacles.push(format!(
-            "Skattemelding fra regnmed er bare bygget for aksjeselskap (AS). Organisasjonsformen er {form}."
+            "Skattemelding fra regnmed er bare bygget for aksjeselskap (AS) og enkeltpersonforetak \
+             (ENK). Organisasjonsformen er {form}."
         )),
         None => obstacles.push(
             "Organisasjonsformen er ukjent. Hent opplysningene fra Enhetsregisteret under Administrasjon → Firmaopplysninger."
@@ -115,8 +116,23 @@ pub async fn tax_return(
         })
         .collect();
     let filing_obstacle = filing_obstacle(&state);
+    let taxable = spec.income_before_tax_ore();
+    let personal = spec.sole_proprietor.as_ref().map(|sole| {
+        json!({
+            "privatuttak_ore": sole.withdrawals_ore,
+            "privat_innskudd_ore": sole.contributions_ore,
+            "kapitalinntekt_ore": sole.capital_income_ore,
+            "skjermingsgrunnlag_ore": sole.shield_after_debt_ore(),
+            "skjermingsrente_bp": sole.shield_rate_bp,
+            "skjermingsfradrag_ore": sole.shield_deduction_ore(),
+            "personinntekt_ore": sole.personal_income_ore(taxable),
+        })
+    });
+    // sktfvf. § 8-2: 30 April for a person, 31 May for upersonlige.
+    let deadline = if personal.is_some() { "04-30" } else { "05-31" };
     Ok(Json(json!({
         "ar": year,
+        "enkeltpersonforetak": personal,
         "versjon": version(year).ok().map(|v| json!({
             "naeringsspesifikasjon": format!("v{}", v.business_specification),
             "skattemelding": format!("v{}", v.corporate_return),
@@ -134,8 +150,7 @@ pub async fn tax_return(
         "formue_ore": spec.wealth_ore(),
         "gjeld_ore": spec.debt_ore(),
         "advarsler": spec.warnings,
-        // The deadline for upersonlige skattepliktige (sktfvf. § 8-2).
-        "frist": format!("{}-05-31", year + 1),
+        "frist": format!("{}-{deadline}", year + 1),
         "innsending_mulig": filing_obstacle.is_none() && obstacles.is_empty(),
         "hindringer": obstacles,
         "innsending": filing_obstacle,
@@ -166,6 +181,8 @@ async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Val
         "id": filing.id,
         "year": filing.year,
         "status": status,
+        // The owner's own skattemelding, sent ikkeKomplett: they finish it.
+        "personlig": filings::personal(events),
         "requested_by": filing.requested_by,
         "created_at": filing.created_at.to_rfc3339(),
         "godkjent_av": approved.and_then(|e| e.detail["name"].as_str()),
@@ -278,7 +295,7 @@ pub struct CreateRequest {
     /// Which årsregnskap rules the company follows. Stated, never derived:
     /// a small company may choose the general rules.
     #[serde(rename = "smaa_foretak")]
-    small_company: bool,
+    small_company: Option<bool>,
     /// The person's statements about what the ledger cannot show, and
     /// the skattemelding, sent komplett, must answer
     /// (`regnmed_db::tax_return_filing::STATEMENTS`): no loss carried
@@ -290,6 +307,16 @@ pub struct CreateRequest {
     not_listed: bool,
     #[serde(rename = "uten_ytelser_mellom_aksjonaer_og_selskap", default)]
     no_shareholder_transactions: bool,
+    /// An enkeltpersonforetak's owner states instead
+    /// (`SOLE_PROPRIETOR_STATEMENTS`).
+    #[serde(rename = "uten_regnskapsplikt", default)]
+    no_accounting_duty: bool,
+    #[serde(rename = "annen_naering", default)]
+    other_business: bool,
+    #[serde(rename = "hele_inntekten_til_innehaveren", default)]
+    all_to_owner: bool,
+    #[serde(rename = "erstatter_mellomlagrede_endringer", default)]
+    replaces_saved_changes: bool,
 }
 
 pub async fn create(
@@ -303,21 +330,68 @@ pub async fn create(
     let idporten = rail(&state)?;
     regnmed_core::fiscal_year::period(request.year)
         .ok_or_else(|| ApiError::BadRequest("invalid year".into()))?;
-    for (stated, what) in [
-        (
-            request.no_losses,
-            "uten underskudd fra tidligere år og uten konsernbidrag",
-        ),
-        (
-            request.not_listed,
-            "som ikke er børsnotert eller heleid av et børsnotert selskap",
-        ),
-        (
-            request.no_shareholder_transactions,
-            "uten ytelser mellom selskapet og personlige aksjonærer eller deres nærstående (lån, \
+    let personal = filings::is_sole_proprietorship(&state.pool, company_id).await?;
+    const ELSEWHERE: &str = " Gjelder ikke det, leverer du skattemeldingen på skatteetaten.no.";
+    if personal {
+        for (stated, why, elsewhere) in [
+            (
+                request.no_accounting_duty,
+                "regnmed sender skattemeldingen bare for et enkeltpersonforetak uten regnskapsplikt \
+                 (eiendeler under 20 millioner kroner og høyst 20 årsverk).",
+                ELSEWHERE,
+            ),
+            (
+                request.other_business,
+                "regnmed sender skattemeldingen bare for annen næring, ikke jordbruk, skogbruk, \
+                 fiske, reindrift, familiebarnehage eller skiferproduksjon.",
+                ELSEWHERE,
+            ),
+            (
+                request.all_to_owner,
+                "regnmed fører hele næringsinntekten og personinntekten på innehaveren, ingenting \
+                 på ektefelle.",
+                ELSEWHERE,
+            ),
+            (
+                request.replaces_saved_changes,
+                "Bekreft at du vet at innsendingen erstatter endringer du har lagret, men ikke \
+                 sendt, i skattemeldingen på skatteetaten.no.",
+                "",
+            ),
+        ] {
+            if !stated {
+                return Err(ApiError::BadRequest(format!("{why}{elsewhere}")));
+            }
+        }
+    }
+    let small_company = match (personal, request.small_company) {
+        (true, _) => false,
+        (false, Some(small)) => small,
+        (false, None) => {
+            return Err(ApiError::BadRequest(
+                "Oppgi hvilke regler for årsregnskapet selskapet følger.".into(),
+            ));
+        }
+    };
+    for (stated, what) in if personal {
+        Vec::new()
+    } else {
+        vec![
+            (
+                request.no_losses,
+                "uten underskudd fra tidligere år og uten konsernbidrag",
+            ),
+            (
+                request.not_listed,
+                "som ikke er børsnotert eller heleid av et børsnotert selskap",
+            ),
+            (
+                request.no_shareholder_transactions,
+                "uten ytelser mellom selskapet og personlige aksjonærer eller deres nærstående (lån, \
              sikkerhetsstillelse, kjøp, salg eller utleie, utbytte)",
-        ),
-    ] {
+            ),
+        ]
+    } {
         if !stated {
             return Err(ApiError::BadRequest(format!(
                 "regnmed sender skattemeldingen bare for et selskap {what}. Gjelder det ikke selskapet, \
@@ -330,15 +404,15 @@ pub async fn create(
     if !obstacles.is_empty() {
         return Err(ApiError::BadRequest(obstacles.join(" ")));
     }
-    let basis =
-        filings::approved_basis(&spec, request.small_company).map_err(ApiError::BadRequest)?;
+    let basis = filings::approved_basis(&spec, small_company).map_err(ApiError::BadRequest)?;
     let prepared = filings::prepare(
         &state.pool,
         company_id,
         request.year,
         &basis,
-        request.small_company,
+        small_company,
         true,
+        personal,
         person.person_id,
         name(&person),
     )
@@ -424,6 +498,12 @@ pub async fn approve(
         ));
     }
     let approval = pending.redeem(idporten, &request.code, filing_id).await?;
+    let sealed_national_id = if filings::personal(&events) {
+        let national_id = owner_national_id(&state, company_id, &approval).await?;
+        Some(seal(&idporten.key, national_id.as_bytes()).map_err(anyhow::Error::from)?)
+    } else {
+        None
+    };
     let approver = Approver {
         person_id: person.person_id,
         name: name(&person).to_string(),
@@ -440,6 +520,7 @@ pub async fn approve(
         idporten.client.client_id(),
         &approver,
         &sealed_token,
+        sealed_national_id.as_deref(),
         Utc::now() + Duration::seconds(approval.expires_in),
     )
     .await?
@@ -467,6 +548,51 @@ pub async fn approve(
         StatusCode::ACCEPTED,
         Json(json!({ "filing": view(&state, &filing, &events).await?, "job_id": job_id })),
     ))
+}
+
+/// An enkeltpersonforetak's skattemelding is its owner's own, so only the
+/// owner approves it: the person who signed in must be born on the day
+/// Enhetsregisteret gives for the innehaver. The register holds the birth
+/// date, never the fødselsnummer, and a person with access to the
+/// company's ledger who shares the owner's birthday is the case this does
+/// not catch (docs/skattemelding.md).
+async fn owner_national_id(
+    state: &AppState,
+    company_id: Uuid,
+    approval: &regnmed_gov::idporten::Approval,
+) -> Result<String, ApiError> {
+    let not_owner = || {
+        ApiError::BadRequest(
+            "Skattemeldingen for et enkeltpersonforetak er innehaverens egen. Bare innehaveren, \
+             logget inn med sin egen eID, kan godkjenne den. Innsendingen er ikke godkjent."
+                .into(),
+        )
+    };
+    let national_id = approval
+        .national_id
+        .as_ref()
+        .map(|n| n.expose().to_string())
+        .ok_or_else(not_owner)?;
+    let born = regnmed_core::nin::birth_date(&national_id).ok_or_else(not_owner)?;
+    let orgnumber = regnmed_db::company_settings(&state.pool, company_id)
+        .await?
+        .orgnumber;
+    let owners = regnmed_gov::brreg::BrregClient::from_env()
+        .owner_birth_dates(&orgnumber)
+        .await
+        .map_err(|e| {
+            eprintln!("tax return: innehaver of {orgnumber} not read: {e:#}");
+            ApiError::BadRequest(
+                "Enhetsregisteret svarte ikke, så vi kunne ikke se hvem som er innehaver. \
+                 Prøv igjen om litt."
+                    .into(),
+            )
+        })?;
+    if owners.contains(&born) {
+        Ok(national_id)
+    } else {
+        Err(not_owner())
+    }
 }
 
 pub async fn abandon(

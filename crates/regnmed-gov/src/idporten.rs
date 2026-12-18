@@ -2,7 +2,10 @@
 //!
 //! This is not how anyone logs in to regnmed. It is the moment a person with
 //! authority approves one mva-melding, and it yields their access token.
-//! The national ID (`pid`) in the id_token is deliberately never parsed.
+//! The national ID (`pid`) in the id_token is read into [`NationalId`],
+//! which never prints, and only the skattemelding for an
+//! enkeltpersonforetak uses it: that return is the owner's own, filed on
+//! their fødselsnummer (docs/skattemelding.md). Every other rail drops it.
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
@@ -37,14 +40,32 @@ struct TokenResponse {
     expires_in: i64,
 }
 
-/// Only what we keep. Fields left out, `pid` first of all, are dropped by
-/// the parser.
+/// Only what we keep. Fields left out are dropped by the parser.
 #[derive(Debug, Deserialize)]
 struct IdClaims {
     sub: String,
     acr: String,
     auth_time: i64,
     nonce: String,
+    #[serde(default)]
+    pid: Option<NationalId>,
+}
+
+/// The fødselsnummer or d-nummer of the person who signed in. Debug and
+/// Display never show it; [`NationalId::expose`] is the one way out.
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+pub struct NationalId(String);
+
+impl NationalId {
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for NationalId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NationalId(redacted)")
+    }
 }
 
 /// Who approved, and the token that acts for them.
@@ -54,6 +75,8 @@ pub struct Approval {
     pub sub: String,
     pub acr: String,
     pub auth_time: DateTime<Utc>,
+    /// ID-porten's `pid`: only the ENK skattemelding may use it.
+    pub national_id: Option<NationalId>,
 }
 
 impl std::fmt::Debug for Approval {
@@ -216,6 +239,7 @@ impl IdportenClient {
             acr: claims.acr,
             auth_time: DateTime::from_timestamp(claims.auth_time, 0)
                 .context("id_token auth_time out of range")?,
+            national_id: claims.pid,
         })
     }
 }
@@ -303,9 +327,13 @@ mod tests {
 
         let good = check(&sign(&key, json!({}))).unwrap();
         assert_eq!(good.sub, "pairwise");
+        assert_eq!(
+            good.pid.as_ref().map(NationalId::expose),
+            Some("01010112345")
+        );
         assert!(
             !format!("{good:?}").contains("01010112345"),
-            "pid is never parsed"
+            "pid never prints"
         );
 
         for bad in [

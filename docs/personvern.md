@@ -37,6 +37,10 @@ regnmed får dem speilet ved innlogging og endrer dem aldri.
 
 Fødselsnummer vises ikke i portalen eller i listene API-et gir. Det leses
 når en innsending bygges, og når en administrator tar ut alle data (§ 4).
+Et enkeltpersonforetaks skattemelding er innehaverens egen og adresseres med
+innehaverens fødselsnummer fra ID-porten-innloggingen. Det ligger bare
+kryptert, og bare til innsendingen er opprettet i Altinn
+([skattemelding.md](skattemelding.md), «Enkeltpersonforetak»).
 
 Alt lagres i EØS. Underdatabehandlerne står i databehandleravtalen punkt 8,
 blant dem Recommand, aksesspunktet for e-faktura; deres egne

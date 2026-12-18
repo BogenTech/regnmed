@@ -284,6 +284,44 @@ impl BrregClient {
                 .context("parsing Enhetsregisteret response")?,
         ))
     }
+
+    /// The birth dates of an enkeltpersonforetak's innehaver (rolle INNH)
+    /// in Enhetsregisteret's role register: the register carries the date,
+    /// never the fødselsnummer. Empty when it names none.
+    pub async fn owner_birth_dates(&self, orgnumber: &str) -> Result<Vec<NaiveDate>> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/enheter/{orgnumber}/roller",
+                self.base_url.trim_end_matches('/')
+            ))
+            .header("accept", "application/json")
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+            .context("Enhetsregisteret unreachable")?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        if !response.status().is_success() {
+            bail!("Enhetsregisteret returned {}", response.status());
+        }
+        parse_owner_birth_dates(&response.text().await?)
+    }
+}
+
+fn parse_owner_birth_dates(body: &str) -> Result<Vec<NaiveDate>> {
+    let roles: serde_json::Value =
+        serde_json::from_str(body).context("parsing Enhetsregisteret's roles")?;
+    Ok(roles["rollegrupper"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["roller"].as_array().into_iter().flatten())
+        .filter(|r| r["type"]["kode"] == "INNH" && r["fratraadt"] != true)
+        .filter(|r| r["person"]["erDoed"] != true)
+        .filter_map(|r| r["person"]["fodselsdato"].as_str()?.parse().ok())
+        .collect())
 }
 
 #[derive(Debug, Deserialize)]
@@ -579,5 +617,25 @@ mod tests {
             postal_city: Some("Oslo".into()),
         };
         assert_eq!(bare_sted.one_line().unwrap(), "0155 Oslo");
+    }
+
+    #[test]
+    fn reads_the_innehaver_birth_date_from_the_roles() {
+        // Enhetsregisteret's shape for an enkeltpersonforetak (synthetic person).
+        let body = r#"{"rollegrupper":[{"type":{"kode":"INNH","beskrivelse":"Innehaver"},
+            "roller":[{"type":{"kode":"INNH","beskrivelse":"Innehaver"},
+            "person":{"fodselsdato":"1985-11-23","navn":{"fornavn":"Ola","etternavn":"Nordmann"},"erDoed":false},
+            "fratraadt":false}]},
+            {"type":{"kode":"KONT"},"roller":[{"type":{"kode":"KONT"},
+            "person":{"fodselsdato":"1970-01-01","erDoed":false},"fratraadt":false}]}]}"#;
+        assert_eq!(
+            parse_owner_birth_dates(body).unwrap(),
+            vec![NaiveDate::from_ymd_opt(1985, 11, 23).unwrap()]
+        );
+        assert!(
+            parse_owner_birth_dates(r#"{"rollegrupper":[]}"#)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

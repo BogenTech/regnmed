@@ -89,6 +89,11 @@ verdi. Et ENK har én innehaver, så listen er per innehaver.
 ([arsavslutning.md](arsavslutning.md)). Skatt betalt fra foretakets konto
 er et privatuttak.
 
+Næringsspesifikasjonen med beregnet personinntekt sendes med innehaverens
+skattemelding fra Rapporter → Skattemelding, og privatuttak og innskudd i
+året blir egenkapitalavstemmingens `privatkonto` og `kontantinnskudd`
+([skattemelding.md](skattemelding.md), «Enkeltpersonforetak»).
+
 ## Portalen
 
 - **Hovedbok → Privat** (bare for ENK): fire valg, mva-spørsmålet, linjene
@@ -106,7 +111,6 @@ er et privatuttak.
 - Uttak av varer der innkjøpet aldri ble kostnadsført. Uttaket er da ikke
   skattepliktig inntekt (sktl. § 5-2), men føringen her tar det med.
 - Deltakere i ANS og DA, som trenger egenkapital per deltaker.
-- Næringsspesifikasjonen for ENK ([skattemelding.md](skattemelding.md)).
 
 ## Hvor det er testet
 

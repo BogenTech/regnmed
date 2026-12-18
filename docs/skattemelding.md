@@ -12,6 +12,10 @@ av Skatteetaten, og sender den gjennom Altinn-appen
 test.regnmed.no og kvittert `validertOK`, den sjuende kjøringen uten avvik
 og uten merknader (kjøringene står under). Innsendingen er av til
 `SKATTEMELDING_APP_URL` settes, og den er ikke satt i produksjon.
+**Bygget (2026-12-19, #420):** enkeltpersonforetak — næringsspesifikasjonen
+med beregnet personinntekt sendes med innehaverens egen skattemelding som
+`ikkeKomplett`, godkjent av innehaveren selv (avsnittet
+«Enkeltpersonforetak» under). Ikke prøvd i TT02 ennå.
 
 | Del | Status | Hvor |
 | --- | --- | --- |
@@ -20,7 +24,8 @@ og uten merknader (kjøringene står under). Innsendingen er av til
 | Forhåndsvisning | bygget | `GET /companies/{id}/reports/skattemelding?year=`, Rapporter → Skattemelding |
 | Hent gjeldende skattemelding, konvolutt, validering | bygget, kjørt mot TT02 | `regnmed-gov::tax_return` |
 | Godkjenning med ID-porten og innsending via Altinn | bygget, godtatt i TT02 2026-12-05 | `regnmed-db::tax_return_filing`, `regnmed-api::tax_return`, migrasjon 0120 |
-| ENK og selskap med deltakerfastsetting (ANS/DA) | ikke bygget, nektes | — |
+| ENK: næringsspesifikasjon, personinntekt, innehaverens skattemelding (`ikkeKomplett`) | bygget, ikke prøvd i TT02 | `BusinessSpecification::for_sole_proprietor`, migrasjon 0147 |
+| Selskap med deltakerfastsetting (ANS/DA) | ikke bygget, nektes | — |
 
 ## Hvorfor en person må godkjenne
 
@@ -388,7 +393,7 @@ inn i `deploy/`: settes den i testklyngen, kan hvem som helst med
 | --- | --- |
 | `GET /companies/{id}/reports/skattemelding?year=` | `RAPPORT_LES` |
 | `GET /companies/{id}/tax-return-filings?year=` | `RAPPORT_LES` |
-| `POST /companies/{id}/tax-return-filings` (`{year, smaa_foretak, uten_underskudd_og_konsernbidrag, ikke_boersnotert, uten_ytelser_mellom_aksjonaer_og_selskap}`) | `SKATTEMELDING_SEND` |
+| `POST /companies/{id}/tax-return-filings` (AS: `{year, smaa_foretak, uten_underskudd_og_konsernbidrag, ikke_boersnotert, uten_ytelser_mellom_aksjonaer_og_selskap}`; ENK: `{year, uten_regnskapsplikt, annen_naering, hele_inntekten_til_innehaveren, erstatter_mellomlagrede_endringer}`) | `SKATTEMELDING_SEND` |
 | `GET …/tax-return-filings/{fid}` | `RAPPORT_LES` |
 | `POST …/tax-return-filings/{fid}/authorize` | `SKATTEMELDING_SEND` |
 | `POST …/tax-return-filings/{fid}/approve` | `SKATTEMELDING_SEND` |
@@ -412,6 +417,80 @@ kontroll med avvik når aldri Altinn, en bekreftelse uten svar sendes ikke
 igjen (vakten er sett feile), et sent svar hentes ved ny innlogging, og
 rettighetene holder.
 
+## Enkeltpersonforetak (#420)
+
+Et ENK har ingen egen skattemelding. Næringsspesifikasjonen leveres med
+**innehaverens personlige skattemelding**, og Skatteetaten og Altinn
+adresserer den med innehaverens fødselsnummer, ikke organisasjonsnummeret:
+instansen opprettes med `instanceOwner.personNumber`, og dokumenttypen er
+`skattemeldingPersonlig` (Skatteetatens
+[api-dokumentasjon](https://github.com/Skatteetaten/api-dokumentasjon) og
+eksemplene i `Skatteetaten/skattemeldingen`).
+
+**`ikkeKomplett`, ikke `komplett`.** En persons skattemelding har mye
+regnmed ikke vet noe om (lønn, bolig, bank utenfor foretaket, fradrag), så
+regnmed sender Skatteetatens utkast urørt sammen med næringsspesifikasjonen,
+og innehaveren sjekker og sender selv på skatteetaten.no. Status `sendt` og
+`kvittert` betyr derfor at utkastet er levert, **ikke at skattemeldingen er
+levert**, og portalen sier det. Skatteetaten skriver at en ny `ikkeKomplett`
+erstatter den forrige, og at endringer innehaveren har mellomlagret på
+skatteetaten.no blir overskrevet; innehaveren må bekrefte det før
+innsendingen opprettes. Fristen er 30. april (sktfvf. § 8-2).
+
+**Bare innehaveren godkjenner.** Skattemeldingen er personens egen, så en
+regnskapsfører eller en annen bruker med `SKATTEMELDING_SEND` kan ikke
+godkjenne for innehaveren. Ved godkjenningen leses `pid` fra ID-porten, og
+fødselsdatoen i nummeret (`regnmed-core::nin::birth_date`, også D- og
+syntetiske nummer) må være innehaverens fødselsdato i Enhetsregisterets
+rolleregister (`/enheter/{orgnr}/roller`, rolle `INNH`). Registeret har bare
+fødselsdatoen, så en person med tilgang til foretaket og samme fødselsdato
+som innehaveren slipper gjennom. Det er grensen for kontrollen, og
+utkastet som da sendes, er likevel ikke levert før innehaveren selv
+sender den på skatteetaten.no.
+
+**Fødselsnummeret lagres bare forseglet, og bare kort.** Det ligger kryptert
+ved siden av ID-porten-tokenet i `tax_return_filing_grant.sealed_national_id`
+(migrasjon 0147) til arbeideren har opprettet instansen og byttet til
+Altinn-tokenet, og slettes da. Det står aldri i hendelsene, filene eller
+loggene; testen leter etter det i alt som lagres.
+
+**Hva næringsspesifikasjonen inneholder for et ENK**
+(`BusinessSpecification::for_sole_proprietor`):
+
+- Resultat og balanse som for AS, men `regnskapspliktstype`
+  `ingenRegnskapsplikt` og `virksomhetstype` `enkeltpersonforetak`, uten
+  `regeltypeForAarsregnskap`. Skatteetaten regner da selv ut formue og
+  gjeld til skattemeldingen (`samletGjeldOgFormuesobjekter` utelates).
+- Egenkapitalavstemmingen med årets privatuttak (2060) som `privatkonto`
+  og privat innskudd (2065) som `kontantinnskudd`. Andre endringer i
+  egenkapitalen er en hindring.
+- `fordeltBeregnetNaeringsinntekt` og `beregnetPersoninntekt` med hele
+  inntekten på innehaveren (andel 100 %, `annenNaering`). Personinntekten
+  er næringsinntekten minus kapitalinntekter (finansinntekter unntatt
+  forsinkelsesrente på kundefordringer, som hører til virksomheten) minus
+  skjermingsfradraget. Skjermingsgrunnlaget er gjennomsnittet av inngående
+  og utgående kundefordringer (150x, 158x) minus leverandørgjeld (24xx),
+  så minus foretaksgjeld (22xx, 238x), aldri under null; renten er
+  4,6 % for 2025 (Skatteetaten, «Skjermingsrente for aksjer og
+  enkeltpersonforetak»), lagret i versjonsregisteret med kilden.
+
+**Nektes i første versjon, med begrunnelse i forhåndsvisningen:**
+finanskostnader (renter på foretaksgjeld skal behandles ulikt etter om
+gjelden er hos en finansinstitusjon, og regnmed skiller dem ikke),
+skattekostnad (ENK betaler skatt gjennom innehaveren), anleggsmidler og
+varelager (som for AS). Innehaveren bekrefter ved opprettelsen at foretaket
+ikke har regnskapsplikt, at næringen ikke er jordbruk, skogbruk, fiske,
+reindrift, familiebarnehage eller skiferproduksjon, og at ingenting skal
+fordeles på ektefelle.
+
+**Testene:** `tax_return::tests::a_sole_proprietor_gets_personinntekt_and_privatkonto`
+regner personinntekt og skjermingsfradrag for hånd og validerer mot XSD;
+`tax_return_filing::a_sole_proprietor_files_with_the_owners_own_return`
+går hele veien mot etterligningene (fødselsnummer mot API-et og Altinn,
+`ikkeKomplett`, utkastet urørt, nummeret ingen steder i det som lagres),
+og `only_the_owner_approves_a_sole_proprietors_return` nekter en annen
+person (vakten er sett feile).
+
 ## Neste steg
 
 1. Innlogging med scopet: gjort i TT02-kjøringene.
@@ -419,12 +498,14 @@ rettighetene holder.
    (sjuende kjøring). **Ingen innsending, heller ikke i TT02, uten
    uttrykkelig godkjenning fra prosjekteieren først.**
 3. Bekreftet versjon for 2026 (SSV-6691).
+4. ENK i TT02 med et syntetisk enkeltpersonforetak fra Tenor, innlogget som
+   innehaveren (#420). Samme regel: ingen innsending uten godkjenning fra
+   prosjekteieren.
 
 ## Ikke i målgruppen
 
-ENK leverer næringsspesifikasjonen med eierens personlige skattemelding, og
-ANS/DA leverer selskapsmelding: andre dokumenter, andre personer.
-Forhåndsvisningen sier fra for alt annet enn AS. De spesialiserte delene
+ANS/DA leverer selskapsmelding: et annet dokument, andre personer.
+Forhåndsvisningen sier fra for alt annet enn AS og ENK. De spesialiserte delene
 (kraftverk, petroleum, rederibeskatning, bank og forsikring, IFRS) fylles
 ikke ut; kontoer i de kategoriene kan ikke plasseres og blir hindringer.
 Skattemessige verdier (`spesifikasjonAvAnleggsmiddel`,

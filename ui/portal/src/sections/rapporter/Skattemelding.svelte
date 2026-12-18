@@ -30,8 +30,12 @@
   <span class="loading loading-spinner loading-sm" role="status" aria-label="Henter næringsspesifikasjonen"></span>
 {:else}
   <p class="mb-3">
-    Næringsspesifikasjonen til skattemeldingen for aksjeselskap, hentet fra hovedboken. Hver linje er en konto i
-    Skatteetatens kodeliste. Fristen er {formatDate(data.frist)}.
+    {#if data.enkeltpersonforetak}
+      Næringsspesifikasjonen til innehaverens skattemelding, hentet fra hovedboken.
+    {:else}
+      Næringsspesifikasjonen til skattemeldingen for aksjeselskap, hentet fra hovedboken.
+    {/if}
+    Hver linje er en konto i Skatteetatens kodeliste. Fristen er {formatDate(data.frist)}.
   </p>
 
   {#if data.hindringer.length}
@@ -79,9 +83,27 @@
       </tr>
     </tfoot>
   </table>
+  {#if data.enkeltpersonforetak}
+    {@const e = data.enkeltpersonforetak}
+    <table class="table table-sm mt-4">
+      <caption class="text-left font-semibold">Beregnet personinntekt, beløp i kroner</caption>
+      <tbody>
+        <tr><th scope="row">Næringsinntekt</th><td class="text-right tabular-nums">{kr(data.inntekt_for_skatt_ore)}</td></tr>
+        <tr><th scope="row">− Kapitalinntekter</th><td class="text-right tabular-nums">{kr(e.kapitalinntekt_ore)}</td></tr>
+        <tr>
+          <th scope="row">− Skjermingsfradrag ({(e.skjermingsrente_bp / 100).toLocaleString("nb-NO")} % av {kr(e.skjermingsgrunnlag_ore)})</th>
+          <td class="text-right tabular-nums">{kr(e.skjermingsfradrag_ore)}</td>
+        </tr>
+        <tr><th scope="row">Personinntekt</th><td class="text-right tabular-nums">{kr(e.personinntekt_ore)}</td></tr>
+        <tr><th scope="row">Privatuttak i året</th><td class="text-right tabular-nums">{kr(e.privatuttak_ore)}</td></tr>
+        <tr><th scope="row">Privat innskudd i året</th><td class="text-right tabular-nums">{kr(e.privat_innskudd_ore)}</td></tr>
+      </tbody>
+    </table>
+  {/if}
   <SkattemeldingInnsending
     {companyId}
     {year}
+    personal={!!data.enkeltpersonforetak}
     figuresReady={data.hindringer.length === 0}
     income={data.inntekt_for_skatt_ore}
     wealth={data.formue_ore}

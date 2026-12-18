@@ -172,6 +172,14 @@ fn only_scan_pending(body: &str) -> bool {
 }
 
 /// One Altinn app, reached with the person's exchanged token.
+/// Whom an instance is created for: a company, or a person filing their
+/// own form (an enkeltpersonforetak's owner).
+#[derive(Clone, Copy)]
+pub enum Owner<'a> {
+    Organisation(&'a str),
+    Person(&'a str),
+}
+
 pub struct AppClient {
     /// `https://platform.tt02.altinn.no` in test.
     pub platform_url: String,
@@ -238,7 +246,8 @@ impl AppClient {
         token: &str,
         orgnumber: &str,
     ) -> Result<Instance, FilingError> {
-        self.create_instance_with(token, orgnumber, None).await
+        self.create_instance_with(token, Owner::Organisation(orgnumber), None)
+            .await
     }
 
     /// With `dataValues`, which some apps read at creation, such as the
@@ -246,11 +255,14 @@ impl AppClient {
     pub async fn create_instance_with(
         &self,
         token: &str,
-        orgnumber: &str,
+        owner: Owner<'_>,
         data_values: Option<serde_json::Value>,
     ) -> Result<Instance, FilingError> {
         let mut body = serde_json::json!({
-            "instanceOwner": { "organisationNumber": orgnumber }
+            "instanceOwner": match owner {
+                Owner::Organisation(orgnumber) => serde_json::json!({ "organisationNumber": orgnumber }),
+                Owner::Person(national_id) => serde_json::json!({ "personNumber": national_id }),
+            }
         });
         if let Some(values) = data_values {
             body["dataValues"] = values;
