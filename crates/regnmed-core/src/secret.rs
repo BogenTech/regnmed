@@ -17,7 +17,7 @@
 //! is the opposite case, and the same judgement is why `hash.rs` uses
 //! sha2 rather than its own SHA-256.
 
-use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng};
+use chacha20poly1305::aead::{Aead, Generate, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 
 /// The sealing key, 32 bytes. Held by the process, never stored.
@@ -70,7 +70,7 @@ impl SealingKey {
 /// cannot tell that two companies configured the same provider key.
 pub fn seal(key: &SealingKey, plaintext: &[u8]) -> Result<Vec<u8>, SecretError> {
     let cipher = XChaCha20Poly1305::new(&key.0);
-    let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+    let nonce = XNonce::generate();
     let mut out = nonce.to_vec();
     out.extend(
         cipher
@@ -89,8 +89,9 @@ pub fn open(key: &SealingKey, sealed: &[u8]) -> Result<Vec<u8>, SecretError> {
         return Err(SecretError::TooShort);
     }
     let (nonce, ciphertext) = sealed.split_at(NONCE);
+    let nonce = XNonce::try_from(nonce).map_err(|_| SecretError::TooShort)?;
     XChaCha20Poly1305::new(&key.0)
-        .decrypt(XNonce::from_slice(nonce), ciphertext)
+        .decrypt(&nonce, ciphertext)
         .map_err(|_| SecretError::CouldNotOpen)
 }
 
