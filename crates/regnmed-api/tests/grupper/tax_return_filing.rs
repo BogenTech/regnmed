@@ -76,6 +76,8 @@ struct Mock {
     owner_born: &'static str,
     /// Whom Skatteetaten's API was asked about, per call.
     api_taxpayers: Vec<String>,
+    /// The instance's substatus label, as Skatteetaten sets it.
+    substatus: Option<&'static str>,
 }
 
 type Shared = Arc<Mutex<Mock>>;
@@ -113,7 +115,10 @@ fn instance(m: &Mock) -> Value {
     } else {
         json!({ "currentTask": { "elementId": m.task, "name": m.task } })
     };
-    json!({ "id": "50001/guid", "data": m.data, "process": process })
+    let status = m
+        .substatus
+        .map(|label| json!({ "substatus": { "label": label } }));
+    json!({ "id": "50001/guid", "data": m.data, "process": process, "status": status })
 }
 
 fn altinn_bearer(m: &Shared, headers: &HeaderMap) {
@@ -1366,6 +1371,35 @@ async fn a_sole_proprietor_files_with_the_owners_own_return() {
     .await
     .unwrap();
     assert!(sealed.is_none(), "a sign-in keeps no owner number");
+
+    // Back to the Altinn token the worker holds while it waits for an answer.
+    sqlx::query(
+        "update tax_return_filing_grant set kind = 'altinn', state_sha256 = null, sealed = $2
+         where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .bind(regnmed_core::secret::seal(&s.rail.key, b"altinn-token").unwrap())
+    .execute(&s.state.pool)
+    .await
+    .unwrap();
+
+    // ikkeKomplett gets no answer document. Skatteetaten marks the instance
+    // «Tilgjengelig» once the draft is ready, and that is the receipt
+    // (TT02 2026-12-19: without this the filing waited for ever).
+    regnmed_db::tax_return_filing::reconcile(&s.state.pool, &s.rail)
+        .await
+        .unwrap();
+    let filing = read(&s, &id).await;
+    assert_eq!(filing["status"], "sendt", "no substatus yet: {filing}");
+    s.mock.lock().unwrap().substatus = Some("Tilgjengelig");
+    let filing = reconciled(&s, &id).await;
+    assert_eq!(filing["status"], "kvittert", "{filing}");
+    assert!(filing["kvittert_at"].is_string(), "{filing}");
+    assert!(
+        String::from_utf8(file(&s, &id, "kvittering").await)
+            .unwrap()
+            .contains("Tilgjengelig")
+    );
 }
 
 /// Only the innehaver approves: someone else with the right in regnmed

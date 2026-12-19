@@ -1480,15 +1480,43 @@ async fn collect_feedback(run: &mut Run<'_>, altinn: &str) -> Result<String> {
     let read = async {
         let (instance, raw) = client.instance_raw(altinn, &url).await?;
         let Some(element) = instance.element(app::DATA_TYPE_FEEDBACK).cloned() else {
-            return Ok(None);
+            return Ok(Err((instance, raw)));
         };
         let (bytes, content_type) = client.document(altinn, &url, &element).await?;
-        Ok::<_, FilingError>(Some((raw, bytes, content_type)))
+        Ok::<_, FilingError>(Ok((raw, bytes, content_type)))
     }
     .await;
     let (raw, bytes, content_type) = match read {
-        Ok(Some(answer)) => answer,
-        Ok(None) => return Ok("sendt".into()),
+        Ok(Ok(answer)) => answer,
+        // An ikkeKomplett submission gets no answer document: Skatteetaten
+        // sets the instance's substatus to «Tilgjengelig» once the draft is
+        // ready for the owner (their notebook person-enk-2022.ipynb).
+        Ok(Err((instance, raw))) => {
+            let label = instance.substatus().unwrap_or_default().to_string();
+            if personal(&run.past) && label.eq_ignore_ascii_case("tilgjengelig") {
+                store_file(
+                    run.pool,
+                    run.filing.id,
+                    "kvittering",
+                    "application/json",
+                    raw.as_bytes(),
+                )
+                .await?;
+                return run
+                    .close(
+                        "kvittert",
+                        json!({ "godkjent": null, "avvik": [], "substatus": label }),
+                    )
+                    .await;
+            }
+            if !label.is_empty() {
+                eprintln!(
+                    "tax return filing {}: substatus {label:?}, no answer yet",
+                    run.filing.id
+                );
+            }
+            return Ok("sendt".into());
+        }
         Err(e) => {
             eprintln!("tax return filing {}: answer not read: {e}", run.filing.id);
             return Ok("sendt".into());
