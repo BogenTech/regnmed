@@ -52,6 +52,22 @@ pub struct Instance {
     #[serde(default)]
     pub data: Vec<DataElement>,
     pub process: Option<InstanceProcess>,
+    #[serde(default)]
+    pub status: Option<InstanceStatus>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InstanceStatus {
+    #[serde(default)]
+    pub substatus: Option<Substatus>,
+}
+
+/// What the receiving service says about the instance, apart from the
+/// process: Skatteetaten sets it once it has handled a submission.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Substatus {
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -94,6 +110,9 @@ impl Instance {
         self.process
             .as_ref()
             .is_some_and(|p| p.current_task.is_none() && p.ended.is_some())
+    }
+    pub fn substatus(&self) -> Option<&str> {
+        self.status.as_ref()?.substatus.as_ref()?.label.as_deref()
     }
     pub fn element(&self, data_type: &str) -> Option<&DataElement> {
         self.data.iter().find(|d| d.data_type == data_type)

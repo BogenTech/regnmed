@@ -15,7 +15,11 @@ og uten merknader (kjøringene står under). Innsendingen er av til
 **Bygget (2026-12-19, #420):** enkeltpersonforetak — næringsspesifikasjonen
 med beregnet personinntekt sendes med innehaverens egen skattemelding som
 `ikkeKomplett`, godkjent av innehaveren selv (avsnittet
-«Enkeltpersonforetak» under). Ikke prøvd i TT02 ennå.
+«Enkeltpersonforetak» under). **Godtatt i TT02 (2026-12-19):** et
+syntetisk enkeltpersonforetak sendt fra test.regnmed.no, godkjent av
+innehaveren innlogget med TestID, kontrollert uten avvik (`validertOK`)
+og sendt; næringsspesifikasjonen står i innehaverens skattemelding på
+skatt-test.sits.no med beløpene regnmed sendte.
 
 | Del | Status | Hvor |
 | --- | --- | --- |
@@ -24,7 +28,7 @@ med beregnet personinntekt sendes med innehaverens egen skattemelding som
 | Forhåndsvisning | bygget | `GET /companies/{id}/reports/skattemelding?year=`, Rapporter → Skattemelding |
 | Hent gjeldende skattemelding, konvolutt, validering | bygget, kjørt mot TT02 | `regnmed-gov::tax_return` |
 | Godkjenning med ID-porten og innsending via Altinn | bygget, godtatt i TT02 2026-12-05 | `regnmed-db::tax_return_filing`, `regnmed-api::tax_return`, migrasjon 0120 |
-| ENK: næringsspesifikasjon, personinntekt, innehaverens skattemelding (`ikkeKomplett`) | bygget, ikke prøvd i TT02 | `BusinessSpecification::for_sole_proprietor`, migrasjon 0147 |
+| ENK: næringsspesifikasjon, personinntekt, innehaverens skattemelding (`ikkeKomplett`) | bygget, godtatt i TT02 2026-12-19 | `BusinessSpecification::for_sole_proprietor`, migrasjon 0147 |
 | Selskap med deltakerfastsetting (ANS/DA) | ikke bygget, nektes | — |
 
 ## Hvorfor en person må godkjenne
@@ -369,6 +373,11 @@ Tilbakemelding → slutt. `Task_2Revisor` tas bare når instansen sier
 - Skatteetaten nekter å gi ut skattemeldingen: meldingen siterer
   Skatteetatens egen begrunnelse, for eksempel «Skatteplikt ikke
   registrert», i stedet for å gjette på en manglende rett.
+- **`klargjoerpart` gjelder bare upersonlige parter.** For en person
+  svarer den `PART_TYPE_ER_IKKE_STOETTET` (TT02 2026-12-19, ENK 313613739),
+  og innsendingen feiler med «Skattemeldingen er ikke tilgjengelig ennå».
+  Et ENK prøves derfor med en Tenor-person som alt har et utkast for
+  året (Tenor: `tenorRelasjoner.testinnsendingSkattPerson`).
 - **Testmiljøet har ikke utkast for de fleste testparter.** Første kjøring
   i TT02 (2026-12-04, 314048679, inntektsår 2025) fikk 403 «Skatteplikt ikke
   registrert» ved hentingen. Skatteetatens svar er
@@ -449,7 +458,14 @@ regnmed ikke vet noe om (lønn, bolig, bank utenfor foretaket, fradrag), så
 regnmed sender Skatteetatens utkast urørt sammen med næringsspesifikasjonen,
 og innehaveren sjekker og sender selv på skatteetaten.no. Status `sendt` og
 `kvittert` betyr derfor at utkastet er levert, **ikke at skattemeldingen er
-levert**, og portalen sier det. Skatteetaten skriver at en ny `ikkeKomplett`
+levert**, og portalen sier det. En `ikkeKomplett` får heller ikke noe
+svardokument i Altinn-instansen, slik en `komplett` får: Skatteetaten
+setter instansens understatus (`status.substatus.label`) til
+«Tilgjengelig» når utkastet er klart for innehaveren
+(`docs/test/testinnsending/person-enk-2022.ipynb` i
+`Skatteetaten/skattemeldingen`), og det er kvitteringen for et ENK;
+«Avvist» gjør innsendingen avvist. Instansen lagres som `kvittering`; en
+annen understatus logges og venter videre. Skatteetaten skriver at en ny `ikkeKomplett`
 erstatter den forrige, og at endringer innehaveren har mellomlagret på
 skatteetaten.no blir overskrevet; innehaveren må bekrefte det før
 innsendingen opprettes. Fristen er 31. mai, som for aksjeselskap: en
@@ -513,6 +529,25 @@ går hele veien mot etterligningene (fødselsnummer mot API-et og Altinn,
 og `only_the_owner_approves_a_sole_proprietors_return` nekter en annen
 person (vakten er sett feile).
 
+**Kjøringene i TT02** (2026-12-19, STRENG REALISTISK KATT FALK, 313200361,
+syntetisk innehaver fra Tenor med utkast for 2025; kontantsalg, husleie,
+privatuttak 100 000 kr og et kredittsalg på 50 000 kr):
+
+- Første kjøring (innsending `01a28bac`): kontrollen fant
+  `avvikNaeringsopplysninger` fordi kundefordringene manglet sin egen
+  spesifikasjon (avsnittet «Kundefordringer har sin egen spesifikasjon»
+  over). Ingenting ble sendt.
+- Andre kjøring (innsending `01a28d71`, etter #520): kontrollert med
+  `godkjent: true` på dokumenttypen `skattemeldingPersonligFastsatt`,
+  `validertOK`, instans opprettet med innehaverens fødselsnummer og sendt.
+  Innlogget som innehaveren på skatt-test.sits.no viste skattemeldingen
+  «Næringsspesifikasjonen er rapportert inn fra et regnskapssystem» med
+  næringsinntekt 260 000 kr, personinntekt 258 850 kr og formue fra
+  næringsvirksomhet 50 000 kr: det regnmed sendte. Innsendingen ble
+  likevel stående som `sendt`, fordi arbeideren ventet på et svardokument
+  som ikke kommer for `ikkeKomplett`, til Altinn-tokenet gikk ut. Rettet
+  ved å lese understatusen (over).
+
 ## Neste steg
 
 1. Innlogging med scopet: gjort i TT02-kjøringene.
@@ -520,9 +555,8 @@ person (vakten er sett feile).
    (sjuende kjøring). **Ingen innsending, heller ikke i TT02, uten
    uttrykkelig godkjenning fra prosjekteieren først.**
 3. Bekreftet versjon for 2026 (SSV-6691).
-4. ENK i TT02 med et syntetisk enkeltpersonforetak fra Tenor, innlogget som
-   innehaveren (#420). Samme regel: ingen innsending uten godkjenning fra
-   prosjekteieren.
+4. ENK i TT02: godtatt 2026-12-19 med et syntetisk enkeltpersonforetak
+   fra Tenor, innlogget som innehaveren (#420).
 
 ## Ikke i målgruppen
 
