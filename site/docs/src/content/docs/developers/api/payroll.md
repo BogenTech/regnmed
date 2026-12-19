@@ -68,6 +68,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions/{submission_id}/feedback` | — |
 | GET | `/companies/{company_id}/payroll/sick-pay` | `LONN_SYKEPENGER_LES`, `LONN_SYKEPENGER_SEND` |
 | POST | `/companies/{company_id}/payroll/sick-pay/fetch` | `LONN_SYKEPENGER_LES` |
+| PUT | `/companies/{company_id}/payroll/sick-pay/refund-basis` | `LONN_SYKEPENGER_SEND` |
 | POST | `/companies/{company_id}/payroll/sick-pay/submissions/{submission_id}/status` | `LONN_SYKEPENGER_LES` |
 | GET | `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/draft` | `LONN_SYKEPENGER_LES` |
 | POST | `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/submit` | `LONN_SYKEPENGER_SEND` |

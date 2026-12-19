@@ -423,6 +423,95 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     assert_eq!(code, StatusCode::OK, "{body}");
     assert_eq!(body["status"], "GODKJENT");
 
+    // The refund claim (#490): October from the first answer (weekdays
+    // 10-19..10-30 after the arbeidsgiverperiode), November once the
+    // extended sick leave is approved (11-02..11-13). 10 days each of
+    // 40 000 kr × 12 / 260, on 1576 against 5800.
+    let receivable = || async {
+        sqlx::query_scalar::<_, i64>(
+            "select coalesce(sum(e.amount_ore), 0)::bigint from entry e
+               join account a on a.id = e.account_id
+              where a.company_id = $1 and a.number = '1576'",
+        )
+        .bind(company)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap()
+    };
+    let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
+    assert_eq!(body["refusjon"]["grunnlag"], "claim");
+    assert_eq!(
+        body["refusjon"]["krav"],
+        json!([
+            {"forespoersel": NAV_REF, "maaned": "2026-11-01", "krav_ore": 1_846_154},
+            {"forespoersel": NAV_REF, "maaned": "2026-10-01", "krav_ore": 1_846_154},
+        ])
+    );
+    assert_eq!(receivable().await, 2 * 1_846_154);
+
+    // A correction that stops the refund from 11-09 books the difference
+    // as a new voucher: November falls to 11-02..11-06.
+    let mut stop = answer.clone();
+    stop["refusjon"]["endringer"] = json!([{"beloep_ore": 0, "startdato": "2026-11-09"}]);
+    let (code, body) = call(&state, payroll, "POST", &submit, stop).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let third = body["innsending"].as_str().unwrap().to_string();
+    let (code, body) = call(
+        &state,
+        payroll,
+        "POST",
+        &format!("{list}/submissions/{third}/status"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "GODKJENT");
+    assert_eq!(receivable().await, 1_846_154 + 923_077);
+    let changed: Vec<(i64, String)> = sqlx::query_as(
+        "select c.amount_ore, v.description from sick_pay_refund_claim c
+           join voucher v on v.id = c.voucher_id
+          where c.company_id = $1 order by c.created_at",
+    )
+    .bind(company)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(changed.len(), 3, "{changed:?}");
+    assert_eq!(changed[2].0, 923_077 - 1_846_154);
+    assert_eq!(changed[2].1, "Endret refusjonskrav sykepenger 11/2026");
+    assert!(changed.iter().all(|(_, d)| !d.contains("Stor Dregg")));
+
+    // The basis is the regnskapsfører's choice, not a revisor's; with
+    // 'payment' nothing more is booked.
+    let basis = format!("{list}/refund-basis");
+    let (code, _) = call(
+        &state,
+        auditor,
+        "PUT",
+        &basis,
+        json!({"grunnlag": "payment"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    let (code, _) = call(
+        &state,
+        payroll,
+        "PUT",
+        &basis,
+        json!({"grunnlag": "kanskje"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (code, body) = call(
+        &state,
+        payroll,
+        "PUT",
+        &basis,
+        json!({"grunnlag": "payment"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+
     // Nav takes it but the answer cannot be read: «ukjent», not «ikke
     // sendt», since Nav may have it.
     nav.lock().unwrap().garbled = true;
@@ -470,15 +559,15 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     .await;
     assert_eq!(code, StatusCode::OK, "{register}");
     let text = register.to_string();
-    assert_eq!(text.matches("\"inntektsmelding\"").count(), 4, "{text}");
+    assert_eq!(text.matches("\"inntektsmelding\"").count(), 5, "{text}");
     assert_eq!(
         text.matches("\"sykepenger-foresporsler\"").count(),
         4,
         "{text}"
     );
-    // Two drafts asked for Nav's income; three statuses were asked for,
+    // Two drafts asked for Nav's income; four statuses were asked for,
     // one by the fetch that found the Endring still MOTTATT.
-    assert_eq!(text.matches("\"sykepenger-oppslag\"").count(), 5, "{text}");
+    assert_eq!(text.matches("\"sykepenger-oppslag\"").count(), 6, "{text}");
     assert!(
         !text.contains("Stor Dregg") && !text.contains(SICK),
         "{text}"
@@ -491,5 +580,5 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
             .fetch_one(&state.pool)
             .await
             .unwrap();
-    assert_eq!(reads, 6, "four lists and two drafts");
+    assert_eq!(reads, 7, "five lists and two drafts");
 }

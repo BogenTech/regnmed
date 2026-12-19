@@ -486,6 +486,21 @@ pub async fn refresh_status(
         .bind(answer.error.as_ref().and_then(|e| e.message.as_deref()))
         .execute(pool)
         .await?;
+        // A refund claim exists from the moment Nav approves it (#490). A
+        // failure here is the daily job's to report; the status stands.
+        if status == "GODKJENT" {
+            let today = sqlx::query_scalar("select current_date")
+                .fetch_one(pool)
+                .await?;
+            match crate::sick_pay_refund::book_claims(pool, company_id, today, by).await {
+                Ok(run) => {
+                    for failed in run.failed {
+                        eprintln!("sick pay refund claim for company {company_id}: {failed}");
+                    }
+                }
+                Err(e) => eprintln!("sick pay refund claims for company {company_id}: {e:#}"),
+            }
+        }
     }
     Ok(Some(status.to_string()))
 }

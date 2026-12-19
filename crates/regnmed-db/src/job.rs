@@ -561,7 +561,23 @@ async fn execute(pool: &PgPool, job: &Claimed, runtime: &Runtime) -> Result<Valu
                 crate::altinn_agent::Acting::Unattended,
             )
             .await?;
-            Ok(serde_json::to_value(summary)?)
+            // Then the refund claims the GODKJENT inntektsmeldinger give
+            // (#490), for the months that have ended.
+            // A failure here is reported with the fetch, never instead of it.
+            let today = sqlx::query_scalar("select current_date")
+                .fetch_one(pool)
+                .await?;
+            let mut out = serde_json::to_value(summary)?;
+            match crate::sick_pay_refund::book_claims(pool, job.company_id, today, &job.created_by)
+                .await
+            {
+                Ok(run) => {
+                    out["refund_claims_booked"] = run.booked.len().into();
+                    out["refund_claims_failed"] = run.failed.into();
+                }
+                Err(e) => out["refund_claims_failed"] = vec![format!("{e:#}")].into(),
+            }
+            Ok(out)
         }
         Some(Kind::ReminderRun) => {
             let mail = runtime

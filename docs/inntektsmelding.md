@@ -349,7 +349,7 @@ lønn, og sykepenger er lønnsarbeid.
   «telefonnummer arbeidsgiver».
 - **Refusjon** er med i inntektsmeldingen fra start, som et felt
   brukeren fyller ut. Bokføringen av refusjonskravet og Navs utbetaling
-  er en egen sak: Nav betaler med en oppgjørsrapport (Altinn-ressursen
+  er en egen sak (#490, bokføringen av kravet er bygget, §8): Nav betaler med en oppgjørsrapport (Altinn-ressursen
   `nav_utbetaling_oppgjorsrapport-refusjon-arbeidsgiver`, i de samme
   pakkene), og den må avstemmes mot banken.
 - **Oppbevaring.** Forespørsler og inntektsmeldinger er særlige
@@ -695,3 +695,94 @@ En forespørsel fra Navs testmiljø blir hentet, besvart med en
 inntektsmelding fra regnmed, og får status `GODKJENT`, og en korrigering
 av den samme meldingen blir også `GODKJENT`. Samme krav som for
 a-meldingen og trekkpålegg.
+
+## 8. Refusjonskravet (#490)
+
+**Bygget 2026-12-19:** kravet bokføres. **Ikke bygget ennå:** Navs
+oppgjørsrapport og avstemmingen mot banken (§8.4), og reduksjonen i
+arbeidsgiveravgiften (#524).
+
+### 8.1 Når kravet bokføres
+
+Avgjort av brukeren 2026-12-19: **ved kravet, per selskap**.
+Skattedirektoratets prinsipputtalelse om refusjon av sykepenger sier at
+kravet «skal bokføres som en fordring på NAV på det tidspunktet det
+rettmessig fremsettes», og at beløpet må kunne fastslås «med rimelig
+sikkerhet». Det er standarden (`company.sick_pay_refund_basis = 'claim'`,
+migrasjon 0148). Regnskapsføreren kan velge `'payment'`, og da bokføres
+ingenting før Nav betaler. Valget gjøres med
+`PUT /companies/{id}/payroll/sick-pay/refund-basis`, som krever
+`LONN_SYKEPENGER_SEND`: den som krever refusjonen, bestemmer hvordan den
+føres, og en maskin bestemmer aldri et regnskapsprinsipp.
+
+Kravet føres som **debet 1576 «Krav på refusjon fra Nav», kredit 5800
+«Refusjon av sykepenger»** (NS 4102). 1570 brukes alt til kortoppgjør i
+regnmed, derfor en egen konto. Kontoene opprettes ved første bruk.
+
+### 8.2 Beløpet
+
+`regnmed-core::sick_pay::refund_claims` regner per kalendermåned:
+
+- **Dagene:** virkedager (mandag til fredag, folketrygdloven § 8-11)
+  i sykmeldingsperiodene i den nyeste versjonen av forespørselen, etter
+  siste dag i arbeidsgiverperioden og bare i måneder som er **over**.
+  Overlappende perioder telles én gang.
+- **Dagsatsen:** refusjonsbeløpet som gjelder den dagen
+  (`beloepPerMaaned`, så hver endring fra sin dato; 0 stopper) × 12 / 260,
+  høyst 6G / 260 (§ 8-10). G hentes fra satsregisteret; mangler den,
+  feiler beregningen i stedet for å kreve uten tak.
+- **Avrunding:** én gang per måned, halvt bort fra null.
+
+Det er et **anslag**. Forespørselen sier ikke sykmeldingsgraden, så en
+gradert sykmelding kreves som full, og Navs oppgjørsrapport avgjør. En
+differanse blir stående synlig på 1576 og skrives aldri av av regnmed.
+
+Grunnlaget er den nyeste innsendingen for forespørselen der Navs siste
+svar er `GODKJENT`. En senere `Endring` som `FEILET`, erstatter den
+ikke. Sender en `Endring` `agp: null`, brukes arbeidsgiverperioden fra
+en tidligere godkjent innsending for samme forespørsel.
+
+### 8.3 Et mål, ikke en strøm av tillegg
+
+Kravet for en måned er summen av radene i `sick_pay_refund_claim`
+(innsettings-bar). Hver kjøring regner hva kravet skal være nå, og
+bokfører **differansen** som et nytt bilag, samme mønster som
+aga-avsetningen i lønn. En `Endring` som endrer eller stopper
+refusjonen, eller en lengre sykmelding, gir derfor et nytt bilag
+(«Endret refusjonskrav sykepenger MM/ÅÅÅÅ»). Ingenting redigeres.
+Bilaget bærer aldri den ansattes navn. Kjøringene holder en lås per
+forespørsel, så to samtidige kjøringer kan ikke bokføre samme differanse.
+
+Første bilag for en måned dateres siste dag i måneden. En endring, eller
+en måned som alt er låst, dateres i dag, i en åpen periode.
+
+Kravet bokføres når Nav svarer `GODKJENT` på en statusforespørsel, og i
+den daglige hentejobben (`sick_pay_fetch`), som tar månedene som har
+endt siden sist. Feiler bokføringen ved statusforespørselen, står
+statusen. Feiler den for én forespørsel, bokføres de andre likevel, og
+hentingen fra Nav regnes ikke som feilet: jobben melder forespørselen og
+grunnen i `refund_claims_failed`.
+
+Testen `a_forespoersel_is_fetched_answered_and_corrected` fører oktober og
+november (10 virkedager hver, 1 846 154 øre), stopper refusjonen fra
+9. november med en `Endring` og ser differansen på −923 077 øre bli et
+nytt bilag, og ser at en revisor ikke kan endre grunnlaget.
+
+### 8.4 Oppgjørsrapporten (ikke bygget)
+
+Nav betaler med en oppgjørsrapport, «Oppgjørsrapport arbeidsgiver –
+refusjoner fra Nav» (tidligere K27), Altinn-ressursen
+`nav_utbetaling_oppgjorsrapport-refusjon-arbeidsgiver`. Den har et
+API (navikt/sokos-oppgjorsrapporter, OpenAPI `rapport-v1.yaml` 1.2.1):
+`POST /api/rapport/v1` søker (med `etterId` og `orgnr`, som en
+klient-systembruker alltid må sende), `GET /api/rapport/v1/{id}` gir
+utbetalingsdato, bankkonto og beløp, og `GET …/{id}/innhold` gir CSV
+(ISO-8859-1, semikolon, én linje per ansatt og ytelse, beløp i øre) eller
+PDF. Kallet krever et systembruker-token med scopet
+`nav:utbetaling/oppgjorsrapporter`, ikke vekslet til et Altinn-token.
+
+Neste steg: legge ressursen til systemet og scopet til
+Maskinporten-klienten i test, hente rapportene i en arbeider, lagre dem
+innsettings-bart i fem år, bokføre utbetalingen mot 1576 og bank, og
+avstemme mot bankbevegelsen. I Navs testmiljø finnes en rapport bare når
+Nav har laget den for organisasjonen.

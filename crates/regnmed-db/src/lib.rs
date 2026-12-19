@@ -82,6 +82,7 @@ pub mod settings;
 pub mod share_register;
 pub mod shareholder_return_submission;
 pub mod sick_pay;
+pub mod sick_pay_refund;
 pub mod statements;
 pub mod subledger;
 pub mod subscription;
