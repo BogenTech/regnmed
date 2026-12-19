@@ -1493,7 +1493,7 @@ async fn collect_feedback(run: &mut Run<'_>, altinn: &str) -> Result<String> {
         // ready for the owner (their notebook person-enk-2022.ipynb).
         Ok(Err((instance, raw))) => {
             let label = instance.substatus().unwrap_or_default().to_string();
-            if personal(&run.past) && label.eq_ignore_ascii_case("tilgjengelig") {
+            if let Some(kind) = personal_answer(&label).filter(|_| personal(&run.past)) {
                 store_file(
                     run.pool,
                     run.filing.id,
@@ -1504,8 +1504,12 @@ async fn collect_feedback(run: &mut Run<'_>, altinn: &str) -> Result<String> {
                 .await?;
                 return run
                     .close(
-                        "kvittert",
-                        json!({ "godkjent": null, "avvik": [], "substatus": label }),
+                        kind,
+                        json!({
+                            "godkjent": (kind == "kvittert").then_some(true),
+                            "avvik": [],
+                            "substatus": label,
+                        }),
                     )
                     .await;
             }
@@ -1558,6 +1562,19 @@ async fn collect_feedback(run: &mut Run<'_>, altinn: &str) -> Result<String> {
         }),
     )
     .await
+}
+
+/// What an ikkeKomplett instance's substatus says, where it says anything:
+/// «Tilgjengelig» once the draft is ready for the owner, «Avvist» when
+/// Skatteetaten refused it (their notebook person-enk-2022.ipynb).
+fn personal_answer(label: &str) -> Option<&'static str> {
+    if label.eq_ignore_ascii_case("tilgjengelig") {
+        Some("kvittert")
+    } else if label.eq_ignore_ascii_case("avvist") {
+        Some("avvist")
+    } else {
+        None
+    }
 }
 
 /// The confirm went through: the skattemelding is with Skatteetaten.
@@ -1889,6 +1906,14 @@ async fn reconcile_one(pool: &PgPool, rail: &Rail, id: Uuid, company_id: Uuid) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_owners_draft_is_answered_by_the_substatus() {
+        assert_eq!(personal_answer("Tilgjengelig"), Some("kvittert"));
+        assert_eq!(personal_answer("Avvist"), Some("avvist"));
+        assert_eq!(personal_answer("Godkjent"), None);
+        assert_eq!(personal_answer(""), None);
+    }
 
     fn events(kinds: &[&str]) -> Vec<Event> {
         kinds

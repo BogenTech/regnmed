@@ -463,9 +463,9 @@ svardokument i Altinn-instansen, slik en `komplett` får: Skatteetaten
 setter instansens understatus (`status.substatus.label`) til
 «Tilgjengelig» når utkastet er klart for innehaveren
 (`docs/test/testinnsending/person-enk-2022.ipynb` i
-`Skatteetaten/skattemeldingen`), og det er kvitteringen for et ENK.
-Instansen lagres som `kvittering`; en annen understatus logges og venter
-videre. Skatteetaten skriver at en ny `ikkeKomplett`
+`Skatteetaten/skattemeldingen`), og det er kvitteringen for et ENK;
+«Avvist» gjør innsendingen avvist. Instansen lagres som `kvittering`; en
+annen understatus logges og venter videre. Skatteetaten skriver at en ny `ikkeKomplett`
 erstatter den forrige, og at endringer innehaveren har mellomlagret på
 skatteetaten.no blir overskrevet; innehaveren må bekrefte det før
 innsendingen opprettes. Fristen er 31. mai, som for aksjeselskap: en
