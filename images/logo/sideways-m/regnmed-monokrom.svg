@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <!-- regnmed mark for dark backgrounds -->
+  <g transform="translate(7 10) rotate(-90 53 50)">
+    <path d="M0 0L0 100 22 100 22 42 44 100 62 100 84 42 84 100 106 100 106 0 82 0 56 66 50 66 24 0Z" fill="#FFFFFF"/>
+  </g>
+</svg>
