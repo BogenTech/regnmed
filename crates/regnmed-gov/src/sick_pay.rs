@@ -388,7 +388,7 @@ pub enum SubmissionKind {
 }
 
 /// `Arbeidsgiverperiode`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EmployerPeriod {
     #[serde(rename = "perioder")]
     pub periods: Vec<Period>,
@@ -398,7 +398,7 @@ pub struct EmployerPeriod {
 
 /// `RedusertLoennIAgp`: only when the employer did not pay full salary
 /// in the arbeidsgiverperiode.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReducedPay {
     #[serde(rename = "beloep", with = "kroner")]
     pub amount_ore: i64,
@@ -478,7 +478,7 @@ pub enum ChangeReason {
 
 /// `Refusjon`: the employer pays salary during the absence and claims it
 /// back. Always the FULL salary, also for gradert fravær (nav.no).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Refund {
     #[serde(rename = "beloepPerMaaned", with = "kroner")]
     pub monthly_ore: i64,
@@ -487,7 +487,7 @@ pub struct Refund {
     pub changes: Vec<RefundChange>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RefundChange {
     #[serde(rename = "beloep", with = "kroner")]
     pub amount_ore: i64,
