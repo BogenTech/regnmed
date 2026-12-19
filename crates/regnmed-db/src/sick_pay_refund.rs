@@ -73,6 +73,14 @@ struct Claimed {
     refund: Option<Refund>,
 }
 
+/// What one run booked, and the forespørsler it could not book (with why):
+/// one that fails never stops the others.
+#[derive(Debug, Default)]
+pub struct ClaimRun {
+    pub booked: Vec<Booked>,
+    pub failed: Vec<String>,
+}
+
 /// Books every month whose claim differs from what is booked, for months
 /// that ended before `today`. Nothing with basis 'payment'.
 pub async fn book_claims(
@@ -80,9 +88,9 @@ pub async fn book_claims(
     company_id: Uuid,
     today: NaiveDate,
     by: &str,
-) -> Result<Vec<Booked>> {
+) -> Result<ClaimRun> {
     if basis(pool, company_id).await? != "claim" {
-        return Ok(vec![]);
+        return Ok(ClaimRun::default());
     }
     let through = today
         .with_day(1)
@@ -104,56 +112,56 @@ pub async fn book_claims(
     .fetch_all(pool)
     .await?;
     if governing.is_empty() {
-        return Ok(vec![]);
+        return Ok(ClaimRun::default());
     }
     let rates = crate::rates::load_rates(pool).await?;
-    let mut booked = Vec::new();
+    let mut run = ClaimRun::default();
     for row in governing {
         let submission_id: Uuid = row.get("id");
         let nav_reference_id: Uuid = row.get("nav_reference_id");
-        let claimed: Claimed = serde_json::from_value(row.get("request"))
-            .context("a stored inntektsmelding no longer parses")?;
-        let Some(forespoersel) =
-            crate::sick_pay::request(pool, company_id, nav_reference_id).await?
-        else {
-            continue;
-        };
-        // An Endring sends `agp: null` when Nav no longer asks for it; the
-        // arbeidsgiverperiode is then the one an earlier GODKJENT
-        // inntektsmelding for the same forespørsel gave.
-        let employer_period = match claimed.employer_period {
-            Some(p) => Some(p),
-            None => earlier_employer_period(pool, company_id, nav_reference_id).await?,
-        };
-        let target = match &claimed.refund {
-            None => Default::default(),
-            Some(refund) => regnmed_core::sick_pay::refund_claims(
-                &forespoersel
-                    .sick_leave_periods
-                    .iter()
-                    .map(|p| (p.from, p.to))
-                    .collect::<Vec<_>>(),
-                &employer_period
-                    .map(|p| p.periods.iter().map(|p| (p.from, p.to)).collect::<Vec<_>>())
-                    .unwrap_or_default(),
-                refund.monthly_ore,
-                &refund
-                    .changes
-                    .iter()
-                    .map(|c| (c.from, c.amount_ore))
-                    .collect::<Vec<_>>(),
-                |day| {
-                    regnmed_core::rates::value_on(
-                        &rates,
-                        regnmed_core::payroll::BASIC_AMOUNT_DOMAIN,
-                        day,
-                    )
-                },
-                through,
-            )
-            .map_err(anyhow::Error::msg)?,
-        };
-        booked.extend(
+        let one = async {
+            let claimed: Claimed = serde_json::from_value(row.get("request"))
+                .context("a stored inntektsmelding no longer parses")?;
+            let Some(forespoersel) =
+                crate::sick_pay::request(pool, company_id, nav_reference_id).await?
+            else {
+                return Ok(vec![]);
+            };
+            // An Endring sends `agp: null` when Nav no longer asks for it; the
+            // arbeidsgiverperiode is then the one an earlier GODKJENT
+            // inntektsmelding for the same forespørsel gave.
+            let employer_period = match claimed.employer_period {
+                Some(p) => Some(p),
+                None => earlier_employer_period(pool, company_id, nav_reference_id).await?,
+            };
+            let target = match &claimed.refund {
+                None => Default::default(),
+                Some(refund) => regnmed_core::sick_pay::refund_claims(
+                    &forespoersel
+                        .sick_leave_periods
+                        .iter()
+                        .map(|p| (p.from, p.to))
+                        .collect::<Vec<_>>(),
+                    &employer_period
+                        .map(|p| p.periods.iter().map(|p| (p.from, p.to)).collect::<Vec<_>>())
+                        .unwrap_or_default(),
+                    refund.monthly_ore,
+                    &refund
+                        .changes
+                        .iter()
+                        .map(|c| (c.from, c.amount_ore))
+                        .collect::<Vec<_>>(),
+                    |day| {
+                        regnmed_core::rates::value_on(
+                            &rates,
+                            regnmed_core::payroll::BASIC_AMOUNT_DOMAIN,
+                            day,
+                        )
+                    },
+                    through,
+                )
+                .map_err(anyhow::Error::msg)?,
+            };
             book_difference(
                 pool,
                 company_id,
@@ -163,10 +171,14 @@ pub async fn book_claims(
                 today,
                 by,
             )
-            .await?,
-        );
+            .await
+        };
+        match one.await {
+            Ok(booked) => run.booked.extend(booked),
+            Err(e) => run.failed.push(format!("{nav_reference_id}: {e:#}")),
+        }
     }
-    Ok(booked)
+    Ok(run)
 }
 
 async fn earlier_employer_period(

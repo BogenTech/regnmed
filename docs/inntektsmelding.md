@@ -759,7 +759,9 @@ en måned som alt er låst, dateres i dag, i en åpen periode.
 Kravet bokføres når Nav svarer `GODKJENT` på en statusforespørsel, og i
 den daglige hentejobben (`sick_pay_fetch`), som tar månedene som har
 endt siden sist. Feiler bokføringen ved statusforespørselen, står
-statusen, og den daglige jobben melder feilen.
+statusen. Feiler den for én forespørsel, bokføres de andre likevel, og
+hentingen fra Nav regnes ikke som feilet: jobben melder forespørselen og
+grunnen i `refund_claims_failed`.
 
 Testen `a_forespoersel_is_fetched_answered_and_corrected` fører oktober og
 november (10 virkedager hver, 1 846 154 øre), stopper refusjonen fra

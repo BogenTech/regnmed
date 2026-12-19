@@ -492,8 +492,13 @@ pub async fn refresh_status(
             let today = sqlx::query_scalar("select current_date")
                 .fetch_one(pool)
                 .await?;
-            if let Err(e) = crate::sick_pay_refund::book_claims(pool, company_id, today, by).await {
-                eprintln!("sick pay refund claims for company {company_id}: {e:#}");
+            match crate::sick_pay_refund::book_claims(pool, company_id, today, by).await {
+                Ok(run) => {
+                    for failed in run.failed {
+                        eprintln!("sick pay refund claim for company {company_id}: {failed}");
+                    }
+                }
+                Err(e) => eprintln!("sick pay refund claims for company {company_id}: {e:#}"),
             }
         }
     }
