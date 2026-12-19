@@ -1056,6 +1056,10 @@ pub fn router(state: AppState) -> Router {
             get(sick_pay::list),
         )
         .route(
+            "/companies/{company_id}/payroll/sick-pay/refund-basis",
+            axum::routing::put(sick_pay::set_refund_basis),
+        )
+        .route(
             "/companies/{company_id}/payroll/sick-pay/fetch",
             axum::routing::post(sick_pay::fetch),
         )

@@ -107,6 +107,21 @@ Fra en lønnskjøring lager regnmed en a-melding som er validert mot Skatteetate
 
 Regnmed bruker bare koder fra Skatteetatens publiserte lister, og **nekter** når et felt som reglene krever mangler. Et oppdiktet felt blir godtatt av Skatteetaten og er feil hos NAV, og det er verre enn en melding som ikke sendes. Feilmeldingen sier hva som mangler.
 
+## Sykepenger og refusjon fra Nav
+
+Når en ansatt er syk lenger enn arbeidsgiverperioden, ber Nav om en inntektsmelding. Under **Lønn** henter regnmed forespørslene fra Nav hver dag. Du kontrollerer forslaget og sender inntektsmeldingen derfra.
+
+Krever du refusjon, har selskapet et krav på Nav. Kortet **Refusjon fra Nav** viser kravet per måned og ansatt. Der velger du også når kravet bokføres:
+
+- **Når Nav har godkjent inntektsmeldingen** (standard). For hver hele måned med sykefravær føres et bilag: debet 1576 Krav på refusjon fra Nav, kredit 5800 Refusjon av sykepenger. Endrer du refusjonen senere, eller sykmeldingen blir lengre, føres differansen som et nytt bilag.
+- **Først når Nav betaler.** Da føres ingenting før utbetalingen.
+
+Valget er et regnskapsvalg, og det er regnskapsføreren som bør ta det.
+
+Kravet er et anslag: virkedagene etter arbeidsgiverperioden, med refusjonsbeløpet per måned × 12 / 260 per dag, og høyst 6G i året. Nav kjenner ikke sykmeldingsgraden til regnmed, så en gradert sykmelding anslås som full. Navs utbetaling viser det endelige beløpet, og en differanse blir stående synlig på konto 1576. Regnmed skriver den aldri av for deg.
+
+**Ikke bygget ennå:** henting av Navs oppgjørsrapport og avstemming mot banken, og reduksjonen i arbeidsgiveravgiften for refusjonen.
+
 Se også [Teknisk dokumentasjon: Lønn](/teknisk/lonn/).
 
 <img src="/screens/lonn-light.png" alt="Lønn i regnmed" width="1440" height="900" loading="lazy" />

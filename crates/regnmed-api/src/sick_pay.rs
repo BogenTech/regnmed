@@ -7,6 +7,8 @@
 //! - GET  /companies/{id}/payroll/sick-pay/{ref}/draft     a suggested answer
 //! - POST /companies/{id}/payroll/sick-pay/{ref}/submit    send it
 //! - POST /companies/{id}/payroll/sick-pay/submissions/{sid}/status  ask Nav again
+//! - PUT  /companies/{id}/payroll/sick-pay/refund-basis   when the refund
+//!   claim is booked (#490); the claims themselves come with the list.
 //!
 //! Reading and drafting take `LONN_SYKEPENGER_LES`, sending takes
 //! `LONN_SYKEPENGER_SEND` (never a machine: a declaration names a person).
@@ -27,6 +29,7 @@ use crate::auth::{ApiError, AuthPerson};
 use regnmed_core::sick_pay::{Basis, employer_period, monthly_income};
 use regnmed_db::altinn_agent::Acting;
 use regnmed_db::sick_pay as db;
+use regnmed_db::sick_pay_refund as refund;
 use regnmed_gov::sick_pay::{
     ChangeReason, EmployerPeriod, Income, Period, ReducedPay, Refund, RefundChange,
 };
@@ -142,7 +145,39 @@ pub async fn list(
             .map(|(id, name)| json!({"id": id, "navn": name}))
             .collect::<Vec<_>>(),
         "hentinger": db::last_fetches(&state.pool, company_id).await?,
+        // The refund claim on Nav (#490): when it is booked, and what is.
+        "refusjon": {
+            "grunnlag": refund::basis(&state.pool, company_id).await?,
+            "krav": refund::claims(&state.pool, company_id).await?.iter().map(|c| json!({
+                "forespoersel": c.nav_reference_id,
+                "maaned": c.month,
+                "krav_ore": c.claimed_ore,
+            })).collect::<Vec<_>>(),
+        },
     })))
+}
+
+#[derive(Deserialize)]
+pub struct RefundBasisRequest {
+    #[serde(rename = "grunnlag")]
+    basis: String,
+}
+
+/// PUT /companies/{id}/payroll/sick-pay/refund-basis: book the refund claim
+/// when Nav approves it ('claim') or when Nav pays ('payment'). Takes
+/// `LONN_SYKEPENGER_SEND`: whoever claims the refund decides how it is
+/// booked, and a machine never decides an accounting policy.
+pub async fn set_refund_basis(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    Json(body): Json<RefundBasisRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::SickPaySubmit).await?;
+    refund::set_basis(&state.pool, company_id, &body.basis)
+        .await
+        .map_err(ApiError::domain)?;
+    Ok(Json(json!({ "grunnlag": body.basis })))
 }
 
 pub async fn fetch(
