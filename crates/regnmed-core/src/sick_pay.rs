@@ -298,6 +298,68 @@ pub fn contact_name(name: &str) -> Option<String> {
     (out.chars().count() >= 2).then_some(out)
 }
 
+/// Nav pays sykepenger for five days a week (folketrygdloven § 8-11) at
+/// 1/260 of the yearly basis (§ 8-28 fifth paragraph's «årlig inntekt»
+/// divided by 260), and never above 6G a year (§ 8-10).
+pub const PAY_DAYS_PER_YEAR: i64 = 260;
+
+/// The refund claim per calendar month, keyed by the month's first day:
+/// what the employer may expect back from Nav for the sick days the
+/// inntektsmelding claims refund for (docs/inntektsmelding.md §8, #490).
+///
+/// A day counts when it is a weekday inside a sykmelding period, after the
+/// arbeidsgiverperiode and no later than `through`. Its amount is the
+/// refund in effect that day (`monthly_ore`, then each change from its
+/// date; 0 stops it) × 12 / 260, capped at 6G / 260. Each month is rounded
+/// once, half away from zero. An ESTIMATE in Skattedirektoratet's sense
+/// («beløpet må kunne fastslås med rimelig sikkerhet»): sykmeldingsgrad is
+/// not in the forespørsel, so a graded sick leave is claimed in full, and
+/// Nav's oppgjørsrapport settles the difference.
+///
+/// `basic_amount_on` is G on a day; a day without it is an error, never a
+/// claim without the cap.
+pub fn refund_claims(
+    sick_leave: &[(NaiveDate, NaiveDate)],
+    employer_period: &[(NaiveDate, NaiveDate)],
+    monthly_ore: i64,
+    changes: &[(NaiveDate, i64)],
+    basic_amount_on: impl Fn(NaiveDate) -> Option<i64>,
+    through: NaiveDate,
+) -> Result<std::collections::BTreeMap<NaiveDate, i64>, String> {
+    let employer_end = employer_period.iter().map(|&(_, to)| to).max();
+    let mut changes = changes.to_vec();
+    changes.sort();
+    let mut sorted: Vec<_> = sick_leave.iter().copied().filter(|(f, t)| f <= t).collect();
+    sorted.sort();
+    // Twelfths of a krone-øre per day, summed per month before one division.
+    let mut sums: std::collections::BTreeMap<NaiveDate, i64> = Default::default();
+    let mut next = NaiveDate::MIN;
+    for (from, to) in sorted {
+        let mut day = from.max(next);
+        while day <= to.min(through) {
+            let weekday = day.weekday().num_days_from_monday() < 5;
+            if weekday && employer_end.is_none_or(|end| day > end) {
+                let amount = changes
+                    .iter()
+                    .rev()
+                    .find(|(f, _)| *f <= day)
+                    .map_or(monthly_ore, |&(_, a)| a);
+                let g = basic_amount_on(day)
+                    .ok_or_else(|| format!("grunnbeløpet mangler for {day}"))?;
+                let month = day.with_day(1).expect("day 1 exists");
+                *sums.entry(month).or_default() += (amount * 12).min(6 * g);
+            }
+            day = day.succ_opt().expect("a next day");
+        }
+        next = next.max(to.succ_opt().expect("a next day"));
+    }
+    Ok(sums
+        .into_iter()
+        .map(|(m, yearly)| (m, div_round(yearly, PAY_DAYS_PER_YEAR)))
+        .filter(|&(_, ore)| ore != 0)
+        .collect())
+}
+
 /// Half away from zero, as everywhere in payroll.
 fn div_round(n: i64, d: i64) -> i64 {
     let (q, r) = (n / d, n % d);
@@ -307,6 +369,95 @@ fn div_round(n: i64, d: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const G: i64 = 13_654_900;
+
+    #[test]
+    fn a_refund_claim_counts_weekdays_after_the_employer_period() {
+        // Sick 2026-10-05 (Mon) to 2026-11-15, employer period 16 days to
+        // 10-20. Weekdays 10-21..10-30 = 8, 11-02..11-13 = 10.
+        let claims = refund_claims(
+            &[(d("2026-10-05"), d("2026-11-15"))],
+            &[(d("2026-10-05"), d("2026-10-20"))],
+            5_200_000,
+            &[],
+            |_| Some(G),
+            d("2026-11-30"),
+        )
+        .unwrap();
+        // 52 000 kr × 12 / 260 = 2 400 kr a day.
+        assert_eq!(claims[&d("2026-10-01")], 8 * 240_000);
+        assert_eq!(claims[&d("2026-11-01")], 10 * 240_000);
+        assert_eq!(claims.len(), 2);
+    }
+
+    #[test]
+    fn a_refund_claim_stops_at_through_and_follows_changes() {
+        let claims = refund_claims(
+            &[(d("2026-10-01"), d("2026-12-31"))],
+            &[],
+            5_200_000,
+            // Halved from November, stopped from 11-16.
+            &[(d("2026-11-16"), 0), (d("2026-11-01"), 2_600_000)],
+            |_| Some(G),
+            d("2026-11-30"),
+        )
+        .unwrap();
+        // October: 22 weekdays in full. November: 11-02..11-13 = 10 at half.
+        assert_eq!(claims[&d("2026-10-01")], 22 * 240_000);
+        assert_eq!(claims[&d("2026-11-01")], 10 * 120_000);
+        assert!(!claims.contains_key(&d("2026-12-01")));
+    }
+
+    #[test]
+    fn a_refund_claim_is_capped_at_six_g_and_needs_g() {
+        let claims = refund_claims(
+            &[(d("2026-10-01"), d("2026-10-31"))],
+            &[],
+            10_000_000,
+            &[],
+            |_| Some(G),
+            d("2026-10-31"),
+        )
+        .unwrap();
+        // 6G / 260 a day, 22 weekdays, rounded once.
+        assert_eq!(claims[&d("2026-10-01")], div_round(22 * 6 * G, 260));
+        let missing = refund_claims(
+            &[(d("2026-10-01"), d("2026-10-31"))],
+            &[],
+            5_200_000,
+            &[],
+            |_| None,
+            d("2026-10-31"),
+        );
+        assert!(missing.unwrap_err().contains("grunnbeløpet"));
+    }
+
+    #[test]
+    fn overlapping_sick_leave_is_not_claimed_twice() {
+        let once = refund_claims(
+            &[(d("2026-10-01"), d("2026-10-31"))],
+            &[],
+            5_200_000,
+            &[],
+            |_| Some(G),
+            d("2026-10-31"),
+        )
+        .unwrap();
+        let twice = refund_claims(
+            &[
+                (d("2026-10-01"), d("2026-10-20")),
+                (d("2026-10-10"), d("2026-10-31")),
+            ],
+            &[],
+            5_200_000,
+            &[],
+            |_| Some(G),
+            d("2026-10-31"),
+        )
+        .unwrap();
+        assert_eq!(once, twice);
+    }
 
     #[test]
     fn a_contact_name_fits_navs_pattern() {

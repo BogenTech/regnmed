@@ -3,7 +3,7 @@
   // forespørslene Nav har sendt, et forslag til svar og innsending.
   // Vises bare med LONN_SYKEPENGER_LES — en revisor leser lønn, men skal
   // ikke vite hvem som er syk. Å sende krever LONN_SYKEPENGER_SEND.
-  import { api, post } from "../../lib/api.js";
+  import { api, post, send as sendApi } from "../../lib/api.js";
   import { kr, formatDate, oreOrNull } from "../../lib/format.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
   import Card from "../../components/Card.svelte";
@@ -85,6 +85,27 @@
     } finally {
       henter = false;
     }
+  }
+
+  // The refund claim on Nav (#490).
+  let grunnlagFeil = $state(null);
+  async function settGrunnlag(e) {
+    grunnlagFeil = null;
+    try {
+      await sendApi("PUT", "/companies/" + companyId + "/payroll/sick-pay/refund-basis", {
+        grunnlag: e.currentTarget.value,
+      });
+      await last();
+    } catch (err) {
+      grunnlagFeil = err.message;
+    }
+  }
+  function ansattFor(ref) {
+    return data.forespoersler.find((f) => f.id === ref)?.ansatt?.navn ?? "Ukjent ansatt";
+  }
+  function maaned(iso) {
+    const [y, m] = iso.split("-");
+    return m + "/" + y;
   }
 
   async function aapne(id) {
@@ -423,4 +444,51 @@
       {/if}
     {/if}
   </Card>
+
+  {#if data?.refusjon}
+    <Card title="Refusjon fra Nav">
+      <p class="text-sm opacity-70 mb-2">
+        Når selskapet betaler lønn under sykdom og krever refusjon, har selskapet et krav på Nav.
+        Kravet beregnes for hver hele måned: virkedager etter arbeidsgiverperioden, refusjonsbeløpet
+        per måned × 12 / 260, høyst 6G. Det er et anslag. Navs utbetaling viser det endelige beløpet,
+        og en differanse blir stående synlig på konto 1576.
+      </p>
+      <label class="form-control max-w-md mb-2">
+        <span class="label-text text-sm">Bokfør kravet</span>
+        <select
+          class="select select-sm"
+          value={data.refusjon.grunnlag}
+          onchange={settGrunnlag}
+          disabled={!data.kan_sende}
+        >
+          <option value="claim">når Nav har godkjent inntektsmeldingen (1576 mot 5800)</option>
+          <option value="payment">først når Nav betaler</option>
+        </select>
+      </label>
+      {#if !data.kan_sende}
+        <p class="text-xs opacity-70 mb-2">Å endre dette krever rettigheten «Sende inntektsmelding for sykepenger til Nav».</p>
+      {/if}
+      {#if grunnlagFeil}
+        <div role="alert" class="alert alert-error alert-soft text-sm mb-2">{grunnlagFeil}</div>
+      {/if}
+      {#if data.refusjon.krav.length}
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead><tr><th>Måned</th><th>Ansatt</th><th class="text-right">Krav</th></tr></thead>
+            <tbody>
+              {#each data.refusjon.krav as k (k.forespoersel + k.maaned)}
+                <tr>
+                  <td>{maaned(k.maaned)}</td>
+                  <td>{ansattFor(k.forespoersel)}</td>
+                  <td class="text-right tabular-nums">{kr(k.krav_ore)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <p class="text-sm opacity-70">Ingen refusjonskrav er bokført.</p>
+      {/if}
+    </Card>
+  {/if}
 {/if}

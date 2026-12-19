@@ -213,6 +213,7 @@ const TABLES: &[(&str, &str, Rows)] = &[
         Of("lookup_id", "sick_pay_lookup"),
     ),
     ("lonn", "sick_pay_access_log", Company),
+    ("lonn", "sick_pay_refund_claim", Company),
     ("lonn", "amelding_submission", Company),
     (
         "lonn",
