@@ -18,7 +18,8 @@ med beregnet personinntekt sendes med innehaverens egen skattemelding som
 «Enkeltpersonforetak» under). **Godtatt i TT02 (2026-12-19):** et
 syntetisk enkeltpersonforetak sendt fra test.regnmed.no, godkjent av
 innehaveren innlogget med TestID, kontrollert uten avvik (`validertOK`)
-og sendt; næringsspesifikasjonen står i innehaverens skattemelding på
+og sendt, kvittert av Skatteetaten med understatusen «Tilgjengelig»;
+næringsspesifikasjonen står i innehaverens skattemelding på
 skatt-test.sits.no med beløpene regnmed sendte.
 
 | Del | Status | Hvor |
@@ -546,7 +547,12 @@ privatuttak 100 000 kr og et kredittsalg på 50 000 kr):
   næringsvirksomhet 50 000 kr: det regnmed sendte. Innsendingen ble
   likevel stående som `sendt`, fordi arbeideren ventet på et svardokument
   som ikke kommer for `ikkeKomplett`, til Altinn-tokenet gikk ut. Rettet
-  ved å lese understatusen (over).
+  ved å lese understatusen (over, #521). Etter rettingen hentet en ny
+  innlogging («Logg inn og hent svaret») svaret på samme instans:
+  `kvittert`, med `status.substatus` lik `{"label": "Tilgjengelig",
+  "description": "Skattemeldingen er tilgjengelig for innsending"}` lagret
+  som `kvittering`. Etiketten fra Skatteetatens notatbok stemmer altså med
+  TT02.
 
 ## Neste steg
 
