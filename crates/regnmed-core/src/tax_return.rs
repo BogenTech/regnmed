@@ -28,6 +28,10 @@ pub struct Version {
     /// `skattemeldingUpersonlig_v{n}_ekstern.xsd`
     pub corporate_return: u32,
     pub source: &'static str,
+    /// Maksimal skjermingsrente for enkeltpersonforetak, basis points:
+    /// set by Skattedirektoratet in January after the year.
+    pub sole_proprietor_shield_rate_bp: i64,
+    pub shield_rate_source: &'static str,
 }
 
 // One reviewed row per income year (the yearly regelverksrevisjon): vendor
@@ -39,6 +43,9 @@ pub const VERSIONS: &[Version] = &[Version {
     corporate_return: 5,
     source: "Skatteetaten/skattemeldingen, docs/informasjonsmodell/Inntektsår 2025/: \
              uml_naeringsspesifikasjon_v6.pdf og uml_skattemelding_upersonlige_v5.pdf",
+    sole_proprietor_shield_rate_bp: 460,
+    shield_rate_source: "skatteetaten.no/satser/skjermingsrente-for-aksjer-og-enkeltpersonforetak/?year=2025: \
+                         «Maksimal skjermingsrente for enkeltpersonforetak settes for inntektsåret 2025 til 4,6 prosent.»",
 }];
 
 pub fn version(income_year: i32) -> Result<&'static Version, String> {
@@ -274,6 +281,76 @@ pub struct BusinessSpecification {
     pub obstacles: Vec<String>,
     /// Worth a look, not blocking (Norwegian, shown).
     pub warnings: Vec<String>,
+    /// Set for an enkeltpersonforetak ([`BusinessSpecification::for_sole_proprietor`]).
+    pub sole_proprietor: Option<SoleProprietor>,
+}
+
+/// What an enkeltpersonforetak's næringsspesifikasjon carries beyond an
+/// AS's: the owner's private withdrawals and contributions, and the
+/// beregnet personinntekt (sktl. § 12-11, Skatte-ABC 2025 E-5-4.2).
+/// Amounts in øre, positive.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SoleProprietor {
+    /// 2060 Privatuttak in the year: the egenkapitalavstemming's privatkonto.
+    pub withdrawals_ore: i64,
+    /// 2065 Privat innskudd in the year: kontantinnskudd.
+    pub contributions_ore: i64,
+    /// Finansinntekter except interest on kundefordringer: «tilbakeføring
+    /// av visse kapitalinntekter».
+    pub capital_income_ore: i64,
+    /// Skjermingsgrunnlag per 2025_skjermingsgrunnlagstype, value per 1.1
+    /// and 31.12.
+    pub shield_basis: Vec<(&'static str, i64, i64)>,
+    pub shield_rate_bp: i64,
+}
+
+impl SoleProprietor {
+    /// Opening plus closing per type: twice the average, kept whole.
+    fn doubled(&self, kind: &str) -> i64 {
+        self.shield_basis
+            .iter()
+            .filter(|(k, _, _)| *k == kind)
+            .map(|(_, open, close)| open + close)
+            .sum()
+    }
+
+    /// Twice sumSkjermingsgrunnlagFoerGjeldsfradrag: the assets less
+    /// leverandørgjeld, never below zero (Skatteetaten's kalkyle).
+    fn before_debt_doubled(&self) -> i64 {
+        (self.doubled("kundefordring") - self.doubled("leverandoergjeld")).max(0)
+    }
+
+    fn after_debt_doubled(&self) -> i64 {
+        (self.before_debt_doubled() - self.doubled("foretaksgjeld")).max(0)
+    }
+
+    pub fn shield_before_debt_ore(&self) -> i64 {
+        half_up(self.before_debt_doubled(), 2)
+    }
+
+    pub fn shield_after_debt_ore(&self) -> i64 {
+        half_up(self.after_debt_doubled(), 2)
+    }
+
+    /// The average after gjeldsfradrag times the skjermingsrente, for a
+    /// whole year of drift.
+    pub fn shield_deduction_ore(&self) -> i64 {
+        half_up(self.after_debt_doubled() * self.shield_rate_bp, 2 * 10_000)
+    }
+
+    /// aaretsBeregnedePersoninntektFoerFordelingOgSamordning: the taxable
+    /// result less kapitalinntekter and the skjermingsfradrag. Kapital-
+    /// kostnader would be added back; `for_sole_proprietor` refuses years
+    /// with any.
+    pub fn personal_income_ore(&self, taxable_ore: i64) -> i64 {
+        taxable_ore - self.capital_income_ore - self.shield_deduction_ore()
+    }
+}
+
+/// `n / d` rounded half away from zero; `d` positive.
+fn half_up(n: i64, d: i64) -> i64 {
+    let q = (n.abs() * 2 + d) / (2 * d);
+    if n < 0 { -q } else { q }
 }
 
 fn kr(ore: i64) -> String {
@@ -291,6 +368,27 @@ impl BusinessSpecification {
         income_year: i32,
         income: &[BalanceLine],
         balance: &[BalanceLine],
+    ) -> BusinessSpecification {
+        Self::build(income_year, income, balance, None)
+    }
+
+    /// The same for an enkeltpersonforetak. `late_interest_ore`: the
+    /// forsinkelsesrenter on the year's purringer, which are renter på
+    /// kundefordringer and stay in personinntekten.
+    pub fn for_sole_proprietor(
+        income_year: i32,
+        income: &[BalanceLine],
+        balance: &[BalanceLine],
+        late_interest_ore: i64,
+    ) -> BusinessSpecification {
+        Self::build(income_year, income, balance, Some(late_interest_ore))
+    }
+
+    fn build(
+        income_year: i32,
+        income: &[BalanceLine],
+        balance: &[BalanceLine],
+        sole_proprietor: Option<i64>,
     ) -> BusinessSpecification {
         let mut spec = BusinessSpecification {
             income_year,
@@ -446,8 +544,12 @@ impl BusinessSpecification {
                 .sum::<i64>()
         };
         let moved = moved_in(&["20"]);
-        spec.paid_in_ore = moved_in(&["2000", "2020"]).max(0);
         spec.opening_equity_ore = spec.sum(&["egenkapital"]) - moved;
+        if let Some(late_interest_ore) = sole_proprietor {
+            spec.sole_proprietor(income, balance, late_interest_ore, moved, undisposed);
+            return spec;
+        }
+        spec.paid_in_ore = moved_in(&["2000", "2020"]).max(0);
         let other = moved - spec.annual_result_ore() - spec.paid_in_ore;
         if other != 0 && undisposed == 0 && !spec.lines.is_empty() {
             spec.obstacles.push(format!(
@@ -459,6 +561,90 @@ impl BusinessSpecification {
         }
 
         spec
+    }
+
+    /// An enkeltpersonforetak's equity moves through 2060 and 2065 too,
+    /// and the personinntekt is read off the same ledger.
+    fn sole_proprietor(
+        &mut self,
+        income: &[BalanceLine],
+        balance: &[BalanceLine],
+        late_interest_ore: i64,
+        moved: i64,
+        undisposed: i64,
+    ) {
+        let year = self.income_year;
+        let in_year = |prefixes: &[&str]| -> i64 {
+            income
+                .iter()
+                .filter(|l| prefixes.iter().any(|p| l.number.starts_with(p)))
+                .map(|l| l.balance_ore)
+                .sum()
+        };
+        let closing = |prefixes: &[&str]| -> i64 {
+            balance
+                .iter()
+                .filter(|l| prefixes.iter().any(|p| l.number.starts_with(p)))
+                .map(|l| l.balance_ore)
+                .sum()
+        };
+        let withdrawals_ore = in_year(&["2060"]);
+        let contributions_ore = -in_year(&["2065"]);
+        self.paid_in_ore = contributions_ore;
+        let other = moved - self.annual_result_ore() - contributions_ore + withdrawals_ore;
+        if (other != 0 || withdrawals_ore < 0 || contributions_ore < 0)
+            && undisposed == 0
+            && !self.lines.is_empty()
+        {
+            self.obstacles.push(format!(
+                "Egenkapitalen endret seg med {} kr i {year} utover årets resultat, privatuttak (2060) og \
+                 privat innskudd (2065). regnmed fyller ikke ut egenkapitalavstemmingen for slike endringer \
+                 ennå; lever skattemeldingen på skatteetaten.no.",
+                kr(other).replace('.', ",")
+            ));
+        }
+        if self.sum(&["skattekostnad"]) != 0 {
+            self.obstacles.push(
+                "Et enkeltpersonforetak betaler skatt gjennom innehaverens skattemelding, men regnskapet \
+                 har en skattekostnad (83xx). Før den mot privatuttak (2060) først."
+                    .into(),
+            );
+        }
+        // Kapitalkostnader go back into personinntekten, except interest on
+        // business debt to a finansinstitusjon up to the skjermingsgrunnlag
+        // (Skatte-ABC 2025 E-5-4.2). The ledger cannot tell that debt
+        // apart, so the year is refused rather than guessed.
+        if self.sum(&["finanskostnad"]) != 0 {
+            self.obstacles.push(format!(
+                "Foretaket har finanskostnader i {year} ({} kr). Rentekostnader på lån fra bank \
+                 behandles ulikt annen gjeld når personinntekten beregnes, og regnmed skiller dem \
+                 ikke ennå; lever skattemeldingen på skatteetaten.no.",
+                kr(self.sum(&["finanskostnad"])).replace('.', ",")
+            ));
+        }
+        let capital_income_ore = self.sum(&["finansinntekt"]) - late_interest_ore;
+        // Kundefordringer less tapsavsetning, leverandørgjeld and debt to
+        // finansinstitusjoner. Bank deposits are no part of it; varelager
+        // and driftsmidler are refused by `not_at_book_value`.
+        let shield_basis = [
+            ("kundefordring", &["150", "158"][..], 1),
+            ("leverandoergjeld", &["24"][..], -1),
+            ("foretaksgjeld", &["22", "238"][..], -1),
+        ]
+        .into_iter()
+        .map(|(kind, prefixes, sign)| {
+            let close = closing(prefixes) * sign;
+            (kind, close - in_year(prefixes) * sign, close)
+        })
+        .filter(|(_, open, close)| *open != 0 || *close != 0)
+        .collect();
+        self.sole_proprietor = Some(SoleProprietor {
+            withdrawals_ore,
+            contributions_ore,
+            capital_income_ore,
+            shield_basis,
+            shield_rate_bp: version(year).map_or(0, |v| v.sole_proprietor_shield_rate_bp),
+        });
     }
 
     fn sum(&self, categories: &[&str]) -> i64 {
@@ -824,6 +1010,142 @@ fn has(spec: &BusinessSpecification, categories: &[&str]) -> bool {
     spec.lines.iter().any(|l| categories.contains(&l.category))
 }
 
+/// An AS's næringsinntekt: the result before tax, with the booked tax
+/// cost as the one permanent difference.
+fn company_income(x: &mut Xml, spec: &BusinessSpecification, taxable: i64) {
+    x.open("beregnetNaeringsinntekt");
+    x.open("fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig");
+    x.leaf("id", "1");
+    amount(x, "fordeltSkattemessigResultat", taxable);
+    amount(x, "fordeltSkattemessigResultatEtterKorreksjon", taxable);
+    x.close("fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig");
+    amount(x, "skattemessigResultat", taxable);
+    x.close("beregnetNaeringsinntekt");
+
+    // The tax cost is booked but is no cost in the tax calculation: it
+    // goes back in as a permanent difference (2025_permanentForskjellstype,
+    // `N_AVVIK_TILBAKEFØRT_SKATTEKOSTNAD` when it is missing). TAX_DIFFERENCES
+    // refuses every other difference, so this is the only one.
+    let tax = spec.sum(&["skattekostnad"]);
+    if tax != 0 {
+        let (kind, sum) = if tax > 0 {
+            ("positivSkattekostnad", "sumTilleggINaeringsinntekt")
+        } else {
+            ("negativSkattekostnad", "sumFradragINaeringsinntekt")
+        };
+        x.open("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
+        x.open("permanentForskjell");
+        x.leaf("id", kind);
+        x.open("permanentForskjellstype");
+        x.leaf("permanentForskjellstype", kind);
+        x.close("permanentForskjellstype");
+        amount(x, "beloep", tax.abs());
+        x.close("permanentForskjell");
+        amount(x, sum, tax.abs());
+        x.close("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
+    }
+}
+
+/// An enkeltpersonforetak's næringsinntekt goes to the owner whole, and
+/// the beregnet personinntekt beside it, laid out as Skatteetaten's own
+/// example (Naeringspesifikasjon-enk-v3.xml): `n1` and `p1` tie the two.
+fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) {
+    let percent = |x: &mut Xml, tag: &str, value: &str| {
+        x.open(tag);
+        x.leaf("prosent", value);
+        x.close(tag);
+    };
+    let text = |x: &mut Xml, tag: &str, value: &str| {
+        x.open(tag);
+        x.leaf("tekst", value);
+        x.close(tag);
+    };
+    x.open("beregnetNaeringsinntekt");
+    x.open("fordeltBeregnetNaeringsinntektForPersonligSkattepliktigEllerSdf");
+    x.leaf("id", "n1");
+    text(x, "identifikatorForFordeltBeregnetPersoninntekt", "p1");
+    text(x, "identifikatorForFordeltBeregnetNaeringsinntekt", "n1");
+    x.open("naeringstype");
+    x.leaf("naeringstype", "annenNaering");
+    x.close("naeringstype");
+    amount(x, "fordeltSkattemessigResultat", taxable);
+    amount(x, "fordeltSkattemessigResultatEtterKorreksjon", taxable);
+    percent(
+        x,
+        "andelAvFordeltSkattemessigResultatTilordnetInnehaver",
+        "100",
+    );
+    amount(
+        x,
+        "fordeltSkattemessigResultatEtterKorreksjonTilordnetInnehaver",
+        taxable,
+    );
+    x.close("fordeltBeregnetNaeringsinntektForPersonligSkattepliktigEllerSdf");
+    amount(x, "skattemessigResultat", taxable);
+    x.close("beregnetNaeringsinntekt");
+
+    let personal = sole.personal_income_ore(taxable);
+    x.open("beregnetPersoninntekt");
+    x.open("fordeltBeregnetPersoninntekt");
+    x.leaf("id", "p1");
+    text(x, "identifikatorForFordeltBeregnetPersoninntekt", "p1");
+    text(x, "identifikatorForFordeltBeregnetNaeringsinntekt", "n1");
+    if sole.capital_income_ore != 0 {
+        amount(
+            x,
+            "kapitalinntektTilKorrigeringAvPersoninntekt",
+            sole.capital_income_ore,
+        );
+    }
+    if !sole.shield_basis.is_empty() {
+        amount(
+            x,
+            "sumSkjermingsgrunnlagFoerGjeldsfradrag",
+            sole.shield_before_debt_ore(),
+        );
+        amount(
+            x,
+            "sumSkjermingsgrunnlagEtterGjeldsfradrag",
+            sole.shield_after_debt_ore(),
+        );
+        amount(x, "skjermingsfradrag", sole.shield_deduction_ore());
+        for (kind, open, close) in &sole.shield_basis {
+            x.open("spesifikasjonAvSkjermingsgrunnlag");
+            x.leaf("id", kind);
+            x.open("skjermingsgrunnlagstype");
+            x.leaf("skjermingsgrunnlagstype", kind);
+            x.close("skjermingsgrunnlagstype");
+            amount(x, "inngaaendeVerdi", *open);
+            amount(x, "utgaaendeVerdi", *close);
+            x.close("spesifikasjonAvSkjermingsgrunnlag");
+        }
+        let rate = format!(
+            "{}.{:02}",
+            sole.shield_rate_bp / 100,
+            sole.shield_rate_bp % 100
+        );
+        percent(x, "skjermingsrente", &rate);
+    }
+    amount(
+        x,
+        "aaretsBeregnedePersoninntektFoerFordelingOgSamordning",
+        personal,
+    );
+    // The owner stated the business ran all year; Skatteetaten cuts the
+    // skjermingsfradrag by the months given here.
+    x.open("antallMaanederDrevetIAar");
+    x.leaf("heltall", "12");
+    x.close("antallMaanederDrevetIAar");
+    percent(x, "andelAvPersoninntektTilordnetInnehaver", "100");
+    amount(
+        x,
+        "aaretsBeregnedePersoninntektFoerFordelingOgSamordningTilordnetInnehaver",
+        personal,
+    );
+    x.close("fordeltBeregnetPersoninntekt");
+    x.close("beregnetPersoninntekt");
+}
+
 /// The næringsspesifikasjon as UTF-8 XML. Refuses while there are
 /// obstacles: a document with an unplaced account is a wrong document.
 pub fn render_business_specification(f: &Filing) -> Result<String, String> {
@@ -951,46 +1273,26 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     // derives it from the forskjeller below and compares (TT02 2026-12-04:
     // `avvikSkattemelding` 117 000 against 150 000 without them).
     let taxable = spec.income_before_tax_ore();
-    x.open("beregnetNaeringsinntekt");
-    x.open("fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig");
-    x.leaf("id", "1");
-    amount(&mut x, "fordeltSkattemessigResultat", taxable);
-    amount(
-        &mut x,
-        "fordeltSkattemessigResultatEtterKorreksjon",
-        taxable,
-    );
-    x.close("fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig");
-    amount(&mut x, "skattemessigResultat", taxable);
-    x.close("beregnetNaeringsinntekt");
-
-    // The tax cost is booked but is no cost in the tax calculation: it
-    // goes back in as a permanent difference (2025_permanentForskjellstype,
-    // `N_AVVIK_TILBAKEFØRT_SKATTEKOSTNAD` when it is missing). TAX_DIFFERENCES
-    // refuses every other difference, so this is the only one.
-    let tax = spec.sum(&["skattekostnad"]);
-    if tax != 0 {
-        let (kind, sum) = if tax > 0 {
-            ("positivSkattekostnad", "sumTilleggINaeringsinntekt")
-        } else {
-            ("negativSkattekostnad", "sumFradragINaeringsinntekt")
-        };
-        x.open("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
-        x.open("permanentForskjell");
-        x.leaf("id", kind);
-        x.open("permanentForskjellstype");
-        x.leaf("permanentForskjellstype", kind);
-        x.close("permanentForskjellstype");
-        amount(&mut x, "beloep", tax.abs());
-        x.close("permanentForskjell");
-        amount(&mut x, sum, tax.abs());
-        x.close("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
+    if let Some(sole) = &spec.sole_proprietor {
+        sole_proprietor_income(&mut x, sole, taxable);
+    } else {
+        company_income(&mut x, spec, taxable);
     }
 
     x.open("virksomhet");
-    // An AS is always fully regnskapspliktig (rskl. § 1-2 første ledd nr. 1).
+    // An AS is always fully regnskapspliktig (rskl. § 1-2 første ledd nr. 1);
+    // an enkeltpersonforetak filed from regnmed is one the owner stated has
+    // none (under rskl. § 1-2 første ledd nr. 9's limits).
+    let sole = spec.sole_proprietor.is_some();
     x.open("regnskapspliktstype");
-    x.leaf("regnskapspliktstype", "fullRegnskapsplikt");
+    x.leaf(
+        "regnskapspliktstype",
+        if sole {
+            "ingenRegnskapsplikt"
+        } else {
+            "fullRegnskapsplikt"
+        },
+    );
     x.close("regnskapspliktstype");
     x.open("regnskapsperiode");
     for (tag, date) in [("start", start), ("slutt", end)] {
@@ -1000,18 +1302,28 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     }
     x.close("regnskapsperiode");
     x.open("virksomhetstype");
-    x.leaf("virksomhetstype", "oevrigSelskap");
-    x.close("virksomhetstype");
-    x.open("regeltypeForAarsregnskap");
     x.leaf(
-        "regeltypeForAarsregnskap",
-        if f.small_company {
-            "regnskapslovensReglerForSmaaForetak"
+        "virksomhetstype",
+        if sole {
+            "enkeltpersonforetak"
         } else {
-            "regnskapslovensAlminneligeRegler"
+            "oevrigSelskap"
         },
     );
-    x.close("regeltypeForAarsregnskap");
+    x.close("virksomhetstype");
+    // Without regnskapsplikt there is no årsregnskap to name the rules of.
+    if !sole {
+        x.open("regeltypeForAarsregnskap");
+        x.leaf(
+            "regeltypeForAarsregnskap",
+            if f.small_company {
+                "regnskapslovensReglerForSmaaForetak"
+            } else {
+                "regnskapslovensAlminneligeRegler"
+            },
+        );
+        x.close("regeltypeForAarsregnskap");
+    }
     x.close("virksomhet");
     // From 1.1 to 31.12 through the paid-in capital and the year's result,
     // the only changes from_ledger lets through
@@ -1026,8 +1338,12 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     } else {
         "aaretsUnderskudd"
     };
+    let withdrawals = spec
+        .sole_proprietor
+        .as_ref()
+        .map_or(0, |s| s.withdrawals_ore);
     let additions = spec.paid_in_ore + result.max(0);
-    let deductions = (-result).max(0);
+    let deductions = (-result).max(0) + withdrawals;
     if additions != 0 {
         amount(&mut x, "sumTilleggIEgenkapital", additions);
     }
@@ -1037,6 +1353,7 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     for (kind, ore) in [
         ("kontantinnskudd", spec.paid_in_ore),
         (result_kind, result.abs()),
+        ("privatkonto", withdrawals),
     ] {
         if ore != 0 {
             x.open("egenkapitalendring");
@@ -1565,5 +1882,134 @@ mod tests {
         .unwrap();
         let golden = include_str!("tax_return/golden_2025.xml");
         assert_eq!(xml, golden);
+    }
+
+    /// An enkeltpersonforetak's 2025, year closed (kroner): sales 400 000,
+    /// costs 50 000, bank interest 1 000 and 200 forsinkelsesrente from a
+    /// purring; result 351 200 to 2050. The owner took out 200 000 (2060)
+    /// and put in 10 000 (2065). Kundefordringer 20 000 → 40 000,
+    /// leverandørgjeld 5 000 → 15 000, equity 50 000 on 1.1.
+    fn sole_proprietor_year() -> (Vec<BalanceLine>, Vec<BalanceLine>) {
+        let kr = |n: i64| n * 100;
+        let results = vec![
+            bl("3000", kr(-400_000)),
+            bl("6300", kr(50_000)),
+            bl("8040", kr(-1_000)),
+            bl("8050", kr(-200)),
+            bl("8800", kr(351_200)),
+        ];
+        let mut income = results.clone();
+        income.extend([
+            bl("1500", kr(20_000)),
+            bl("1920", kr(151_200)),
+            bl("2400", kr(-10_000)),
+            bl("2050", kr(-351_200)),
+            bl("2060", kr(200_000)),
+            bl("2065", kr(-10_000)),
+        ]);
+        let mut balance = results;
+        balance.extend([
+            bl("1500", kr(40_000)),
+            bl("1920", kr(186_200)),
+            bl("2400", kr(-15_000)),
+            bl("2050", kr(-401_200)),
+            bl("2060", kr(200_000)),
+            bl("2065", kr(-10_000)),
+        ]);
+        (income, balance)
+    }
+
+    fn sole_proprietor() -> BusinessSpecification {
+        let (income, balance) = sole_proprietor_year();
+        BusinessSpecification::for_sole_proprietor(2025, &income, &balance, 200_00)
+    }
+
+    #[test]
+    fn a_sole_proprietor_gets_personinntekt_and_privatkonto() {
+        let s = sole_proprietor();
+        assert_eq!(s.obstacles, Vec::<String>::new());
+        assert_eq!(s.income_before_tax_ore(), 351_200_00);
+        assert_eq!(
+            (s.opening_equity_ore, s.paid_in_ore),
+            (50_000_00, 10_000_00)
+        );
+        let sole = s.sole_proprietor.as_ref().unwrap();
+        assert_eq!(sole.withdrawals_ore, 200_000_00);
+        // The forsinkelsesrente is interest on a kundefordring and stays.
+        assert_eq!(sole.capital_income_ore, 1_000_00);
+        // Average kundefordringer 30 000 less average leverandørgjeld
+        // 10 000, at 4,6 %.
+        assert_eq!(sole.shield_before_debt_ore(), 20_000_00);
+        assert_eq!(sole.shield_deduction_ore(), 920_00);
+        assert_eq!(
+            sole.personal_income_ore(s.income_before_tax_ore()),
+            349_280_00
+        );
+
+        let xml = render_business_specification(&Filing {
+            spec: &s,
+            party_number: 22_257_666,
+            small_company: false,
+        })
+        .unwrap();
+        for wanted in [
+            "<virksomhetstype>enkeltpersonforetak</virksomhetstype>",
+            "<regnskapspliktstype>ingenRegnskapsplikt</regnskapspliktstype>",
+            "<id>privatkonto</id>",
+            "<id>kontantinnskudd</id>",
+            "<skjermingsrente>\n",
+            "<prosent>4.60</prosent>",
+            "<beloep>349280.00</beloep>",
+            "<antallMaanederDrevetIAar>\n",
+        ] {
+            assert!(xml.contains(wanted), "{wanted} missing in {xml}");
+        }
+        for unwanted in [
+            "regeltypeForAarsregnskap",
+            "ForUpersonligSkattepliktig",
+            "permanentForskjell",
+        ] {
+            assert!(!xml.contains(unwanted), "{unwanted} in {xml}");
+        }
+        xsd_valid(&xml);
+    }
+
+    #[test]
+    fn a_sole_proprietor_with_finance_costs_is_refused() {
+        let (mut income, mut balance) = sole_proprietor_year();
+        for lines in [&mut income, &mut balance] {
+            lines.push(bl("8150", 500_00));
+            lines.push(bl("6300", -500_00));
+        }
+        let s = BusinessSpecification::for_sole_proprietor(2025, &income, &balance, 200_00);
+        assert!(
+            s.obstacles.iter().any(|o| o.contains("finanskostnader")),
+            "{:?}",
+            s.obstacles
+        );
+    }
+
+    fn xsd_valid(xml: &str) {
+        for v in VERSIONS {
+            let xsd = format!(
+                "{}/../../docs/skattemelding/naeringsspesifikasjon_v{}_ekstern.xsd",
+                env!("CARGO_MANIFEST_DIR"),
+                v.business_specification
+            );
+            let path = std::env::temp_dir().join(format!(
+                "naeringsspesifikasjon-enk-{}.xml",
+                std::process::id()
+            ));
+            std::fs::write(&path, xml).unwrap();
+            let output = std::process::Command::new("xmllint")
+                .args(["--noout", "--schema", &xsd])
+                .arg(&path)
+                .output();
+            std::fs::remove_file(&path).ok();
+            match output {
+                Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+                Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+            }
+        }
     }
 }

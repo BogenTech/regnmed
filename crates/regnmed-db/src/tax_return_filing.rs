@@ -23,7 +23,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use regnmed_core::secret::{SealingKey, open, seal};
 use regnmed_core::tax_return::BusinessSpecification;
-use regnmed_gov::altinn_app::{AppClient, FilingError, token_expiry};
+use regnmed_gov::altinn_app::{AppClient, FilingError, Owner, token_expiry};
 use regnmed_gov::tax_return::{self as app, TaxReturnClient};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -110,6 +110,34 @@ pub async fn business_specification(
         }
     }
     let balance = crate::balance_lines(pool, company_id, None, end, None, None).await?;
+    if is_sole_proprietorship(pool, company_id).await? {
+        // A purring's forsinkelsesrente is interest on a kundefordring,
+        // which stays in the personinntekt; the rest of 80xx comes out.
+        // Only the rente line booked on a finansinntekt account (80xx)
+        // counts: a purring may book its interest elsewhere, and then it
+        // was never in the finansinntekt it would be taken out of.
+        let late_interest: i64 = sqlx::query_scalar(
+            "select coalesce(-sum(e.amount_ore), 0)::bigint
+               from invoice_reminder r
+               join voucher v on v.id = r.voucher_id
+               join entry e on e.voucher_id = v.id
+               join account a on a.id = e.account_id
+              where v.company_id = $1 and v.voucher_date between $2 and $3
+                and a.number like '80%' and e.description = $4",
+        )
+        .bind(company_id)
+        .bind(start)
+        .bind(end)
+        .bind(regnmed_core::reminders::INTEREST_LINE)
+        .fetch_one(pool)
+        .await?;
+        return Ok(BusinessSpecification::for_sole_proprietor(
+            year,
+            &income,
+            &balance,
+            late_interest,
+        ));
+    }
     let mut spec = BusinessSpecification::from_ledger(year, &income, &balance);
     // from_ledger files aksjekapital and overkurs paid in as
     // kontantinnskudd. That holds only for money: capital credited in a
@@ -142,6 +170,15 @@ pub async fn business_specification(
         ));
     }
     Ok(spec)
+}
+
+/// An enkeltpersonforetak files with its owner's skattemelding.
+pub async fn is_sole_proprietorship(pool: &PgPool, company_id: Uuid) -> Result<bool> {
+    let form: Option<String> = sqlx::query_scalar("select orgform from company where id = $1")
+        .bind(company_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(form.as_deref() == Some("ENK"))
 }
 
 fn render(
@@ -182,7 +219,7 @@ fn stated(events: &[Event]) -> bool {
         .iter()
         .find(|e| e.kind == "opprettet")
         .is_some_and(|e| {
-            STATEMENTS
+            statements(e.detail["personlig"].as_bool() == Some(true))
                 .iter()
                 .all(|s| e.detail[*s].as_bool() == Some(true))
         })
@@ -197,6 +234,31 @@ pub const STATEMENTS: [&str; 3] = [
     "ikke_boersnotert",
     "uten_ytelser_mellom_aksjonaer_og_selskap",
 ];
+
+/// An enkeltpersonforetak's owner states instead: no regnskapsplikt (rskl.
+/// § 1-2 første ledd nr. 9: eiendeler under 20 millioner kroner and at
+/// most 20 årsverk); annen næring, not jordbruk, skogbruk, fiske,
+/// reindrift, familiebarnehage or skiferproduksjon; the whole income goes
+/// to the owner, none to a spouse; the business ran the whole year, since
+/// the skjermingsfradrag is cut by the months it did not
+/// (`antallMaanederDrevetIAar`); and that sending replaces changes they
+/// have saved but not sent on skatteetaten.no (Skatteetaten: «Mellomlagret
+/// endringer i skattemeldingen vil bli overskrevet»).
+pub const SOLE_PROPRIETOR_STATEMENTS: [&str; 5] = [
+    "uten_regnskapsplikt",
+    "annen_naering",
+    "hele_inntekten_til_innehaveren",
+    "drevet_hele_aaret",
+    "erstatter_mellomlagrede_endringer",
+];
+
+pub fn statements(personal: bool) -> &'static [&'static str] {
+    if personal {
+        &SOLE_PROPRIETOR_STATEMENTS
+    } else {
+        &STATEMENTS
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Filing {
@@ -548,6 +610,7 @@ pub async fn prepare(
     basis: &str,
     small_company: bool,
     stated_all: bool,
+    personal: bool,
     person_id: Uuid,
     requested_by: &str,
 ) -> Result<Prepared> {
@@ -579,6 +642,7 @@ pub async fn prepare(
                 let stored = file(&mut *tx, latest.id, "grunnlag").await?;
                 if stored.is_some_and(|(bytes, _)| bytes == basis.as_bytes())
                     && stated(&past) == stated_all
+                    && self::personal(&past) == personal
                 {
                     tx.commit().await?;
                     return Ok(Prepared::Ready(latest.clone()));
@@ -637,8 +701,9 @@ pub async fn prepare(
     )
     .await?;
     replaces["smaaforetak"] = json!(small_company);
-    for statement in STATEMENTS {
-        replaces[statement] = json!(stated_all);
+    replaces["personlig"] = json!(personal);
+    for statement in statements(personal) {
+        replaces[*statement] = json!(stated_all);
     }
     record(&mut *tx, id, "opprettet", replaces).await?;
     tx.commit().await?;
@@ -669,7 +734,7 @@ pub async fn save_login(
          on conflict (filing_id) do update
          set person_id = excluded.person_id, kind = excluded.kind,
              state_sha256 = excluded.state_sha256, sealed = excluded.sealed,
-             expires_at = excluded.expires_at",
+             sealed_national_id = null, expires_at = excluded.expires_at",
     )
     .bind(filing_id)
     .bind(person_id)
@@ -720,6 +785,7 @@ pub async fn approve(
     client_id: &str,
     approver: &Approver,
     sealed_token: &[u8],
+    sealed_national_id: Option<&[u8]>,
     expires_at: DateTime<Utc>,
 ) -> Result<ApprovalOutcome> {
     let mut tx = pool.begin().await?;
@@ -745,15 +811,18 @@ pub async fn approve(
         return Ok(ApprovalOutcome::WrongIdentity);
     }
     sqlx::query(
-        "insert into tax_return_filing_grant (filing_id, person_id, kind, sealed, expires_at)
-         values ($1, $2, 'idporten', $3, $4)
+        "insert into tax_return_filing_grant
+             (filing_id, person_id, kind, sealed, sealed_national_id, expires_at)
+         values ($1, $2, 'idporten', $3, $4, $5)
          on conflict (filing_id) do update
          set person_id = excluded.person_id, kind = 'idporten', state_sha256 = null,
-             sealed = excluded.sealed, expires_at = excluded.expires_at",
+             sealed = excluded.sealed, sealed_national_id = excluded.sealed_national_id,
+             expires_at = excluded.expires_at",
     )
     .bind(filing.id)
     .bind(approver.person_id)
     .bind(sealed_token)
+    .bind(sealed_national_id)
     .bind(expires_at)
     .execute(&mut *tx)
     .await?;
@@ -1002,7 +1071,7 @@ impl<'a> Run<'a> {
         let mut tx = self.guarded().await?;
         sqlx::query(
             "update tax_return_filing_grant set kind = 'altinn', state_sha256 = null,
-                    sealed = $2, expires_at = $3
+                    sealed = $2, sealed_national_id = null, expires_at = $3
              where filing_id = $1",
         )
         .bind(self.filing.id)
@@ -1015,14 +1084,17 @@ impl<'a> Run<'a> {
     }
 }
 
-/// The usable token and whether it is already Altinn's.
-async fn usable_grant(
-    pool: &PgPool,
-    key: &SealingKey,
-    filing_id: Uuid,
-) -> Result<Option<(String, String)>> {
+/// A usable grant: its kind, the token, and for an enkeltpersonforetak the
+/// owner's fødselsnummer while the ID-porten token is still held.
+struct Grant {
+    kind: String,
+    token: String,
+    national_id: Option<String>,
+}
+
+async fn usable_grant(pool: &PgPool, key: &SealingKey, filing_id: Uuid) -> Result<Option<Grant>> {
     let row = sqlx::query(
-        "select kind, sealed from tax_return_filing_grant
+        "select kind, sealed, sealed_national_id from tax_return_filing_grant
          where filing_id = $1 and kind <> 'innlogging' and expires_at > now()",
     )
     .bind(filing_id)
@@ -1030,7 +1102,43 @@ async fn usable_grant(
     .await?;
     let Some(row) = row else { return Ok(None) };
     let token = String::from_utf8(open(key, row.get::<&[u8], _>("sealed"))?)?;
-    Ok(Some((row.get("kind"), token)))
+    let national_id = row
+        .get::<Option<&[u8]>, _>("sealed_national_id")
+        .map(|sealed| anyhow::Ok(String::from_utf8(open(key, sealed)?)?))
+        .transpose()?;
+    Ok(Some(Grant {
+        kind: row.get("kind"),
+        token,
+        national_id,
+    }))
+}
+
+/// Whether the filing is an enkeltpersonforetak's, filed with the owner's
+/// own skattemelding: fixed when it was created.
+pub fn personal(events: &[Event]) -> bool {
+    events
+        .iter()
+        .find(|e| e.kind == "opprettet")
+        .is_some_and(|e| e.detail["personlig"].as_bool() == Some(true))
+}
+
+/// What Skatteetaten and Altinn address the return by: the company's
+/// orgnr, or the owner's fødselsnummer.
+async fn taxpayer(
+    pool: &PgPool,
+    filing: &Filing,
+    events: &[Event],
+    national_id: Option<&str>,
+) -> Result<Option<String>> {
+    if personal(events) {
+        return Ok(national_id.map(str::to_string));
+    }
+    Ok(Some(
+        sqlx::query_scalar("select orgnr from company where id = $1")
+            .bind(filing.company_id)
+            .fetch_one(pool)
+            .await?,
+    ))
 }
 
 const CREATE_UNKNOWN: &str =
@@ -1045,6 +1153,8 @@ const REFUSED_DRAFT: &str = "Altinn avviste et steg i innsendingen, så utkastet
     ingenting ble sendt inn. Rett det som er feil og start en ny innsending.";
 const UNSTATED: &str = "Skattemeldingen sendes nå som komplett, så ingenting ble sendt. Start \
      innsendingen på nytt og bekreft opplysningene om selskapet.";
+const WRONG_RETURN: &str = "Skatteetaten svarte med en annen type skattemelding enn ventet, så \
+    ingenting ble sendt inn. Kontakt oss.";
 const LEDGER_CHANGED: &str = "Regnskapet er endret, så skattemeldingen ble ikke sendt inn. \
     Godkjenn den på nytt.";
 /// The skattemelding Skatteetaten holds now. Where the client prepares
@@ -1054,27 +1164,28 @@ async fn fetch_current(
     tax: &TaxReturnClient,
     token: &str,
     year: i32,
-    orgnumber: &str,
+    taxpayer: &str,
 ) -> anyhow::Result<regnmed_gov::tax_return::Current> {
     let refused = |e: &anyhow::Error| {
         e.downcast_ref::<regnmed_gov::tax_return::Refused>()
             .is_some_and(|r| r.status == 403)
     };
-    let first = tax.current(token, year, orgnumber).await;
+    let first = tax.current(token, year, taxpayer).await;
     match &first {
         Err(e) if tax.prepares_parties && refused(e) => {}
         _ => return first,
     }
     // The fetch's own refusal stays the answer when preparing does not help.
-    let status = match tax.prepare_party(token, year, orgnumber).await {
+    let status = match tax.prepare_party(token, year, taxpayer).await {
         Ok(status) => status,
         Err(e) => {
-            eprintln!("skattemelding {year} {orgnumber}: klargjoerpart failed: {e:#}");
+            // The taxpayer may be a fødselsnummer, so it is never logged.
+            eprintln!("skattemelding {year}: klargjoerpart failed: {e:#}");
             return first;
         }
     };
     if status != "OK" {
-        eprintln!("skattemelding {year} {orgnumber}: klargjoerpart answered {status:?}");
+        eprintln!("skattemelding {year}: klargjoerpart answered {status:?}");
         // Skatteetaten's verdict (an unsupported year or company type) is
         // the useful half of the answer, so the person sees it too.
         return first.map_err(|e| match e.downcast::<regnmed_gov::tax_return::Refused>() {
@@ -1089,12 +1200,12 @@ async fn fetch_current(
     // The draft follows the OK by some seconds (about 20 seen elsewhere).
     for _ in 0..PREPARE_POLLS {
         tokio::time::sleep(PREPARE_WAIT).await;
-        match tax.current(token, year, orgnumber).await {
+        match tax.current(token, year, taxpayer).await {
             Err(e) if refused(&e) => continue,
             answer => return answer,
         }
     }
-    tax.current(token, year, orgnumber).await
+    tax.current(token, year, taxpayer).await
 }
 
 const PREPARE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -1245,13 +1356,10 @@ fn findings(v: &regnmed_gov::tax_return::Validation) -> Vec<String> {
 /// the approved figures and has Skatteetaten control it. The envelope and
 /// the answer are stored with the `kontrollert` note, before any instance.
 /// Some(status) when it closed the filing instead.
-async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
+async fn control(run: &mut Run<'_>, token: &str, taxpayer: &str) -> Result<Option<String>> {
     let (pool, rail, filing) = (run.pool, run.rail, run.filing);
-    let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
-        .bind(filing.company_id)
-        .fetch_one(pool)
-        .await?;
-    let current = match fetch_current(&rail.tax, token, filing.year, &orgnumber).await {
+    let personal = personal(&run.past);
+    let current = match fetch_current(&rail.tax, token, filing.year, taxpayer).await {
         Ok(current) => current,
         Err(e) => {
             eprintln!(
@@ -1264,6 +1372,14 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
                 .map(Some);
         }
     };
+    // The owner's skattemelding, not the company's: Skatteetaten answers for
+    // the number it was asked about, so this guards against a mix-up.
+    if current.personal() != personal {
+        return run
+            .close("feilet", json!({ "melding": WRONG_RETURN }))
+            .await
+            .map(Some);
+    }
     let spec = business_specification(pool, filing.company_id, filing.year).await?;
     // The approved figures, now with Skatteetaten's partsnummer.
     if !unchanged(pool, filing).await? {
@@ -1272,7 +1388,8 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
             .await
             .map(Some);
     }
-    let small = small_company(&run.past).context("an unchanged filing states its rules")?;
+    let small =
+        personal || small_company(&run.past).context("an unchanged filing states its rules")?;
     if !stated(&run.past) {
         return run
             .close("avbrutt", json!({ "melding": UNSTATED }))
@@ -1280,14 +1397,19 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
             .map(Some);
     }
     let specification = render(&spec, current.party_number, small).map_err(anyhow::Error::msg)?;
-    // Skatteetaten's draft with the income from the ledger.
-    let filled = match regnmed_core::tax_return::fill_corporate_return(&current.return_xml, &spec) {
-        Ok(xml) => xml,
-        Err(why) => {
-            return run
-                .close("feilet", json!({ "melding": why }))
-                .await
-                .map(Some);
+    // Skatteetaten's draft with the income from the ledger. The owner's own
+    // skattemelding goes back as it is: ikkeKomplett, they finish it.
+    let filled = if personal {
+        current.return_xml.clone()
+    } else {
+        match regnmed_core::tax_return::fill_corporate_return(&current.return_xml, &spec) {
+            Ok(xml) => xml,
+            Err(why) => {
+                return run
+                    .close("feilet", json!({ "melding": why }))
+                    .await
+                    .map(Some);
+            }
         }
     };
     let current = regnmed_gov::tax_return::Current {
@@ -1298,7 +1420,7 @@ async fn control(run: &mut Run<'_>, token: &str) -> Result<Option<String>> {
         regnmed_gov::tax_return::render_request(filing.year, &current, &specification, SYSTEM_NAME);
     let validation = match rail
         .tax
-        .validate(token, filing.year, &orgnumber, &envelope)
+        .validate(token, filing.year, taxpayer, &envelope)
         .await
     {
         Ok(v) => v,
@@ -1437,7 +1559,12 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
         return Ok(current);
     }
     let was_sent = sent(&run.past);
-    let Some((kind, token)) = usable_grant(pool, &rail.key, filing.id).await? else {
+    let Some(Grant {
+        kind,
+        token,
+        national_id,
+    }) = usable_grant(pool, &rail.key, filing.id).await?
+    else {
         if was_sent {
             return Ok(current);
         }
@@ -1491,8 +1618,14 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
             // Controlled once: the stored envelope is the one that goes. An
             // unsent filing holds the person's own ID-porten token, which is
             // what the control reads with.
+            // An enkeltpersonforetak's owner number is held with the
+            // ID-porten token only: without it the filing cannot go on.
+            let Some(taxpayer) = taxpayer(pool, filing, &run.past, national_id.as_deref()).await?
+            else {
+                return needs_new_approval(run).await;
+            };
             if !run.past.iter().any(|e| e.kind == "kontrollert")
-                && let Some(closed) = control(run, &token).await?
+                && let Some(closed) = control(run, &token, &taxpayer).await?
             {
                 return Ok(closed);
             }
@@ -1505,10 +1638,11 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
                     Err(e) => return stop(run, e, false).await,
                 }
             }
-            let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
-                .bind(filing.company_id)
-                .fetch_one(pool)
-                .await?;
+            let owner = if personal(&run.past) {
+                Owner::Person(&taxpayer)
+            } else {
+                Owner::Organisation(&taxpayer)
+            };
             run.ensure_live().await?;
             run.note("oppretter_instans", json!({})).await?;
             run.ensure_live().await?;
@@ -1516,7 +1650,7 @@ async fn advance(run: &mut Run<'_>) -> Result<String> {
                 .client
                 .create_instance_with(
                     &altinn,
-                    &orgnumber,
+                    owner,
                     Some(json!({ "inntektsaar": filing.year.to_string() })),
                 )
                 .await
@@ -1718,7 +1852,7 @@ async fn reconcile_one(pool: &PgPool, rail: &Rail, id: Uuid, company_id: Uuid) -
     if status(&run.past) != "sendt" {
         return run.clear_grant().await;
     }
-    if let Some((_, token)) = usable_grant(pool, &rail.key, id).await? {
+    if let Some(Grant { token, .. }) = usable_grant(pool, &rail.key, id).await? {
         collect_feedback(&mut run, &token).await?;
     }
     Ok(())

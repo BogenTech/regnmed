@@ -64,13 +64,30 @@ pub const TEST_API_URL: &str = "https://idporten-api-test.sits.no";
 pub struct Current {
     /// `dokumentreferanseTilGjeldendeDokument`: what the filing replaces.
     pub document_id: String,
-    /// `skattemeldingUpersonligUtkast` or `…Fastsatt`.
+    /// `skattemeldingUpersonligUtkast`, `skattemeldingPersonligUtkast`
+    /// or `…Fastsatt`.
     pub document_type: String,
     /// The decoded skattemelding XML.
     pub return_xml: String,
     /// Skatteetaten's partsnummer, the næringsspesifikasjon's
     /// `partsreferanse`.
     pub party_number: i64,
+}
+
+impl Current {
+    /// A person's skattemelding: an enkeltpersonforetak's owner.
+    pub fn personal(&self) -> bool {
+        self.document_type.starts_with("skattemeldingPersonlig")
+    }
+
+    /// The document type the envelope names, without Utkast/Fastsatt.
+    fn kind(&self) -> &'static str {
+        if self.personal() {
+            "skattemeldingPersonlig"
+        } else {
+            "skattemeldingUpersonlig"
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -159,9 +176,15 @@ impl TaxReturnClient {
         let response = request
             .send()
             .await
+            // The URL carries the taxpayer, for a person their fødselsnummer.
+            .map_err(reqwest::Error::without_url)
             .context("calling the skattemelding API")?;
         let status = response.status();
-        let body = response.text().await.context("reading the answer")?;
+        let body = response
+            .text()
+            .await
+            .map_err(reqwest::Error::without_url)
+            .context("reading the answer")?;
         if !status.is_success() {
             return Err(Refused {
                 status: status.as_u16(),
@@ -256,15 +279,20 @@ pub fn parse_current(xml: &str) -> Result<Current> {
     let document =
         text(xml, "skattemeldingdokument").context("the answer holds no skattemeldingdokument")?;
     let document_type = text(document, "type").unwrap_or_default().to_string();
-    if !document_type.starts_with("skattemeldingUpersonlig") {
-        bail!("expected an upersonlig skattemelding, got {document_type:?}");
+    if !document_type.starts_with("skattemeldingUpersonlig")
+        && !document_type.starts_with("skattemeldingPersonlig")
+    {
+        bail!("expected a skattemelding, got {document_type:?}");
     }
     let content = text(document, "content").context("the skattemelding has no content")?;
     let decoded = STANDARD
         .decode(content.split_whitespace().collect::<String>())
         .context("the skattemelding is not base64")?;
     let return_xml = String::from_utf8(decoded).context("the skattemelding is not UTF-8")?;
+    // The upersonlig skattemelding says partsnummer, the personlig one
+    // partsreferanse.
     let party_number = text(&return_xml, "partsnummer")
+        .or_else(|| text(&return_xml, "partsreferanse"))
         .context("the skattemelding has no partsnummer")?
         .parse()
         .context("the partsnummer is not a number")?;
@@ -280,9 +308,12 @@ pub fn parse_current(xml: &str) -> Result<Current> {
 
 /// The request envelope for validation and for the Altinn app, with the
 /// skattemelding as given (the caller fills in what it must) and our
-/// næringsspesifikasjon beside it. Always `komplett`: for an AS Altinn
-/// takes nothing else (`kunKomplettTillatt`, TT02 2026-12-04), so the
-/// skattemelding sent is the one Skatteetaten assesses.
+/// næringsspesifikasjon beside it. `komplett` for an AS: Altinn takes
+/// nothing else (`kunKomplettTillatt`, TT02 2026-12-04), so the
+/// skattemelding sent is the one Skatteetaten assesses. `ikkeKomplett` for
+/// a person: the owner finishes their own skattemelding on skatteetaten.no,
+/// where the næringsspesifikasjon stands locked as delivered from an
+/// accounting system (Skatteetaten's «Ikke-komplett innsending»).
 pub fn render_request(
     year: i32,
     current: &Current,
@@ -305,20 +336,26 @@ pub fn render_request(
          <skattemeldingOgNaeringsspesifikasjonRequest xmlns=\"no:skatteetaten:fastsetting:formueinntekt:skattemeldingognaeringsspesifikasjon:request:v2\">\n\
          \x20 <dokumenter>\n{}{}  </dokumenter>\n\
          \x20 <dokumentreferanseTilGjeldendeDokument>\n\
-         \x20   <dokumenttype>skattemeldingUpersonlig</dokumenttype>\n\
+         \x20   <dokumenttype>{kind}</dokumenttype>\n\
          \x20   <dokumentidentifikator>{}</dokumentidentifikator>\n\
          \x20 </dokumentreferanseTilGjeldendeDokument>\n\
          \x20 <inntektsaar>{year}</inntektsaar>\n\
          \x20 <innsendingsinformasjon>\n\
-         \x20   <innsendingstype>komplett</innsendingstype>\n\
+         \x20   <innsendingstype>{submission}</innsendingstype>\n\
          \x20   <opprettetAv>{}</opprettetAv>\n\
          \x20   <innsendingsformaal>egenfastsetting</innsendingsformaal>\n\
          \x20 </innsendingsinformasjon>\n\
          </skattemeldingOgNaeringsspesifikasjonRequest>\n",
-        doc("skattemeldingUpersonlig", &current.return_xml),
+        doc(current.kind(), &current.return_xml),
         doc("naeringsspesifikasjon", business_specification_xml),
         escape(&current.document_id),
         escape(created_by),
+        kind = current.kind(),
+        submission = if current.personal() {
+            "ikkeKomplett"
+        } else {
+            "komplett"
+        },
     )
 }
 
@@ -421,10 +458,33 @@ mod tests {
         assert_eq!(current.return_xml, RETURN);
     }
 
+    /// An enkeltpersonforetak's owner: the personlig skattemelding names
+    /// its party partsreferanse, and goes back ikkeKomplett.
     #[test]
-    fn a_personal_return_is_refused() {
-        let answer = current_answer().replace("UpersonligUtkast", "PersonligUtkast");
-        assert!(parse_current(&answer).is_err());
+    fn a_personal_return_goes_back_not_complete() {
+        let personal = RETURN
+            .replace(":upersonlig:", ":")
+            .replace("partsnummer", "partsreferanse");
+        let answer = current_answer()
+            .replace("UpersonligUtkast", "PersonligUtkast")
+            .replace(&STANDARD.encode(RETURN), &STANDARD.encode(&personal));
+        let current = parse_current(&answer).unwrap();
+        assert!(current.personal());
+        assert_eq!(current.party_number, 3_001_217_497);
+        let envelope = render_request(2025, &current, "<naeringsspesifikasjon/>", "regnmed");
+        xmllint(
+            &envelope,
+            "skattemeldingognaeringsspesifikasjonrequest_v2.xsd",
+            "personal-envelope",
+        );
+        for wanted in [
+            "<type>skattemeldingPersonlig</type>",
+            "<dokumenttype>skattemeldingPersonlig</dokumenttype>",
+            "<innsendingstype>ikkeKomplett</innsendingstype>",
+        ] {
+            assert!(envelope.contains(wanted), "{wanted} missing in {envelope}");
+        }
+        assert!(parse_current(&current_answer().replace("UpersonligUtkast", "Annet")).is_err());
     }
 
     #[test]

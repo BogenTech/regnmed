@@ -279,8 +279,9 @@ vanlige innlogging, og godkjenningen gjelder én innsending.
 
 **Hva som lagres om personen:** regnmed-personen, ID-portens `sub`
 (parvis, ikke fødselsnummer), `acr`, `auth_time` og navnet Altinn har på
-personen. **Fødselsnummeret tas aldri vare på.** `pid` leses ikke ut av
-tokenet. Altinn-profilen inneholder `ssn`, men parseren henter bare navnet, og
+personen. **Fødselsnummeret tas aldri vare på.** `pid` brukes ikke for
+mva-meldingen; bare et enkeltpersonforetaks skattemelding bruker det, og da
+bare forseglet og kort ([skattemelding.md](skattemelding.md)). Altinn-profilen inneholder `ssn`, men parseren henter bare navnet, og
 en feil fra profilen logges bare med statuskoden. Navnet hentes fra Altinn
 fordi ID-porten bare oppgir navn for noen eID-er. Altinns `party.name` har
 etternavnet først, så regnmed setter sammen fornavn, mellomnavn og etternavn fra

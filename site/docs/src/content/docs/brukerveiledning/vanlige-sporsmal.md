@@ -34,7 +34,7 @@ Meldingen lages og valideres, og innsendingen er prøvd mot Skatteetatens testmi
 Delvis. Regnmed leverer bare transaksjonstypene det er sikre koder for, og nekter resten i stedet for å gjette. Se [Aksjeeierbok](/brukerveiledning/aksjeeierbok/).
 
 **Hva med skattemelding og næringsspesifikasjon?**
-Det er kartlagt, men ikke bygget. Innsendingen går via ID-porten, ikke via maskin-til-maskin-tilgang. Regnskapet kan eksporteres som SAF-T, og resultat og balanse kan tas ut under Rapporter.
+For aksjeselskap og enkeltpersonforetak, under Rapporter → Skattemelding. Du godkjenner med ID-porten. For et enkeltpersonforetak sender regnmed næringsspesifikasjonen med innehaverens skattemelding som et utkast, og innehaveren leverer selv på skatteetaten.no. Se [Rapporter og årsavslutning](/brukerveiledning/rapporter-og-arsavslutning/).
 
 **Hva med e-faktura?**
 Regnmed lager EHF-faktura (PEPPOL BIS Billing 3.0) av hver faktura og leser mottatt EHF inn i innboksen som et bokføringsforslag. Selve transporten via et aksesspunkt er ikke på plass ennå.

@@ -12,7 +12,9 @@
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
   import { huskTermin, taRetur } from "../../lib/mvaretur.js";
 
-  let { companyId, year, figuresReady, income, wealth, debt } = $props();
+  // personal: an enkeltpersonforetak, filed with the owner's own skattemelding
+  // ikkeKomplett, approved by the owner only (#420).
+  let { companyId, year, figuresReady, income, wealth, debt, personal = false } = $props();
   // The årsregnskap rules the company follows. No default: it goes to
   // Skatteetaten, so the person chooses.
   let small = $state(null);
@@ -21,7 +23,17 @@
   let noLosses = $state(false);
   let notListed = $state(false);
   let noShareholderTransactions = $state(false);
-  let allStated = $derived(noLosses && notListed && noShareholderTransactions);
+  // An owner states instead (SOLE_PROPRIETOR_STATEMENTS).
+  let noAccountingDuty = $state(false);
+  let otherBusiness = $state(false);
+  let allToOwner = $state(false);
+  let ranAllYear = $state(false);
+  let replacesSaved = $state(false);
+  let allStated = $derived(
+    personal
+      ? noAccountingDuty && otherBusiness && allToOwner && ranAllYear && replacesSaved
+      : small !== null && noLosses && notListed && noShareholderTransactions,
+  );
 
   let loaded = $state(false);
   let available = $state(false);
@@ -34,6 +46,14 @@
   const canSend = $derived(harRett(companyId, "SKATTEMELDING_SEND"));
 
   const FINISH = "Skatteetaten fastsetter skatten ut fra skattemeldingen. Endringer gjør du på skatteetaten.no.";
+  // ikkeKomplett: the owner's return is a draft until they send it themselves.
+  const FINISH_PERSONAL =
+    "Skattemeldingen din er ikke levert ennå. Logg inn på skatteetaten.no, sjekk den og send den inn før fristen.";
+  // ikkeKomplett: what Skatteetaten took is a draft, not the return.
+  const STATUS_PERSONAL = {
+    sendt: ["Utkastet er sendt til Skatteetaten. Venter på svar …", "info"],
+    kvittert: ["Skatteetaten har tatt imot utkastet. Skattemeldingen er ikke levert før du sender den.", "warning"],
+  };
   const STATUS = {
     opprettet: ["Klar til godkjenning.", "info"],
     godkjent: ["Skatteetaten kontrollerer skattemeldingen …", "info"],
@@ -95,7 +115,7 @@
                 : "Ikke levert ifølge kontroll i Altinn. Du kan starte en ny innsending.",
               "info",
             ]
-          : (STATUS[filing.status] ?? [filing.status, "info"]),
+          : ((filing.personlig && STATUS_PERSONAL[filing.status]) ?? STATUS[filing.status] ?? [filing.status, "info"]),
   );
   const sent = $derived(filing && (filing.status === "sendt" || filing.status === "kvittert"));
 
@@ -151,15 +171,32 @@
   async function approve() {
     working = true;
     try {
-      const answer = await post(base, {
-        year,
-        smaa_foretak: small,
-        uten_underskudd_og_konsernbidrag: noLosses,
-        ikke_boersnotert: notListed,
-        uten_ytelser_mellom_aksjonaer_og_selskap: noShareholderTransactions,
-      });
+      const answer = await post(
+        base,
+        personal
+          ? {
+              year,
+              uten_regnskapsplikt: noAccountingDuty,
+              annen_naering: otherBusiness,
+              hele_inntekten_til_innehaveren: allToOwner,
+              drevet_hele_aaret: ranAllYear,
+              erstatter_mellomlagrede_endringer: replacesSaved,
+            }
+          : {
+              year,
+              smaa_foretak: small,
+              uten_underskudd_og_konsernbidrag: noLosses,
+              ikke_boersnotert: notListed,
+              uten_ytelser_mellom_aksjonaer_og_selskap: noShareholderTransactions,
+            },
+      );
       const ok = await bekreft(
-        "Du logger inn med ID-porten, og innloggingen din godkjenner skattemeldingen for " +
+        personal
+          ? "Du logger inn med ID-porten som innehaver, og innloggingen din godkjenner næringsspesifikasjonen for " +
+              year +
+              ". regnmed henter skattemeldingen din, lar Skatteetaten kontrollere den og sender den med næringsspesifikasjonen som et utkast. " +
+              "Den er ikke levert før du har sjekket og sendt den på skatteetaten.no."
+          : "Du logger inn med ID-porten, og innloggingen din godkjenner skattemeldingen for " +
           year +
           ". regnmed henter skattemeldingen Skatteetaten har laget, fyller inn næringsinntekten (" +
           kr(income) +
@@ -169,7 +206,10 @@
           kr(debt) +
           " kr) og svarene dine om selskapet, lar Skatteetaten kontrollere den og sender den komplett med næringsspesifikasjonen. " +
           "Skatteetaten fastsetter skatten ut fra den.",
-        { tittel: "Godkjenne og sende skattemeldingen?", ok: "Gå til ID-porten" },
+        {
+          tittel: personal ? "Godkjenne og sende næringsspesifikasjonen?" : "Godkjenne og sende skattemeldingen?",
+          ok: "Gå til ID-porten",
+        },
       );
       if (ok) toIdporten(answer.authorize_url);
       else await load(companyId, year);
@@ -266,7 +306,7 @@
       <div class="alert alert-soft alert-{shown[1]}" role="status" aria-live="polite">
         <div>
           <p class="font-medium">{shown[0]}</p>
-          {#if sent}<p class="text-sm">{FINISH}</p>{/if}
+          {#if sent}<p class="text-sm">{filing.personlig ? FINISH_PERSONAL : FINISH}</p>{/if}
           {#if filing.melding}<p class="text-sm">{filing.melding}</p>{/if}
           {#if filing.lukking}
             <p class="text-sm">Kontrollert av {filing.lukking.av}, {formatTime(filing.lukking.tidspunkt)}: {filing.lukking.notat}</p>
@@ -318,42 +358,72 @@
       {#if !figuresReady}
         <p class="text-sm opacity-80">Skattemeldingen kan sendes når hindringene over er borte.</p>
       {:else}
-        <p class="text-sm opacity-70 max-w-xl">
-          Du logger inn med ID-porten og må ha rett til å levere skattemeldingen for selskapet. regnmed sender
-          skattemeldingen komplett med næringsspesifikasjonen: næringsinntekt {kr(income)} kr (resultat før skatt),
-          formue {kr(wealth)} kr og gjeld {kr(debt)} kr per 31.12. Skatteetaten fastsetter skatten ut fra den.
-        </p>
-        <fieldset class="flex flex-col gap-1 text-sm">
-          <legend class="mb-1">Hvilke regler følger årsregnskapet?</legend>
-          <label class="flex gap-2 items-center">
-            <input type="radio" class="radio radio-sm" name="regeltype" value={true} bind:group={small} />
-            Regnskapslovens regler for små foretak
+        {#if personal}
+          <p class="text-sm opacity-70 max-w-xl">
+            Bare innehaveren kan godkjenne, innlogget med sin egen eID. regnmed sender næringsspesifikasjonen med
+            skattemeldingen din som et utkast: næringsinntekt {kr(income)} kr. Skattemeldingen er ikke levert før du har
+            sjekket og sendt den på skatteetaten.no.
+          </p>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noAccountingDuty} />
+            Foretaket har ikke regnskapsplikt: eiendelene er under 20 millioner kroner, og det har høyst 20 årsverk.
           </label>
-          <label class="flex gap-2 items-center">
-            <input type="radio" class="radio radio-sm" name="regeltype" value={false} bind:group={small} />
-            Regnskapslovens alminnelige regler
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={otherBusiness} />
+            Næringen er ikke jordbruk, skogbruk, fiske, reindrift, familiebarnehage eller skiferproduksjon.
           </label>
-        </fieldset>
-        <label class="flex gap-2 items-start text-sm max-w-xl">
-          <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noLosses} />
-          Selskapet har ikke underskudd fra tidligere år å trekke fra, og har verken gitt eller mottatt
-          konsernbidrag.
-        </label>
-        <label class="flex gap-2 items-start text-sm max-w-xl">
-          <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={notListed} />
-          Selskapet er ikke børsnotert, og er ikke heleid av et børsnotert selskap.
-        </label>
-        <label class="flex gap-2 items-start text-sm max-w-xl">
-          <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noShareholderTransactions} />
-          Det har ikke vært ytelser mellom selskapet og en personlig aksjonær eller noen som står aksjonæren nær:
-          ikke lån, sikkerhetsstillelse, kjøp, salg eller utleie, og ikke utbytte.
-        </label>
-        <p class="text-sm opacity-70 max-w-xl">Stemmer ikke alt dette, leverer du skattemeldingen på skatteetaten.no.</p>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={allToOwner} />
+            Hele inntekten skal føres på meg som innehaver, ikke fordeles med ektefelle.
+          </label>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={ranAllYear} />
+            Foretaket var i drift hele {year}, ikke startet eller avviklet i løpet av året.
+          </label>
+          <p class="text-sm opacity-70 max-w-xl">Stemmer ikke dette, leverer du skattemeldingen på skatteetaten.no.</p>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={replacesSaved} />
+            Jeg vet at innsendingen erstatter endringer jeg har lagret, men ikke sendt, i skattemeldingen på
+            skatteetaten.no.
+          </label>
+        {:else}
+          <p class="text-sm opacity-70 max-w-xl">
+            Du logger inn med ID-porten og må ha rett til å levere skattemeldingen for selskapet. regnmed sender
+            skattemeldingen komplett med næringsspesifikasjonen: næringsinntekt {kr(income)} kr (resultat før skatt),
+            formue {kr(wealth)} kr og gjeld {kr(debt)} kr per 31.12. Skatteetaten fastsetter skatten ut fra den.
+          </p>
+          <fieldset class="flex flex-col gap-1 text-sm">
+            <legend class="mb-1">Hvilke regler følger årsregnskapet?</legend>
+            <label class="flex gap-2 items-center">
+              <input type="radio" class="radio radio-sm" name="regeltype" value={true} bind:group={small} />
+              Regnskapslovens regler for små foretak
+            </label>
+            <label class="flex gap-2 items-center">
+              <input type="radio" class="radio radio-sm" name="regeltype" value={false} bind:group={small} />
+              Regnskapslovens alminnelige regler
+            </label>
+          </fieldset>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noLosses} />
+            Selskapet har ikke underskudd fra tidligere år å trekke fra, og har verken gitt eller mottatt
+            konsernbidrag.
+          </label>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={notListed} />
+            Selskapet er ikke børsnotert, og er ikke heleid av et børsnotert selskap.
+          </label>
+          <label class="flex gap-2 items-start text-sm max-w-xl">
+            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" bind:checked={noShareholderTransactions} />
+            Det har ikke vært ytelser mellom selskapet og en personlig aksjonær eller noen som står aksjonæren nær:
+            ikke lån, sikkerhetsstillelse, kjøp, salg eller utleie, og ikke utbytte.
+          </label>
+          <p class="text-sm opacity-70 max-w-xl">Stemmer ikke alt dette, leverer du skattemeldingen på skatteetaten.no.</p>
+        {/if}
         <div>
           <button
             class="btn btn-primary"
             onclick={approve}
-            disabled={working || small === null || !allStated}
+            disabled={working || !allStated}
             aria-busy={working}
             >Godkjenn og send</button
           >

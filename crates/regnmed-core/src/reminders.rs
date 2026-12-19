@@ -413,6 +413,10 @@ pub fn validate_step(
     Ok(())
 }
 
+/// The text on a claim voucher's forsinkelsesrente line, which the
+/// skattemelding reads to tell that interest apart (regnmed-db::tax_return_filing).
+pub const INTEREST_LINE: &str = "Forsinkelsesrente";
+
 /// The voucher when a fee and/or interest is claimed: debit the reskontro
 /// receivable (with the customer — the claim becomes an open item on the
 /// same reskontro as the faktura), credit the revenue accounts. Called
@@ -458,7 +462,7 @@ pub fn build_claim_voucher(
             account_number: interest_account.to_string(),
             amount: Ore(-interest_ore),
             vat_code: None,
-            description: Some("Forsinkelsesrente".into()),
+            description: Some(INTEREST_LINE.into()),
             party_no: None,
             department: None,
             project: None,

@@ -70,12 +70,21 @@ struct Mock {
     prepares: usize,
     /// klargjoerpart's verdict when it is not OK.
     prepare_refusal: Option<&'static str>,
+    /// Hands out the owner's personlig skattemelding (an enkeltpersonforetak).
+    personal: bool,
+    /// The innehaver's birth date in Enhetsregisteret's role register.
+    owner_born: &'static str,
+    /// Whom Skatteetaten's API was asked about, per call.
+    api_taxpayers: Vec<String>,
 }
 
 type Shared = Arc<Mutex<Mock>>;
 
 /// The skattemelding Skatteetaten drafted, as `hent gjeldende` returns it.
 const RETURN: &str = r#"<?xml version="1.0" encoding="UTF-8"?><skattemelding xmlns="urn:no:skatteetaten:fastsetting:formueinntekt:skattemelding:upersonlig:ekstern:v5"><partsnummer>3001217497</partsnummer><inntektsaar>2025</inntektsaar></skattemelding>"#;
+
+/// The owner's draft, as Skatteetaten names the party in a personlig one.
+const PERSONAL_RETURN: &str = r#"<?xml version="1.0" encoding="UTF-8"?><skattemelding xmlns="urn:no:skatteetaten:fastsetting:formueinntekt:skattemelding:ekstern:v12"><partsreferanse>3001217497</partsreferanse><inntektsaar>2025</inntektsaar></skattemelding>"#;
 
 /// The year's result before tax in setup(): 10 000 kr of sales.
 const INCOME_KR: i64 = 10_000;
@@ -118,6 +127,8 @@ async fn mock_server(idp: &TestIdp) -> Shared {
     let mock: Shared = Arc::new(Mutex::new(Mock {
         base: base.clone(),
         signing_key: Some(idp.encoding_key.clone()),
+        // PID's birth date.
+        owner_born: "1901-01-01",
         ..Default::default()
     }));
     let jwks = idp.jwks.clone();
@@ -177,17 +188,23 @@ async fn mock_server(idp: &TestIdp) -> Shared {
         )
         // Skatteetaten's skattemelding API, on the person's own token.
         .route(
-            "/api/skattemelding/v2/{year}/{orgnumber}",
-            get(|State(m): State<Shared>, headers: HeaderMap| async move {
+            "/api/skattemelding/v2/{year}/{taxpayer}",
+            get(|State(m): State<Shared>, Path((_, taxpayer)): Path<(String, String)>, headers: HeaderMap| async move {
                 let bearer = headers["authorization"].to_str().unwrap().to_string();
                 let mut m = m.lock().unwrap();
                 m.api_bearers.push(bearer);
+                m.api_taxpayers.push(taxpayer);
                 if m.unprepared {
                     return (StatusCode::FORBIDDEN, "Skatteplikt ikke registrert".to_string());
                 }
+                let (kind, draft) = if m.personal {
+                    ("skattemeldingPersonligUtkast", PERSONAL_RETURN)
+                } else {
+                    ("skattemeldingUpersonligUtkast", RETURN)
+                };
                 (StatusCode::OK, format!(
-                    r#"<skattemeldingOgNaeringsspesifikasjonforespoerselResponse xmlns="no:skatteetaten:fastsetting:formueinntekt:skattemeldingognaeringsspesifikasjon:forespoersel:response:v2"><dokumenter><skattemeldingdokument><id>{DOCUMENT_ID}</id><encoding>utf-8</encoding><content>{}</content><type>skattemeldingUpersonligUtkast</type></skattemeldingdokument></dokumenter></skattemeldingOgNaeringsspesifikasjonforespoerselResponse>"#,
-                    STANDARD.encode(RETURN)
+                    r#"<skattemeldingOgNaeringsspesifikasjonforespoerselResponse xmlns="no:skatteetaten:fastsetting:formueinntekt:skattemeldingognaeringsspesifikasjon:forespoersel:response:v2"><dokumenter><skattemeldingdokument><id>{DOCUMENT_ID}</id><encoding>utf-8</encoding><content>{}</content><type>{kind}</type></skattemeldingdokument></dokumenter></skattemeldingOgNaeringsspesifikasjonforespoerselResponse>"#,
+                    STANDARD.encode(draft)
                 ))
             }),
         )
@@ -204,16 +221,32 @@ async fn mock_server(idp: &TestIdp) -> Shared {
             }),
         )
         .route(
-            "/api/skattemelding/v2/valider/{year}/{orgnumber}",
+            "/api/skattemelding/v2/valider/{year}/{taxpayer}",
             post(
-                |State(m): State<Shared>, headers: HeaderMap, body: Bytes| async move {
+                |State(m): State<Shared>, Path((_, taxpayer)): Path<(String, String)>, headers: HeaderMap, body: Bytes| async move {
                     let mut m = m.lock().unwrap();
+                    m.api_taxpayers.push(taxpayer);
                     let bearer = headers["authorization"].to_str().unwrap().to_string();
                     m.api_bearers.push(bearer);
                     m.validated = body.to_vec();
                     control_answer(!m.control_fails)
                 },
             ),
+        )
+        // Enhetsregisteret's role register, for an enkeltpersonforetak.
+        .route(
+            "/enheter/{orgnumber}/roller",
+            get(|State(m): State<Shared>| async move {
+                let born = m.lock().unwrap().owner_born;
+                Json(json!({ "rollegrupper": [{
+                    "type": { "kode": "INNH" },
+                    "roller": [{
+                        "type": { "kode": "INNH" },
+                        "person": { "fodselsdato": born, "erDoed": false },
+                        "fratraadt": false,
+                    }],
+                }]}))
+            }),
         )
         .route(
             "/authentication/api/v1/exchange/id-porten",
@@ -360,6 +393,13 @@ async fn post_voucher(s: &AppState, company: Uuid, day: NaiveDate, lines: &[(&st
 
 /// An AS with 2025 closed and disposed, and the filing rail on.
 async fn setup() -> Option<Setup> {
+    setup_as("AS").await
+}
+
+/// An AS with 30 000 aksjekapital, or an enkeltpersonforetak whose owner
+/// put in 30 000 earlier and took out 2 000 this year.
+async fn setup_as(org_form: &str) -> Option<Setup> {
+    let sole = org_form == "ENK";
     let idp = TestIdp::new();
     let mut state = test_state(&idp).await?;
     let mock = mock_server(&idp).await;
@@ -393,12 +433,14 @@ async fn setup() -> Option<Setup> {
     let company = regnmed_db::create_company(&state.pool, &orgnumber, "Skattemelding AS")
         .await
         .unwrap();
-    sqlx::query("update company set orgform = 'AS' where id = $1")
+    make_invoiceable(&state.pool, company).await;
+    // After the fixture, which states AS.
+    sqlx::query("update company set orgform = $2 where id = $1")
         .bind(company)
+        .bind(org_form)
         .execute(&state.pool)
         .await
         .unwrap();
-    make_invoiceable(&state.pool, company).await;
     regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
         .await
         .unwrap();
@@ -406,6 +448,7 @@ async fn setup() -> Option<Setup> {
         ("1920", "Bank"),
         ("2000", "Aksjekapital"),
         ("2050", "Annen egenkapital"),
+        ("2060", "Privatuttak"),
         ("3000", "Salgsinntekt"),
         ("8800", "Disponering"),
     ] {
@@ -418,7 +461,10 @@ async fn setup() -> Option<Setup> {
         &state.pool,
         company,
         date(2025, 1, 1),
-        &[("1920".into(), 30_000_00), ("2000".into(), -30_000_00)],
+        &[
+            ("1920".into(), 30_000_00),
+            ((if sole { "2050" } else { "2000" }).into(), -30_000_00),
+        ],
         "test",
     )
     .await
@@ -437,6 +483,19 @@ async fn setup() -> Option<Setup> {
         &[("8800", 10_000_00), ("2050", -10_000_00)],
     )
     .await;
+    if sole {
+        post_voucher(
+            &state,
+            company,
+            date(2025, 8, 1),
+            &[("2060", 2_000_00), ("1920", -2_000_00)],
+        )
+        .await;
+        mock.lock().unwrap().personal = true;
+        unsafe {
+            std::env::set_var("BRREG_API_URL", &base);
+        }
+    }
     let token = member(&state, &idp, company, "admin").await;
     let (status, body) = call(
         &state,
@@ -1159,4 +1218,172 @@ async fn a_filing_without_every_statement_is_replaced() {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_ne!(body["filing"]["id"], id.as_str(), "not reused");
     assert_eq!(read(&s, &id).await["status"], "avbrutt");
+}
+
+/// A create body with the statements an enkeltpersonforetak's owner makes.
+fn owner_stated(year: i32) -> Value {
+    json!({
+        "year": year,
+        "uten_regnskapsplikt": true,
+        "annen_naering": true,
+        "hele_inntekten_til_innehaveren": true,
+        "drevet_hele_aaret": true,
+        "erstatter_mellomlagrede_endringer": true,
+    })
+}
+
+/// An enkeltpersonforetak's næringsspesifikasjon goes with the owner's own
+/// skattemelding: fetched, controlled and filed on their fødselsnummer,
+/// ikkeKomplett, and the number is nowhere in what regnmed keeps.
+#[tokio::test]
+async fn a_sole_proprietor_files_with_the_owners_own_return() {
+    let Some(s) = setup_as("ENK").await else {
+        return;
+    };
+    let (_, preview) = call(
+        &s.state,
+        &s.token,
+        "GET",
+        &format!("/companies/{}/reports/skattemelding?year=2025", s.company),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(preview["innsending_mulig"], true, "{preview}");
+    assert_eq!(preview["frist"], "2026-05-31", "{preview}");
+    assert_eq!(
+        preview["enkeltpersonforetak"]["privatuttak_ore"], 2_000_00,
+        "{preview}"
+    );
+    assert_eq!(
+        preview["enkeltpersonforetak"]["personinntekt_ore"],
+        INCOME_KR * 100,
+        "no kundefordringer, nothing to skjerme: {preview}"
+    );
+
+    // An AS's statements are not an owner's.
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), stated(2025)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), owner_stated(2025)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let login = sign_in(&s, body["authorize_url"].as_str().unwrap());
+    let id = body["filing"]["id"].as_str().unwrap().to_string();
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filing = settled(&s, &id).await;
+    assert_eq!(filing["status"], "sendt", "{filing}");
+
+    let envelope = String::from_utf8(file(&s, &id, "konvolutt").await).unwrap();
+    for wanted in [
+        "<innsendingstype>ikkeKomplett</innsendingstype>",
+        "<dokumenttype>skattemeldingPersonlig</dokumenttype>",
+    ] {
+        assert!(envelope.contains(wanted), "{wanted} missing in {envelope}");
+    }
+    // The owner's draft goes back untouched: they finish it themselves.
+    assert_eq!(
+        document(&envelope, "skattemeldingPersonlig"),
+        PERSONAL_RETURN
+    );
+    let specification = document(&envelope, "naeringsspesifikasjon");
+    for wanted in [
+        "<virksomhetstype>enkeltpersonforetak</virksomhetstype>",
+        "<id>privatkonto</id>",
+        "<partsreferanse>3001217497</partsreferanse>",
+    ] {
+        assert!(
+            specification.contains(wanted),
+            "{wanted} missing in {specification}"
+        );
+    }
+    {
+        let m = s.mock.lock().unwrap();
+        assert_eq!(m.create_body["instanceOwner"]["personNumber"], PID);
+        assert!(m.create_body["instanceOwner"]["organisationNumber"].is_null());
+        assert!(
+            !m.api_taxpayers.is_empty() && m.api_taxpayers.iter().all(|t| t == PID),
+            "{:?}",
+            m.api_taxpayers
+        );
+    }
+    // The number reached Skatteetaten and Altinn, and nothing regnmed keeps.
+    let kept: Vec<String> = sqlx::query_scalar(
+        "select detail::text from tax_return_filing_event where filing_id = $1::uuid
+         union all
+         select encode(content, 'escape') from tax_return_filing_file where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_all(&s.state.pool)
+    .await
+    .unwrap();
+    assert!(!kept.is_empty());
+    assert!(kept.iter().all(|k| !k.contains(PID)), "{kept:?}");
+    let sealed: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+        "select sealed_national_id from tax_return_filing_grant where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_optional(&s.state.pool)
+    .await
+    .unwrap();
+    assert!(
+        sealed.flatten().is_none(),
+        "gone once the token is Altinn's"
+    );
+
+    // A new sign-in over a grant that still holds the sealed number takes
+    // the number away with it, as 0147's check requires.
+    let person: uuid::Uuid = sqlx::query_scalar(
+        "select person_id from tax_return_filing_grant where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&s.state.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update tax_return_filing_grant set kind = 'idporten', sealed_national_id = '\\x00'
+         where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&s.state.pool)
+    .await
+    .unwrap();
+    let filing_id: uuid::Uuid = id.parse().unwrap();
+    regnmed_db::tax_return_filing::save_login(
+        &s.state.pool,
+        filing_id,
+        person,
+        &[1; 32],
+        b"sealed",
+        chrono::Utc::now() + chrono::Duration::minutes(5),
+    )
+    .await
+    .unwrap();
+    let sealed: Option<Vec<u8>> = sqlx::query_scalar(
+        "select sealed_national_id from tax_return_filing_grant where filing_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&s.state.pool)
+    .await
+    .unwrap();
+    assert!(sealed.is_none(), "a sign-in keeps no owner number");
+}
+
+/// Only the innehaver approves: someone else with the right in regnmed
+/// signs in as themselves, and nothing is approved or sent.
+#[tokio::test]
+async fn only_the_owner_approves_a_sole_proprietors_return() {
+    let Some(s) = setup_as("ENK").await else {
+        return;
+    };
+    s.mock.lock().unwrap().owner_born = "1985-11-23";
+    let (status, body) = call(&s.state, &s.token, "POST", &base(&s), owner_stated(2025)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let login = sign_in(&s, body["authorize_url"].as_str().unwrap());
+    let id = body["filing"]["id"].as_str().unwrap().to_string();
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("Bare innehaveren"), "{body}");
+    let filing = read(&s, &id).await;
+    assert_eq!(filing["status"], "opprettet", "{filing}");
+    assert_eq!(s.mock.lock().unwrap().creates, 0);
 }
