@@ -507,6 +507,16 @@ impl BusinessSpecification {
                 kr(-allowance).replace('.', ",")
             ));
         }
+        // A customer who paid in advance leaves 1500 in credit; that is
+        // debt, not a negative fordring, and is refused like the rest.
+        if spec.receivables_ore() < 0 {
+            spec.obstacles.push(format!(
+                "Kundefordringene (1500 og 1530) er negative per 31.12.{income_year} ({} kr), for eksempel \
+                 fordi en kunde har betalt på forskudd. Flytt beløpet til gjeld (2900 Forskudd fra kunder) \
+                 før skattemeldingen sendes.",
+                kr(spec.receivables_ore()).replace('.', ",")
+            ));
+        }
         if spec.wealth_ore() < 0 || spec.debt_ore() < 0 {
             spec.obstacles.push(format!(
                 "Omløpsmidlene ({} kr) eller gjelden ({} kr) er negativ per 31.12.{income_year}, og kan ikke \
@@ -698,6 +708,18 @@ impl BusinessSpecification {
     /// kortsiktige fordringer.
     pub fn wealth_ore(&self) -> i64 {
         self.sum(&["balanseverdiForOmloepsmiddel"])
+    }
+
+    /// Kundefordringer and opptjente, ikke fakturerte inntekter (1500,
+    /// 1530): what `spesifikasjonAvSkattemessigVerdiPaaFordring` states.
+    pub fn receivables_ore(&self) -> i64 {
+        self.lines
+            .iter()
+            .filter(|l| {
+                l.category == "balanseverdiForOmloepsmiddel" && ["1500", "1530"].contains(&l.code)
+            })
+            .map(|l| l.amount_ore)
+            .sum()
     }
 
     pub fn closing_equity_ore(&self) -> i64 {
@@ -1348,15 +1370,9 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     // sums as avvik (TT02 2026-12-19). Shaped like Skatteetaten's own
     // example (2023, «H SDF med to personlige deltakere»): no losses, so
     // the tax value is the nominal value.
-    let receivables: i64 = spec
-        .lines
-        .iter()
-        .filter(|l| {
-            l.category == "balanseverdiForOmloepsmiddel" && ["1500", "1530"].contains(&l.code)
-        })
-        .map(|l| l.amount_ore)
-        .sum();
-    if receivables != 0 {
+    // A negative total is an obstacle in from_ledger, so only > 0 reaches here.
+    let receivables = spec.receivables_ore();
+    if receivables > 0 {
         x.open("spesifikasjonAvOmloepsmiddel");
         x.open("spesifikasjonAvSkattemessigVerdiPaaFordring");
         amount(
@@ -1896,6 +1912,24 @@ mod tests {
         let s = BusinessSpecification::from_ledger(2025, &income, &balance);
         assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
         assert!(s.obstacles[0].contains("§ 14-5 (4) e"), "{:?}", s.obstacles);
+    }
+
+    /// A customer's prepayment leaves the receivables in credit, which
+    /// cannot be filed as a fordring's tax value.
+    #[test]
+    fn negative_receivables_are_an_obstacle() {
+        let (income, mut balance) = closed_year();
+        balance.push(bl("1500", -50_000));
+        for l in balance.iter_mut().filter(|l| l.number == "1920") {
+            l.balance_ore += 50_000;
+        }
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
+        assert!(
+            s.obstacles[0].contains("Kundefordringene"),
+            "{:?}",
+            s.obstacles
+        );
     }
 
     /// Depreciation is the commonest accounting/tax difference: the year is

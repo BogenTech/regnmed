@@ -256,7 +256,9 @@ avsetning til tap (158x) er en **hindring**: da regnes den skattemessige
 verdien etter sktl. § 14-5 (4) e av to års tap og kredittsalg, og det gjør
 ikke regnmed. Tap konstatert i fjor (7830 forrige år) leses ikke; et slikt
 tap ville gitt nedskrivning, så det som sendes er da en for høy verdi,
-aldri en for lav. Nedskrivningen for nyetablert virksomhet kreves ikke. En innsending fra før bekreftelsen fantes kan ikke
+aldri en for lav. Nedskrivningen for nyetablert virksomhet kreves ikke. Negative kundefordringer (en kunde har betalt på forskudd) er også en hindring: beløpet hører hjemme i gjeld (2900).
+
+En innsending fra før bekreftelsen fantes kan ikke
 godkjennes; den avbrytes eller erstattes av en ny.
 
 **Skattekostnaden tilbakeføres.** Andre kjøring i TT02 (samme dag) viste
