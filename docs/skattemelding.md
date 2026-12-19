@@ -241,7 +241,22 @@ avsetning er ikke gjeld. Forskuddsbetalte kostnader og opptjente inntekter
 andre kortsiktige fordringer). Det samme er negative
 omløpsmidler eller negativ gjeld, også når gjelden er negativ fordi en
 gjeldskonto har debetsaldo (for eksempel mva til gode): det nektes heller
-enn å omklassifiseres. En innsending fra før bekreftelsen fantes kan ikke
+enn å omklassifiseres.
+
+**Kundefordringer har sin egen spesifikasjon.** Kundefordringer (1500) og
+opptjente, ikke fakturerte inntekter (1530) føres både som balanselinjer og
+i `spesifikasjonAvOmloepsmiddel/spesifikasjonAvSkattemessigVerdiPaaFordring`,
+med skattemessig verdi lik pålydende og null konstatert tap, slik
+Skatteetatens eget eksempel gjør det (2023, «H SDF med to personlige
+deltakere»). Uten spesifikasjonen holdt kontrollen 1500-linjen utenfor
+omløpsmidlene og meldte summene som `avvikNaeringsopplysninger` (TT02
+2026-12-19, ENK 313200361: 160 000 kr mottatt, 110 000 kr beregnet). Ingen av
+AS-kjøringene hadde kundefordringer, så feilen gjaldt dem også. En
+avsetning til tap (158x) er en **hindring**: da regnes den skattemessige
+verdien etter sktl. § 14-5 (4) e av to års tap og kredittsalg, og det gjør
+ikke regnmed. Tap konstatert i fjor (7830 forrige år) leses ikke; et slikt
+tap ville gitt nedskrivning, så det som sendes er da en for høy verdi,
+aldri en for lav. Nedskrivningen for nyetablert virksomhet kreves ikke. En innsending fra før bekreftelsen fantes kan ikke
 godkjennes; den avbrytes eller erstattes av en ny.
 
 **Skattekostnaden tilbakeføres.** Andre kjøring i TT02 (samme dag) viste

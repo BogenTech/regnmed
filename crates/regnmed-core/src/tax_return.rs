@@ -490,6 +490,23 @@ impl BusinessSpecification {
                 ));
             }
         }
+        // The receivables' tax value is filed as their nominal value
+        // (`spesifikasjonAvSkattemessigVerdiPaaFordring`). An avsetning til
+        // tap (158x) means a lower value, which sktl. § 14-5 (4) e computes
+        // from the losses and credit sales of two years; regnmed does not.
+        let allowance: i64 = balance
+            .iter()
+            .filter(|l| l.number.starts_with("158"))
+            .map(|l| l.balance_ore)
+            .sum();
+        if allowance != 0 {
+            spec.obstacles.push(format!(
+                "Regnskapet har en avsetning til tap på kundefordringer (158x, {} kr). Den skattemessige \
+                 verdien av kundefordringene regnes da etter sktl. § 14-5 (4) e, og det gjør ikke regnmed \
+                 ennå; lever skattemeldingen på skatteetaten.no.",
+                kr(-allowance).replace('.', ",")
+            ));
+        }
         if spec.wealth_ore() < 0 || spec.debt_ore() < 0 {
             spec.obstacles.push(format!(
                 "Omløpsmidlene ({} kr) eller gjelden ({} kr) er negativ per 31.12.{income_year}, og kan ikke \
@@ -1325,6 +1342,34 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
         x.close("regeltypeForAarsregnskap");
     }
     x.close("virksomhet");
+    // Kundefordringer and opptjente, ikke fakturerte inntekter carry their
+    // tax value in a specification of their own. Without it Skatteetaten's
+    // control leaves the 1500 line out of the omløpsmidler and reports the
+    // sums as avvik (TT02 2026-12-19). Shaped like Skatteetaten's own
+    // example (2023, «H SDF med to personlige deltakere»): no losses, so
+    // the tax value is the nominal value.
+    let receivables: i64 = spec
+        .lines
+        .iter()
+        .filter(|l| {
+            l.category == "balanseverdiForOmloepsmiddel" && ["1500", "1530"].contains(&l.code)
+        })
+        .map(|l| l.amount_ore)
+        .sum();
+    if receivables != 0 {
+        x.open("spesifikasjonAvOmloepsmiddel");
+        x.open("spesifikasjonAvSkattemessigVerdiPaaFordring");
+        amount(
+            &mut x,
+            "kundefordringOgIkkeFakturertDriftsinntekt",
+            receivables,
+        );
+        amount(&mut x, "konstatertTapPaaKundefordring", 0);
+        amount(&mut x, "skattemessigVerdiPaaKundefordring", receivables);
+        amount(&mut x, "sumSkattemessigVerdiPaaFordring", receivables);
+        x.close("spesifikasjonAvSkattemessigVerdiPaaFordring");
+        x.close("spesifikasjonAvOmloepsmiddel");
+    }
     // From 1.1 to 31.12 through the paid-in capital and the year's result,
     // the only changes from_ledger lets through
     // (`N_EGENKAPITALAVSTEMMING_MANGLER`, TT02 2026-12-05). The sums are
@@ -1839,6 +1884,20 @@ mod tests {
         assert!(!all.contains("Konto 1500"), "{all}");
     }
 
+    /// An avsetning til tap lowers the receivables' tax value by a formula
+    /// regnmed does not compute (sktl. § 14-5 (4) e).
+    #[test]
+    fn a_loss_allowance_on_receivables_is_an_obstacle() {
+        let (income, mut balance) = closed_year();
+        balance.extend([bl("1500", 1_000_000), bl("1580", -100_000)]);
+        for l in balance.iter_mut().filter(|l| l.number == "1920") {
+            l.balance_ore -= 900_000;
+        }
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
+        assert!(s.obstacles[0].contains("§ 14-5 (4) e"), "{:?}", s.obstacles);
+    }
+
     /// Depreciation is the commonest accounting/tax difference: the year is
     /// refused with the reason, not filed with the accounting result.
     #[test]
@@ -1963,6 +2022,16 @@ mod tests {
             "<antallMaanederDrevetIAar>\n",
         ] {
             assert!(xml.contains(wanted), "{wanted} missing in {xml}");
+        }
+        // Kundefordringer 40 000 at nominal value, in their own
+        // specification (TT02 dropped the 1500 line without it).
+        let flat: String = xml.split_whitespace().collect();
+        for wanted in [
+            "<kundefordringOgIkkeFakturertDriftsinntekt><beloep><beloep>40000.00</beloep>",
+            "<skattemessigVerdiPaaKundefordring><beloep><beloep>40000.00</beloep>",
+            "<sumSkattemessigVerdiPaaFordring><beloep><beloep>40000.00</beloep>",
+        ] {
+            assert!(flat.contains(wanted), "{wanted} missing in {xml}");
         }
         for unwanted in [
             "regeltypeForAarsregnskap",
