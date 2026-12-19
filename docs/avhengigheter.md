@@ -20,6 +20,16 @@ rullet ut, endres ikke før neste slipp.
 | Sårbarheter | Dependabot alerts varsler når en sårbarhet i noe vi bruker blir kjent, og åpner en pull request med rettelsen når det finnes en. Slått på 2026-12-14 |
 | Kontroll for hånd | `cargo deny check advisories` og `npm audit` |
 
+Når et bibliotek under et annet har en rettelse som biblioteket over ikke
+har tatt inn ennå, tvinges den rettede versjonen inn med `overrides` i
+`package.json`. Det gjelder `css-what` 8.1.0 i begge nettsidene (Astro →
+`svgo` krever fortsatt 7). Fjern linjen når `svgo` selv krever 8.
+
+Holdt tilbake med vilje: `reqwest` 0.13. Den bytter krypto til `aws-lc-rs`
+(C og assembler i musl-bygget) og leser rotsertifikatene fra systemet, og
+imagene våre har ingen. Da ville hvert kall ut over HTTPS feilet. Oppgraderes
+sammen med et valg av hvor rotsertifikatene skal komme fra.
+
 Dekkes ikke: PostgreSQL og NATS i clusterne. De følger egne images og må
 følges opp i driften.
 
@@ -41,12 +51,11 @@ alltid som parameter.
 
 ## Kjente funn vi lever med
 
-Gjennomgått 2026-12-14. Alt med en rettelse vi kan ta i bruk, er oppgradert.
+Gjennomgått 2026-12-19. Alt med en rettelse vi kan ta i bruk, er oppgradert.
 
 | Funn | Hvorfor det står |
 | --- | --- |
 | `chrono` (RUSTSEC-2026-0543) | Ingen kjent feil, men biblioteket vedlikeholdes ikke lenger. Det brukes overalt, så et bytte er en egen jobb |
-| `css-what` (npm) | Brukes bare når nettsidene bygges, på vår egen tekst. Ingen rettelse finnes uten å gå tilbake til en eldre Astro |
 
 ## XML utenfra
 

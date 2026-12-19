@@ -25,8 +25,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm, cache-dependency-path: "site/*/package-lock.json" }
       - name: API reference and translations are in step
         run: |
@@ -41,9 +41,9 @@ jobs:
       - name: Build docs
         working-directory: site/docs
         run: npm ci && npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with: { path: site/www/dist }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: docs-dist, path: site/docs/dist }
 
   deploy-www:
@@ -53,14 +53,14 @@ jobs:
     permissions: { pages: write, id-token: write }
     environment: { name: github-pages, url: "https://www.regnmed.no" }
     steps:
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
 
   deploy-docs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: docs-dist, path: dist }
       - name: Push to regnmed-docs
         env:
