@@ -172,6 +172,10 @@ spec:
             # the rail's own scope list (regnmed-gov::amelding::SCOPES).
             - name: MASKINPORTEN_SCOPES
               value: skatteetaten:innrapporteringamelding
+            # Nav's settlement reports (docs/inntektsmelding.md §8.4): off
+            # until set. Scope and system-user resource done 2026-12-20.
+            - name: NAV_SETTLEMENT_API_URL
+              value: https://sokos-oppgjorsrapporter.ekstern.dev.nav.no
             # Our public webhook: the first delivered a-melding subscribes
             # the company to its feedback events here (docs/lonn.md,
             # «Tilbakemelding som hendelse»).
