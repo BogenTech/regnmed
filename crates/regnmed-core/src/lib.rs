@@ -40,6 +40,7 @@ pub mod kid;
 pub mod language;
 pub mod migration_csv;
 pub mod money;
+pub mod nav_settlement;
 pub mod nin;
 pub mod occupation;
 pub mod ocr;

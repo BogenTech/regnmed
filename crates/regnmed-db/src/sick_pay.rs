@@ -90,6 +90,9 @@ pub async fn income_basis(
 pub struct Rail {
     pub tokens: regnmed_gov::maskinporten::TokenProvider,
     pub client: SickPayClient,
+    /// Nav's settlement reports (#490): another API, another scope, on
+    /// only when NAV_SETTLEMENT_API_URL is set.
+    pub settlement: Option<crate::nav_settlement::Settlement>,
 }
 
 impl Rail {
@@ -102,9 +105,24 @@ impl Rail {
         }
         let mut config = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
         config.scopes = regnmed_gov::sick_pay::SCOPES.into();
+        // Opt-in, unlike the other addresses: until the scope is on the
+        // client and the resource on the system user, every fetch would
+        // report the settlement call as failed.
+        let settlement = match std::env::var("NAV_SETTLEMENT_API_URL") {
+            Ok(url) => {
+                let mut c = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
+                c.scopes = regnmed_gov::nav_settlement::SCOPES.into();
+                Some(crate::nav_settlement::Settlement {
+                    tokens: regnmed_gov::maskinporten::TokenProvider::new(c),
+                    client: regnmed_gov::nav_settlement::SettlementClient::new(url),
+                })
+            }
+            Err(_) => None,
+        };
         Ok(Some(Self {
             tokens: regnmed_gov::maskinporten::TokenProvider::new(config),
             client: SickPayClient::from_env(),
+            settlement,
         }))
     }
 }
@@ -177,6 +195,12 @@ pub struct FetchSummary {
     pub failed: Vec<String>,
     /// Submissions whose status changed when asked again.
     pub statuses: usize,
+    /// Refund claims booked for months that have ended (#490).
+    pub refund_claims: usize,
+    /// Nav's settlement reports fetched and booked (#490).
+    pub settlements: usize,
+    /// Reports kept without booking: before the start, or refused.
+    pub settlements_not_booked: usize,
 }
 
 /// Fetches the whole list for every underenhet (§3 step 1) and asks Nav
@@ -211,6 +235,9 @@ pub async fn fetch(
         new: 0,
         failed: Vec::new(),
         statuses: 0,
+        refund_claims: 0,
+        settlements: 0,
+        settlements_not_booked: 0,
     };
     for unit in &units {
         let fetch_id = Uuid::now_v7();
@@ -313,6 +340,30 @@ pub async fn fetch(
             Ok(now) if now != before => summary.statuses += 1,
             Ok(_) => {}
             Err(e) => summary.failed.push(format!("innsending {id}: {e:#}")),
+        }
+    }
+    // The money (#490): the claims for months that have ended, then what
+    // Nav paid. Each failure is reported with the fetch, never instead of it.
+    let today = sqlx::query_scalar("select current_date")
+        .fetch_one(pool)
+        .await?;
+    match crate::sick_pay_refund::book_claims(pool, company_id, today, by).await {
+        Ok(run) => {
+            summary.refund_claims = run.booked.len();
+            summary
+                .failed
+                .extend(run.failed.into_iter().map(|f| format!("refusjonskrav {f}")));
+        }
+        Err(e) => summary.failed.push(format!("refusjonskrav: {e:#}")),
+    }
+    if let Some(settlement) = &rail.settlement {
+        match crate::nav_settlement::fetch_and_book(pool, company_id, settlement, by, acting).await
+        {
+            Ok(run) => {
+                summary.settlements = run.booked;
+                summary.settlements_not_booked = run.not_booked;
+            }
+            Err(e) => summary.failed.push(format!("oppgjørsrapport: {e:#}")),
         }
     }
     Ok(summary)

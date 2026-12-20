@@ -69,6 +69,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/payroll/sick-pay` | `LONN_SYKEPENGER_LES`, `LONN_SYKEPENGER_SEND` |
 | POST | `/companies/{company_id}/payroll/sick-pay/fetch` | `LONN_SYKEPENGER_LES` |
 | PUT | `/companies/{company_id}/payroll/sick-pay/refund-basis` | `LONN_SYKEPENGER_SEND` |
+| GET | `/companies/{company_id}/payroll/sick-pay/settlements/{nav_id}` | `LONN_SYKEPENGER_LES` |
 | POST | `/companies/{company_id}/payroll/sick-pay/submissions/{submission_id}/status` | `LONN_SYKEPENGER_LES` |
 | GET | `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/draft` | `LONN_SYKEPENGER_LES` |
 | POST | `/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/submit` | `LONN_SYKEPENGER_SEND` |

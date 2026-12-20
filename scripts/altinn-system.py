@@ -116,6 +116,9 @@ SYSTEM = {
             # Nav's inntektsmelding for sykepenger (#184, docs/inntektsmelding.md);
             # scope nav:helseytelser/sykepenger is open to all, added in test 2026-12-16.
             "nav_sykepenger_inntektsmelding",
+            # Nav's settlement report for refunds, former K27 (#490, docs/inntektsmelding.md §8.4);
+            # scope nav:utbetaling/oppgjorsrapporter is open to all.
+            "nav_utbetaling_oppgjorsrapport-refusjon-arbeidsgiver",
         )
     ],
     # Regnskapsfører: de tre pakkene ER-rollen gir, alle fra REGN (regel 2).

@@ -35,7 +35,7 @@ pub const AGENT_PACKAGES: [&str; 3] = [
 /// system's `rights` (scripts/altinn-system.py), so a customer who connects
 /// once can use everything regnmed files or fetches. A test keeps the two
 /// lists equal.
-pub const RESOURCES: [&str; 9] = [
+pub const RESOURCES: [&str; 10] = [
     "ske-innrapportering-amelding",
     "ske-skattekort-til-arbeidsgiver",
     "ske-innrapportering-aksjonaerregisteroppgave",
@@ -46,6 +46,8 @@ pub const RESOURCES: [&str; 9] = [
     crate::deadlines::RESOURCE,
     // Nav's inntektsmelding for sykepenger (#184, docs/inntektsmelding.md).
     "nav_sykepenger_inntektsmelding",
+    // Nav's settlement report for refunds, former K27 (#490).
+    crate::nav_settlement::RESOURCE,
 ];
 
 const EXISTING_SYSTEM_USER: &str = "AUTH-00004";

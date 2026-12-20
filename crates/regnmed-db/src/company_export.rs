@@ -214,6 +214,13 @@ const TABLES: &[(&str, &str, Rows)] = &[
     ),
     ("lonn", "sick_pay_access_log", Company),
     ("lonn", "sick_pay_refund_claim", Company),
+    ("lonn", "nav_settlement_fetch", Company),
+    (
+        "lonn",
+        "nav_settlement_fetch_outcome",
+        Of("fetch_id", "nav_settlement_fetch"),
+    ),
+    ("lonn", "nav_settlement_report", Company),
     ("lonn", "amelding_submission", Company),
     (
         "lonn",
