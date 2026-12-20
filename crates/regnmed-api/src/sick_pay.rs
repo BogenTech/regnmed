@@ -153,6 +153,14 @@ pub async fn list(
                 "maaned": c.month,
                 "krav_ore": c.claimed_ore,
             })).collect::<Vec<_>>(),
+            // What Nav paid, report by report.
+            "oppgjor": regnmed_db::nav_settlement::reports(&state.pool, company_id).await?.iter().map(|r| json!({
+                "rapport": r.nav_id,
+                "utbetalt": r.paid_on,
+                "belop_ore": r.amount_ore,
+                "mot_krav_ore": r.claim_ore,
+                "bilag": r.voucher_id,
+            })).collect::<Vec<_>>(),
         },
     })))
 }
@@ -211,6 +219,8 @@ pub async fn fetch(
         "nye": summary.new,
         "feilet": summary.failed,
         "statuser": summary.statuses,
+        "refusjonskrav": summary.refund_claims,
+        "oppgjor": summary.settlements,
     })))
 }
 

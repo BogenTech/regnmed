@@ -698,8 +698,8 @@ a-meldingen og trekkpålegg.
 
 ## 8. Refusjonskravet (#490)
 
-**Bygget 2026-12-19:** kravet bokføres. **Ikke bygget ennå:** Navs
-oppgjørsrapport og avstemmingen mot banken (§8.4), og reduksjonen i
+**Bygget 2026-12-19:** kravet bokføres, og Navs oppgjørsrapport hentes
+og bokføres som innbetalingen (§8.4). **Ikke bygget ennå:** reduksjonen i
 arbeidsgiveravgiften (#524).
 
 ### 8.1 Når kravet bokføres
@@ -760,29 +760,89 @@ Kravet bokføres når Nav svarer `GODKJENT` på en statusforespørsel, og i
 den daglige hentejobben (`sick_pay_fetch`), som tar månedene som har
 endt siden sist. Feiler bokføringen ved statusforespørselen, står
 statusen. Feiler den for én forespørsel, bokføres de andre likevel, og
-hentingen fra Nav regnes ikke som feilet: jobben melder forespørselen og
-grunnen i `refund_claims_failed`.
+hentingen fra Nav regnes ikke som feilet: hentingen melder forespørselen og
+grunnen i `failed` («refusjonskrav …»), og `refund_claims` teller bilagene.
+Både den daglige jobben og «Hent fra Nav nå» bokfører kravene.
 
 Testen `a_forespoersel_is_fetched_answered_and_corrected` fører oktober og
 november (10 virkedager hver, 1 846 154 øre), stopper refusjonen fra
 9. november med en `Endring` og ser differansen på −923 077 øre bli et
 nytt bilag, og ser at en revisor ikke kan endre grunnlaget.
 
-### 8.4 Oppgjørsrapporten (ikke bygget)
+### 8.4 Oppgjørsrapporten
 
 Nav betaler med en oppgjørsrapport, «Oppgjørsrapport arbeidsgiver –
-refusjoner fra Nav» (tidligere K27), Altinn-ressursen
-`nav_utbetaling_oppgjorsrapport-refusjon-arbeidsgiver`. Den har et
-API (navikt/sokos-oppgjorsrapporter, OpenAPI `rapport-v1.yaml` 1.2.1):
-`POST /api/rapport/v1` søker (med `etterId` og `orgnr`, som en
-klient-systembruker alltid må sende), `GET /api/rapport/v1/{id}` gir
-utbetalingsdato, bankkonto og beløp, og `GET …/{id}/innhold` gir CSV
-(ISO-8859-1, semikolon, én linje per ansatt og ytelse, beløp i øre) eller
-PDF. Kallet krever et systembruker-token med scopet
-`nav:utbetaling/oppgjorsrapporter`, ikke vekslet til et Altinn-token.
+refusjoner fra Nav» (`ref-arbg`, tidligere K27), Altinn-ressursen
+`nav_utbetaling_oppgjorsrapport-refusjon-arbeidsgiver`. API-et er
+navikt/sokos-oppgjorsrapporter (OpenAPI `rapport-v1.yaml` 1.2.1), klienten
+er `regnmed-gov::nav_settlement`:
 
-Neste steg: legge ressursen til systemet og scopet til
-Maskinporten-klienten i test, hente rapportene i en arbeider, lagre dem
-innsettings-bart i fem år, bokføre utbetalingen mot 1576 og bank, og
-avstemme mot bankbevegelsen. I Navs testmiljø finnes en rapport bare når
-Nav har laget den for organisasjonen.
+- `POST /api/rapport/v1` søker med `orgnr` (som en klient-systembruker
+  alltid må sende), `etterId`, `rapportTyper: ["ref-arbg"]` og
+  `inkluderArkiverte: true` (en rapport noen har arkivert i Navs portal,
+  er like fullt betalt). Svaret gir id, utbetalingsdato (`datoValutert`),
+  bankkonto og beløp i kroner som tekst.
+- `GET /api/rapport/v1/{id}/innhold` med `Accept: text/csv` gir rapporten:
+  ISO-8859-1, semikolon, ingen overskrift, tolv felt og én linje per
+  ansatt og ytelse, beløpet som ti sifre i øre pluss fortegn
+  (`regnmed-core::nav_settlement::parse`).
+- Tokenet er et systembruker-token med scopet
+  `nav:utbetaling/oppgjorsrapporter`, ikke vekslet til et Altinn-token, fra
+  en egen `TokenProvider` på samme Maskinporten-klient (`sick_pay::Rail`).
+  Adressen er `NAV_SETTLEMENT_API_URL`, som faller tilbake til Navs
+  testmiljø.
+
+Rapportene hentes i samme kjøring som forespørslene, både i den daglige
+jobben og fra «Hent fra Nav nå». Hvert kall skrives i
+`nav_settlement_fetch` FØR kallet og utfallet i `_outcome`, og vises i
+kallregisteret (vilkårene §7.1) som `oppgjorsrapport`. Feiler hentingen,
+står den i hentingens `failed` («oppgjørsrapport …»), og forespørslene er
+hentet like fullt.
+
+**Bokføringen** (`regnmed-db::nav_settlement`, migrasjon 0149): ett bilag
+per rapport, i én transaksjon med rapportraden:
+
+- debet **1920** Bankinnskudd for summen av linjene,
+- kredit **1576** for sykepengelinjene (ytelseskode `4`) når selskapet
+  bokfører ved kravet. En differanse mellom Navs beløp og anslaget blir
+  stående synlig på 1576 (§8.2),
+- kredit **5800** for resten: feriepenger, foreldrepenger og de andre
+  ytelsene, som regnmed ikke krever og derfor inntektsfører ved
+  utbetaling.
+
+Bokfører selskapet ved utbetaling, går sykepengene også til 5800, men
+bare etter at det som ennå står åpent på 1576 fra FØR et bytte av
+grunnlag er gjort opp. Ellers ville refusjonen blitt inntekt to ganger.
+
+Bilaget dateres utbetalingsdagen, eller i dag om den dagen ligger i en
+låst periode. Det bærer aldri den ansattes navn; rapporten selv, med navn
+og fødselsnummer, er bilagets vedlegg (`oppgjorsrapport-{id}.csv`) og
+ligger dessuten byte for byte med SHA-256 i `nav_settlement_report`
+(innsettings-bar, fem års oppbevaring som bilaget). Bankimporten
+avstemmer innbetalingen mot posteringen på 1920 som enhver annen.
+Bruker selskapet en annen bankkonto enn 1920, må posteringen flyttes med
+et ordinært bilag.
+
+**Det som nektes, før noe bokføres:** en rapport for et annet
+organisasjonsnummer eller av en annen type, en linje for en annen
+hovedenhet, en linje som ikke har Navs format (feilmeldingen siterer
+aldri linjen, som bærer fødselsnummer), og en rapport der linjene ikke
+summerer til beløpet Nav oppgir.
+
+**Vannmerket er Navs id.** Neste henting spør etter id over den høyeste
+som er lagret, og rapportene bokføres i stigende rekkefølge. Feiler én,
+stopper kjøringen der, og rapporten hentes på nytt neste gang. En senere
+rapport som ble bokført først, ville ellers ha flyttet vannmerket forbi
+den for godt. Samme rapport kan ikke bokføres to ganger (unik
+`(company_id, nav_id)`).
+
+Testen `a_forespoersel_is_fetched_answered_and_corrected` henter en
+rapport med sykepenger og feriepenger mot en etterligning av Navs API og
+ser 1920, 1576 og 5800 i hovedboken, vedlegget, datoen og at neste
+henting bare spør etter nyere id-er. Den ser en rapport som ikke summerer,
+bli nektet uten navn eller fødselsnummer i feilen, og bokført neste gang
+etter bytte til utbetalingsgrunnlag, der den gjør opp det som stod åpent
+på 1576.
+
+I Navs testmiljø finnes en rapport bare når Nav har laget den for
+organisasjonen.

@@ -451,12 +451,13 @@
         Når selskapet betaler lønn under sykdom og krever refusjon, har selskapet et krav på Nav.
         Kravet beregnes for hver hele måned: virkedager etter arbeidsgiverperioden, refusjonsbeløpet
         per måned × 12 / 260, høyst 6G. Det er et anslag. Navs utbetaling viser det endelige beløpet,
-        og en differanse blir stående synlig på konto 1576.
+        og en differanse blir stående synlig på konto 1576. Navs oppgjørsrapporter hentes sammen med
+        forespørslene og bokføres som innbetaling på 1920, med rapporten som vedlegg.
       </p>
       <label class="form-control max-w-md mb-2">
         <span class="label-text text-sm">Bokfør kravet</span>
         <select
-          class="select select-sm"
+          class="select select-sm w-full"
           value={data.refusjon.grunnlag}
           onchange={settGrunnlag}
           disabled={!data.kan_sende}
@@ -488,6 +489,26 @@
         </div>
       {:else}
         <p class="text-sm opacity-70">Ingen refusjonskrav er bokført.</p>
+      {/if}
+      <h3 class="font-semibold text-sm mt-4 mb-1">Utbetalt av Nav</h3>
+      {#if data.refusjon.oppgjor.length}
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead><tr><th>Utbetalt</th><th>Rapport</th><th class="text-right">Beløp</th><th class="text-right">Mot kravet (1576)</th></tr></thead>
+            <tbody>
+              {#each data.refusjon.oppgjor as o (o.rapport)}
+                <tr>
+                  <td>{formatDate(o.utbetalt)}</td>
+                  <td class="tabular-nums">{o.rapport}</td>
+                  <td class="text-right tabular-nums">{kr(o.belop_ore)}</td>
+                  <td class="text-right tabular-nums">{kr(o.mot_krav_ore)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <p class="text-sm opacity-70">Ingen oppgjørsrapporter fra Nav ennå.</p>
       {/if}
     </Card>
   {/if}

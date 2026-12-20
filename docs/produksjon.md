@@ -208,6 +208,7 @@ skjema, så de hører hjemme i hemmeligheten som slår det på (avsnitt 3).
 | `SKATTEKORT_URL` | `https://api-test.sits.no/api/forskudd` | `https://api.skatteetaten.no/api/forskudd` |
 | `TREKKPALEGG_URL` | `https://api-test.sits.no/api/trekkpaalegg/v1` | `https://api.skatteetaten.no/api/trekkpaalegg/v1` |
 | `SYKEPENGER_API_URL` | `https://sykepenger-api.ekstern.dev.nav.no` | `https://sykepenger-api.nav.no` |
+| `NAV_SETTLEMENT_API_URL` | `https://sokos-oppgjorsrapporter.ekstern.dev.nav.no` | `https://sokos-oppgjorsrapporter.nav.no` |
 | `FRISTER_URL` | `https://frister.api.skatteetaten-test.no/v1` | `https://frister.api.skatteetaten.no/v1` |
 | `MVA_VALIDATION_URL` | `https://idporten-api-test.sits.no/api/mva/grensesnittstoette/mva-melding/valider` | `https://idporten.api.skatteetaten.no/api/mva/grensesnittstoette/mva-melding/valider` |
 | `MVA_INSTANCES_URL` (hemmelighet, ingen standard) | `https://skd.apps.tt02.altinn.no/skd/mva-melding-innsending-test/instances` | `https://skd.apps.altinn.no/skd/mva-melding-innsending-v1/instances`. **Appnavnet er et annet i produksjon** (`-v1`, ikke `-test`) |

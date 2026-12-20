@@ -286,6 +286,7 @@ publiserte OpenAPI (docs/inntektsmelding/), er koblet til skinnen
 | Scope | Altinn-ressurs | Til | Status |
 | --- | --- | --- | --- |
 | `nav:helseytelser/sykepenger` | `nav_sykepenger_inntektsmelding` | inntektsmelding for sykepenger (#184) | på testklienten og godkjent for testselskapet 2026-12-16; ekte forespørsel besvart og `GODKJENT` 2026-12-16; klient-systembruker prøvd 2026-12-18 |
+| `nav:utbetaling/oppgjorsrapporter` | `nav_utbetaling_oppgjorsrapport-refusjon-arbeidsgiver` | oppgjørsrapport for refusjoner, tidligere K27 (#490, docs/inntektsmelding.md §8.4) | bygget mot Navs OpenAPI 1.2.1; scopet og ressursen er ennå ikke lagt til i test |
 | `nav:inntektsmelding/foreldrepenger` | `nav_foreldrepenger_inntektsmelding` | foreldre- og svangerskapspenger | ikke åpent for leverandører (Navs FAQ, juli 2025) |
 | `nav:inntektsmelding/sif` | `nav_sykdom-i-familien_inntektsmelding` | omsorgs-, pleie- og opplæringspenger | ikke åpent for leverandører (Navs FAQ, juli 2025) |
 

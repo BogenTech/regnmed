@@ -58,6 +58,7 @@ pub mod ledger_totals;
 pub mod marketplace;
 pub mod members;
 pub mod migration;
+pub mod nav_settlement;
 pub mod ocr;
 pub mod opening;
 pub mod owner_equity;

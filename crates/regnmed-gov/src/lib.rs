@@ -52,6 +52,7 @@ pub mod finanstilsynet;
 pub mod garnishment;
 pub mod idporten;
 pub mod maskinporten;
+pub mod nav_settlement;
 pub mod norgesbank;
 pub mod peppol_directory;
 pub mod recommand;

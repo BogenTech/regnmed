@@ -90,6 +90,9 @@ pub async fn income_basis(
 pub struct Rail {
     pub tokens: regnmed_gov::maskinporten::TokenProvider,
     pub client: SickPayClient,
+    /// Nav's settlement reports (#490): another API, another scope.
+    pub settlement_tokens: regnmed_gov::maskinporten::TokenProvider,
+    pub settlement: regnmed_gov::nav_settlement::SettlementClient,
 }
 
 impl Rail {
@@ -102,9 +105,13 @@ impl Rail {
         }
         let mut config = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
         config.scopes = regnmed_gov::sick_pay::SCOPES.into();
+        let mut settlement = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
+        settlement.scopes = regnmed_gov::nav_settlement::SCOPES.into();
         Ok(Some(Self {
             tokens: regnmed_gov::maskinporten::TokenProvider::new(config),
             client: SickPayClient::from_env(),
+            settlement_tokens: regnmed_gov::maskinporten::TokenProvider::new(settlement),
+            settlement: regnmed_gov::nav_settlement::SettlementClient::from_env(),
         }))
     }
 }
@@ -177,6 +184,10 @@ pub struct FetchSummary {
     pub failed: Vec<String>,
     /// Submissions whose status changed when asked again.
     pub statuses: usize,
+    /// Refund claims booked for months that have ended (#490).
+    pub refund_claims: usize,
+    /// Nav's settlement reports fetched and booked (#490).
+    pub settlements: usize,
 }
 
 /// Fetches the whole list for every underenhet (§3 step 1) and asks Nav
@@ -211,6 +222,8 @@ pub async fn fetch(
         new: 0,
         failed: Vec::new(),
         statuses: 0,
+        refund_claims: 0,
+        settlements: 0,
     };
     for unit in &units {
         let fetch_id = Uuid::now_v7();
@@ -314,6 +327,24 @@ pub async fn fetch(
             Ok(_) => {}
             Err(e) => summary.failed.push(format!("innsending {id}: {e:#}")),
         }
+    }
+    // The money (#490): the claims for months that have ended, then what
+    // Nav paid. Each failure is reported with the fetch, never instead of it.
+    let today = sqlx::query_scalar("select current_date")
+        .fetch_one(pool)
+        .await?;
+    match crate::sick_pay_refund::book_claims(pool, company_id, today, by).await {
+        Ok(run) => {
+            summary.refund_claims = run.booked.len();
+            summary
+                .failed
+                .extend(run.failed.into_iter().map(|f| format!("refusjonskrav {f}")));
+        }
+        Err(e) => summary.failed.push(format!("refusjonskrav: {e:#}")),
+    }
+    match crate::nav_settlement::fetch_and_book(pool, company_id, rail, by, acting).await {
+        Ok(run) => summary.settlements = run.booked,
+        Err(e) => summary.failed.push(format!("oppgjørsrapport: {e:#}")),
     }
     Ok(summary)
 }
