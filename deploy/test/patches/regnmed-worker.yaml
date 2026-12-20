@@ -40,6 +40,10 @@ spec:
             # the rail's own scope (regnmed-gov::garnishment::SCOPES).
             - name: MASKINPORTEN_SCOPES
               value: skatteetaten:trekkpaalegg
+            # Nav's settlement reports (docs/inntektsmelding.md §8.4): off
+            # until set. Scope and system-user resource done 2026-12-20.
+            - name: NAV_SETTLEMENT_API_URL
+              value: https://sokos-oppgjorsrapporter.ekstern.dev.nav.no
           volumeMounts:
             - name: maskinporten
               mountPath: /secrets/maskinporten

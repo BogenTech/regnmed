@@ -795,7 +795,9 @@ er `regnmed-gov::nav_settlement`:
   henting meldt oppgjørskallet som feilet. Variabelen settes når de
   stegene er gjort (test: `https://sokos-oppgjorsrapporter.ekstern.dev.nav.no`,
   produksjon: `https://sokos-oppgjorsrapporter.nav.no`), og portalen sier
-  «ikke satt opp» så lenge den mangler.
+  «ikke satt opp» så lenge den mangler. I testmiljøet er den satt
+  (2026-12-20): scopet står på `regnmed-test`, og systembrukeren til
+  311032240 har ressursen etter en godkjent endringsforespørsel.
 
 Rapportene hentes i samme kjøring som forespørslene, både i den daglige
 jobben og fra «Hent fra Nav nå». Hvert kall skrives i
