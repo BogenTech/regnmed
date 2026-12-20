@@ -1064,6 +1064,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(sick_pay::fetch),
         )
         .route(
+            "/companies/{company_id}/payroll/sick-pay/settlements/{nav_id}",
+            get(sick_pay::settlement_report),
+        )
+        .route(
             "/companies/{company_id}/payroll/sick-pay/{nav_reference_id}/draft",
             get(sick_pay::draft),
         )

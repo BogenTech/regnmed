@@ -8,6 +8,13 @@
 -- Nav's own id, increasing; the next fetch asks for ids above the highest
 -- one here, so a report can never be booked twice (unique) or skipped.
 --
+-- A report that is kept but NOT booked says why in `not_booked`:
+-- 'before_start' -- paid before the company used the rail (the earlier
+-- of its first fetch and its first booked refund claim), so its old
+-- system booked it; 'refused' -- the report did not parse or did not add
+-- up, and a person books it by hand (`refused_reason` says what was
+-- wrong). Either way the watermark passes it, and the portal shows it.
+--
 -- `nav_settlement_fetch` + `_outcome`: every call to Nav's settlement API,
 -- written BEFORE the call, for the register terms §7.1 promises
 -- (`regnmed-db::terms::authority_calls`), like `sick_pay_fetch`.
@@ -41,11 +48,15 @@ create table nav_settlement_report (
     claim_ore     bigint not null,
     csv           bytea not null,
     csv_sha256    text not null,
-    -- Null only when the lines sum to zero and there is nothing to book.
+    -- Null when nothing was booked: a zero report, or `not_booked`.
     voucher_id    uuid references voucher (id),
+    not_booked    text check (not_booked in ('before_start', 'refused')),
+    refused_reason text,
     fetch_id      uuid not null references nav_settlement_fetch (id),
     created_at    timestamptz not null default now(),
-    unique (company_id, nav_id)
+    unique (company_id, nav_id),
+    check ((not_booked is not distinct from 'refused') = (refused_reason is not null)),
+    check (not_booked is null or voucher_id is null)
 );
 
 do $$

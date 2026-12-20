@@ -120,9 +120,14 @@ Valget er et regnskapsvalg, og det er regnskapsføreren som bør ta det.
 
 Kravet er et anslag: virkedagene etter arbeidsgiverperioden, med refusjonsbeløpet per måned × 12 / 260 per dag, og høyst 6G i året. Nav kjenner ikke sykmeldingsgraden til regnmed, så en gradert sykmelding anslås som full. Navs utbetaling viser det endelige beløpet, og en differanse blir stående synlig på konto 1576. Regnmed skriver den aldri av for deg.
 
-Når Nav betaler, henter regnmed Navs oppgjørsrapport sammen med forespørslene og bokfører innbetalingen: debet 1920 Bankinnskudd, kredit 1576 for sykepengene og kredit 5800 for resten, som feriepenger og foreldrepenger. Bokfører du først ved utbetaling, går alt til 5800. Rapporten legges ved bilaget, og kortet viser hver utbetaling under **Utbetalt av Nav**. Innbetalingen avstemmes mot banken som andre innbetalinger. Bruker selskapet en annen bankkonto enn 1920, flytter du beløpet med et vanlig bilag.
+Når Nav betaler, henter regnmed Navs oppgjørsrapport sammen med forespørslene og bokfører innbetalingen: debet 1920 Bankinnskudd, kredit 1576 for sykepengene og kredit 5800 for resten, som feriepenger og foreldrepenger. Bokfører du først ved utbetaling, går alt til 5800. Bilaget viser beløpene per ytelse uten navn, siden hvem som har vært syk ikke skal kunne leses av alle som ser regnskapet. Kortet viser hver utbetaling under **Utbetalt av Nav**, og rapportnummeret laster ned Navs rapport med navn og fødselsnummer. Det krever tilgang til sykepenger, og nedlastingen logges. Innbetalingen avstemmes mot banken som andre innbetalinger. Bruker selskapet en annen bankkonto enn 1920, flytter du beløpet med et vanlig bilag.
 
-For å hente rapportene må selskapets systembruker ha tilgang til Navs oppgjørsrapport. Mangler den, står det i resultatet av hentingen.
+Noen rapporter lagres uten å bokføres, og kortet sier hvorfor:
+
+- **Utbetalt før selskapet tok i bruk regnmed.** Den er bokført i det gamle systemet.
+- **Ikke bokført** med en grunn i rødt: rapporten kunne ikke leses, eller tallene gikk ikke opp. Bokfør den for hånd. Rapportene etter den bokføres som vanlig.
+
+Står det at hentingen av oppgjørsrapporter ikke er satt opp, er den ikke slått på ennå for regnmed.
 
 **Ikke bygget ennå:** reduksjonen i arbeidsgiveravgiften for refusjonen.
 

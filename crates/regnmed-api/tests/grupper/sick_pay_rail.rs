@@ -254,30 +254,31 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     let (mock, nav) = mock_nav().await;
     nav.lock().unwrap().unit = unit.clone();
     nav.lock().unwrap().status = "AKTIV";
-    state.sick_pay = Some(Arc::new(regnmed_db::sick_pay::Rail {
-        tokens: regnmed_gov::maskinporten::TokenProvider::new(
-            regnmed_gov::maskinporten::MaskinportenConfig {
-                token_endpoint: format!("{mock}/token"),
-                audience: "https://test.maskinporten.no/".into(),
-                client_id: "regnmed-test".into(),
-                encoding_key: idp.encoding_key.clone(),
-                kid: None,
-                scopes: regnmed_gov::sick_pay::SCOPES.into(),
-            },
-        ),
-        client: regnmed_gov::sick_pay::SickPayClient::new(mock.clone()),
-        settlement_tokens: regnmed_gov::maskinporten::TokenProvider::new(
-            regnmed_gov::maskinporten::MaskinportenConfig {
-                token_endpoint: format!("{mock}/token"),
-                audience: "https://test.maskinporten.no/".into(),
-                client_id: "regnmed-test".into(),
-                encoding_key: idp.encoding_key.clone(),
-                kid: None,
-                scopes: regnmed_gov::nav_settlement::SCOPES.into(),
-            },
-        ),
-        settlement: regnmed_gov::nav_settlement::SettlementClient::new(mock),
-    }));
+    // The settlement API is opt-in (NAV_SETTLEMENT_API_URL); it is turned
+    // on below, where the reports are tested.
+    let rail = |settlement: bool| {
+        let tokens = |scopes: &str| {
+            regnmed_gov::maskinporten::TokenProvider::new(
+                regnmed_gov::maskinporten::MaskinportenConfig {
+                    token_endpoint: format!("{mock}/token"),
+                    audience: "https://test.maskinporten.no/".into(),
+                    client_id: "regnmed-test".into(),
+                    encoding_key: idp.encoding_key.clone(),
+                    kid: None,
+                    scopes: scopes.into(),
+                },
+            )
+        };
+        Some(Arc::new(regnmed_db::sick_pay::Rail {
+            tokens: tokens(regnmed_gov::sick_pay::SCOPES),
+            client: regnmed_gov::sick_pay::SickPayClient::new(mock.clone()),
+            settlement: settlement.then(|| regnmed_db::nav_settlement::Settlement {
+                tokens: tokens(regnmed_gov::nav_settlement::SCOPES),
+                client: regnmed_gov::nav_settlement::SettlementClient::new(mock.clone()),
+            }),
+        }))
+    };
+    state.sick_pay = rail(false);
 
     // A revisor reads payroll, but not who is sick.
     for (method, uri) in [("GET", &list), ("POST", &fetch)] {
@@ -541,36 +542,58 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
             .unwrap()
         }
     };
+    // Off until configured: no call to Nav, and no failure to report.
+    let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
+    assert_eq!(body["refusjon"]["oppgjor_satt_opp"], false);
+    assert!(nav.lock().unwrap().searched.is_empty());
+    state.sick_pay = rail(true);
+
     let refund_before = balance("5800").await;
     let line = |code: &str, ore: &str| {
         format!(
             "0220;{orgnumber};{unit};{code};{SICK};20261019;12345678901;STOR DREGG S\u{d8}RENSEN   ;20261031;{ore};0000000000 ;00000000"
         )
     };
-    let csv: Vec<u8> = format!(
+    let latin1 = |text: String| -> Vec<u8> {
+        text.chars()
+            .map(|c| u8::try_from(u32::from(c)).unwrap())
+            .collect()
+    };
+    let csv = latin1(format!(
         "{}\r\n{}\r\n",
         line("4", "0002000000 "),
         line("H", "0000050000 ")
-    )
-    .chars()
-    .map(|c| u8::try_from(u32::from(c)).unwrap())
-    .collect();
+    ));
+    // Report 76 was paid before the company used the rail (its first
+    // booked claim is October's, dated 31.10): kept, never booked again.
+    nav.lock().unwrap().reports.push((
+        json!({"id": 76, "orgnr": orgnumber, "type": "ref-arbg", "datoValutert": "2026-09-01",
+               "belop": "500.00", "opprettet": "2026-09-02T06:30:00Z", "arkivert": false}),
+        latin1(format!("{}\r\n", line("4", "0000050000 "))),
+    ));
     nav.lock().unwrap().reports.push((
         json!({"id": 77, "orgnr": orgnumber, "type": "ref-arbg", "datoValutert": "2026-12-01",
                "bankkonto": "12345678901", "belop": "20500.00",
                "opprettet": "2026-12-02T06:30:00Z", "arkivert": false}),
-        csv,
+        csv.clone(),
     ));
     let (code, body) = call(&state, payroll, "POST", &fetch, Value::Null).await;
     assert_eq!(code, StatusCode::OK, "{body}");
-    assert_eq!(body["oppgjor"], 1, "{body}");
+    assert_eq!(
+        (&body["oppgjor"], &body["oppgjor_ikke_bokfort"]),
+        (&json!(1), &json!(1)),
+        "{body}"
+    );
     assert_eq!(body["feilet"], json!([]), "{body}");
     assert_eq!(balance("1920").await, 2_050_000);
     assert_eq!(balance("1576").await, 1_846_154 + 923_077 - 2_000_000);
     assert_eq!(balance("5800").await, refund_before - 50_000);
-    let (voucher_date, attachments): (chrono::NaiveDate, i64) = sqlx::query_as(
-        "select v.voucher_date, (select count(*) from attachment a where a.voucher_id = v.id)
+    // The voucher's documentation names no one: who was paid sykepenger
+    // is behind the sick-pay right.
+    let (voucher_date, filename, content): (chrono::NaiveDate, String, Vec<u8>) = sqlx::query_as(
+        "select v.voucher_date, a.filename, a.content
            from nav_settlement_report r join voucher v on v.id = r.voucher_id
+           join attachment a on a.voucher_id = v.id
           where r.company_id = $1 and r.nav_id = 77",
     )
     .bind(company)
@@ -578,14 +601,57 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     .await
     .unwrap();
     assert_eq!(voucher_date.to_string(), "2026-12-01");
-    assert_eq!(attachments, 1);
-    let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
-    assert_eq!(
-        body["refusjon"]["oppgjor"][0],
-        json!({"rapport": 77, "utbetalt": "2026-12-01", "belop_ore": 2_050_000,
-               "mot_krav_ore": 2_000_000, "bilag": body["refusjon"]["oppgjor"][0]["bilag"]})
+    assert_eq!(filename, "oppgjorsrapport-77.txt");
+    let content = String::from_utf8(content).unwrap();
+    assert!(
+        content.contains("4 Sykepenger: 1 linje(r), 20000,00 kr"),
+        "{content}"
     );
+    assert!(
+        !content.contains(SICK) && !content.contains("DREGG"),
+        "{content}"
+    );
+    let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
+    assert_eq!(body["refusjon"]["oppgjor_satt_opp"], true);
+    let reports = &body["refusjon"]["oppgjor"];
+    assert_eq!(
+        reports[0],
+        json!({"rapport": 77, "utbetalt": "2026-12-01", "belop_ore": 2_050_000,
+               "mot_krav_ore": 2_000_000, "bilag": reports[0]["bilag"],
+               "ikke_bokfort": null, "avvist_fordi": null})
+    );
+    assert_eq!(reports[1]["ikke_bokfort"], "before_start");
+    assert_eq!(reports[1]["bilag"], Value::Null);
     assert!(!body.to_string().contains(SICK), "{body}");
+    // Nav's own file is there for the sick-pay right, logged, byte for
+    // byte -- and not for a revisor.
+    let report_uri = format!("{list}/settlements/77");
+    let response = router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(&report_uri)
+                .header("authorization", format!("Bearer {payroll}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(bytes.as_ref(), csv.as_slice());
+    let (code, _) = call(&state, auditor, "GET", &report_uri, Value::Null).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    let (code, _) = call(
+        &state,
+        payroll,
+        "GET",
+        &format!("{list}/settlements/9"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
     // The next fetch asks only for newer reports, for this employer, and
     // books nothing twice.
     let (code, body) = call(&state, payroll, "POST", &fetch, Value::Null).await;
@@ -596,23 +662,26 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     assert_eq!(last["orgnr"], orgnumber.as_str());
     assert_eq!(balance("1920").await, 2_050_000);
 
-    // A report whose lines do not add up to what Nav says it paid is
-    // refused, named in the fetch, and nothing is booked.
+    // A report whose lines do not add up to what Nav says it paid is kept
+    // and shown for a person to book by hand, and does not hold back the
+    // reports after it.
     nav.lock().unwrap().reports.push((
         json!({"id": 78, "orgnr": orgnumber, "type": "ref-arbg", "datoValutert": "2027-01-04",
                "belop": "1.00", "opprettet": "2027-01-05T06:30:00Z", "arkivert": false}),
-        format!("{}\r\n", line("4", "0000050000 ")).into_bytes(),
+        latin1(format!("{}\r\n", line("4", "0000050000 "))),
     ));
     let (code, body) = call(&state, payroll, "POST", &fetch, Value::Null).await;
     assert_eq!(code, StatusCode::OK, "{body}");
-    let failed = body["feilet"].to_string();
+    assert_eq!(body["feilet"], json!([]), "{body}");
+    assert_eq!(body["oppgjor_ikke_bokfort"], 1, "{body}");
+    let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
+    let refused = &body["refusjon"]["oppgjor"][0];
+    assert_eq!(refused["ikke_bokfort"], "refused", "{body}");
+    let reason = refused["avvist_fordi"].as_str().unwrap();
+    assert!(reason.contains("Nav oppgir"), "{reason}");
     assert!(
-        failed.contains("oppgjørsrapport 78") && failed.contains("Nav oppgir"),
-        "{body}"
-    );
-    assert!(
-        !failed.contains("STOR DREGG") && !failed.contains(SICK),
-        "{body}"
+        !reason.contains("DREGG") && !reason.contains(SICK),
+        "{reason}"
     );
     assert_eq!(balance("1920").await, 2_050_000);
 
@@ -647,13 +716,15 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     .await;
     assert_eq!(code, StatusCode::OK, "{body}");
 
-    // The refused report is asked for again on the next fetch, never
-    // skipped. Booked on the payment basis, its sykepenger settle what is
-    // still open on 1576 from before the switch (2 769 231 claimed, 2 000 000
-    // paid), and only the rest is income on 5800 -- not all of it twice.
+    // On the payment basis, sykepenger settle what is still open on 1576
+    // from before the switch (2 769 231 claimed, 2 000 000 paid), and only
+    // the rest is income on 5800 -- not all of it twice.
     let refund_before = balance("5800").await;
-    nav.lock().unwrap().reports[1].1 = format!("{}\r\n", line("4", "0001000000 ")).into_bytes();
-    nav.lock().unwrap().reports[1].0["belop"] = json!("10000.00");
+    nav.lock().unwrap().reports.push((
+        json!({"id": 79, "orgnr": orgnumber, "type": "ref-arbg", "datoValutert": "2027-02-01",
+               "belop": "10000.00", "opprettet": "2027-02-02T06:30:00Z", "arkivert": false}),
+        latin1(format!("{}\r\n", line("4", "0001000000 "))),
+    ));
     let (code, body) = call(&state, payroll, "POST", &fetch, Value::Null).await;
     assert_eq!(code, StatusCode::OK, "{body}");
     assert_eq!(body["oppgjor"], 1, "{body}");
@@ -714,8 +785,8 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
         8,
         "{text}"
     );
-    // Each fetch also asked Nav for settlement reports.
-    assert_eq!(text.matches("\"oppgjorsrapport\"").count(), 8, "{text}");
+    // Each fetch after the settlement API was turned on asked Nav for reports.
+    assert_eq!(text.matches("\"oppgjorsrapport\"").count(), 4, "{text}");
     // Two drafts asked for Nav's income; four statuses were asked for,
     // one by the fetch that found the Endring still MOTTATT.
     assert_eq!(text.matches("\"sykepenger-oppslag\"").count(), 6, "{text}");
@@ -731,5 +802,8 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
             .fetch_one(&state.pool)
             .await
             .unwrap();
-    assert_eq!(reads, 8, "six lists and two drafts");
+    assert_eq!(
+        reads, 11,
+        "eight lists, two drafts and one settlement report"
+    );
 }

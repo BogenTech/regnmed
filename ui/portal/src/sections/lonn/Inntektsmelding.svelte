@@ -5,6 +5,7 @@
   // ikke vite hvem som er syk. Å sende krever LONN_SYKEPENGER_SEND.
   import { api, post, send as sendApi } from "../../lib/api.js";
   import { kr, formatDate, oreOrNull } from "../../lib/format.js";
+  import { download } from "../../lib/download.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
   import Card from "../../components/Card.svelte";
 
@@ -452,7 +453,8 @@
         Kravet beregnes for hver hele måned: virkedager etter arbeidsgiverperioden, refusjonsbeløpet
         per måned × 12 / 260, høyst 6G. Det er et anslag. Navs utbetaling viser det endelige beløpet,
         og en differanse blir stående synlig på konto 1576. Navs oppgjørsrapporter hentes sammen med
-        forespørslene og bokføres som innbetaling på 1920, med rapporten som vedlegg.
+        forespørslene og bokføres som innbetaling på 1920. Bilaget viser beløpene uten navn; rapporten
+        med navn og fødselsnummer lastes ned her.
       </p>
       <label class="form-control max-w-md mb-2">
         <span class="label-text text-sm">Bokfør kravet</span>
@@ -491,17 +493,34 @@
         <p class="text-sm opacity-70">Ingen refusjonskrav er bokført.</p>
       {/if}
       <h3 class="font-semibold text-sm mt-4 mb-1">Utbetalt av Nav</h3>
-      {#if data.refusjon.oppgjor.length}
+      {#if !data.refusjon.oppgjor_satt_opp}
+        <p class="text-sm opacity-70">Henting av Navs oppgjørsrapporter er ikke satt opp ennå.</p>
+      {:else if data.refusjon.oppgjor.length}
         <div class="overflow-x-auto">
           <table class="table table-sm">
-            <thead><tr><th>Utbetalt</th><th>Rapport</th><th class="text-right">Beløp</th><th class="text-right">Mot kravet (1576)</th></tr></thead>
+            <thead><tr><th>Utbetalt</th><th>Rapport</th><th class="text-right">Beløp</th><th class="text-right">Mot kravet (1576)</th><th>Bokført</th></tr></thead>
             <tbody>
               {#each data.refusjon.oppgjor as o (o.rapport)}
                 <tr>
                   <td>{formatDate(o.utbetalt)}</td>
-                  <td class="tabular-nums">{o.rapport}</td>
+                  <td class="tabular-nums">
+                    <button
+                      class="link"
+                      onclick={() => download("/companies/" + companyId + "/payroll/sick-pay/settlements/" + o.rapport, "oppgjorsrapport-" + o.rapport + ".csv")}
+                      >{o.rapport}</button
+                    >
+                  </td>
                   <td class="text-right tabular-nums">{kr(o.belop_ore)}</td>
                   <td class="text-right tabular-nums">{kr(o.mot_krav_ore)}</td>
+                  <td>
+                    {#if o.ikke_bokfort === "refused"}
+                      <span class="text-error">Ikke bokført: {o.avvist_fordi}. Bokfør den for hånd.</span>
+                    {:else if o.ikke_bokfort === "before_start"}
+                      <span class="opacity-70">Nei, utbetalt før selskapet tok i bruk regnmed</span>
+                    {:else}
+                      Ja
+                    {/if}
+                  </td>
                 </tr>
               {/each}
             </tbody>

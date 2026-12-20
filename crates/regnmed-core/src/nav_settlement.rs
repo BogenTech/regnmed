@@ -79,8 +79,12 @@ fn date(s: &str) -> Result<Option<NaiveDate>, String> {
 }
 
 fn amount(s: &str) -> Result<i64, String> {
-    let (digits, sign) = s.split_at(s.len().min(10));
-    if digits.len() != 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    // `get`, never `split_at`: a decoded byte above 0x7F is two bytes in
+    // UTF-8, and slicing inside it would panic on Nav's data.
+    let (Some(digits), Some(sign)) = (s.get(..10), s.get(10..)) else {
+        return Err("beløpet er ikke ti siffer".into());
+    };
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err("beløpet er ikke ti siffer".into());
     }
     let ore: i64 = digits.parse().map_err(|_| "beløpet er for stort")?;
@@ -118,6 +122,69 @@ pub fn split(lines: &[Line]) -> (i64, i64) {
     })
 }
 
+/// Nav's name for a ytelseskode (nav.no/arbeidsgiver/oppgjorsrapport,
+/// updated 10.11.2026), or None for a code the list does not have.
+pub fn code_name(code: char) -> Option<&'static str> {
+    Some(match code {
+        '1' => "Foreldrepenger ved adopsjon",
+        '2' => "Foreldrepenger ved fødsel",
+        '3' => "Svangerskapspenger",
+        '4' => "Sykepenger",
+        '5' => "Forsikret i arbeidsgiverperioden",
+        '6' => "Stort sykefravær",
+        '7' => "Gravide",
+        '8' => "Reisetilskudd",
+        '9' => "Pleiepenger",
+        'A' => "Trekk/tilbakebetaling",
+        'Z' => "Omsorgspenger",
+        'Y' => "Opplæringspenger",
+        'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'M' => "Feriepenger",
+        _ => return None,
+    })
+}
+
+/// The voucher's documentation of a report: what Nav paid, per
+/// ytelseskode, and the SHA-256 of Nav's own file -- with no name and no
+/// fødselsnummer. Which employee was paid sykepenger is health data, and
+/// a voucher is readable by anyone with BILAG_LES; the report itself stays
+/// behind the sick-pay right (docs/inntektsmelding.md §8.4).
+pub fn summary(
+    id: i64,
+    paid_on: NaiveDate,
+    lines: &[Line],
+    claim_ore: i64,
+    sha256_hex: &str,
+) -> String {
+    use crate::money::Ore;
+    let mut codes: Vec<(char, usize, i64)> = Vec::new();
+    for l in lines {
+        match codes.iter_mut().find(|(c, _, _)| *c == l.code) {
+            Some(e) => (e.1, e.2) = (e.1 + 1, e.2 + l.amount_ore),
+            None => codes.push((l.code, 1, l.amount_ore)),
+        }
+    }
+    codes.sort_by_key(|&(c, _, _)| c);
+    let total: i64 = lines.iter().map(|l| l.amount_ore).sum();
+    let mut out = format!(
+        "Oppgjørsrapport fra Nav (ref-arbg) {id}\r\nUtbetalt: {}\r\nSum: {} kr\r\n\r\nPer ytelseskode:\r\n",
+        paid_on.format("%d.%m.%Y"),
+        Ore(total)
+    );
+    for (code, count, ore) in codes {
+        out += &format!(
+            "  {code} {}: {count} linje(r), {} kr\r\n",
+            code_name(code).unwrap_or("ukjent kode"),
+            Ore(ore)
+        );
+    }
+    out += &format!(
+        "\r\nMot refusjonskrav (1576): {} kr\r\nRefusjon (5800): {} kr\r\n\r\nSHA-256 av Navs rapport: {sha256_hex}\r\nRapporten med navn og fødselsnummer ligger under Lønn → Sykepenger.\r\n",
+        Ore(claim_ore),
+        Ore(total - claim_ore)
+    );
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +206,36 @@ mod tests {
         assert_eq!(lines[2].from, None);
         assert_eq!(lines[2].orgnumber, "983887457");
         assert_eq!(lines[2].business_unit, "987654321");
+    }
+
+    #[test]
+    fn an_amount_with_a_wide_character_is_refused_not_a_panic() {
+        assert!(amount("000000000\u{d8} ").is_err());
+        assert!(amount("\u{d8}").is_err());
+        assert_eq!(amount("0000000123-"), Ok(-123));
+    }
+
+    #[test]
+    fn the_summary_names_no_one() {
+        let lines = parse(REPORT).unwrap();
+        let text = summary(
+            42,
+            NaiveDate::from_ymd_opt(2025, 11, 17).unwrap(),
+            &lines,
+            1_846_154,
+            "ab",
+        );
+        assert!(
+            text.contains("4 Sykepenger: 1 linje(r), 18461,54 kr"),
+            "{text}"
+        );
+        assert!(text.contains("SHA-256 av Navs rapport: ab"), "{text}");
+        for l in &lines {
+            assert!(!text.contains(&l.nin), "{text}");
+        }
+        for name in ["HANSEN", "OLSEN", "SJØ"] {
+            assert!(!text.contains(name), "{text}");
+        }
     }
 
     #[test]

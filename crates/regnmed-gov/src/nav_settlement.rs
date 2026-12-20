@@ -40,8 +40,10 @@ pub struct Report {
     pub amount: Option<String>,
 }
 
+/// The address comes from NAV_SETTLEMENT_API_URL (`regnmed-db::sick_pay::
+/// Rail::from_env`): `https://sokos-oppgjorsrapporter.ekstern.dev.nav.no`
+/// in test, `https://sokos-oppgjorsrapporter.nav.no` in production.
 pub struct SettlementClient {
-    /// `https://sokos-oppgjorsrapporter.ekstern.dev.nav.no` in test.
     pub base_url: String,
     http: reqwest::Client,
 }
@@ -55,16 +57,6 @@ impl SettlementClient {
                 .build()
                 .expect("a TLS backend"),
         }
-    }
-
-    /// Reads NAV_SETTLEMENT_API_URL, defaulting to the TEST environment --
-    /// production (`https://sokos-oppgjorsrapporter.nav.no`) is opted
-    /// into, never fallen into.
-    pub fn from_env() -> Self {
-        Self::new(
-            std::env::var("NAV_SETTLEMENT_API_URL")
-                .unwrap_or_else(|_| "https://sokos-oppgjorsrapporter.ekstern.dev.nav.no".into()),
-        )
     }
 
     /// Every refund report for `orgnumber` with an id above `after`

@@ -90,9 +90,9 @@ pub async fn income_basis(
 pub struct Rail {
     pub tokens: regnmed_gov::maskinporten::TokenProvider,
     pub client: SickPayClient,
-    /// Nav's settlement reports (#490): another API, another scope.
-    pub settlement_tokens: regnmed_gov::maskinporten::TokenProvider,
-    pub settlement: regnmed_gov::nav_settlement::SettlementClient,
+    /// Nav's settlement reports (#490): another API, another scope, on
+    /// only when NAV_SETTLEMENT_API_URL is set.
+    pub settlement: Option<crate::nav_settlement::Settlement>,
 }
 
 impl Rail {
@@ -105,13 +105,24 @@ impl Rail {
         }
         let mut config = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
         config.scopes = regnmed_gov::sick_pay::SCOPES.into();
-        let mut settlement = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
-        settlement.scopes = regnmed_gov::nav_settlement::SCOPES.into();
+        // Opt-in, unlike the other addresses: until the scope is on the
+        // client and the resource on the system user, every fetch would
+        // report the settlement call as failed.
+        let settlement = match std::env::var("NAV_SETTLEMENT_API_URL") {
+            Ok(url) => {
+                let mut c = regnmed_gov::maskinporten::MaskinportenConfig::from_env()?;
+                c.scopes = regnmed_gov::nav_settlement::SCOPES.into();
+                Some(crate::nav_settlement::Settlement {
+                    tokens: regnmed_gov::maskinporten::TokenProvider::new(c),
+                    client: regnmed_gov::nav_settlement::SettlementClient::new(url),
+                })
+            }
+            Err(_) => None,
+        };
         Ok(Some(Self {
             tokens: regnmed_gov::maskinporten::TokenProvider::new(config),
             client: SickPayClient::from_env(),
-            settlement_tokens: regnmed_gov::maskinporten::TokenProvider::new(settlement),
-            settlement: regnmed_gov::nav_settlement::SettlementClient::from_env(),
+            settlement,
         }))
     }
 }
@@ -188,6 +199,8 @@ pub struct FetchSummary {
     pub refund_claims: usize,
     /// Nav's settlement reports fetched and booked (#490).
     pub settlements: usize,
+    /// Reports kept without booking: before the start, or refused.
+    pub settlements_not_booked: usize,
 }
 
 /// Fetches the whole list for every underenhet (§3 step 1) and asks Nav
@@ -224,6 +237,7 @@ pub async fn fetch(
         statuses: 0,
         refund_claims: 0,
         settlements: 0,
+        settlements_not_booked: 0,
     };
     for unit in &units {
         let fetch_id = Uuid::now_v7();
@@ -342,9 +356,15 @@ pub async fn fetch(
         }
         Err(e) => summary.failed.push(format!("refusjonskrav: {e:#}")),
     }
-    match crate::nav_settlement::fetch_and_book(pool, company_id, rail, by, acting).await {
-        Ok(run) => summary.settlements = run.booked,
-        Err(e) => summary.failed.push(format!("oppgjørsrapport: {e:#}")),
+    if let Some(settlement) = &rail.settlement {
+        match crate::nav_settlement::fetch_and_book(pool, company_id, settlement, by, acting).await
+        {
+            Ok(run) => {
+                summary.settlements = run.booked;
+                summary.settlements_not_booked = run.not_booked;
+            }
+            Err(e) => summary.failed.push(format!("oppgjørsrapport: {e:#}")),
+        }
     }
     Ok(summary)
 }

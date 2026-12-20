@@ -160,7 +160,11 @@ pub async fn list(
                 "belop_ore": r.amount_ore,
                 "mot_krav_ore": r.claim_ore,
                 "bilag": r.voucher_id,
+                // 'before_start' or 'refused', with why: a person books it.
+                "ikke_bokfort": r.not_booked,
+                "avvist_fordi": r.refused_reason,
             })).collect::<Vec<_>>(),
+            "oppgjor_satt_opp": state.sick_pay.as_ref().is_some_and(|r| r.settlement.is_some()),
         },
     })))
 }
@@ -221,7 +225,43 @@ pub async fn fetch(
         "statuser": summary.statuses,
         "refusjonskrav": summary.refund_claims,
         "oppgjor": summary.settlements,
+        "oppgjor_ikke_bokfort": summary.settlements_not_booked,
     })))
+}
+
+/// Nav's own file for one settlement report: names, fødselsnumre and who
+/// was paid sykepenger, so behind the sick-pay right and logged like every
+/// other read of it. The voucher carries a nameless summary.
+pub async fn settlement_report(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, nav_id)): Path<(Uuid, i64)>,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    require(&state, person.person_id, company_id, Right::SickPayRead).await?;
+    let csv = regnmed_db::nav_settlement::report_csv(&state.pool, company_id, nav_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    db::log_read(
+        &state.pool,
+        company_id,
+        person.person_id,
+        &format!("oppgjorsrapport {nav_id}"),
+    )
+    .await?;
+    use axum::http::header;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                "text/csv; charset=iso-8859-1".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"oppgjorsrapport-{nav_id}.csv\""),
+            ),
+        ],
+        csv,
+    ))
 }
 
 pub async fn draft(
