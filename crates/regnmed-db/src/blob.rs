@@ -170,6 +170,17 @@ impl Blobs {
         );
         Ok(())
     }
+
+    /// Removes a document for good. One that is already gone is no error.
+    pub(crate) async fn remove(&self, digest: &[u8]) -> Result<()> {
+        match self {
+            Blobs::Db => Ok(()),
+            Blobs::S3(s) => {
+                let path = s.path(digest);
+                s.send("DELETE", &path, EMPTY_SHA256, None).await.map(drop)
+            }
+        }
+    }
 }
 
 impl S3 {
@@ -283,6 +294,7 @@ impl S3 {
         let url = format!("{}{path}", self.endpoint);
         let mut req = match body {
             Some(bytes) => self.client.put(url).body(bytes.to_vec()),
+            None if method == "DELETE" => self.client.delete(url),
             None => self.client.get(url),
         };
         for (k, v) in self.signed_headers(method, path, payload_hash) {
@@ -446,7 +458,7 @@ fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
 }
 
 /// The document columns, with the column holding each one's hash.
-const DOCUMENT_COLUMNS: [(&str, &str, &str); 7] = [
+pub(crate) const DOCUMENT_COLUMNS: [(&str, &str, &str); 7] = [
     ("attachment", "content", "sha256"),
     ("inbox_document", "content", "sha256"),
     ("inbox_mail_attachment", "content", "sha256"),
@@ -664,6 +676,28 @@ mod tests {
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
+    /// A DELETE of the document's own path, and a 204 is success.
+    #[tokio::test]
+    async fn removing_a_document_deletes_its_object() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut s3, _) = fake_store(Store::Prompt).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        s3.endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let path = s3.path(&[7; 32]);
+        let store = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap();
+            sock.write_all(b"HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        Blobs::S3(Arc::new(s3)).remove(&[7; 32]).await.unwrap();
+        let request = store.await.unwrap();
+        assert!(request.starts_with(&format!("DELETE {path} ")), "{request}");
+    }
+
     /// Round trip against a real object store, only when one is configured
     /// (like the database tests and DATABASE_URL).
     #[tokio::test]
@@ -676,5 +710,8 @@ mod tests {
         assert_eq!(blobs.store(&bytes).await.unwrap(), None);
         assert_eq!(blobs.load(None, &sha256(&bytes)).await.unwrap(), bytes);
         blobs.offload(&bytes).await.unwrap();
+        blobs.remove(&sha256(&bytes)).await.unwrap();
+        assert!(blobs.load(None, &sha256(&bytes)).await.is_err());
+        blobs.remove(&sha256(&bytes)).await.unwrap();
     }
 }

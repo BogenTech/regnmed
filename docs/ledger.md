@@ -28,6 +28,14 @@ The layers are independent: an attacker must defeat all three, and the
 crypto layer is verifiable by parties who don't trust the database at
 all.
 
+**One exception, for a whole company.** 90 days after a customer has left,
+its data is deleted ([personvern.md](personvern.md) §6). The triggers let a
+DELETE through only in a transaction that has logged that deletion in
+`company_deletion` (migration 0150), and the database refuses the log row
+before the company is due and has been warned. UPDATE and TRUNCATE are
+never let through, the application role can do none of it, and the
+company's anchor leaves stay, so the published roots still verify.
+
 ## The hash chain, precisely
 
 - Canonical serialization: every field of the voucher (company, sequence,

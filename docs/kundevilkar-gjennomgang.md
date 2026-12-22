@@ -150,6 +150,7 @@ spørsmål.
    *Svar:* forsvarlig. Oppbevaringsplikten er kundens etter loven, uttaket
    finnes, og §14.6 sier både fristen og at sletting varsles 30 dager før.
    Uttaket nevnes allerede («SAF-T, dokumenter, rapporter»). **Uendret.**
+   Slettingen er siden bygget (docs/personvern.md §6).
    Bilag 1 punkt 12 sier nå at registreringene etter §7.1 blir liggende
    til fristen der.
 5. **Byråets fullmakt (§1.2).** Er det nok at byrået står inne for

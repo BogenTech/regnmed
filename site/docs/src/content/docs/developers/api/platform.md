@@ -17,6 +17,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/platform/companies/{company_id}` | plattformrolle |
 | POST | `/platform/companies/{company_id}/addons` | plattformrolle |
 | POST | `/platform/companies/{company_id}/addons/{addon}/end` | plattformrolle |
+| POST | `/platform/companies/{company_id}/closure` | plattformrolle |
 | DELETE | `/platform/companies/{company_id}/members/{person_id}` | plattformrolle |
 | POST | `/platform/companies/{company_id}/members/{person_id}/restore` | plattformrolle |
 | PUT | `/platform/companies/{company_id}/settings` | plattformrolle |
@@ -35,6 +36,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/platform/settings` | plattformrolle |
 | PUT | `/platform/settings` | plattformrolle |
 | GET | `/platform/subscriptions` | plattformrolle |
+| GET | `/platform/terminations` | plattformrolle |
 | GET | `/platform/users` | plattformrolle |
 | POST | `/platform/users/{person_id}/companies/{company_id}` | plattformrolle |
 | POST | `/platform/users/{person_id}/firms/{firm_id}` | plattformrolle |

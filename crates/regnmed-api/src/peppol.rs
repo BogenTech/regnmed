@@ -146,12 +146,27 @@ pub async fn set_receiver(
         ));
     }
     let by = person.name.as_deref().unwrap_or(&person.sub);
+    let job_id = change_receiver(&state, company_id, request.mottar, by, person.person_id).await?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "job_id": job_id, "status": "queued" })),
+    ))
+}
+
+/// Logs the decision and queues the worker that applies it.
+pub(crate) async fn change_receiver(
+    state: &AppState,
+    company_id: Uuid,
+    receive: bool,
+    by: &str,
+    person_id: Uuid,
+) -> Result<Uuid, ApiError> {
     regnmed_db::peppol_receive::record_decision(
         &state.pool,
         company_id,
-        request.mottar,
+        receive,
         by,
-        Some(person.person_id),
+        Some(person_id),
     )
     .await?;
     // One job per decision, not deduped: a decision made while a job runs
@@ -163,12 +178,9 @@ pub async fn set_receiver(
         Kind::PeppolReceiverSetup,
         None,
         by,
-        Some(person.person_id),
+        Some(person_id),
     )
     .await?;
-    crate::jobs::enqueue(&state, job_id).await;
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(json!({ "job_id": job_id, "status": "queued" })),
-    ))
+    crate::jobs::enqueue(state, job_id).await;
+    Ok(job_id)
 }

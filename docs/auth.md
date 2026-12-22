@@ -534,6 +534,11 @@ stamdata:
 - `GET /platform/companies/{id}` — drill-down: firmaopplysninger,
   medlemmer, åpne invitasjoner og abonnementsforholdet (dekningsrader
   m/ referanse) på én side. Support ser; alt under er systemadmin.
+- `POST /platform/companies/{id}/closure` — avslutter selskapet for en kunde
+  som ikke betaler eller ikke svarer, eller åpner det igjen. Begrunnelsen er
+  påkrevd og står i selskapets egen historikk. Fra da løper fristen for
+  sletting (docs/personvern.md §6). `GET /platform/terminations` viser hvem
+  det gjelder. Begge krever systemadmin.
 - `PUT /platform/companies/{id}/settings` — retter firmaopplysninger på
   kundens vegne (samme lagring som selskapets egen PUT /settings —
   adresse, e-post, kontonummer, orgform; ingenting hasjet).
@@ -655,10 +660,10 @@ skriftlig samtykke med referanse gjelder begge veier.
 
 ### Det som ellers ikke finnes
 
-- **Ingen vei som sletter et selskap.** Å avslutte (docs/personvern.md §5) er
-  en skrivesperre som kan åpnes igjen. Sletting finnes verken i API-et, CLI-et
-  eller for plattformrollene, og når den skal skje, er ikke avgjort (samme
-  dokument §6).
+- **Ingen person kan slette et selskap.** Å avslutte (docs/personvern.md §5)
+  er en skrivesperre som kan åpnes igjen. Slettingen 90 dager etter opphør
+  gjøres av en nattlig jobb, og databasen nekter før fristen er ute og kunden
+  er varslet (samme dokument §6).
 - **Ingen tilgang i tokenet.** Tokenet beviser identitet, ingenting
   annet. Derfor virker en tilbakekalling straks, uten å vente på at et
   token løper ut.

@@ -1,0 +1,58 @@
+# Deletes companies closed 90 days ago and warns those due in 30 days
+# (docs/personvern.md §6, docs/kundevilkar.md §14.6, docs/deploy.md). The
+# database refuses a company that is not due. Runs after the Sunday restore
+# check (04:00): that restores the night's dump and reads its documents,
+# which this job removes.
+#
+# PORTAL_BASE_URL (the link to the export) differs per environment and is
+# set in the overlay patch; without it the job fails loudly.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: regnmed-delete-terminated
+  namespace: regnmed
+spec:
+  schedule: "0 5 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: delete-terminated
+              image: regnmed:dev
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                runAsGroup: 65532
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+                seccompProfile:
+                  type: RuntimeDefault
+              command: ["/app/regnmed", "delete-terminated"]
+              envFrom:
+                # Where the documents lie (docs/blob-store.md).
+                - secretRef:
+                    name: blob-store
+                    optional: true
+                # The company's registration at the Peppol provider goes too.
+                - secretRef:
+                    name: peppol-provider
+                    optional: true
+              env:
+                - name: NATS_URL
+                  value: nats://nats:4222
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: db-credentials
+                      key: regnmed-url
+              resources:
+                requests:
+                  memory: 8Mi
+                limits:
+                  memory: 64Mi

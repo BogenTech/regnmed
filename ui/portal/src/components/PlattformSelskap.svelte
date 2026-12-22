@@ -5,7 +5,8 @@
   // handling, og hvert kall logges og er synlig for selskapet.
   import { api, post, send } from "../lib/api.js";
   import { toast } from "../lib/toast.svelte.js";
-  import { bekreft } from "../lib/dialog.svelte.js";
+  import { bekreft, skjema as spor } from "../lib/dialog.svelte.js";
+  import { formatDate, formatTime } from "../lib/format.js";
   import Card from "./Card.svelte";
 
   let { companyId, systemadmin, onClose } = $props();
@@ -151,6 +152,28 @@
     try {
       await post("/platform/companies/" + companyId + "/subscription/end", {});
       toast("Dekningen er avsluttet", true);
+      last();
+    } catch (error) {
+      toast(error.message, false);
+    }
+  }
+
+  async function settAvsluttet(closed) {
+    const svar = await spor(
+      closed ? "Avslutt " + data.settings.name + "?" : "Åpne " + data.settings.name + " igjen?",
+      [{ navn: "note", etikett: "Begrunnelse", hjelp: "Kunden ser den i historikken." }],
+      {
+        ok: closed ? "Avslutt selskapet" : "Åpne igjen",
+        farlig: closed,
+        melding: closed
+          ? "Ingenting nytt kan bokføres. Alle data slettes 90 dager etter at den betalte perioden er slutt. Kunden får e-post minst 30 dager før."
+          : "Slettingen stoppes. Abonnement, bankkoblinger og e-postadressen for bilag kommer ikke tilbake av seg selv.",
+      },
+    );
+    if (!svar) return;
+    try {
+      await post("/platform/companies/" + companyId + "/closure", { closed, note: svar.note });
+      toast(closed ? "Selskapet er avsluttet" : "Selskapet er åpnet igjen", true);
       last();
     } catch (error) {
       toast(error.message, false);
@@ -359,4 +382,31 @@
       <span class="text-xs opacity-60">Endring krever systemadmin.</span>
     {/if}
   </Card>
+
+  {#if systemadmin || data.closure}
+    <Card title="Avslutning">
+      {#if data.closure}
+        <p class="text-sm">
+          Avsluttet {formatTime(data.closure.closed_at)}.
+          {data.closure.deletes_on
+            ? "Alle data slettes " + formatDate(data.closure.deletes_on) + "."
+            : "Fristen for sletting starter når den betalte perioden er slutt."}
+        </p>
+      {:else}
+        <p class="text-sm">
+          For en kunde som ikke betaler eller ikke svarer. Vilkårene punkt 14.4 sier når vi kan si opp.
+        </p>
+      {/if}
+      {#if systemadmin}
+        <div>
+          <button
+            class="btn btn-sm btn-outline {data.closure ? '' : 'btn-error'}"
+            onclick={() => settAvsluttet(!data.closure)}
+          >
+            {data.closure ? "Åpne igjen" : "Avslutt selskapet"}
+          </button>
+        </div>
+      {/if}
+    </Card>
+  {/if}
 {/if}

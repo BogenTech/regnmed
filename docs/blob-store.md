@@ -113,9 +113,10 @@ backupverktøyene i samme bøtte sletter gamle data hver dag:
 | `backupstore/` (Longhorn), `cnpg/` (Postgres-backup) | 1 dag |
 
 Ufullførte opplastinger fjernes etter 2 dager. Dokumentene skrives aldri
-over og slettes aldri (innholdsadressert), så de 30 dagene koster bare
-plass hvis noe har gått galt — og det er vinduet for å oppdage og rette
-det. Den ukentlige gjenopprettingskontrollen (`backup-verify`, søndag 04:00)
+over (innholdsadressert), og slettes bare når selskapet de tilhører
+slettes ([personvern.md](personvern.md) §6). De 30 dagene er vinduet for å
+oppdage og rette en feil, og etter dem er et slettet selskaps dokumenter
+borte for godt, som i sikkerhetskopiene. Den ukentlige gjenopprettingskontrollen (`backup-verify`, søndag 04:00)
 kjører `verify-ledger`, som leser hvert dokument fra bøtta — et
 forsvunnet objekt meldes altså innen en uke, godt før versjonen utløper.
 

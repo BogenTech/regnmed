@@ -26,7 +26,10 @@
 {#if company?.closed}
   <div class="alert alert-warning mb-4 text-sm" role="status">
     <span>
-      Selskapet er avsluttet. Lesing og eksport virker som før.
+      Selskapet er avsluttet.
+      {company.deletes_on
+        ? "Alle data slettes " + formatDate(company.deletes_on) + "."
+        : "Lesing og eksport virker som før."}
       <a class="link" href={"#/c/" + company.company_id + "/admin/avslutning"}>Ta ut data eller åpne igjen</a>
     </span>
   </div>

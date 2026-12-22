@@ -17,6 +17,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/platform/companies/{company_id}` | platform role |
 | POST | `/platform/companies/{company_id}/addons` | platform role |
 | POST | `/platform/companies/{company_id}/addons/{addon}/end` | platform role |
+| POST | `/platform/companies/{company_id}/closure` | platform role |
 | DELETE | `/platform/companies/{company_id}/members/{person_id}` | platform role |
 | POST | `/platform/companies/{company_id}/members/{person_id}/restore` | platform role |
 | PUT | `/platform/companies/{company_id}/settings` | platform role |
@@ -35,6 +36,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/platform/settings` | platform role |
 | PUT | `/platform/settings` | platform role |
 | GET | `/platform/subscriptions` | platform role |
+| GET | `/platform/terminations` | platform role |
 | GET | `/platform/users` | platform role |
 | POST | `/platform/users/{person_id}/companies/{company_id}` | platform role |
 | POST | `/platform/users/{person_id}/firms/{firm_id}` | platform role |

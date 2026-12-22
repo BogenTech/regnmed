@@ -372,6 +372,23 @@ impl Recommand {
             .context("recommand: company without isSmpRecipient")
     }
 
+    /// Deletes the company at the provider, with its registration and every
+    /// document sent or received for it. Cannot be undone. One that is
+    /// already gone is no error.
+    pub async fn delete_company(&self, provider_company_id: &str) -> Result<()> {
+        let response = self
+            .http
+            .delete(self.url(&format!("/companies/{provider_company_id}")))
+            .basic_auth(&self.key, Some(&self.secret))
+            .send()
+            .await
+            .context("recommand delete company")?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        Self::read(response, "delete company").await.map(|_| ())
+    }
+
     /// Every incoming document not yet marked as read, across the team.
     /// Not paginated by the provider: marking documents read keeps it short.
     pub async fn inbox(&self) -> Result<Vec<String>> {
@@ -647,6 +664,28 @@ mod tests {
             .unwrap();
         assert_eq!(sender.provider_company_id, "c_1");
         assert!(!sender.is_verified);
+    }
+
+    /// Already gone counts as done, or the nightly job would try for ever.
+    #[tokio::test]
+    async fn deleting_a_company_accepts_one_that_is_gone_but_no_other_error() {
+        let base = serve(Router::new().route(
+            "/api/v1/companies/{id}",
+            axum::routing::delete(
+                |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    match id.as_str() {
+                        "c_1" => (StatusCode::OK, r#"{"success":true}"#),
+                        "c_gone" => (StatusCode::NOT_FOUND, r#"{"success":false}"#),
+                        _ => (StatusCode::INTERNAL_SERVER_ERROR, r#"{"success":false}"#),
+                    }
+                },
+            ),
+        ))
+        .await;
+        let client = Recommand::new("k", "s", Some(&base)).unwrap();
+        client.delete_company("c_1").await.unwrap();
+        client.delete_company("c_gone").await.unwrap();
+        assert!(client.delete_company("c_down").await.is_err());
     }
 
     #[tokio::test]

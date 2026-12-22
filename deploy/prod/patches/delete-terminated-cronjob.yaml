@@ -1,0 +1,16 @@
+# The deletion notice links to the export on this environment's own portal.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: regnmed-delete-terminated
+  namespace: regnmed
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: delete-terminated
+              env:
+                - name: PORTAL_BASE_URL
+                  value: https://regnmed.no

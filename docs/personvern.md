@@ -111,14 +111,18 @@ et selskap med mange titusen bilag i året trenger mer.
 ## 5. Avslutte selskapet
 
 Samme side i portalen, eller `POST /companies/{id}/closure`. Krever
-`SELSKAP_ADMIN` og en begrunnelse. **Ingenting slettes.**
+`SELSKAP_ADMIN` og en begrunnelse. En systemadmin hos oss kan gjøre det samme
+for en kunde som ikke betaler eller ikke svarer (`POST
+/platform/companies/{id}/closure`, vilkårene § 14.4). Begrunnelsen står i
+selskapets egen historikk. **Avslutningen starter fristen for sletting**
+(§ 6).
 
 Når selskapet er avsluttet:
 
 - Ingenting nytt kan bokføres eller endres. Tilgangsvakten avviser det, og
   databasen avviser et nytt bilag uansett hvor det kommer fra
   (migrasjon 0134).
-- Lesing, eksport og styring av tilgang virker som før. Det gjør også å
+- Lesing, eksport og styring av tilgang virker til dataene slettes. Det gjør også å
   legge ved dokumentasjon til det som alt er bokført (bokføringsloven § 10).
 - De nattlige kjøringene går forbi selskapet.
 - E-postadressen for bilag slutter å virke, og bankkoblinger kobles fra.
@@ -129,7 +133,8 @@ løpende kortabonnement (kortet ville blitt trukket videre) og EHF-mottak
 (fakturaer ville havnet i en innboks ingen følger med på). Portalen sier hva
 og hvor.
 
-En administrator kan åpne selskapet igjen, med en begrunnelse. Adressen,
+En administrator kan åpne selskapet igjen, med en begrunnelse, fram til det
+er slettet. Da stopper fristen. Adressen,
 bankkoblingene og abonnementet kommer ikke tilbake av seg selv. Historikken
 kan ikke endres.
 
@@ -140,7 +145,8 @@ kan ikke endres.
 3. Ta ut alle data, og kontroller at `MANGLER.csv` ikke finnes.
 4. Avslutt selskapet.
 5. Slett systembrukeren for regnmed i Altinn (kundevilkårene § 14.5).
-6. Oppbevar filen i hele oppbevaringstiden.
+6. Oppbevar filen i hele oppbevaringstiden. Hos oss er dataene borte etter
+   90 dager.
 
 Regnskapsmateriale skal normalt oppbevares i fem år etter regnskapsårets
 slutt, noe i tre og et halvt, og noe i ti (bokføringsloven § 13,
@@ -150,29 +156,81 @@ selskapets, også etter at det har forlatt regnmed.
 
 ## 6. Sletting
 
-**Ingen vei i regnmed sletter et selskap eller en bokført opplysning**,
-verken i portalen, API-et eller CLI-et. Databasen nekter det
+Et selskap slettes **90 dager etter opphør, med varsel minst 30 dager før**
+(kundevilkårene § 14.6). Det skjer av seg selv, og det er den eneste veien ut
+av hovedboken: en enkelt bokført opplysning kan fortsatt ikke slettes
 ([ledger.md](ledger.md)).
 
 To lover trekker hver sin vei. Bokføringsloven krever oppbevaring, og
-personvernforordningen krever sletting når grunnlaget faller bort. Så lenge
-oppbevaringsplikten løper, går den foran: retten til sletting gjelder ikke
-når behandlingen er nødvendig for å oppfylle en rettslig forpliktelse
-(art. 17 nr. 3 bokstav b).
+personvernforordningen krever sletting når grunnlaget faller bort. Plikten til
+å oppbevare er selskapets, og vilkårene legger den uttrykkelig dit: kunden tar
+ut alt før fristen. Når avtalen er slutt, har vi ikke lenger grunnlag for å
+behandle opplysningene (art. 28 nr. 3 bokstav g).
 
-**Når vi sletter, er avgjort (2026-12-18).** Kundevilkårene § 14.6 sier
-90 dager etter opphør, med varsel minst 30 dager før, og legger
-oppbevaringen på kunden, som kan ta ut alt før fristen (spørsmål 4 i
-docs/kundevilkar-gjennomgang.md). Slettingen er ennå ikke en funksjon:
-den gjøres for hånd i formen under, og ingenting er slettet så langt.
-Funksjonen og påminnelsen om fristen er #510.
+### Fristen
 
-Det som er bestemt, er formen. Sletting av et helt selskap blir en operasjon
-rett på databasen med samme disiplin som nødprosedyren (docs/auth.md § 8):
-skriftlig grunnlag med referanse, selskapet avsluttet, eksport tilbudt,
-fristen ute, og varsel sendt. Bladene i `anchor_leaf` må bli stående, fordi
-rothasher som alt er offentliggjort, ellers ikke kan etterprøves for de andre
-selskapene. De inneholder bare en intern id og en hash.
+| Når | Hva |
+| --- | --- |
+| Dag 0 | Selskapet er avsluttet **og** den betalte perioden er slutt, det som kommer sist. Løper dekningen uten sluttdato, har fristen ikke startet |
+| Dag 60 | E-post til selskapets adresse, ellers til en aktiv administrator: datoen, om data er tatt ut, og lenke til uttaket. Datoen står også i portalen, på alle sider |
+| Dag 91 | Selskapet slettes om natten, tidligst 31 dager etter at varselet ble sendt |
+
+- Et selskap som bare er **sperret** for manglende betaling, slettes ikke. Det
+  må avsluttes først. Plattformkonsollen (**Avsluttede**) viser hvem det
+  gjelder, hvem som skal slettes og når, om de er varslet og har tatt ut data,
+  og hvem som er slettet.
+- **Uten varsel, ingen sletting.** Finnes det ingen e-postadresse, feiler den
+  nattlige jobben hver natt til noen retter det, og selskapet blir stående.
+- **Gjenåpning stopper fristen.** En ny avslutning gir ny frist og nytt varsel.
+
+Fristen regnes ett sted, i visningen `company_termination` (migrasjon 0150), og
+brukes av jobben, API-et og databasens egen kontroll.
+
+### Slik holdes det trygt
+
+`regnmed delete-terminated` (CronJob, [deploy.md](deploy.md)) sletter ett
+selskap per transaksjon. **Databasen avgjør om det får skje**: slettevernet
+åpner bare i en transaksjon som har ført en rad i `company_deletion`, og den
+raden avvises når selskapet ikke er avsluttet, fristen ikke er ute, eller
+varselet er yngre enn 31 dager. `UPDATE` og `TRUNCATE` åpnes aldri, og
+applikasjonsrollen kan verken føre raden eller slette. Går noe galt, rulles alt
+tilbake, og selskapet er urørt til neste natt.
+
+### Hva som slettes, og hva som blir igjen
+
+Alt selskapet har, slettes: regnskap, bilag, lønn, aksjeeierbok, reskontro,
+meldinger, tilganger, nøkler, og integrasjoner ingen andre selskaper bruker.
+Dette blir igjen:
+
+| Beholdes | Hvor | Hvorfor |
+| --- | --- | --- |
+| At selskapet ble slettet: organisasjonsnummer, datoer, om data var tatt ut | `company_deletion` | Vi må kunne vise at vi fulgte vilkårene. Ingen navn |
+| Innsendinger og kall til myndighetene, ord for ord, med svarene | `deleted_company_record` | Vilkårene § 7.1: Digdir og Skatteetaten krever det i minst fem år |
+| Det vi har fakturert kunden | samme sted, og fakturaene i vårt eget regnskap | Vår egen bokføringsplikt |
+| Godtatte vilkår, varsler, avslutning, uttak, og vår egen tilgang til selskapet | samme sted | Dokumentasjon av avtalen |
+| Bladene i `anchor_leaf` | uendret | Rothasher som alt er offentliggjort, kan ellers ikke etterprøves for de andre selskapene. Bare en intern id og en hash |
+| Brukerkontoene | `person` | De tilhører personene, som kan ha andre selskaper |
+
+`deleted_company_record` kan inneholde personopplysninger, for eksempel
+fødselsnumre i en innsendt a-melding. Ingen rute i API-et leser den, og
+applikasjonsrollen har ikke tilgang. Hver rad har sin egen dato: utgangen av
+det femte året etter året innsendingen gjelder, eller etter året den ble laget
+når den ikke gjelder et bestemt år. Raden kan ikke endres, databasen nekter å
+slette den før datoen, og jobben sletter den natten etter.
+
+**Utenfor databasen**: dokumentene fjernes fra dokumentlageret, med mindre et
+annet selskap har nøyaktig samme fil, og selskapet slettes hos aksesspunktet
+for e-faktura (Recommand), med alle dokumentene det har der. Svarer de ikke,
+prøves det igjen neste natt. **Sikkerhetskopiene** roteres ut på 30 dager, og
+dokumentlageret beholder slettede filer like lenge
+([blob-store.md](blob-store.md)).
+
+**Ikke med**: kundeprofilen hos Stripe, som hører til betalingen, og
+abonnementet på hendelser hos Altinn, som ikke gir noe etter at selskapet er
+borte.
+
+En kunde som kommer tilbake, registrerer selskapet på nytt og begynner med tom
+hovedbok.
 
 ## 7. Innsyn og retting
 
@@ -193,6 +251,9 @@ selskapene. De inneholder bare en intern id og en hash.
 | --- | --- |
 | `tests/grupper/offboarding.rs` i regnmed-api | Uttaket har alt og ingenting fra et annet selskap, ingen hemmelighet er med, hver tabell er plassert, en fil som ikke kan leses er navngitt, bare administrator får det, sperret og avsluttet selskap får det, tre store uttak samtidig holder seg innenfor minnet, en treg mottaker holder ikke igjen de andre, og et år uten SAF-T er forklart |
 | samme fil | Et avsluttet selskap tar ikke imot noe nytt, heller ikke utenom vakten; det som må stoppes først; det faktureres aldri igjen; avslutning samtidig med en bokføring; gjenåpning og uforanderlig historikk |
+| samme fil | Sletting: ingenting av selskapet blir igjen utenom det som skal beholdes, naboselskapets kjede, ankere og dokumenter er urørt, databasen nekter før fristen, uten varsel, med løpende dekning og etter gjenåpning, slettevernet er lukket igjen etterpå, og hver tabell og hver vaktfunksjon er plassert |
+| `regnmed-mail::deletion_notice` | Varselet sendes fra dag 60, én gang per avslutning, og en manglende adresse er en feil |
+| `tests/grupper/plattform.rs` | Bare systemadmin avslutter for kunden, og bare med begrunnelse |
 | `regnmed-core::zip` | Zip-filen leses av `unzip`, har riktige hasher, og en avkortet fil avvises. Filer over 4 GB prøves for hånd (`cargo test -p regnmed-core zip64 -- --ignored`) |
 
 Prøvd i testmiljøet 2026-12-14, med dokumentene i dokumentlageret i skyen og

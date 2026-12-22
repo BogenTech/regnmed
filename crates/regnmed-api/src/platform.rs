@@ -101,6 +101,11 @@ pub fn platform_router(state: AppState) -> Router<AppState> {
             "/platform/companies/{company_id}/subscription/end",
             post(end_coverage),
         )
+        .route(
+            "/platform/companies/{company_id}/closure",
+            post(set_company_closure),
+        )
+        .route("/platform/terminations", get(terminations))
         .route("/platform/firms", get(list_firms))
         .route("/platform/users", get(list_users))
         .route("/platform/customers", get(list_customers))
@@ -502,7 +507,13 @@ async fn company_detail(
             .find(|p| p.slug == slug)
             .map_or_else(|| slug.to_string(), |p| p.name.clone())
     };
+    let closed = regnmed_db::company_deletion::terminations(&state.pool, Some(company_id)).await?;
     Ok(Json(json!({
+        // Null while the company is open.
+        "closure": closed.first().map(|c| json!({
+            "closed_at": c.closed_at.to_rfc3339(),
+            "deletes_on": c.deletes_on,
+        })),
         "tillegg": held.iter().map(|(addon, from, note)| json!({
             "addon": addon, "navn": addon_name(addon), "fra": from.to_string(), "note": note,
         })).collect::<Vec<_>>(),
@@ -910,4 +921,76 @@ async fn end_addon(
         .await
         .map_err(ApiError::domain)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Companies on their way out (docs/personvern.md §6): closed ones with
+/// their dates, blocked ones nobody has closed, and those already deleted.
+async fn terminations(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<PlatformContext>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    ctx.require_systemadmin()?;
+    let closed = regnmed_db::company_deletion::terminations(&state.pool, None).await?;
+    let deleted = regnmed_db::company_deletion::deletions(&state.pool).await?;
+    let subscriptions = regnmed_db::platform_list_subscriptions(&state.pool).await?;
+    let today = chrono::Utc::now().date_naive();
+    let blocked: Vec<_> = subscriptions
+        .iter()
+        .filter(|a| !closed.iter().any(|c| c.company_id == a.company_id))
+        .filter_map(|a| {
+            use regnmed_core::subscription::{Status, status};
+            match status(a.created, a.covered_today, a.last_end, today) {
+                Status::Blocked { since } => Some(json!({
+                    "company_id": a.company_id,
+                    "orgnr": a.orgnumber,
+                    "name": a.name,
+                    "blocked_since": since.to_string(),
+                })),
+                _ => None,
+            }
+        })
+        .collect();
+    Ok(Json(json!({
+        "closed": closed.iter().map(|c| json!({
+            "company_id": c.company_id,
+            "orgnr": c.orgnumber,
+            "name": c.name,
+            "closed_at": c.closed_at.to_rfc3339(),
+            "terminated_on": c.terminated_on,
+            "notify_on": c.notify_on,
+            "deletes_on": c.deletes_on,
+            "notice_sent_at": c.notice_sent_at.map(|t| t.to_rfc3339()),
+            "has_recipient": c.recipient.is_some(),
+            "exported_at": c.exported_at.map(|t| t.to_rfc3339()),
+        })).collect::<Vec<_>>(),
+        "blocked": blocked,
+        "deleted": deleted.iter().map(|d| json!({
+            "orgnr": d.orgnumber,
+            "terminated_on": d.terminated_on,
+            "notified_at": d.notified_at.to_rfc3339(),
+            "exported_at": d.exported_at.map(|t| t.to_rfc3339()),
+            "deleted_at": d.created_at.to_rfc3339(),
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+/// Terminates a company for the customer, or takes it back (which also
+/// stops a deletion). The reason is kept in the company's own history.
+async fn set_company_closure(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<PlatformContext>,
+    Path(company_id): Path<Uuid>,
+    Json(request): Json<crate::offboarding::ClosureRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    ctx.require_systemadmin()?;
+    // A company nobody answers for cannot turn off EHF itself. Only when
+    // nothing else stands in the way: else the closing is refused below.
+    let blockers = regnmed_db::company_closure::blockers(&state.pool, company_id).await?;
+    if request.closed && blockers == [regnmed_db::company_closure::Blocker::EhfReceiver] {
+        crate::peppol::change_receiver(&state, company_id, false, "regnmed", ctx.person_id).await?;
+        return Err(ApiError::BadRequest(
+            "EHF-mottaket slås av nå. Prøv igjen om et minutt.".into(),
+        ));
+    }
+    crate::offboarding::change(&state, company_id, request, ctx.person_id, "regnmed").await
 }

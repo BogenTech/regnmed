@@ -17,6 +17,7 @@ resources:
   - abonnement-faktura.yaml
   - abonnement-oppfolging.yaml
   - terms-notice.yaml
+  - delete-terminated.yaml
   - chat-digest.yaml
   - agent-worker.yaml
   - job-watch.yaml

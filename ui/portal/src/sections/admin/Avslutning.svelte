@@ -3,7 +3,7 @@
   // has in one file, and closing it. Both work when the subscription is
   // blocked; the server decides who may.
   import { api, clearCache, post } from "../../lib/api.js";
-  import { formatTime, today } from "../../lib/format.js";
+  import { formatDate, formatTime, today } from "../../lib/format.js";
   import { company, harRett, loadMe } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { skjema } from "../../lib/dialog.svelte.js";
@@ -76,7 +76,7 @@
             ok: "Avslutt selskapet",
             farlig: true,
             melding:
-              "Ingenting nytt kan bokføres. E-postadressen for bilag slutter å virke, bankkoblinger kobles fra, og månedsfaktureringen stopper ved månedsskiftet. Ingenting slettes, og en administrator kan åpne selskapet igjen.",
+              "Ingenting nytt kan bokføres. E-postadressen for bilag slutter å virke, bankkoblinger kobles fra, og månedsfaktureringen stopper ved månedsskiftet. Alle data slettes 90 dager etter at den betalte perioden er slutt. Fram til da kan en administrator åpne selskapet igjen.",
           }
         : {
             ok: "Åpne igjen",
@@ -146,8 +146,16 @@
   <Card title={closure.closed ? "Selskapet er avsluttet" : "Avslutt selskapet"}>
     {#if closure.closed}
       <p class="text-sm">
-        Ingenting nytt kan bokføres. Lesing og eksport virker som før. Regnskapet skal normalt
-        oppbevares i fem år etter regnskapsårets slutt.
+        Ingenting nytt kan bokføres. Lesing og eksport virker fram til dataene slettes.
+      </p>
+      <p class="text-sm font-medium">
+        {closure.deletion?.deletes_on
+          ? "Alle data slettes " + formatDate(closure.deletion.deletes_on) + "."
+          : "Alle data slettes 90 dager etter at den betalte perioden er slutt."}
+      </p>
+      <p class="text-sm">
+        Selskapet må selv oppbevare regnskapet, normalt i fem år etter regnskapsårets slutt. Last
+        ned alt før datoen.
       </p>
       {#if erAdmin}
         <div>
@@ -159,7 +167,8 @@
     {:else}
       <p class="text-sm">
         Når selskapet er avsluttet, kan ingenting nytt bokføres. Alt som er ført, kan fortsatt leses
-        og tas ut. Ingenting slettes.
+        og tas ut i 90 dager etter at den betalte perioden er slutt. Deretter slettes alle data. Du
+        får e-post minst 30 dager før.
       </p>
       {#if closure.blockers.length}
         <p class="text-sm font-medium">Dette må stoppes først:</p>

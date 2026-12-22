@@ -20,6 +20,7 @@ pub use async_nats::jetstream;
 
 pub mod chat_digest;
 pub mod chatbus;
+pub mod deletion_notice;
 pub mod follow_up;
 pub mod jobqueue;
 pub mod peppol_events;

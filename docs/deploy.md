@@ -659,6 +659,25 @@ required, move Postgres to the CloudNativePG operator with WAL
 archiving to object storage — true PITR. The dump+verify drill stays
 even then; PITR replaces the nightly granularity, not the verification.
 
+## Sletting av avsluttede selskaper
+
+CronJobben `regnmed-delete-terminated` (`deploy/shared/delete-terminated.yaml`,
+05:00 UTC hver natt) kjører `regnmed delete-terminated`: sletter selskaper som
+har vært avsluttet i 90 dager, rydder i dokumentlageret og hos aksesspunktet,
+fjerner bevarte poster som har gått ut på dato, og sender varsel til dem som
+står for tur ([personvern.md](personvern.md) §6). Den går etter den ukentlige
+gjenopprettingskontrollen, som leser dokumentene til selskapene i nattens dump.
+
+- Trenger `NATS_URL` og `PORTAL_BASE_URL` (varselet), og hemmelighetene
+  `blob-store` og `peppol-provider` når miljøet bruker dem.
+- Ett selskap som feiler, stopper ikke de andre, men jobben ender som feilet,
+  så jobbvarselet under slår til. Loggen navngir organisasjonsnummeret. Den
+  vanligste grunnen vil være at selskapet mangler e-postadresse: legg den inn
+  i plattformkonsollen.
+- Gjenopprettes en eldre sikkerhetskopi, kommer slettede selskaper tilbake med
+  den. Neste kjøring sletter dem på nytt, fordi avslutningen og varselet også
+  er med i kopien.
+
 ## Hendelse 2026-10-29: AppArmor sluttet å slippe gjennom signaler
 
 **Symptom, runde 1:** alt som leser databasen hang; `/health` og et `401`
