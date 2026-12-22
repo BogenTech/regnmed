@@ -7,8 +7,9 @@ både `Ny` og `Endring` i testmiljøet. I produksjon peker skinnen på Navs
 produksjonsadresse (deploy/prod/gov-addresses.env), og stegene i §6 er
 gjort der også: ressursen i systemets `rights` i Altinn 2026-12-18 og
 scopet på produksjonsklienten 2026-12-22. Ingen kall er gjort mot Nav i
-produksjon ennå. Den daglige hentingen starter av seg selv for et selskap
-med godkjent systembruker og minst én ansatt med underenhet. To ting i §3 er
+produksjon ennå. Den daglige hentingen starter ikke av seg selv: den settes
+opp første gang noen i selskapet trykker «Hent fra Nav nå» (§6, «Rutene»).
+To ting i §3 er
 bevisst ikke bygget: varsling (steg 2) og henting av inntektsmeldinger
 sendt utenfor regnmed (steg 6). Bokføringen av refusjonen og Navs
 oppgjørsrapport er en egen sak (§4).
