@@ -4,9 +4,11 @@
 Nav hver dag, foreslår et svar, og sender inntektsmeldingen når et
 menneske har kontrollert den (§6, «Skinnen»). Nav svarer `GODKJENT` på
 både `Ny` og `Endring` i testmiljøet. I produksjon peker skinnen på Navs
-produksjonsadresse (deploy/prod/gov-addresses.env), men Nav svarer nei
-til stegene i §6 er gjort der også: scopet på produksjonsklienten og
-ressursen i systemets `rights` i Altinn. To ting i §3 er
+produksjonsadresse (deploy/prod/gov-addresses.env), og stegene i §6 er
+gjort der også: ressursen i systemets `rights` i Altinn 2026-12-18 og
+scopet på produksjonsklienten 2026-12-22. Ingen kall er gjort mot Nav i
+produksjon ennå. Den daglige hentingen starter av seg selv for et selskap
+med godkjent systembruker og minst én ansatt med underenhet. To ting i §3 er
 bevisst ikke bygget: varsling (steg 2) og henting av inntektsmeldinger
 sendt utenfor regnmed (steg 6). Bokføringen av refusjonen og Navs
 oppgjørsrapport er en egen sak (§4).
@@ -655,8 +657,9 @@ I rekkefølge:
    k9-API-ene er åpne for leverandører. (Klient-systembruker er
    besvart: Nav godtar det, svar 2026-12-18.)
 
-Før produksjon: de samme stegene i produksjon, etter at testen er
-`GODKJENT` (§7), som for de andre skinnene (docs/gov.md).
+De samme stegene i produksjon er gjort, etter at testen ble `GODKJENT`
+(§7): ressursen 2026-12-18 og scopet 2026-12-22 (docs/produksjon.md §2.1
+og §2.3).
 
 ### Klient-systembruker mot Nav (prøvd 2026-12-18)
 
