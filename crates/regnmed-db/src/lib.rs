@@ -32,6 +32,7 @@ pub mod chat;
 pub mod client_invitation;
 pub mod company_card;
 pub mod company_closure;
+pub mod company_deletion;
 pub mod company_export;
 pub mod contractor_payments;
 pub mod control_submission;

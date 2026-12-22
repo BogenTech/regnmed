@@ -1,7 +1,7 @@
 //! Leaving regnmed (docs/personvern.md, #72):
 //!
 //! - GET  /companies/{id}/closure   closed or not, the history, and what must
-//!   be stopped before the company can be closed
+//!   be stopped before the company can be closed, and when it is deleted
 //! - POST /companies/{id}/closure   close it, or open it again (admin)
 //! - GET  /companies/{id}/export    everything the company has, as one ZIP
 //! - GET  /companies/{id}/exports   who took it out, and when
@@ -16,7 +16,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
-use regnmed_db::{company_closure, company_export};
+use regnmed_db::{company_closure, company_deletion, company_export};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -33,7 +33,15 @@ pub async fn closure(
     require(&state, person.person_id, company_id, Right::CompanyRead).await?;
     let history = company_closure::history(&state.pool, company_id).await?;
     let blockers = company_closure::blockers(&state.pool, company_id).await?;
+    let deletion = company_deletion::terminations(&state.pool, Some(company_id)).await?;
     Ok(Json(json!({
+        // Null when the company is open. The dates are null while a paid
+        // period still runs.
+        "deletion": deletion.first().map(|d| json!({
+            "terminated_on": d.terminated_on,
+            "deletes_on": d.deletes_on,
+            "notice_sent_at": d.notice_sent_at.map(|t| t.to_rfc3339()),
+        })),
         "closed": history.first().is_some_and(|r| r.closed),
         "history": history.iter().map(|r| json!({
             "closed": r.closed,
@@ -50,7 +58,7 @@ pub async fn closure(
 
 #[derive(Deserialize)]
 pub struct ClosureRequest {
-    closed: bool,
+    pub(crate) closed: bool,
     /// Why. Kept in the history for good.
     note: String,
 }
@@ -63,21 +71,31 @@ pub async fn set_closure(
 ) -> Result<Json<Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
     let by = person.display();
+    change(&state, company_id, request, person.person_id, by).await
+}
+
+pub(crate) async fn change(
+    state: &AppState,
+    company_id: Uuid,
+    request: ClosureRequest,
+    person_id: Uuid,
+    by: &str,
+) -> Result<Json<Value>, ApiError> {
     if request.closed {
         let today = chrono::Utc::now().date_naive();
         let note = &request.note;
-        let sessions =
-            company_closure::close(&state.pool, company_id, note, person.person_id, by, today)
-                .await
-                .map_err(ApiError::domain)?;
+        let sessions = company_closure::close(&state.pool, company_id, note, person_id, by, today)
+            .await
+            .map_err(ApiError::domain)?;
         // On its own, so a closed browser tab does not leave a bank untold.
+        let state = state.clone();
         tokio::spawn(async move {
             for (provider, session_id) in sessions {
                 crate::bank_feed::end_session(&state, &provider, &session_id).await;
             }
         });
     } else {
-        company_closure::reopen(&state.pool, company_id, &request.note, person.person_id, by)
+        company_closure::reopen(&state.pool, company_id, &request.note, person_id, by)
             .await
             .map_err(ApiError::domain)?;
     }

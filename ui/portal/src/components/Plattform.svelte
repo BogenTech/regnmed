@@ -8,7 +8,7 @@
   import { session } from "../lib/auth.svelte.js";
   import { toast } from "../lib/toast.svelte.js";
   import { IKONSTILER } from "../lib/ikoner.js";
-  import { formatTime } from "../lib/format.js";
+  import { formatDate, formatTime } from "../lib/format.js";
   import { JOBBSTATUS, tiderTekst } from "../lib/tidsplan.js";
   import { prefs, setIkonstil } from "../lib/prefs.svelte.js";
   import UserMenu from "./UserMenu.svelte";
@@ -33,6 +33,7 @@
       ...(systemadmin
         ? [
             ["abonnementer", "Abonnementer", "abonnementer"],
+            ["avsluttede", "Avsluttede", "eksport"],
             ["kunder", "Kunder", "kunder"],
             ["medlemmer", "Plattformbrukere", "medlemmer"],
             ["innstillinger", "Innstillinger", "admin"],
@@ -57,6 +58,7 @@
       else if (fane === "brukere") rader = (await api("/platform/users" + q)).brukere;
       else if (fane === "abonnementer")
         rader = (await api("/platform/subscriptions")).abonnementer;
+      else if (fane === "avsluttede") rader = await api("/platform/terminations");
       else if (fane === "kunder") rader = (await api("/platform/customers" + q)).kunder;
       else if (fane === "medlemmer") rader = (await api("/platform/members")).medlemmer;
       else if (fane === "innstillinger") {
@@ -112,6 +114,13 @@
     fane;
     last();
   });
+
+  // rader må nullstilles FØR fanen byttes: malen tegnes på nytt først.
+  function aapneSelskap(id) {
+    rader = null;
+    valgtSelskap = id;
+    fane = "selskaper";
+  }
 
   function sokSubmit(event) {
     event.preventDefault();
@@ -230,7 +239,7 @@
         }}
       />
     {:else}
-    {#if fane !== "medlemmer" && fane !== "oversikt" && fane !== "abonnementer" && fane !== "innstillinger" && fane !== "planer" && fane !== "tidsplaner"}
+    {#if fane !== "medlemmer" && fane !== "oversikt" && fane !== "abonnementer" && fane !== "avsluttede" && fane !== "innstillinger" && fane !== "planer" && fane !== "tidsplaner"}
       <form class="mb-4 flex gap-2" onsubmit={sokSubmit}>
         <input
           class="input input-sm w-full max-w-xs"
@@ -321,6 +330,81 @@
               </tr>
             {:else}
               <tr><td colspan="6" class="opacity-70">Ingen selskaper.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </Card>
+    {:else if fane === "avsluttede"}
+      <Card title="Skal slettes">
+        <p class="text-sm opacity-70 mb-2">
+          Slettes av seg selv om natten, 90 dager etter at den betalte perioden er slutt. Kunden får
+          e-post minst 30 dager før.
+        </p>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr><th>Orgnr</th><th>Selskap</th><th>Slettes</th><th>Varslet</th><th>Data tatt ut</th><th></th></tr>
+            </thead>
+            <tbody>
+              {#each rader.closed ?? [] as c (c.company_id)}
+                <tr>
+                  <td>{c.orgnr}</td>
+                  <td>{c.name}</td>
+                  <td>{c.deletes_on ? formatDate(c.deletes_on) : "Betalt periode løper"}</td>
+                  <td>
+                    {#if c.notice_sent_at}
+                      {formatTime(c.notice_sent_at)}
+                    {:else if !c.has_recipient}
+                      <span class="text-error">Mangler e-postadresse</span>
+                    {:else}
+                      {c.notify_on ? "Varsles " + formatDate(c.notify_on) : "–"}
+                    {/if}
+                  </td>
+                  <td>{c.exported_at ? formatTime(c.exported_at) : "Nei"}</td>
+                  <td>
+                    <button class="btn btn-ghost btn-xs" aria-label={"Åpne " + c.name} onclick={() => aapneSelskap(c.company_id)}>Åpne</button>
+                  </td>
+                </tr>
+              {:else}
+                <tr><td colspan="6" class="opacity-70">Ingen avsluttede selskaper.</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card title="Sperret, men ikke avsluttet">
+        <p class="text-sm opacity-70 mb-2">Ingenting slettes før selskapet er avsluttet.</p>
+        <table class="table table-sm">
+          <thead><tr><th>Orgnr</th><th>Selskap</th><th>Sperret fra</th><th></th></tr></thead>
+          <tbody>
+            {#each rader.blocked ?? [] as b (b.company_id)}
+              <tr>
+                <td>{b.orgnr}</td>
+                <td>{b.name}</td>
+                <td>{formatDate(b.blocked_since)}</td>
+                <td>
+                  <button class="btn btn-ghost btn-xs" aria-label={"Åpne " + b.name} onclick={() => aapneSelskap(b.company_id)}>Åpne</button>
+                </td>
+              </tr>
+            {:else}
+              <tr><td colspan="4" class="opacity-70">Ingen.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </Card>
+      <Card title="Slettet">
+        <table class="table table-sm">
+          <thead><tr><th>Orgnr</th><th>Avsluttet</th><th>Varslet</th><th>Slettet</th></tr></thead>
+          <tbody>
+            {#each rader.deleted ?? [] as d (d.deleted_at)}
+              <tr>
+                <td>{d.orgnr}</td>
+                <td>{formatDate(d.terminated_on)}</td>
+                <td>{formatTime(d.notified_at)}</td>
+                <td>{formatTime(d.deleted_at)}</td>
+              </tr>
+            {:else}
+              <tr><td colspan="4" class="opacity-70">Ingen er slettet ennå.</td></tr>
             {/each}
           </tbody>
         </table>

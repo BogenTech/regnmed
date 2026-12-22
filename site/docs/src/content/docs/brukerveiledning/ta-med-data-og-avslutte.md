@@ -28,7 +28,13 @@ Ligger det en fil som heter **MANGLER.csv** i zip-filen, var det noe som ikke ku
 
 ## Avslutte selskapet
 
-Når selskapet er avsluttet, kan ingenting nytt bokføres. Du kan fortsatt lese alt, ta ut data og legge ved dokumentasjon til det som er bokført. **Ingenting slettes**, og en administrator kan åpne selskapet igjen.
+Når selskapet er avsluttet, kan ingenting nytt bokføres. Du kan fortsatt lese alt, ta ut data og legge ved dokumentasjon til det som er bokført. En administrator kan åpne selskapet igjen fram til dataene slettes.
+
+:::caution
+Alle data slettes 90 dager etter at den betalte perioden er slutt. Det kan ikke angres. Datoen står øverst på alle sidene, og selskapet får en e-post minst 30 dager før. Ta ut alle data før datoen.
+:::
+
+Åpner du selskapet igjen, stopper slettingen.
 
 Gjør dette i rekkefølge:
 
@@ -42,4 +48,6 @@ Dette stopper av seg selv når du avslutter: faste fakturaer, avskrivninger og p
 
 ## Du må fortsatt oppbevare regnskapet
 
-Regnskapet skal normalt oppbevares i fem år etter regnskapsårets slutt (bokføringsloven § 13). Plikten er selskapets, også etter at du har sluttet i regnmed.
+Regnskapet skal normalt oppbevares i fem år etter regnskapsårets slutt (bokføringsloven § 13). Plikten er selskapets, også etter at du har sluttet i regnmed. Vi har ikke dataene lenger når de er slettet, så filen du tok ut, er den dere må ta vare på.
+
+Vi beholder bare det vi selv må: det som er sendt til myndighetene gjennom regnmed (minst fem år), det vi har fakturert dere, og at vilkårene ble godtatt.

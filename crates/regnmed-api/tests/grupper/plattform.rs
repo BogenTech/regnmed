@@ -1048,3 +1048,77 @@ async fn packages_and_prices_are_edited_by_systemadmin_and_served_publicly() {
         StatusCode::NO_CONTENT
     );
 }
+
+/// Terminating a company the customer does not close themselves (terms
+/// §14.4) is systemadmin's, needs a reason, and starts the clock.
+#[tokio::test]
+async fn systemadmin_terminates_a_company_with_a_reason_and_can_take_it_back() {
+    let Some((state, idp, company)) = setup().await else {
+        return;
+    };
+    let (_, _, stranger) = person(&state, &idp, "Fremmed").await;
+    let (_, support) = platform_person(&state, &idp, "support").await;
+    let (_, admin) = platform_person(&state, &idp, "systemadmin").await;
+    let closure = format!("/platform/companies/{company}/closure");
+    let close = r#"{"closed":true,"note":"Betaler ikke"}"#;
+    for (token, expected) in [
+        (&stranger, StatusCode::NOT_FOUND),
+        (&support, StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(
+            status(&state, "GET", "/platform/terminations", token, "").await,
+            expected
+        );
+        assert_eq!(
+            status(&state, "POST", &closure, token, close).await,
+            expected
+        );
+    }
+    // Blocked for not paying, and nobody has closed it.
+    sqlx::query("update company set created_at = now() - interval '120 days' where id = $1")
+        .bind(company)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let listed = async |group: &str| {
+        let (code, body) = json_call(&state, "GET", "/platform/terminations", &admin, "").await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        body[group]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["company_id"] == company.to_string())
+            .cloned()
+    };
+    assert!(listed("blocked").await.is_some());
+    assert!(listed("closed").await.is_none());
+
+    let empty = r#"{"closed":true,"note":" "}"#;
+    assert_eq!(
+        status(&state, "POST", &closure, &admin, empty).await,
+        StatusCode::BAD_REQUEST
+    );
+    // Receiving EHF is turned off for them, and the closing waits for it.
+    regnmed_db::peppol_receive::record_decision(&state.pool, company, true, "test", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        status(&state, "POST", &closure, &admin, close).await,
+        StatusCode::BAD_REQUEST
+    );
+    let receiver = regnmed_db::peppol_receive::receiver_state(&state.pool, company)
+        .await
+        .unwrap();
+    assert_eq!(receiver.wanted, Some(false));
+    let (code, body) = json_call(&state, "POST", &closure, &admin, close).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert!(listed("blocked").await.is_none());
+    assert!(listed("closed").await.unwrap()["deletes_on"].is_string());
+
+    let open = r#"{"closed":false,"note":"Har betalt"}"#;
+    assert_eq!(
+        status(&state, "POST", &closure, &admin, open).await,
+        StatusCode::OK
+    );
+    assert!(listed("closed").await.is_none());
+}

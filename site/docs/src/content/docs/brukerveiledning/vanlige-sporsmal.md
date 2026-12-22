@@ -16,6 +16,9 @@ Bilagsnummer er sammenhengende per journal og regnskapsår. En ikke-bokført for
 **Kan jeg ta regnskapet med meg ut?**
 Ja, når som helst. SAF-T-eksport finnes under Rapporter → SAF-T. Vil du ha alt, også bilag, lønn og aksjeeierbok, finner du én samlet fil under Administrasjon → Data og avslutning. Begge virker også om abonnementet er sperret. Se [Abonnement og priser](/brukerveiledning/abonnement-og-priser/).
 
+**Hva skjer med dataene når jeg slutter?**
+De slettes 90 dager etter at selskapet er avsluttet og den betalte perioden er slutt. Du får en e-post minst 30 dager før. Se [Ta med data og avslutte](/brukerveiledning/ta-med-data-og-avslutte/).
+
 **Hvordan kommer jeg fra et annet system?**
 Med SAF-T-import, pluss CSV for kontakter og åpne poster. Se [Migrering](/brukerveiledning/migrering/).
 

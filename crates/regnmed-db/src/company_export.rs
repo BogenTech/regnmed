@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::blob::blobs;
 
 /// How the rows of a table are tied to a company.
-enum Rows {
+pub(crate) enum Rows {
     /// It has a `company_id`.
     Company,
     /// This column points at a table with a `company_id`.
@@ -36,11 +36,30 @@ enum Rows {
 }
 use Rows::{Company, Of, Where};
 
+impl Rows {
+    /// The condition on `t`, with the company as `$1`.
+    pub(crate) fn condition(&self) -> String {
+        match self {
+            Company => "t.company_id = $1".to_string(),
+            // `entry` is the one parent that has its company through another.
+            Of(column, "entry") => format!(
+                "t.{column} in (select e.id from entry e join voucher v on v.id = e.voucher_id
+                                where v.company_id = $1)"
+            ),
+            Of(column, parent) => {
+                format!("t.{column} in (select id from {parent} where company_id = $1)")
+            }
+            Where(condition) => condition.to_string(),
+        }
+    }
+}
+
 /// (folder in the archive, table, rows). In the order a reader wants them.
-const TABLES: &[(&str, &str, Rows)] = &[
+pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
     ("selskap", "company", Where("t.id = $1")),
     ("selskap", "company_registrering", Company),
     ("selskap", "company_closure", Company),
+    ("selskap", "company_deletion_notice", Company),
     ("selskap", "company_export", Company),
     ("selskap", "company_logo", Company),
     ("selskap", "abonnement", Company),
@@ -419,8 +438,14 @@ const LEFT_OUT: &[(&str, &[&str])] = &[
         &["chat_email_digest", "chat_email_setting"],
     ),
     (
-        "the operator's own staff and settings",
-        &["platform_member", "platform_setting"],
+        "the operator's own staff and settings, and what outlives a deleted company",
+        &[
+            "platform_member",
+            "platform_setting",
+            "company_deletion",
+            "deleted_company_record",
+            "removal_queue",
+        ],
     ),
     (
         "the files themselves are in the archive under dokumenter/",
@@ -863,18 +888,7 @@ async fn tables(pool: &PgPool, company_id: Uuid) -> Result<Vec<ZipEntry>> {
             .filter(|(c, d)| d != "bytea" || c.ends_with("sha256") || c.ends_with("hash"))
             .filter(|(c, _)| !LEFT_OUT_COLUMNS.contains(&(*table, c.as_str())))
             .collect();
-        let condition = match rows {
-            Company => "t.company_id = $1".to_string(),
-            // `entry` is the one parent that has its company through another.
-            Of(column, "entry") => format!(
-                "t.{column} in (select e.id from entry e join voucher v on v.id = e.voucher_id
-                                where v.company_id = $1)"
-            ),
-            Of(column, parent) => {
-                format!("t.{column} in (select id from {parent} where company_id = $1)")
-            }
-            Where(condition) => condition.to_string(),
-        };
+        let condition = rows.condition();
         let fields: Vec<String> = columns
             .iter()
             .map(|(c, d)| match d.as_str() {

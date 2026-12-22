@@ -1938,7 +1938,9 @@ async fn me(
                 "via": a.via,
                 "abonnement": subscription.get(&a.company_id),
                 // Closed (#72): reading and export only.
-                "closed": closed.contains(&a.company_id),
+                "closed": closed.contains_key(&a.company_id),
+                // When its data goes (docs/personvern.md §6).
+                "deletes_on": closed.get(&a.company_id),
                 "rettigheter": rights.get(&a.company_id),
             }))
             .collect::<Vec<_>>(),

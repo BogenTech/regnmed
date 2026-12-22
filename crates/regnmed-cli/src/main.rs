@@ -140,6 +140,11 @@ enum Command {
     /// docs/vilkar-teknisk.md). Each company is told once per version;
     /// run daily (CronJob). Needs NATS_URL and PORTAL_BASE_URL.
     TermsNotice,
+    /// Delete the data of companies closed 90 days ago, and warn those due in
+    /// 30 days (docs/personvern.md §6, terms §14.6). Also removes what earlier
+    /// deletions left in the object store and at the Peppol provider. Run
+    /// nightly (CronJob). Needs NATS_URL and PORTAL_BASE_URL.
+    DeleteTerminated,
     /// E-mail each person a digest of what was written to them in
     /// Meldinger and is still unread (docs/meldinger.md §14): at most one an
     /// hour, never the text. Run every 10 minutes (CronJob). Needs NATS_URL
@@ -315,6 +320,51 @@ async fn verify_ledger(pool: &sqlx::PgPool, company: Option<Uuid>) -> Result<()>
             "the monthly totals the reports read disagree with the entries"
         );
     }
+    Ok(())
+}
+
+/// One company's trouble never stops the next; the job fails at the end if
+/// anything did, which is what alerts us.
+async fn delete_terminated(pool: &sqlx::PgPool) -> Result<()> {
+    let mut failed = 0usize;
+    let peppol = regnmed_gov::recommand::Recommand::from_env()?;
+    for due in regnmed_db::company_deletion::terminations(pool, None).await? {
+        if !due.deletion_due {
+            continue;
+        }
+        match regnmed_db::company_deletion::delete(pool, due.company_id).await {
+            Ok(()) => println!("{}: deleted", due.orgnumber),
+            Err(e) => {
+                println!("{}: NOT deleted: {e:#}", due.orgnumber);
+                failed += 1;
+            }
+        }
+    }
+    let (removed, expired, errors) =
+        regnmed_db::company_deletion::clean_up(pool, peppol.as_ref()).await?;
+    println!("{removed} item(s) removed outside the database, {expired} kept record(s) expired");
+    for e in &errors {
+        println!("not removed: {e:#}");
+    }
+    failed += errors.len();
+
+    let js = regnmed_mail::connect_from_env()
+        .await?
+        .context("NATS_URL is not set: the deletion notice cannot be sent")?;
+    let portal = std::env::var("PORTAL_BASE_URL")
+        .context("PORTAL_BASE_URL is not set: the notice has no link to the export")?;
+    for (due, sent) in
+        regnmed_mail::deletion_notice::send_deletion_notices(pool, &js, &portal).await?
+    {
+        match sent {
+            Ok(_) => println!("{}: deletion notice sent", due.orgnumber),
+            Err(e) => {
+                println!("{}: deletion notice NOT sent: {e:#}", due.orgnumber);
+                failed += 1;
+            }
+        }
+    }
+    anyhow::ensure!(failed == 0, "{failed} step(s) failed");
     Ok(())
 }
 
@@ -663,6 +713,7 @@ async fn main() -> Result<()> {
                 anyhow::bail!("{failed} terms notice(s) could not be sent");
             }
         }
+        Command::DeleteTerminated => delete_terminated(&pool).await?,
         Command::ChatDigest => {
             let js = regnmed_mail::connect_from_env()
                 .await?
@@ -1623,6 +1674,7 @@ mod tests {
         ("abonnement-faktura", &["bare-orgnr", "orgnr"]),
         ("abonnement-oppfolging", &["orgnr"]),
         ("terms-notice", &[]),
+        ("delete-terminated", &[]),
         ("chat-digest", &[]),
         ("platform-grant", &["email", "notat", "role", "til"]),
         (

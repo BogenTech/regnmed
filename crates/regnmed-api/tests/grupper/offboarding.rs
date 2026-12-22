@@ -16,7 +16,7 @@ use regnmed_api::{AppState, router};
 use regnmed_core::Ore;
 use regnmed_core::hash::sha256;
 use regnmed_core::voucher::{EntryDraft, VoucherDraft};
-use regnmed_db::{company_closure, company_export};
+use regnmed_db::{company_closure, company_deletion, company_export};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -939,4 +939,608 @@ async fn a_year_without_saft_is_explained_and_not_missing() {
     let readme = text(&files, "LES-MEG.txt");
     assert!(readme.contains("ingen SAF-T-fil for 2023,"), "{readme}");
     assert!(text(&files, "tabeller/regnskap/voucher.csv").contains("Gammelt"));
+}
+
+// Deleting a terminated company (docs/personvern.md §6).
+
+/// Closes the company `days` ago and, unless None, has the notice sent
+/// `notice` days ago. One transaction: the notice job of another test may
+/// run meanwhile.
+async fn terminate(scene: &Scene, days: i32, notice: Option<i32>) {
+    let closure = Uuid::now_v7();
+    let person = scene.person().await;
+    let mut tx = scene.state.pool.begin().await.unwrap();
+    sqlx::query(
+        "insert into company_closure (id, company_id, closed, note, person_id, created_by, created_at)
+         values ($1, $2, true, 'Slutter', $3, 'test', now() - make_interval(days => $4))",
+    )
+    .bind(closure)
+    .bind(scene.company)
+    .bind(person)
+    .bind(days)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    if let Some(notice) = notice {
+        sqlx::query(
+            "insert into company_deletion_notice (id, company_id, closure_id, recipient, sent_at)
+             values ($1, $2, $3, 'post@slutter.example', now() - make_interval(days => $4))",
+        )
+        .bind(Uuid::now_v7())
+        .bind(scene.company)
+        .bind(closure)
+        .bind(notice)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// The tables that still have rows with the company's id.
+async fn traces(scene: &Scene) -> BTreeSet<String> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "select table_name::text from information_schema.columns join information_schema.tables
+             using (table_schema, table_name)
+         where table_schema = 'public' and table_type = 'BASE TABLE' and column_name = 'company_id'",
+    )
+    .fetch_all(&scene.state.pool)
+    .await
+    .unwrap();
+    let mut found = BTreeSet::new();
+    for table in tables {
+        let there: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select exists (select 1 from \"{table}\" where company_id = $1)"
+        )))
+        .bind(scene.company)
+        .fetch_one(&scene.state.pool)
+        .await
+        .unwrap();
+        if there {
+            found.insert(table);
+        }
+    }
+    found
+}
+
+/// Everything goes but the proof other companies need and what we must
+/// keep, and the company beside it notices nothing.
+#[tokio::test]
+async fn a_terminated_company_is_deleted_and_its_neighbour_is_untouched() {
+    let (Some(scene), Some(beside)) = (
+        Scene::new("Slettes AS").await,
+        Scene::new("Består AS").await,
+    ) else {
+        return;
+    };
+    let pool = &scene.state.pool;
+    let shared = format!("samme bilag {}", Uuid::new_v4()).into_bytes();
+    let own = format!("eget bilag {}", Uuid::new_v4()).into_bytes();
+    for (s, documents) in [(&scene, vec![&shared, &own]), (&beside, vec![&shared])] {
+        let voucher = s.post("Kjøp", 100_00).await.unwrap();
+        for bytes in documents {
+            regnmed_db::add_attachment(
+                pool,
+                s.company,
+                voucher.id,
+                "b.pdf",
+                "application/pdf",
+                bytes,
+                "test",
+            )
+            .await
+            .unwrap();
+        }
+    }
+    // One integration both use, and one only the deleted company uses.
+    let client = |what: &str| format!("{what}-{}", Uuid::new_v4());
+    let (both, only) = (client("both"), client("only"));
+    for (company, id) in [
+        (scene.company, &both),
+        (beside.company, &both),
+        (scene.company, &only),
+    ] {
+        regnmed_db::grant_integration(pool, company, id, "Robot", None, "les", "test")
+            .await
+            .unwrap();
+    }
+    let person = scene.person().await;
+    let chat = Uuid::now_v7();
+    sqlx::query("insert into chat_conversation (id, company_id, name) values ($1, $2, 'Gruppe')")
+        .bind(chat)
+        .bind(scene.company)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into chat_message (id, conversation_id, author_person_id, author_name, body)
+         values ($1, $2, $3, 'Ada', 'Hei')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(chat)
+    .bind(person)
+    .execute(pool)
+    .await
+    .unwrap();
+    // A filing for 2024, answered.
+    let filing = Uuid::now_v7();
+    sqlx::query(
+        "insert into control_submission
+             (id, company_id, fiscal_year, dialog_id, filename, sha256, size_bytes, created_by)
+         values ($1, $2, 2024, gen_random_uuid(), 'saft.xml', repeat('a', 64), 1, 'Ada')",
+    )
+    .bind(filing)
+    .bind(scene.company)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into control_submission_event (id, submission_id, kind, detail, created_by)
+         values ($1, $2, 'failed', '7', 'Ada')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(filing)
+    .execute(pool)
+    .await
+    .unwrap();
+    // Terms accepted long before the customer left.
+    sqlx::query(
+        "insert into terms_acceptance (id, company_id, person_id, terms_sha256, accepted_by,
+                                       accepted_at)
+         values ($1, $2, $3, repeat('b', 64), 'Ada', now() - interval '8 years')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(scene.company)
+    .bind(person)
+    .execute(pool)
+    .await
+    .unwrap();
+    regnmed_db::create_anchor_snapshot(pool).await.unwrap();
+    let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
+        .bind(scene.company)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    terminate(&scene, 100, Some(40)).await;
+
+    company_deletion::delete(pool, scene.company).await.unwrap();
+
+    let left = ["anchor_leaf", "company_deletion"].map(String::from);
+    assert_eq!(traces(&scene).await, BTreeSet::from(left));
+    let gone: i64 = sqlx::query_scalar(
+        "select (select count(*) from company where id = $1)
+              + (select count(*) from chat_message where conversation_id = $2)
+              + (select count(*) from integration i join person p on p.id = i.person_id
+                  where p.oidc_sub = $3)",
+    )
+    .bind(scene.company)
+    .bind(chat)
+    .bind(&only)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(gone, 0);
+    let (status, _) = call(
+        &scene.state,
+        "GET",
+        &scene.uri("/accounts"),
+        &scene.admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The neighbour's books, anchors, document and robot are as before.
+    assert_eq!(
+        regnmed_db::verify_chain(pool, beside.company)
+            .await
+            .unwrap()
+            .vouchers_checked,
+        1
+    );
+    let anchors = regnmed_db::verify_company_anchors(pool, beside.company)
+        .await
+        .unwrap();
+    assert!(anchors.problems.is_empty(), "{:?}", anchors.problems);
+    assert_eq!(
+        regnmed_db::verify_attachments(pool, beside.company)
+            .await
+            .unwrap(),
+        1
+    );
+    let robots: i64 = sqlx::query_scalar(
+        "select count(*) from integration i join person p on p.id = i.person_id where p.oidc_sub = $1",
+    )
+    .bind(&both)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(robots, 1);
+
+    // The filing is kept word for word, five years after the year it is for.
+    let kept: Vec<(String, Value, NaiveDate)> = sqlx::query_as(
+        "select r.source, r.record, r.keep_until from deleted_company_record r
+         join company_deletion d on d.id = r.deletion_id
+         where d.company_id = $1 and r.source like 'control_submission%' order by r.source",
+    )
+    .bind(scene.company)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept[0].1["filename"], "saft.xml");
+    assert_eq!(kept[1].1["detail"], 7);
+    for (_, _, until) in &kept {
+        assert_eq!(*until, NaiveDate::from_ymd_opt(2029, 12, 31).unwrap());
+    }
+    assert!(
+        sqlx::query("delete from deleted_company_record where record ->> 'id' = $1")
+            .bind(filing.to_string())
+            .execute(pool)
+            .await
+            .is_err(),
+        "kept until its date"
+    );
+    assert!(
+        sqlx::query("delete from company_deletion where company_id = $1")
+            .bind(scene.company)
+            .execute(pool)
+            .await
+            .is_err(),
+        "that it was deleted is never forgotten"
+    );
+
+    // The agreement is kept from when it ended, however old it is.
+    let agreement: bool = sqlx::query_scalar(
+        "select r.keep_until = make_date(extract(year from d.terminated_on)::int + 5, 12, 31)
+         from deleted_company_record r join company_deletion d on d.id = r.deletion_id
+         where d.company_id = $1 and r.source = 'terms_acceptance'
+           and r.record ->> 'terms_sha256' = repeat('b', 64)",
+    )
+    .bind(scene.company)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(agreement);
+
+    // Its documents are to be removed from the object store.
+    let queued: i64 = sqlx::query_scalar("select count(*) from removal_queue where ref = $1")
+        .bind(hex(&sha256(&own)))
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(queued, 1);
+
+    // A former customer can come back.
+    regnmed_db::create_company(pool, &orgnumber, "Slettes AS")
+        .await
+        .unwrap();
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The database holds the terms: 90 days, a notice 30 days old, no paid
+/// period left, and still closed. And nothing else opens the books.
+#[tokio::test]
+async fn a_company_that_is_not_due_cannot_be_deleted() {
+    let day = |n: i64| Utc::now().date_naive() + chrono::TimeDelta::days(n);
+    // (closed days ago, notice days ago, coverage ends, reopened)
+    for (closed, notice, covered_to, reopened) in [
+        (None, None, None, false),
+        (Some(90), Some(40), None, false),
+        (Some(100), None, None, false),
+        (Some(100), Some(30), None, false),
+        (Some(100), Some(40), Some(None), false),
+        (Some(100), Some(40), Some(Some(day(-90))), false),
+        (Some(100), Some(40), None, true),
+    ] {
+        let Some(scene) = Scene::new("Venter AS").await else {
+            return;
+        };
+        let pool = &scene.state.pool;
+        scene.post("Kjøp", 100_00).await.unwrap();
+        if let Some(to) = covered_to {
+            regnmed_db::subscription::open_coverage(
+                pool,
+                scene.company,
+                "standard",
+                day(-200),
+                to,
+                "test",
+                "test",
+            )
+            .await
+            .unwrap();
+        }
+        if let Some(days) = closed {
+            terminate(&scene, days, notice).await;
+        }
+        if reopened {
+            assert_eq!(scene.close(false).await.0, StatusCode::OK);
+        }
+        let case = format!("{closed:?} {notice:?} {covered_to:?} {reopened}");
+        let refused = company_deletion::delete(pool, scene.company)
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("not due"),
+            "{case}: {refused:#}"
+        );
+        let vouchers: i64 =
+            sqlx::query_scalar("select count(*) from voucher where company_id = $1")
+                .bind(scene.company)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(vouchers, 1, "{case}");
+    }
+
+    // One company's deletion is over when its transaction is.
+    let Some(scene) = Scene::new("Slettes AS").await else {
+        return;
+    };
+    terminate(&scene, 91, Some(31)).await;
+    let mut conn = scene.state.pool.acquire().await.unwrap();
+    company_deletion::delete(&scene.state.pool, scene.company)
+        .await
+        .unwrap();
+    let refused = sqlx::query("delete from voucher").execute(&mut *conn).await;
+    assert!(refused.is_err(), "the books are open");
+}
+
+/// The guards ask about deletions, which the application role cannot read.
+/// What it may delete, it still can.
+#[tokio::test]
+async fn the_application_role_still_deletes_a_time_entry() {
+    let Some(scene) = Scene::new("Fører timer AS").await else {
+        return;
+    };
+    let mut tx = scene.state.pool.begin().await.unwrap();
+    let entry = Uuid::now_v7();
+    sqlx::query(
+        "insert into time_entry (id, company_id, person_id, dato, minutter, beskrivelse, created_by)
+         values ($1, $2, $3, current_date, 60, '', 'test')",
+    )
+    .bind(entry)
+    .bind(scene.company)
+    .bind(scene.person().await)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("set local role regnmed_app")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let gone = sqlx::query("delete from time_entry where id = $1")
+        .bind(entry)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(gone.rows_affected(), 1);
+}
+
+/// An answer that arrives while the company is being deleted is never lost:
+/// the deletion fails and is done again, and then the answer is kept.
+#[tokio::test]
+async fn an_answer_that_arrives_during_the_deletion_is_kept() {
+    let Some(scene) = Scene::new("Får svar AS").await else {
+        return;
+    };
+    let pool = &scene.state.pool;
+    let voucher = scene.post("Kjøp", 100_00).await.unwrap();
+    let document = format!("bilag {}", Uuid::new_v4()).into_bytes();
+    regnmed_db::add_attachment(
+        pool,
+        scene.company,
+        voucher.id,
+        "b.pdf",
+        "application/pdf",
+        &document,
+        "test",
+    )
+    .await
+    .unwrap();
+    let filing = Uuid::now_v7();
+    sqlx::query(
+        "insert into control_submission
+             (id, company_id, fiscal_year, dialog_id, filename, sha256, size_bytes, created_by)
+         values ($1, $2, 2025, gen_random_uuid(), 'saft.xml', repeat('a', 64), 1, 'Ada')",
+    )
+    .bind(filing)
+    .bind(scene.company)
+    .execute(pool)
+    .await
+    .unwrap();
+    terminate(&scene, 100, Some(40)).await;
+
+    // Holds the deletion where it queues the document: after the filings
+    // are copied, before anything is deleted.
+    let mut hold = pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *hold)
+        .await
+        .unwrap();
+    sqlx::query("insert into removal_queue values ('document', $1)")
+        .bind(hex(&sha256(&document)))
+        .execute(&mut *hold)
+        .await
+        .unwrap();
+    let deletion = {
+        let (pool, company) = (pool.clone(), scene.company);
+        tokio::spawn(async move { company_deletion::delete(&pool, company).await })
+    };
+    let mut waiting = false;
+    for _ in 0..100 {
+        waiting = sqlx::query_scalar(
+            "select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))",
+        )
+        .bind(holder)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waiting, "the deletion never got there");
+    sqlx::query(
+        "insert into control_submission_event (id, submission_id, kind, detail, created_by)
+         values ($1, $2, 'failed', '7', 'Ada')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(filing)
+    .execute(pool)
+    .await
+    .unwrap();
+    hold.rollback().await.unwrap();
+    assert!(
+        deletion.await.unwrap().is_err(),
+        "deleted without the answer"
+    );
+
+    company_deletion::delete(pool, scene.company).await.unwrap();
+    let kept: i64 = sqlx::query_scalar(
+        "select count(*) from deleted_company_record r
+         join company_deletion d on d.id = r.deletion_id
+         where d.company_id = $1 and r.source = 'control_submission_event'",
+    )
+    .bind(scene.company)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, 1);
+}
+
+/// Both sides must be settled for every table and every guard, or the
+/// nightly deletion fails for whoever has a row there.
+#[tokio::test]
+async fn every_table_and_guard_knows_about_deletion() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let mut known = company_deletion::accounted_tables();
+    let mut exported = company_export::accounted_tables();
+    known.sort_unstable();
+    exported.sort_unstable();
+    exported.dedup();
+    assert_eq!(
+        known, exported,
+        "new tables: decide in company_deletion.rs whether they are deleted (MORE) or not (UNTOUCHED)"
+    );
+    let unaware: Vec<String> = sqlx::query_scalar(
+        "select distinct p.proname::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+         where not t.tgisinternal and t.tgtype & 8 > 0
+           and p.prosrc not like '%deleting_company(tg_table_name)%' order by 1",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        unaware,
+        ["company_deletion_when_due", "deleted_company_record_guard"],
+        "a function that refuses DELETE must start like the others in migration 0150"
+    );
+}
+
+/// What lies outside the database: a document another company still has is
+/// left, and what cannot be removed now is tried again.
+#[tokio::test]
+async fn the_clean_up_leaves_what_is_in_use_and_keeps_what_failed() {
+    let Some(scene) = Scene::new("Bruker AS").await else {
+        return;
+    };
+    let pool = &scene.state.pool;
+    let voucher = scene.post("Kjøp", 100_00).await.unwrap();
+    let used = format!("i bruk {}", Uuid::new_v4()).into_bytes();
+    regnmed_db::add_attachment(
+        pool,
+        scene.company,
+        voucher.id,
+        "b.pdf",
+        "application/pdf",
+        &used,
+        "test",
+    )
+    .await
+    .unwrap();
+    let provider = format!("c_{}", Uuid::new_v4());
+    for (kind, reference) in [
+        ("document", hex(&sha256(&used))),
+        ("peppol_company", provider.clone()),
+    ] {
+        sqlx::query("insert into removal_queue values ($1, $2)")
+            .bind(kind)
+            .bind(reference)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    // A customer who came back is found again at the provider, under the id
+    // that was to be removed.
+    let returned = format!("c_{}", Uuid::new_v4());
+    sqlx::query("insert into removal_queue values ('peppol_company', $1)")
+        .bind(&returned)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into peppol_sender (company_id, provider_company_id) values ($1, $2)")
+        .bind(scene.company)
+        .bind(&returned)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (_, _, failed) = company_deletion::clean_up(pool, None).await.unwrap();
+    assert!(failed.iter().any(|e| format!("{e:#}").contains(&provider)));
+    assert!(!failed.iter().any(|e| format!("{e:#}").contains(&returned)));
+    let waiting: Vec<String> =
+        sqlx::query_scalar("select ref from removal_queue where ref = any($1)")
+            .bind(vec![hex(&sha256(&used)), provider.clone(), returned])
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(waiting, [provider.as_str()]);
+    assert_eq!(
+        regnmed_db::verify_attachments(pool, scene.company)
+            .await
+            .unwrap(),
+        1
+    );
+    sqlx::query("delete from removal_queue where ref = $1")
+        .bind(provider)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// The admin sees the date, on the closing page and everywhere (terms §15.1).
+#[tokio::test]
+async fn the_portal_is_told_when_the_data_goes() {
+    let Some(scene) = Scene::new("Slutter AS").await else {
+        return;
+    };
+    let deletion = async || {
+        let (_, body) = call(
+            &scene.state,
+            "GET",
+            &scene.uri("/closure"),
+            &scene.admin,
+            None,
+        )
+        .await;
+        body["deletion"].clone()
+    };
+    assert_eq!(deletion().await, Value::Null);
+    assert_eq!(scene.close(true).await.0, StatusCode::OK);
+    let body = deletion().await;
+    let date = |v: &Value| v.as_str().unwrap().parse::<NaiveDate>().unwrap();
+    assert_eq!(
+        date(&body["deletes_on"]) - date(&body["terminated_on"]),
+        chrono::TimeDelta::days(91)
+    );
+    let (_, me) = call(&scene.state, "GET", "/me", &scene.admin, None).await;
+    assert_eq!(me["companies"][0]["deletes_on"], body["deletes_on"]);
 }

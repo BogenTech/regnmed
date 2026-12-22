@@ -2,7 +2,10 @@
 //!
 //! A closed company takes nothing new into its books. Reading, export and
 //! the governance of the company work as before, exactly as when the
-//! subscription is blocked. Nothing is deleted, and it can be opened again.
+//! subscription is blocked. It can be opened again until its data is deleted
+//! (`company_deletion`).
+
+use std::collections::HashMap;
 
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -53,14 +56,16 @@ pub async fn closed<'e>(db: impl sqlx::PgExecutor<'e>, company_id: Uuid) -> Resu
         .await?)
 }
 
-/// Which of these companies are closed, for a list of them.
-pub async fn closed_among(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>> {
-    Ok(
-        sqlx::query_scalar("select id from unnest($1::uuid[]) id where company_closed(id)")
-            .bind(ids)
-            .fetch_all(pool)
-            .await?,
+/// Which of these companies are closed, and when each is deleted: None while
+/// a paid period still runs.
+pub async fn closed_among(pool: &PgPool, ids: &[Uuid]) -> Result<HashMap<Uuid, Option<NaiveDate>>> {
+    let rows: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
+        "select company_id, deletes_on from company_termination where company_id = any($1)",
     )
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// Newest first.
@@ -192,7 +197,7 @@ pub async fn reopen(
 /// then the chain head (what every posting locks). `no key`, because a
 /// posting holds the chain head when its foreign key asks for a share of the
 /// company row: a plain `for update` would deadlock with it.
-async fn lock(conn: &mut sqlx::PgConnection, company_id: Uuid) -> Result<()> {
+pub(crate) async fn lock(conn: &mut sqlx::PgConnection, company_id: Uuid) -> Result<()> {
     sqlx::query("select id from company where id = $1 for no key update")
         .bind(company_id)
         .fetch_optional(&mut *conn)
