@@ -56,14 +56,19 @@ sekunder. Lagt på samme dag, alle
 `altinn:authentication/systemuser.request.read` og `.write`,
 `altinn:events.subscribe`, `digdir:dialogporten` og
 `altinn:accessmanagement/authorizedparties`. Resten legges på når
-Skatteetaten har innvilget SSV-7015, og `nav:helseytelser/sykepenger` når
-kontaktinformasjonen er sendt til Nav.
+Skatteetaten har innvilget SSV-7015.
+
+**Lagt på 2026-12-22:** `nav:helseytelser/sykepenger`, etter at Nav
+bekreftet kontaktinformasjonen 2026-12-18.
+`scripts/maskinporten-scope-test.py --env prod` ga GRANTED med Mac-nøkkelen,
+både for klienten alene og med `--systemuser 935115086`. Ingen kall er gjort
+mot Nav i produksjon ennå.
 
 Klyngens nøkkel (`maskinporten-credentials`, avsnitt 4) og en egen nøkkel
 på operatørens Mac (`maskinporten-key.sh --env prod`) er registrert samme
 kveld, og `regnmed-api`/`regnmed-worker` er startet på nytt med
 hemmeligheten. `scripts/maskinporten-scope-test.py --env prod` ga GRANTED
-for alle åtte scopene med Mac-nøkkelen. Klyngens nøkkel er ikke prøvd med
+for de åtte scopene fra 2026-12-18 med Mac-nøkkelen. Klyngens nøkkel er ikke prøvd med
 et kall ennå: det skjer først når BogenTech AS har en systembruker (avsnitt
 5 punkt 3–4).
 
@@ -78,7 +83,7 @@ Scopene:
 | `skatteetaten:innleveringkontroll` | SAF-T ved kontroll (#183; leveringen er bygget i #480, men bare prøvd mot et etterlignet API) | Skatteetaten, Innrapportering |
 | `skatteetaten:frister` | frister på Oversikt | Skatteetaten, Hente data. **Allerede gitt for produksjon** (SSV-6690) |
 | `skatteetaten:trekkpaalegg` | trekkpålegg | Skatteetaten, Hente data; gitt i test 2026-12-07 og i produksjon 2026-12-11 (SSV-6690); ikke prøvd mot Maskinporten i produksjon |
-| `nav:helseytelser/sykepenger` | inntektsmelding for sykepenger (Nav krever at tokenet har dette scopet alene) | Selvbetjent i Samarbeidsportalen («Tilgjengelig for alle»); gitt i test 2026-12-16, ikke bestilt i produksjon. Nav regner bruksvilkårene som oppfylt først når kontaktinformasjonen er sendt (docs/inntektsmelding.md §5) |
+| `nav:helseytelser/sykepenger` | inntektsmelding for sykepenger (Nav krever at tokenet har dette scopet alene) | Selvbetjent i Samarbeidsportalen («Tilgjengelig for alle»); gitt i test 2026-12-16 og i produksjon 2026-12-22 (GRANTED). Navs bruksvilkår er oppfylt: Nav bekreftet kontaktinformasjonen 2026-12-18 (docs/inntektsmelding.md §5) |
 | `altinn:authentication/systemregister.write`, `altinn:authentication/systemuser.request.read` og `.write` | registrere systemet, og be kundene om systembruker | Digdir, registreringsskjemaet (2.3) |
 | `altinn:accessmanagement/authorizedparties` | klientdelegering for byråer | Selvbetjent i Samarbeidsportalen («Tilgjengelig for alle»); lagt på testklienten og prøvd 2026-12-18 (docs/gov.md), og lagt på produksjonsklienten samme dag (GRANTED) |
 | `altinn:events.subscribe`, `digdir:dialogporten` | svar fra Skatteetaten som hendelser og dialoger | Digdir |
@@ -136,8 +141,8 @@ i Innrapportering-saken over. Årsregnskap trenger ikke noe eget scope
    samme definisjon som i TT02. **Gjort 2026-12-18:** `935115086_regnmed`,
    knyttet til Maskinporten-klienten `76b03e27…` (2.1), med alle ni
    ressursene og de tre regnskapsførerpakkene, `isVisible: false`. Lest
-   tilbake med `show`. Ressurser hvis scope ikke er gitt ennå (SSV-7015,
-   Nav) står likevel på systemet: en systembruker får dem, men tokenet
+   tilbake med `show`. Ressurser hvis scope ikke er gitt ennå (SSV-7015)
+   står likevel på systemet: en systembruker får dem, men tokenet
    virker først når scopet er på klienten.
 3. Etter registreringen: kontroller at godkjenningssiden viser BogenTechs
    navn. TT02 viste «levert av N/A» (docs/gov.md). Siden fantes først da
@@ -293,7 +298,6 @@ I tillegg, også på plass (#414):
 
 ## 6. Ikke med
 
-- **Inntektsmelding (#184):** innsending er ikke bygget.
 - **Skattemelding for inntektsår 2026:** skjemaversjonen er ikke
   bekreftet (SSV-6691). 2026 nektes til da.
 - **Krav og betalinger:** gitt i test, men ikke bygget.
