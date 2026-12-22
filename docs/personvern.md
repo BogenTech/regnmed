@@ -205,7 +205,8 @@ Dette blir igjen:
 | Beholdes | Hvor | Hvorfor |
 | --- | --- | --- |
 | At selskapet ble slettet: organisasjonsnummer, datoer, om data var tatt ut | `company_deletion` | Vi må kunne vise at vi fulgte vilkårene. Ingen navn |
-| Innsendinger og kall til myndighetene, ord for ord, med svarene | `deleted_company_record` | Vilkårene § 7.1: Digdir og Skatteetaten krever det i minst fem år |
+| Innsendinger til myndighetene, ord for ord, med svarene, og skattekortene vi har hentet | `deleted_company_record` | Vilkårene § 7.1: Digdir og Skatteetaten krever det i minst fem år |
+| Andre oppslag hos myndighetene (sykepengeforespørsler, oppgjørsrapporter, trekkpålegg, frister): hvem som ba om det, når, og om det gikk bra. Ikke det Nav og Skatteetaten sendte om de ansatte, unntatt et svar om trekkpålegg vi ikke klarte å lese | samme sted | Samme plikt. Innholdet er kundens, og noe av det er helseopplysninger |
 | Det vi har fakturert kunden | samme sted, og fakturaene i vårt eget regnskap | Vår egen bokføringsplikt |
 | Godtatte vilkår, varsler, avslutning, uttak, og vår egen tilgang til selskapet | samme sted | Dokumentasjon av avtalen |
 | Bladene i `anchor_leaf` | uendret | Rothasher som alt er offentliggjort, kan ellers ikke etterprøves for de andre selskapene. Bare en intern id og en hash |
@@ -215,8 +216,10 @@ Dette blir igjen:
 fødselsnumre i en innsendt a-melding. Ingen rute i API-et leser den, og
 applikasjonsrollen har ikke tilgang. Hver rad har sin egen dato: utgangen av
 det femte året etter året innsendingen gjelder, eller etter året den ble laget
-når den ikke gjelder et bestemt år. Raden kan ikke endres, databasen nekter å
-slette den før datoen, og jobben sletter den natten etter.
+når den ikke gjelder et bestemt år. Vilkårene kunden godtok og abonnementet
+regnes fra året avtalen tok slutt, uansett hvor gamle de er. Raden kan ikke
+endres, databasen nekter å slette den før datoen, og jobben sletter den natten
+etter.
 
 **Utenfor databasen**: dokumentene fjernes fra dokumentlageret, med mindre et
 annet selskap har nøyaktig samme fil, og selskapet slettes hos aksesspunktet
@@ -251,7 +254,7 @@ hovedbok.
 | --- | --- |
 | `tests/grupper/offboarding.rs` i regnmed-api | Uttaket har alt og ingenting fra et annet selskap, ingen hemmelighet er med, hver tabell er plassert, en fil som ikke kan leses er navngitt, bare administrator får det, sperret og avsluttet selskap får det, tre store uttak samtidig holder seg innenfor minnet, en treg mottaker holder ikke igjen de andre, og et år uten SAF-T er forklart |
 | samme fil | Et avsluttet selskap tar ikke imot noe nytt, heller ikke utenom vakten; det som må stoppes først; det faktureres aldri igjen; avslutning samtidig med en bokføring; gjenåpning og uforanderlig historikk |
-| samme fil | Sletting: ingenting av selskapet blir igjen utenom det som skal beholdes, naboselskapets kjede, ankere og dokumenter er urørt, databasen nekter før fristen, uten varsel, med løpende dekning og etter gjenåpning, slettevernet er lukket igjen etterpå, og hver tabell og hver vaktfunksjon er plassert |
+| samme fil | Sletting: ingenting av selskapet blir igjen utenom det som skal beholdes, naboselskapets kjede, ankere og dokumenter er urørt, et svar fra en myndighet som kommer midt i slettingen går ikke tapt, vilkårene beholdes fra avtalens slutt, databasen nekter før fristen, uten varsel, med løpende dekning og etter gjenåpning, slettevernet er lukket igjen etterpå, og hver tabell og hver vaktfunksjon er plassert |
 | `regnmed-mail::deletion_notice` | Varselet sendes fra dag 60, én gang per avslutning, og en manglende adresse er en feil |
 | `tests/grupper/plattform.rs` | Bare systemadmin avslutter for kunden, og bare med begrunnelse |
 | `regnmed-core::zip` | Zip-filen leses av `unzip`, har riktige hasher, og en avkortet fil avvises. Filer over 4 GB prøves for hånd (`cargo test -p regnmed-core zip64 -- --ignored`) |

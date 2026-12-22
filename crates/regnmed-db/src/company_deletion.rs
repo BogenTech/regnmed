@@ -201,6 +201,9 @@ const KEPT: &[(&str, Option<(&str, &str)>, &str)] = &[
         Some(("id", "tax_card_request")),
         "r.income_year",
     ),
+    // The answer to an order. What Nav and Skatteetaten sent on the other
+    // fetches is the customer's own data; their outcome is what is kept.
+    ("tax_card", None, "r.income_year"),
     ("vat_filing", None, "r.year"),
     (
         "vat_filing_event",
@@ -279,22 +282,18 @@ const KEPT: &[(&str, Option<(&str, &str)>, &str)] = &[
     ("altinn_event_subscription", None, CREATED),
     ("altinn_call_route", None, CREATED),
     // What we charged, which is our own bookkeeping.
-    ("abonnement", None, CREATED),
+    ("abonnement", None, ENDED),
     ("abonnement_faktura_run", None, CREATED),
     ("abonnement_oppfolging", None, CREATED),
-    ("abonnement_stripe", None, CREATED),
+    ("abonnement_stripe", None, ENDED),
     ("kortbetaling", None, CREATED),
-    ("company_addon", None, CREATED),
-    ("subscription_payer", None, CREATED),
+    ("company_addon", None, ENDED),
+    ("subscription_payer", None, ENDED),
     ("subscription_upgrade_run", None, CREATED),
     ("firm_subscription_line", None, "r.year"),
     // The agreement, its end, and our own access to the company.
-    (
-        "terms_acceptance",
-        None,
-        "extract(year from r.accepted_at)::int",
-    ),
-    ("terms_notice", None, SENT),
+    ("terms_acceptance", None, ENDED),
+    ("terms_notice", None, ENDED),
     ("company_closure", None, CREATED),
     ("company_deletion_notice", None, SENT),
     ("company_export", None, CREATED),
@@ -302,6 +301,10 @@ const KEPT: &[(&str, Option<(&str, &str)>, &str)] = &[
 ];
 const CREATED: &str = "extract(year from r.created_at)::int";
 const SENT: &str = "extract(year from r.sent_at)::int";
+/// The agreement and what was subscribed to applied until the end, however
+/// old the row is.
+const ENDED: &str =
+    "(select extract(year from terminated_on)::int from company_deletion where id = $2)";
 
 /// A closed company and when it goes.
 #[derive(Debug, Clone)]
@@ -418,8 +421,14 @@ pub async fn deletions(pool: &PgPool) -> Result<Vec<Deletion>> {
 /// database is queued.
 pub async fn delete(pool: &PgPool, company_id: Uuid) -> Result<()> {
     let mut tx = pool.begin().await?;
+    // One view of the data throughout: a row that arrives after the copying
+    // below is not deleted unseen, but breaks its foreign key, so all of this
+    // is undone and done again the next night.
+    sqlx::query("set transaction isolation level repeatable read")
+        .execute(&mut *tx)
+        .await?;
     // A reopening waits here and then finds no company, or came first and
-    // makes the insert below fail.
+    // stops the deletion the same way.
     crate::company_closure::lock(&mut tx, company_id).await?;
     let id = Uuid::now_v7();
     sqlx::query("insert into company_deletion (id, company_id) values ($1, $2)")
@@ -509,8 +518,12 @@ pub async fn clean_up(
     // its removal below, with the same bytes as a deleted one, is lost (the
     // bucket keeps the old version for 30 days). Lock on the hash in `Blobs::store` if uploads ever make that likely.
     let due: Vec<(String, String, bool)> = sqlx::query_as(AssertSqlSafe(format!(
-        "select q.kind, q.ref, q.kind = 'document' and ({}) from removal_queue q
-         order by q.kind, q.ref",
+        "select q.kind, q.ref,
+                case q.kind when 'document' then {}
+                     -- A customer who came back is found under the same id.
+                     else exists (select 1 from peppol_sender where provider_company_id = q.ref)
+                end
+         from removal_queue q order by q.kind desc, q.ref",
         elsewhere.join(" or ")
     )))
     .fetch_all(pool)
@@ -541,4 +554,33 @@ pub async fn clean_up(
         .await?
         .rows_affected();
     Ok((removed, expired, failed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The register of calls to the authorities (terms §7.1) is read from
+    /// these tables, so each of them is kept.
+    #[test]
+    fn what_the_call_register_reads_is_kept() {
+        let source = include_str!("terms.rs");
+        let (_, register) = source.split_once("pub async fn authority_calls").unwrap();
+        let words: Vec<&str> = register.split_whitespace().collect();
+        let read: std::collections::BTreeSet<&str> = words
+            .windows(2)
+            .filter(|w| w[0] == "from" && accounted_tables().contains(&w[1]))
+            .map(|w| w[1])
+            .collect();
+        assert!(
+            read.contains("tax_card") && read.contains("vat_filing"),
+            "{read:?}"
+        );
+        for table in read {
+            assert!(
+                KEPT.iter().any(|(t, ..)| *t == table),
+                "{table} is not kept"
+            );
+        }
+    }
 }

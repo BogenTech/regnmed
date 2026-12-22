@@ -95,8 +95,10 @@ create trigger company_deletion_no_truncate
     before truncate on company_deletion
     for each statement execute function forbid_ledger_mutation();
 
+-- Runs as the owner: the guards also ask when the application role deletes
+-- what it may (a time entry, a budget draft), and it cannot read the table.
 create function deleting_company(source text) returns boolean
-language sql stable as $$
+language sql stable security definer set search_path = public, pg_temp as $$
     -- Published root hashes are verified against these for everybody else.
     select source not in ('anchor_leaf', 'anchor_snapshot', 'anchor_witness')
        and exists (select 1 from company_deletion

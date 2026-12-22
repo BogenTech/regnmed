@@ -1083,6 +1083,18 @@ async fn a_terminated_company_is_deleted_and_its_neighbour_is_untouched() {
     .execute(pool)
     .await
     .unwrap();
+    // Terms accepted long before the customer left.
+    sqlx::query(
+        "insert into terms_acceptance (id, company_id, person_id, terms_sha256, accepted_by,
+                                       accepted_at)
+         values ($1, $2, $3, repeat('b', 64), 'Ada', now() - interval '8 years')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(scene.company)
+    .bind(person)
+    .execute(pool)
+    .await
+    .unwrap();
     regnmed_db::create_anchor_snapshot(pool).await.unwrap();
     let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
         .bind(scene.company)
@@ -1178,6 +1190,19 @@ async fn a_terminated_company_is_deleted_and_its_neighbour_is_untouched() {
         "that it was deleted is never forgotten"
     );
 
+    // The agreement is kept from when it ended, however old it is.
+    let agreement: bool = sqlx::query_scalar(
+        "select r.keep_until = make_date(extract(year from d.terminated_on)::int + 5, 12, 31)
+         from deleted_company_record r join company_deletion d on d.id = r.deletion_id
+         where d.company_id = $1 and r.source = 'terms_acceptance'
+           and r.record ->> 'terms_sha256' = repeat('b', 64)",
+    )
+    .bind(scene.company)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(agreement);
+
     // Its documents are to be removed from the object store.
     let queued: i64 = sqlx::query_scalar("select count(*) from removal_queue where ref = $1")
         .bind(hex(&sha256(&own)))
@@ -1265,6 +1290,130 @@ async fn a_company_that_is_not_due_cannot_be_deleted() {
     assert!(refused.is_err(), "the books are open");
 }
 
+/// The guards ask about deletions, which the application role cannot read.
+/// What it may delete, it still can.
+#[tokio::test]
+async fn the_application_role_still_deletes_a_time_entry() {
+    let Some(scene) = Scene::new("Fører timer AS").await else {
+        return;
+    };
+    let mut tx = scene.state.pool.begin().await.unwrap();
+    let entry = Uuid::now_v7();
+    sqlx::query(
+        "insert into time_entry (id, company_id, person_id, dato, minutter, beskrivelse, created_by)
+         values ($1, $2, $3, current_date, 60, '', 'test')",
+    )
+    .bind(entry)
+    .bind(scene.company)
+    .bind(scene.person().await)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("set local role regnmed_app")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let gone = sqlx::query("delete from time_entry where id = $1")
+        .bind(entry)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(gone.rows_affected(), 1);
+}
+
+/// An answer that arrives while the company is being deleted is never lost:
+/// the deletion fails and is done again, and then the answer is kept.
+#[tokio::test]
+async fn an_answer_that_arrives_during_the_deletion_is_kept() {
+    let Some(scene) = Scene::new("Får svar AS").await else {
+        return;
+    };
+    let pool = &scene.state.pool;
+    let voucher = scene.post("Kjøp", 100_00).await.unwrap();
+    let document = format!("bilag {}", Uuid::new_v4()).into_bytes();
+    regnmed_db::add_attachment(
+        pool,
+        scene.company,
+        voucher.id,
+        "b.pdf",
+        "application/pdf",
+        &document,
+        "test",
+    )
+    .await
+    .unwrap();
+    let filing = Uuid::now_v7();
+    sqlx::query(
+        "insert into control_submission
+             (id, company_id, fiscal_year, dialog_id, filename, sha256, size_bytes, created_by)
+         values ($1, $2, 2025, gen_random_uuid(), 'saft.xml', repeat('a', 64), 1, 'Ada')",
+    )
+    .bind(filing)
+    .bind(scene.company)
+    .execute(pool)
+    .await
+    .unwrap();
+    terminate(&scene, 100, Some(40)).await;
+
+    // Holds the deletion where it queues the document: after the filings
+    // are copied, before anything is deleted.
+    let mut hold = pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *hold)
+        .await
+        .unwrap();
+    sqlx::query("insert into removal_queue values ('document', $1)")
+        .bind(hex(&sha256(&document)))
+        .execute(&mut *hold)
+        .await
+        .unwrap();
+    let deletion = {
+        let (pool, company) = (pool.clone(), scene.company);
+        tokio::spawn(async move { company_deletion::delete(&pool, company).await })
+    };
+    let mut waiting = false;
+    for _ in 0..100 {
+        waiting = sqlx::query_scalar(
+            "select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))",
+        )
+        .bind(holder)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waiting, "the deletion never got there");
+    sqlx::query(
+        "insert into control_submission_event (id, submission_id, kind, detail, created_by)
+         values ($1, $2, 'failed', '7', 'Ada')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(filing)
+    .execute(pool)
+    .await
+    .unwrap();
+    hold.rollback().await.unwrap();
+    assert!(
+        deletion.await.unwrap().is_err(),
+        "deleted without the answer"
+    );
+
+    company_deletion::delete(pool, scene.company).await.unwrap();
+    let kept: i64 = sqlx::query_scalar(
+        "select count(*) from deleted_company_record r
+         join company_deletion d on d.id = r.deletion_id
+         where d.company_id = $1 and r.source = 'control_submission_event'",
+    )
+    .bind(scene.company)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, 1);
+}
+
 /// Both sides must be settled for every table and every guard, or the
 /// nightly deletion fails for whoever has a row there.
 #[tokio::test]
@@ -1330,11 +1479,26 @@ async fn the_clean_up_leaves_what_is_in_use_and_keeps_what_failed() {
             .await
             .unwrap();
     }
+    // A customer who came back is found again at the provider, under the id
+    // that was to be removed.
+    let returned = format!("c_{}", Uuid::new_v4());
+    sqlx::query("insert into removal_queue values ('peppol_company', $1)")
+        .bind(&returned)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into peppol_sender (company_id, provider_company_id) values ($1, $2)")
+        .bind(scene.company)
+        .bind(&returned)
+        .execute(pool)
+        .await
+        .unwrap();
     let (_, _, failed) = company_deletion::clean_up(pool, None).await.unwrap();
     assert!(failed.iter().any(|e| format!("{e:#}").contains(&provider)));
+    assert!(!failed.iter().any(|e| format!("{e:#}").contains(&returned)));
     let waiting: Vec<String> =
         sqlx::query_scalar("select ref from removal_queue where ref = any($1)")
-            .bind(vec![hex(&sha256(&used)), provider.clone()])
+            .bind(vec![hex(&sha256(&used)), provider.clone(), returned])
             .fetch_all(pool)
             .await
             .unwrap();
