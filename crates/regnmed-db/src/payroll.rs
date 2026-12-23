@@ -2374,6 +2374,9 @@ async fn payroll_run(
                 "et diettkrav ble utbetalt mens lønnen ble kjørt — kjør lønnen på nytt"
             );
         }
+        // Nav may have paid this month's refund before the run (#524).
+        crate::nav_refund_contribution::settle(&mut tx, pool, company_id, paid_date, created_by)
+            .await?;
         tx.commit().await?;
         (run_id, posted.id)
     };
@@ -3072,6 +3075,13 @@ pub async fn amelding_for_run(
     }
 
     let month_start = paid_date.with_day(1).context("ugyldig dato")?;
+    // Of two runs paid in one month, only one carries the refund from Nav.
+    let refund = {
+        let mut conn = pool.acquire().await?;
+        crate::nav_refund_contribution::booked(&mut conn, company_id, month_start)
+            .await?
+            .filter(|r| r.run_id == Some(run_id))
+    };
     let paid: std::collections::HashSet<Uuid> =
         lines.iter().map(|l| l.get("employee_id")).collect();
     add_unpaid_employments(
@@ -3101,7 +3111,9 @@ pub async fn amelding_for_run(
             payment_date: Some(paid_date),
             zone,
             employer_contribution_rate_bp: rate_bp,
-            employer_contribution_ore: run.get("aga_ore"),
+            employer_contribution_ore: run.get::<i64, _>("aga_ore")
+                + refund.as_ref().map_or(0, |r| r.contribution_ore),
+            refund_deduction_ore: refund.as_ref().map_or(0, |r| r.deduction_ore),
             recipients,
         },
         hindrances,
@@ -3270,10 +3282,55 @@ pub async fn amelding_for_month(
         &mut hindrances,
     )
     .await?;
-    if recipients.is_empty() {
+    let (refund, deduction) = {
+        let mut conn = pool.acquire().await?;
+        (
+            crate::nav_refund_contribution::booked(&mut conn, company_id, month_start).await?,
+            crate::nav_refund_contribution::deduction(&mut conn, company_id, month_start).await?,
+        )
+    };
+    if refund.is_none() && deduction != 0 {
+        let ran_before: bool = sqlx::query_scalar(
+            "select exists (select 1 from payroll_run
+                             where company_id = $1 and utbetalt_dato < $2)",
+        )
+        .bind(company_id)
+        .bind(month_start)
+        .fetch_one(pool)
+        .await?;
+        hindrances.push(format!(
+            "Nav refunderte lønn for {} kr i måneden, men {}",
+            kroner(deduction),
+            if ran_before {
+                "fradraget i arbeidsgiveravgiften er ikke bokført — trykk «Hent fra Nav nå» under \
+                 Inntektsmelding, så får du vite hva som mangler"
+            } else {
+                "regnmed har ingen lønnskjøring fra før den, så sonen for arbeidsgiveravgiften er \
+                 ikke kjent og fradraget er ikke bokført — lever a-meldingen for måneden fra \
+                 lønnssystemet lønnen ble kjørt i"
+            }
+        ));
+    } else if recipients.is_empty() && refund.as_ref().is_some_and(|r| r.deduction_ore != 0) {
+        // Everyone has left, and the refund is all there is to report: from
+        // the virksomhet the last run paid, which is also where the zone is
+        // from.
+        business_units.extend(
+            sqlx::query_scalar::<_, String>(
+                "select distinct e.business_unit_orgnumber
+                   from payroll_line l join employee e on e.id = l.employee_id
+                  where e.business_unit_orgnumber is not null
+                    and l.run_id = (select id from payroll_run
+                                     where company_id = $1 and utbetalt_dato < $2
+                                     order by utbetalt_dato desc, created_at desc limit 1)",
+            )
+            .bind(company_id)
+            .bind(month_start)
+            .fetch_all(pool)
+            .await?,
+        );
+    } else if recipients.is_empty() {
         hindrances.push(format!(
             "ingen arbeidsforhold å rapportere for {:02}/{} — uten ansatte og uten utbetalinger \
- \
              skal det ikke leveres a-melding",
             month_start.month(),
             month_start.year()
@@ -3292,11 +3349,12 @@ pub async fn amelding_for_month(
             business_orgnumber: business_units.into_iter().next(),
             month: month_start,
             payment_date: None,
-            // Not rendered: a melding without inntekt has no
-            // avgiftsgrunnlag, so neither sone nor sats is reported.
-            zone: Zone::I,
-            employer_contribution_rate_bp: 0,
-            employer_contribution_ore: 0,
+            // Rendered only with a refund from Nav: a melding without
+            // inntekt has no avgiftsgrunnlag of its own.
+            zone: refund.as_ref().map_or(Zone::I, |r| r.zone),
+            employer_contribution_rate_bp: refund.as_ref().map_or(0, |r| r.rate_bp),
+            employer_contribution_ore: refund.as_ref().map_or(0, |r| r.contribution_ore),
+            refund_deduction_ore: refund.as_ref().map_or(0, |r| r.deduction_ore),
             recipients,
         },
         hindrances,

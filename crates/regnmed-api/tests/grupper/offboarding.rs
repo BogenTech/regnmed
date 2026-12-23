@@ -945,14 +945,16 @@ async fn a_year_without_saft_is_explained_and_not_missing() {
 
 /// Closes the company `days` ago and, unless None, has the notice sent
 /// `notice` days ago. One transaction: the notice job of another test may
-/// run meanwhile.
+/// run meanwhile. At noon in Oslo: the clock counts Oslo dates, and late in
+/// the evening `now()` minus 91 days is a day off across summer time.
 async fn terminate(scene: &Scene, days: i32, notice: Option<i32>) {
     let closure = Uuid::now_v7();
     let person = scene.person().await;
     let mut tx = scene.state.pool.begin().await.unwrap();
     sqlx::query(
         "insert into company_closure (id, company_id, closed, note, person_id, created_by, created_at)
-         values ($1, $2, true, 'Slutter', $3, 'test', now() - make_interval(days => $4))",
+         values ($1, $2, true, 'Slutter', $3, 'test',
+                 ((current_date - $4) + time '12:00') at time zone 'Europe/Oslo')",
     )
     .bind(closure)
     .bind(scene.company)
@@ -964,7 +966,8 @@ async fn terminate(scene: &Scene, days: i32, notice: Option<i32>) {
     if let Some(notice) = notice {
         sqlx::query(
             "insert into company_deletion_notice (id, company_id, closure_id, recipient, sent_at)
-             values ($1, $2, $3, 'post@slutter.example', now() - make_interval(days => $4))",
+             values ($1, $2, $3, 'post@slutter.example',
+                     ((current_date - $4) + time '12:00') at time zone 'Europe/Oslo')",
         )
         .bind(Uuid::now_v7())
         .bind(scene.company)

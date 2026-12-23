@@ -362,6 +362,7 @@ pub async fn fetch(
             Ok(run) => {
                 summary.settlements = run.booked;
                 summary.settlements_not_booked = run.not_booked;
+                summary.failed.extend(run.failed);
             }
             Err(e) => summary.failed.push(format!("oppgjørsrapport: {e:#}")),
         }

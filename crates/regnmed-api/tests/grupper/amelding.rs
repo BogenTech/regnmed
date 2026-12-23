@@ -649,6 +649,7 @@ async fn an_avvik_on_another_month_is_shown_until_a_replacement_clears_it() {
         payroll["amelding_maaneder"][0]["avvik"][0]["id"],
         "MAGNET_EDAG-108"
     );
+    assert_eq!(payroll["refusjon_ikke_meldt"], serde_json::json!([]));
 
     // April's replacement is sent first but answered last, still carrying
     // the old avvik: March's newer replacement decides.

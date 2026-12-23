@@ -617,11 +617,14 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     assert_eq!(
         reports[0],
         json!({"rapport": 77, "utbetalt": "2026-12-01", "belop_ore": 2_050_000,
-               "mot_krav_ore": 2_000_000, "bilag": reports[0]["bilag"],
+               "mot_krav_ore": 2_000_000, "avgiftsfradrag_ore": 2_050_000,
+               "bilag": reports[0]["bilag"],
                "ikke_bokfort": null, "avvist_fordi": null})
     );
     assert_eq!(reports[1]["ikke_bokfort"], "before_start");
     assert_eq!(reports[1]["bilag"], Value::Null);
+    // The old system reported that month's avgift, so nothing comes off here.
+    assert_eq!(reports[1]["avgiftsfradrag_ore"], 0);
     assert!(!body.to_string().contains(SICK), "{body}");
     // Nav's own file is there for the sick-pay right, logged, byte for
     // byte -- and not for a revisor.

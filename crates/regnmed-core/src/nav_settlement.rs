@@ -122,6 +122,21 @@ pub fn split(lines: &[Line]) -> (i64, i64) {
     })
 }
 
+/// What the report takes off the avgiftsgrunnlag (folketrygdloven § 23-2
+/// fifth ledd): the lønn and feriepenger refunded under §§ 8-20, 8-21 and
+/// 22-3, which is every ytelse on Nav's list except `8` «Reisetilskudd»
+/// (§ 8-14 refunds travel, not pay). `A` «Trekk/tilbakebetaling» counts
+/// with its sign: only what was actually refunded is exempt. A code the
+/// list does not have is left out, so the deduction is never too big for a
+/// reason regnmed cannot name.
+pub fn contribution_basis(lines: &[Line]) -> i64 {
+    lines
+        .iter()
+        .filter(|l| l.code != '8' && code_name(l.code).is_some())
+        .map(|l| l.amount_ore)
+        .sum()
+}
+
 /// Nav's name for a ytelseskode (nav.no/arbeidsgiver/oppgjorsrapport,
 /// updated 10.11.2026), or None for a code the list does not have.
 pub fn code_name(code: char) -> Option<&'static str> {
@@ -242,6 +257,18 @@ mod tests {
     fn sick_pay_is_split_from_the_rest() {
         let lines = parse(REPORT).unwrap();
         assert_eq!(split(&lines), (1_846_154, 10_000));
+    }
+
+    #[test]
+    fn refunded_pay_counts_for_the_contribution_and_travel_does_not() {
+        let mut lines = parse(REPORT).unwrap();
+        // 'S' is in Nav's CSV example and not in its list of codes.
+        assert_eq!(contribution_basis(&lines), 1_846_154 - 15_000);
+        lines[0].code = '8';
+        assert_eq!(contribution_basis(&lines), 1_846_154 - 15_000);
+        lines[0].code = 'A';
+        lines[0].amount_ore = -100_000;
+        assert_eq!(contribution_basis(&lines), 1_846_154 - 115_000);
     }
 
     #[test]

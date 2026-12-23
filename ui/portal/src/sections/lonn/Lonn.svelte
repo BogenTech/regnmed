@@ -42,6 +42,7 @@
       canFetchCard: employees.can_fetch_tax_card,
       kjoringer: payroll.kjoringer,
       ameldingMaaneder: payroll.amelding_maaneder,
+      refusjonIkkeMeldt: payroll.refusjon_ikke_meldt,
       invitasjoner: invitasjoner ? invitasjoner.invitasjoner : null,
       medlemmer: medlemmer ? medlemmer.medlemmer : null,
     };
@@ -77,7 +78,11 @@
     ansatte={data.ansatte}
     kjoringer={data.kjoringer}
     maaneder={data.ameldingMaaneder}
-    onMaaneder={(m) => (data.ameldingMaaneder = m)}
+    refusjonIkkeMeldt={data.refusjonIkkeMeldt}
+    onMaaneder={(m, r) => {
+      data.ameldingMaaneder = m;
+      data.refusjonIkkeMeldt = r;
+    }}
   />
   <Ansatte
     {companyId}

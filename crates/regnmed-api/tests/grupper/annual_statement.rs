@@ -216,8 +216,9 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
     let (_, feb_run) = run_and_report(&state, company, &employees, 2, true).await;
     assert_eq!(feb_run.replaces_melding_id, Some(month.melding_id));
 
-    // March: A taken; B replaces A and is taken, then REJECTED; C replaces
-    // B and is taken. Only C stands -- counting A and C would double March.
+    // March: A taken; B replaces A and gets a receipt, then is REJECTED; C
+    // replaces A, which still stands, and is taken. Only C stands --
+    // counting A and C would double March.
     let (march, a) = run_and_report(&state, company, &employees, 3, true).await;
     let b = submission::prepare_submission(&state.pool, company, Source::Run(march), true, "t")
         .await
@@ -231,7 +232,7 @@ async fn each_employee_gets_what_the_ameldinger_reported_about_them() {
     let c = submission::prepare_submission(&state.pool, company, Source::Run(march), true, "t")
         .await
         .unwrap();
-    assert_eq!(c.replaces_melding_id, Some(b.melding_id.clone()));
+    assert_eq!(c.replaces_melding_id, Some(a.melding_id.clone()));
     receipt(c.id).await;
 
     // Ola leaves at the end of March: no more pay, still a statement.

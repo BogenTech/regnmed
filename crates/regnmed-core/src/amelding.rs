@@ -351,6 +351,10 @@ pub struct Melding {
     /// Arbeidsgiveravgift on the run's paid amounts (2770, not the
     /// accrual on holiday pay owed).
     pub employer_contribution_ore: i64,
+    /// Lønn and feriepenger Nav refunded this month, which come off the
+    /// avgiftsgrunnlag (docs/lonn.md «Refusjon fra Nav»). Already taken off
+    /// `employer_contribution_ore`.
+    pub refund_deduction_ore: i64,
     pub recipients: Vec<Recipient>,
 }
 
@@ -474,6 +478,7 @@ const JSON_LISTS: &[&str] = &[
     "forskuddstrekk",
     "utleggstrekk",
     "loennOgGodtgjoerelse",
+    "fradragIGrunnlagetForSone",
     "sumForskuddstrekkPerLoennsutbetalingsdato",
 ];
 
@@ -599,7 +604,9 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         "virksomheten",
         "virksomhet (underenhet)",
     )?;
-    if m.recipients.is_empty() {
+    // A refund from Nav can come after the last employee has left; the XSD
+    // allows a virksomhet with only its avgift.
+    if m.recipients.is_empty() && m.refund_deduction_ore == 0 {
         return Err(AmeldingError::NoRecipients);
     }
     identifier("meldingsId", &m.message_id)?;
@@ -646,8 +653,12 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         .filter(|i| i.kind.is_pay())
         .map(|i| i.amount_ore)
         .sum();
-    let computed_ore =
-        crate::payroll::contribution_whole_kroner(basis_ore, m.employer_contribution_rate_bp);
+    // One product on the net basis, so one rounding: F185 adds basis and
+    // refusjonsgrunnlag, each × sats.
+    let computed_ore = crate::payroll::contribution_whole_kroner(
+        basis_ore - m.refund_deduction_ore,
+        m.employer_contribution_rate_bp,
+    );
     if computed_ore != m.employer_contribution_ore {
         return Err(AmeldingError::ContributionMismatch {
             booked_ore: m.employer_contribution_ore,
@@ -697,17 +708,28 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
     }
     // F184: the basis is the sum of the inntekter that trigger avgift.
     // A melding without any inntekt has no grunnlag to report.
-    if basis_ore != 0 {
+    // «Refusjongrunnlag» is a group of its own, given with a minus.
+    let groups = [
+        ("loennOgGodtgjoerelse", "avgiftsgrunnlagBeloep", basis_ore),
+        (
+            "fradragIGrunnlagetForSone",
+            "avgiftsfradragBeloep",
+            -m.refund_deduction_ore,
+        ),
+    ];
+    if groups.iter().any(|&(_, _, ore)| ore != 0) {
         x.open("arbeidsgiveravgift");
-        x.open("loennOgGodtgjoerelse");
-        x.leaf("beregningskodeForArbeidsgiveravgift", "generelleNaeringer");
-        x.leaf("sone", zone_code(m.zone));
-        x.leaf("avgiftsgrunnlagBeloep", &decimal(basis_ore));
-        x.leaf(
-            "prosentsatsForAvgiftsberegning",
-            &rate(m.employer_contribution_rate_bp),
-        );
-        x.close("loennOgGodtgjoerelse");
+        for (group, amount, ore) in groups.into_iter().filter(|&(_, _, ore)| ore != 0) {
+            x.open(group);
+            x.leaf("beregningskodeForArbeidsgiveravgift", "generelleNaeringer");
+            x.leaf("sone", zone_code(m.zone));
+            x.leaf(amount, &decimal(ore));
+            x.leaf(
+                "prosentsatsForAvgiftsberegning",
+                &rate(m.employer_contribution_rate_bp),
+            );
+            x.close(group);
+        }
         x.close("arbeidsgiveravgift");
     }
     x.close("virksomhet");
@@ -867,6 +889,7 @@ mod tests {
             employer_contribution_rate_bp: 1410,
             // 14,1 % of 50 000 + 3 000 = 7 473 kr.
             employer_contribution_ore: 747_300,
+            refund_deduction_ore: 0,
             recipients: vec![Recipient {
                 name: "Kari Nordmann".into(),
                 // Synthetic Tenor number (month + 80), from nin.rs's own tests.
@@ -886,6 +909,55 @@ mod tests {
                 garnishments: Vec::new(),
             }],
         }
+    }
+
+    /// Skatteetaten's «Refusjongrunnlag»: its own group with a minus, and
+    /// the avgift is the net basis × sats, rounded once.
+    #[test]
+    fn a_refund_from_nav_comes_off_the_basis_and_validates() {
+        let mut m = melding();
+        // (53 000 − 20 500,55) × 14,1 % = 4 582,42 → 4 582 kr. Rounded apart
+        // it would be 7 473 − 2 890 = 4 583.
+        m.refund_deduction_ore = 2_050_055;
+        assert!(matches!(
+            render(&m),
+            Err(AmeldingError::ContributionMismatch {
+                computed_ore: 458_200,
+                ..
+            })
+        ));
+        m.employer_contribution_ore = 458_200;
+        let xml = render(&m).unwrap();
+        validate(&xml, "refusjon");
+        let xml: String = xml.lines().map(str::trim).collect();
+        assert!(xml.contains("<sumArbeidsgiveravgift>4582</sumArbeidsgiveravgift>"));
+        assert!(xml.contains("<avgiftsgrunnlagBeloep>53000.00</avgiftsgrunnlagBeloep>"));
+        assert!(xml.contains(
+            "<fradragIGrunnlagetForSone>\
+             <beregningskodeForArbeidsgiveravgift>generelleNaeringer</beregningskodeForArbeidsgiveravgift>\
+             <sone>1</sone><avgiftsfradragBeloep>-20500.55</avgiftsfradragBeloep>\
+             <prosentsatsForAvgiftsberegning>14.1</prosentsatsForAvgiftsberegning>\
+             </fradragIGrunnlagetForSone>"
+        ), "{xml}");
+        let v: serde_json::Value = serde_json::from_str(&render_json(&m).unwrap()).unwrap();
+        let aga = &v["leveranse"]["oppgave"]["virksomhet"][0]["arbeidsgiveravgift"];
+        assert!(aga["fradragIGrunnlagetForSone"].is_array(), "{aga}");
+
+        // A month where nobody was paid: only the refund, and money back.
+        m.recipients[0].income.clear();
+        m.recipients[0].withholding_ore = 0;
+        m.payment_date = None;
+        m.employer_contribution_ore = -289_000;
+        let xml = render(&m).unwrap();
+        validate(&xml, "refusjon-uten-lonn");
+        assert!(xml.contains("<sumArbeidsgiveravgift>-2890</sumArbeidsgiveravgift>"));
+        assert!(!xml.contains("loennOgGodtgjoerelse"));
+
+        // Nor anyone employed any more.
+        m.recipients.clear();
+        validate(&render(&m).unwrap(), "refusjon-uten-ansatte");
+        m.refund_deduction_ore = 0;
+        assert!(matches!(render(&m), Err(AmeldingError::NoRecipients)));
     }
 
     /// Samordnet and skatt are reported, negative and dated, and summed into

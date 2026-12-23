@@ -514,6 +514,8 @@ fn amelding_response(
         "kalendermaaned": regnmed_core::amelding::period(m),
         "inntektsmottakere": m.recipients.len(),
         "arbeidsgiveravgift_ore": m.employer_contribution_ore,
+        // What Nav refunded in the month, already taken off the avgift.
+        "refusjon_fradrag_ore": m.refund_deduction_ore,
     }))
     .into_response())
 }
@@ -592,6 +594,21 @@ fn mask_national_ids(text: &str) -> String {
     }
     flush(&mut out, &mut digits);
     out
+}
+
+/// The months to report again, or at all (`levert` false), for what Nav has
+/// refunded, with the run whose a-melding it is (none: the month's own).
+async fn unreported_refunds(
+    state: &AppState,
+    company_id: Uuid,
+) -> Result<Vec<serde_json::Value>, ApiError> {
+    Ok(
+        regnmed_db::nav_refund_contribution::unreported(&state.pool, company_id)
+            .await?
+            .into_iter()
+            .map(|m| json!({ "periode": m.period, "kjoring": m.run_id, "levert": m.delivered }))
+            .collect(),
+    )
 }
 
 /// Each month Skatteetaten has answered for, with what it holds against it.
@@ -673,6 +690,8 @@ async fn list_submissions(
         "innsendinger": list.iter().map(|(s, st)| submission_json(s, st)).collect::<Vec<_>>(),
         "innsending_mulig": state.amelding.is_some(),
         "amelding_maaneder": amelding_months(state, company_id).await?,
+        // Months whose a-melding lacks what Nav has refunded.
+        "refusjon_ikke_meldt": unreported_refunds(state, company_id).await?,
     })))
 }
 
@@ -1054,6 +1073,8 @@ pub async fn list_payroll(
     Ok(Json(json!({
         "kjoringer": runs.iter().map(run_json).collect::<Vec<_>>(),
         "amelding_maaneder": amelding_months(&state, company_id).await?,
+        // Months whose a-melding lacks what Nav has refunded.
+        "refusjon_ikke_meldt": unreported_refunds(&state, company_id).await?,
     })))
 }
 
