@@ -613,6 +613,10 @@ pub fn router(state: AppState) -> Router {
             get(annual_accounts::annual_accounts),
         )
         .route(
+            "/companies/{company_id}/reports/arsregnskap/noter",
+            get(annual_accounts::notes).put(annual_accounts::save_notes),
+        )
+        .route(
             "/companies/{company_id}/annual-accounts-filings",
             get(annual_accounts::list).post(annual_accounts::create),
         )

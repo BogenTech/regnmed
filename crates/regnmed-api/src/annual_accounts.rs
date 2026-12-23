@@ -5,6 +5,9 @@
 //! - GET  /companies/{id}/reports/arsregnskap?year=           → JSON preview
 //! - GET  /companies/{id}/reports/arsregnskap?year=&format=xml[&aarsverk=]
 //!   → the underskjema as XML, for filing by hand; needs no approval
+//! - GET  /companies/{id}/reports/arsregnskap/noter?year=[&format=pdf]
+//!   → the notes drafted from the ledger, and the saved ones
+//! - PUT  /companies/{id}/reports/arsregnskap/noter           save them
 //! - GET  /companies/{id}/annual-accounts-filings?year=
 //! - POST /companies/{id}/annual-accounts-filings             store it, start the sign-in
 //! - GET  /companies/{id}/annual-accounts-filings/{fid}
@@ -26,6 +29,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{Duration, NaiveDate, Utc};
 use regnmed_core::annual_accounts::MainForm;
+use regnmed_core::annual_notes::{self, Note};
 use regnmed_core::hash::sha256;
 use regnmed_core::secret::seal;
 use regnmed_db::annual_accounts_filing::{
@@ -150,6 +154,164 @@ pub async fn annual_accounts(
     .into_response())
 }
 
+fn notes_json<'a>(notes: impl IntoIterator<Item = &'a Note>) -> Value {
+    notes
+        .into_iter()
+        .map(|n| json!({ "tittel": n.title, "tekst": n.text }))
+        .collect()
+}
+
+async fn notes_pdf(
+    state: &AppState,
+    company_id: Uuid,
+    year: i32,
+    notes: &[Note],
+) -> Result<Vec<u8>, ApiError> {
+    let company = regnmed_db::settings::company_settings(&state.pool, company_id).await?;
+    Ok(annual_notes::render_pdf(
+        &company.name,
+        &company.orgnumber,
+        year,
+        notes,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct NotesQuery {
+    year: i32,
+    format: Option<String>,
+}
+
+pub async fn notes(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    Query(query): Query<NotesQuery>,
+) -> Result<Response, ApiError> {
+    require(&state, person.person_id, company_id, Right::ReportRead).await?;
+    period_end(query.year)?;
+    let found = regnmed_db::annual_notes::load(&state.pool, company_id, query.year).await?;
+    if query.format.as_deref() == Some("pdf") {
+        let saved = found.saved.ok_or_else(|| {
+            ApiError::BadRequest(format!("Notene for {} er ikke lagret.", query.year))
+        })?;
+        return Ok(file_response(
+            Vis::Attachment,
+            &format!("noter-{}.pdf", query.year),
+            "application/pdf",
+            notes_pdf(&state, company_id, query.year, &saved.notes).await?,
+        ));
+    }
+    Ok(Json(json!({
+        "forslag": notes_json(&found.suggested),
+        "valgfrie": found.optional.iter().map(|o| json!({
+            "sporsmal": o.question,
+            "tittel": o.note.title,
+            "tekst": o.note.text,
+        })).collect::<Vec<_>>(),
+        "lagret": found.saved.as_ref().map(|s| json!({
+            "noter": notes_json(&s.notes),
+            "av": s.saved_by,
+            "tidspunkt": s.saved_at.to_rfc3339(),
+            "mangler": annual_notes::incomplete(&s.notes),
+            "endret_siden": s.outdated,
+        })),
+    }))
+    .into_response())
+}
+
+#[derive(Deserialize)]
+pub struct NoteLine {
+    #[serde(rename = "tittel")]
+    title: String,
+    #[serde(rename = "tekst")]
+    text: String,
+}
+
+#[derive(Deserialize)]
+pub struct SaveNotesRequest {
+    year: i32,
+    #[serde(rename = "noter")]
+    notes: Vec<NoteLine>,
+    /// `forslag` as the page showed it while the notes were written.
+    #[serde(rename = "forslag")]
+    shown: Vec<NoteLine>,
+}
+
+/// Blanks may stay in a draft; filing refuses them.
+pub async fn save_notes(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    Json(request): Json<SaveNotesRequest>,
+) -> Result<StatusCode, ApiError> {
+    require(
+        &state,
+        person.person_id,
+        company_id,
+        Right::AnnualAccountsSubmit,
+    )
+    .await?;
+    period_end(request.year)?;
+    let notes: Vec<Note> = request
+        .notes
+        .into_iter()
+        .map(|n| Note {
+            title: n.title.trim().into(),
+            text: n.text.replace('\r', "").trim().into(),
+        })
+        .collect();
+    annual_notes::check(&notes).map_err(ApiError::BadRequest)?;
+    let shown: Vec<Note> = request
+        .shown
+        .into_iter()
+        .map(|n| Note {
+            title: n.title,
+            text: n.text,
+        })
+        .collect();
+    regnmed_db::annual_notes::save(
+        &state.pool,
+        company_id,
+        request.year,
+        &notes,
+        &shown,
+        name(&person),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The saved notes as the PDF to file, or why they are not ready.
+async fn saved_notes_pdf(
+    state: &AppState,
+    company_id: Uuid,
+    year: i32,
+) -> Result<Vec<u8>, ApiError> {
+    let saved = regnmed_db::annual_notes::load(&state.pool, company_id, year)
+        .await?
+        .saved
+        .ok_or_else(|| {
+            ApiError::BadRequest(
+                "Årsregnskapet må ha noter. Lagre notene, eller legg ved en PDF.".into(),
+            )
+        })?;
+    let blanks = annual_notes::incomplete(&saved.notes);
+    if !blanks.is_empty() {
+        return Err(ApiError::BadRequest(format!(
+            "Disse notene er ikke fylt ut: {}.",
+            blanks.join(", ")
+        )));
+    }
+    if !saved.outdated.is_empty() {
+        return Err(ApiError::BadRequest(format!(
+            "Regnskapet er endret etter at notene ble lagret. Se over og lagre dem på nytt: {}.",
+            saved.outdated.join(", ")
+        )));
+    }
+    notes_pdf(state, company_id, year, &saved.notes).await
+}
+
 fn rail(state: &AppState) -> Result<(&IdportenRail, &filings::Rail), ApiError> {
     let off = || ApiError::BadRequest(filing_obstacle(state).unwrap_or_default().into());
     let idporten = state.idporten.as_deref().ok_or_else(off)?;
@@ -157,7 +319,21 @@ fn rail(state: &AppState) -> Result<(&IdportenRail, &filings::Rail), ApiError> {
     Ok((idporten, rail))
 }
 
+async fn correction_refused(
+    state: &AppState,
+    filing: &Filing,
+    events: &[Event],
+) -> Result<Option<String>, ApiError> {
+    // With the rail off nothing can be signed, so there is nothing to refuse.
+    let Ok((_, rail)) = rail(state) else {
+        return Ok(None);
+    };
+    let today = (rail.today)();
+    Ok(filings::correction_refused(&state.pool, filing, events, today).await?)
+}
+
 async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Value, ApiError> {
+    let refused = correction_refused(state, filing, events).await?;
     let open_job = filings::job_open(&state.pool, filing.company_id, filing.id).await?;
     let status = filings::status(events);
     let approved = filings::approved_by(events);
@@ -172,6 +348,8 @@ async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Val
         "year": filing.year,
         "status": status,
         "aarsverk": filing.employees_fte,
+        "levert": filings::delivered(events),
+        "korrigerer": regnmed_db::vat_filing::corrects(events),
         "requested_by": filing.requested_by,
         "created_at": filing.created_at.to_rfc3339(),
         "godkjent_av": approved.and_then(|e| e.detail["name"].as_str()),
@@ -184,7 +362,9 @@ async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Val
         "mangler_altinn_rett": problem.is_some_and(|e| e.detail["mangler_altinn_rett"] == true),
         "filer": filings::files(&state.pool, filing.id).await?,
         "jobb_aktiv": open_job,
-        "kan_godkjennes": filings::can_authorize(events, open_job),
+        "kan_godkjennes": filings::can_authorize(events, open_job) && refused.is_none(),
+        // Why a stored correction can no longer be signed.
+        "korrigering_stengt": refused,
         "kan_avbrytes": filings::can_abandon(events, open_job),
         "kan_lukkes": filings::can_close_unresolved(events, open_job),
         "kan_vaere_sendt": filings::may_have_reached_altinn(events),
@@ -283,6 +463,9 @@ pub async fn detail(
 #[derive(Deserialize)]
 pub struct CreateRequest {
     year: i32,
+    /// A new complete årsregnskap for a year already filed.
+    #[serde(default, rename = "korriger")]
+    correct: bool,
     #[serde(rename = "fastsatt_dato")]
     adopted_on: NaiveDate,
     #[serde(rename = "bekreftet_av")]
@@ -295,9 +478,10 @@ pub struct CreateRequest {
     prepared_by_authorized_accountant: bool,
     #[serde(rename = "aarsverk")]
     employees_fte: String,
-    /// The notes as a PDF, base64. regnmed does not write the notes (#84).
-    #[serde(rename = "noter_pdf")]
-    notes_pdf: String,
+    /// The company's own notes as a PDF, base64. Without it the notes saved
+    /// in regnmed are filed.
+    #[serde(rename = "noter_pdf", default)]
+    notes_pdf: Option<String>,
     /// The auditor's report as a PDF, base64; only when audited.
     #[serde(rename = "revisjonsberetning_pdf", default)]
     audit_report_pdf: Option<String>,
@@ -349,7 +533,10 @@ async fn build_files(
             "Oppgi gjennomsnittlig antall årsverk. Små foretak gir den noten i skjemaet.".into(),
         ));
     }
-    let notes = pdf(&r.notes_pdf, "Notene")?;
+    let notes = match &r.notes_pdf {
+        Some(own) => pdf(own, "Notene")?,
+        None => saved_notes_pdf(state, company_id, r.year).await?,
+    };
     let audit_report = match (&r.audit_report_pdf, r.audit_opted_out) {
         (Some(b), false) => Some(pdf(b, "Revisjonsberetningen")?),
         (None, false) => {
@@ -454,6 +641,8 @@ pub async fn create(
         request.year,
         request.employees_fte.trim(),
         &files,
+        request.correct,
+        (rail.today)(),
         person.person_id,
         name(&person),
     )
@@ -493,6 +682,9 @@ pub async fn authorize(
             "Denne innsendingen kan ikke godkjennes nå.".into(),
         ));
     }
+    if let Some(why) = correction_refused(&state, &filing, &events).await? {
+        return Err(ApiError::BadRequest(why));
+    }
     let authorize_url = begin_login(&state, idporten, &filing, person.person_id).await?;
     Ok(Json(json!({
         "filing": view(&state, &filing, &events).await?,
@@ -527,6 +719,9 @@ pub async fn approve(
         return Err(ApiError::BadRequest(
             "Denne innsendingen kan ikke godkjennes nå.".into(),
         ));
+    }
+    if let Some(why) = correction_refused(&state, &filing, &events).await? {
+        return Err(ApiError::BadRequest(why));
     }
     // Used up here, whatever happens next: a sign-in works once.
     let sealed = filings::take_login(

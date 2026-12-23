@@ -52,7 +52,7 @@ fn char_width(font: Font, c: char) -> u32 {
     // Helvetica and Helvetica-Bold agree on the widths we align by
     // (digits, punctuation); the table is Helvetica's.
     match c {
-        ' ' | ',' | '.' | ':' | ';' | '/' | '!' => 278,
+        ' ' | '\u{a0}' | ',' | '.' | ':' | ';' | '/' | '!' => 278,
         'i' | 'j' | 'l' => 222,
         'f' | 't' | 'I' => 278,
         'r' => 333,
@@ -165,6 +165,12 @@ fn encode_text(s: &str) -> Vec<u8> {
         out.push(byte);
     }
     out
+}
+
+/// The first character the fonts cannot show, which would print as `?`.
+pub fn unencodable(s: &str) -> Option<char> {
+    s.chars()
+        .find(|c| *c != '?' && encode_text(&c.to_string()) == b"?")
 }
 
 impl Pdf {

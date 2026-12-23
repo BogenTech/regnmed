@@ -21,6 +21,7 @@
 //! 9. Dokumentasjon: bilag without attachments (informational).
 //! 10. Balansedokumentasjon: bokføringsloven §11 at the latest lock.
 //! 11. Mva-meldinger: filed terms with the melding's and receipt's hashes.
+//! 12. Årsregnskap: filed years with the hash of every file sent and returned.
 
 use anyhow::Result;
 use regnmed_core::audit::{AnchorInfo, AuditInput, Check};
@@ -377,6 +378,9 @@ pub async fn build_audit_report(
     // 11. Mva-meldinger (docs/mva.md): what was filed, by whom, and the
     // hashes of the melding sent and the receipt Skatteetaten returned.
     checks.push(crate::vat_filing::audit_check(pool, company_id).await?);
+
+    // 12. Årsregnskap (docs/aarsregnskap.md): the files sent and returned.
+    checks.push(crate::annual_accounts_filing::audit_check(pool, company_id).await?);
 
     let anchors = crate::company_anchors(pool, company_id, None)
         .await?

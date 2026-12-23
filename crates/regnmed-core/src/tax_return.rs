@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 use crate::saft;
-use crate::statements::{ALLOCATION_ACCOUNT, BalanceLine, class_of};
+use crate::statements::{BalanceLine, Dividends, class_of, is_allocation};
 use crate::xml::Xml;
 
 /// Which schemas govern one income year, and where that was read.
@@ -277,6 +277,7 @@ pub struct BusinessSpecification {
     pub opening_equity_ore: i64,
     /// Aksjekapital and overkurs paid in during the year (2000, 2020).
     pub paid_in_ore: i64,
+    pub dividends: Dividends,
     /// Why this cannot be filed as it stands (Norwegian, shown).
     pub obstacles: Vec<String>,
     /// Worth a look, not blocking (Norwegian, shown).
@@ -368,8 +369,9 @@ impl BusinessSpecification {
         income_year: i32,
         income: &[BalanceLine],
         balance: &[BalanceLine],
+        dividends: &Dividends,
     ) -> BusinessSpecification {
-        Self::build(income_year, income, balance, None)
+        Self::build(income_year, income, balance, dividends, None)
     }
 
     /// The same for an enkeltpersonforetak. `late_interest_ore`: the
@@ -381,17 +383,25 @@ impl BusinessSpecification {
         balance: &[BalanceLine],
         late_interest_ore: i64,
     ) -> BusinessSpecification {
-        Self::build(income_year, income, balance, Some(late_interest_ore))
+        Self::build(
+            income_year,
+            income,
+            balance,
+            &Dividends::default(),
+            Some(late_interest_ore),
+        )
     }
 
     fn build(
         income_year: i32,
         income: &[BalanceLine],
         balance: &[BalanceLine],
+        dividends: &Dividends,
         sole_proprietor: Option<i64>,
     ) -> BusinessSpecification {
         let mut spec = BusinessSpecification {
             income_year,
+            dividends: *dividends,
             ..Default::default()
         };
         if let Err(e) = version(income_year) {
@@ -457,7 +467,7 @@ impl BusinessSpecification {
             }
         };
         for line in income {
-            if matches!(class_of(&line.number), Some(3..=8)) && line.number != ALLOCATION_ACCOUNT {
+            if matches!(class_of(&line.number), Some(3..=8)) && !is_allocation(&line.number) {
                 take(line, &mut spec);
             }
         }
@@ -557,12 +567,12 @@ impl BusinessSpecification {
                 kr(spec.equity_and_liabilities_ore()).replace('.', ",")
             ));
         }
-        // The egenkapitalavstemming names each change by its type, and the
-        // ledger tells two apart: the year's result, which the closing
+        // The egenkapitalavstemming names each change by its type. The
+        // dividends come with theirs, and the ledger tells two more apart: the year's result, which the closing
         // disposes to 2050, and aksjekapital or overkurs paid in (stiftelse,
         // kapitalforhøyelse). Paid in kind is tinginnskudd, but the assets
         // that come in kind are the ones `not_at_book_value` refuses.
-        // Utbytte and the rest would need a type no account carries.
+        // The rest would need a type no account carries.
         let moved_in = |numbers: &[&str]| -> i64 {
             -income
                 .iter()
@@ -577,11 +587,12 @@ impl BusinessSpecification {
             return spec;
         }
         spec.paid_in_ore = moved_in(&["2000", "2020"]).max(0);
-        let other = moved - spec.annual_result_ore() - spec.paid_in_ore;
+        let other =
+            moved - spec.annual_result_ore() - spec.paid_in_ore + spec.dividends.total_ore();
         if other != 0 && undisposed == 0 && !spec.lines.is_empty() {
             spec.obstacles.push(format!(
-                "Egenkapitalen endret seg med {} kr i {income_year} utover årets resultat og innbetalt \
-                 aksjekapital (for eksempel utbytte). regnmed fyller ikke ut egenkapitalavstemmingen for \
+                "Egenkapitalen endret seg med {} kr i {income_year} utover årets resultat, innbetalt \
+                 aksjekapital og registrert utbytte. regnmed fyller ikke ut egenkapitalavstemmingen for \
                  slike endringer ennå; lever skattemeldingen på skatteetaten.no.",
                 kr(other).replace('.', ",")
             ));
@@ -726,9 +737,11 @@ impl BusinessSpecification {
         self.sum(&["egenkapital"])
     }
 
-    /// The gjeld the skattemelding states, credit shown positive.
+    /// The gjeld the skattemelding states, credit shown positive. A
+    /// dividend accrued at 31.12 is not tax debt: nobody owes it before
+    /// the general meeting adopts it the year after.
     pub fn debt_ore(&self) -> i64 {
-        self.sum(&["langsiktigGjeld", "kortsiktigGjeld"])
+        self.sum(&["langsiktigGjeld", "kortsiktigGjeld"]) - self.dividends.ordinary_ore
     }
 
     pub fn assets_ore(&self) -> i64 {
@@ -1386,8 +1399,8 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
         x.close("spesifikasjonAvSkattemessigVerdiPaaFordring");
         x.close("spesifikasjonAvOmloepsmiddel");
     }
-    // From 1.1 to 31.12 through the paid-in capital and the year's result,
-    // the only changes from_ledger lets through
+    // From 1.1 to 31.12 through the paid-in capital, the year's result and
+    // the dividends, the only changes from_ledger lets through
     // (`N_EGENKAPITALAVSTEMMING_MANGLER`, TT02 2026-12-05). The sums are
     // written like the other derived totals: TT02 run 6 marked
     // sumTilleggIEgenkapital `manglerNaeringsopplysninger` when it was left out.
@@ -1403,8 +1416,16 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
         .sole_proprietor
         .as_ref()
         .map_or(0, |s| s.withdrawals_ore);
-    let additions = spec.paid_in_ore + result.max(0);
-    let deductions = (-result).max(0) + withdrawals;
+    let d = &spec.dividends;
+    let adjusted_up = d.adjustment_ore.max(0);
+    let adjusted_down = (-d.adjustment_ore).max(0);
+    let additions = spec.paid_in_ore + result.max(0) + adjusted_down;
+    let deductions = (-result).max(0)
+        + withdrawals
+        + d.ordinary_ore
+        + d.additional_ore
+        + d.extraordinary_ore
+        + adjusted_up;
     if additions != 0 {
         amount(&mut x, "sumTilleggIEgenkapital", additions);
     }
@@ -1415,6 +1436,11 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
         ("kontantinnskudd", spec.paid_in_ore),
         (result_kind, result.abs()),
         ("privatkonto", withdrawals),
+        ("avsattEllerForventetUtbytte", d.ordinary_ore),
+        ("tilleggsutbytte", d.additional_ore),
+        ("ekstraordinaertUtbytte", d.extraordinary_ore),
+        ("annenPositivEndringIEgenkapital", adjusted_down),
+        ("annenNegativEndringIEgenkapital", adjusted_up),
     ] {
         if ore != 0 {
             x.open("egenkapitalendring");
@@ -1485,7 +1511,7 @@ mod tests {
 
     fn spec() -> BusinessSpecification {
         let (income, balance) = closed_year();
-        BusinessSpecification::from_ledger(2025, &income, &balance)
+        BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default())
     }
 
     #[test]
@@ -1526,7 +1552,7 @@ mod tests {
             .find(|l| l.number == "2050")
             .unwrap()
             .balance_ore = 0;
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         assert!(s.obstacles[0].contains("udisponert"), "{:?}", s.obstacles);
         assert!(
             render_business_specification(&Filing {
@@ -1544,7 +1570,7 @@ mod tests {
         // 2850 is in no range; the nearest code would be a guess.
         balance.push(bl("2850", -100));
         balance.push(bl("1920", 100));
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         assert!(
             s.obstacles.iter().any(|o| o.contains("Konto 2850")),
             "{:?}",
@@ -1590,7 +1616,7 @@ mod tests {
     #[test]
     fn an_unconfirmed_year_fails_loudly() {
         let (income, balance) = closed_year();
-        let s = BusinessSpecification::from_ledger(2026, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2026, &income, &balance, &Dividends::default());
         assert!(
             s.obstacles[0].contains("ikke bekreftet hvilken versjon"),
             "{:?}",
@@ -1601,14 +1627,14 @@ mod tests {
 
     #[test]
     fn an_empty_ledger_is_not_a_clean_one() {
-        let s = BusinessSpecification::from_ledger(2025, &[], &[]);
+        let s = BusinessSpecification::from_ledger(2025, &[], &[], &Dividends::default());
         assert_eq!(s.obstacles, vec!["Hovedboken har ingen saldo for 2025."]);
     }
 
     #[test]
     fn a_year_without_a_code_list_is_said_once() {
         let (income, balance) = closed_year();
-        let s = BusinessSpecification::from_ledger(2024, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2024, &income, &balance, &Dividends::default());
         assert_eq!(s.obstacles.len(), 2, "{:?}", s.obstacles);
         assert!(s.lines.is_empty());
     }
@@ -1742,6 +1768,7 @@ mod tests {
                 bl("8800", -100_000),
             ],
             &[bl("1920", -100_000), bl("2050", 100_000)],
+            &Dividends::default(),
         );
         assert!(
             loss.obstacles.iter().any(|o| o.contains("overskudd")),
@@ -1789,7 +1816,7 @@ mod tests {
                 l.balance_ore += 2_000_000;
             }
         }
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
         assert!(s.obstacles[0].contains("20000,00 kr"), "{:?}", s.obstacles);
         assert_eq!(spec().opening_equity_ore, 3_000_000);
@@ -1797,7 +1824,7 @@ mod tests {
         // 1.1 equity is what was there before it.
         let (mut income, balance) = closed_year();
         income.extend([bl("1920", 3_000_000), bl("2000", -3_000_000)]);
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         assert_eq!(s.obstacles, Vec::<String>::new());
         assert_eq!((s.opening_equity_ore, s.paid_in_ore), (0, 3_000_000));
         let xml = render_business_specification(&Filing {
@@ -1852,7 +1879,7 @@ mod tests {
             bl("2050", 200_000),
             bl("2500", -1_200_000),
         ]);
-        let s = BusinessSpecification::from_ledger(2025, &moved, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &moved, &balance, &Dividends::default());
         assert_eq!(s.obstacles, Vec::<String>::new());
         let xml = render_business_specification(&Filing {
             spec: &s,
@@ -1871,6 +1898,55 @@ mod tests {
         valid("underskudd", &xml);
     }
 
+    /// A proposed dividend is named in the egenkapitalavstemming and left
+    /// out of the tax debt; the same movement without a kind is refused.
+    #[test]
+    fn a_dividend_is_reconciled_and_is_not_tax_debt() {
+        let (mut income, mut balance) = closed_year();
+        for lines in [&mut income, &mut balance] {
+            lines.push(bl("2050", 1_000_000));
+            lines.push(bl("2800", -1_000_000));
+        }
+        let unnamed =
+            BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
+        assert!(
+            unnamed
+                .obstacles
+                .iter()
+                .any(|o| o.contains("Egenkapitalen")),
+            "{:?}",
+            unnamed.obstacles
+        );
+
+        let dividends = Dividends {
+            ordinary_ore: 1_000_000,
+            ..Default::default()
+        };
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &dividends);
+        assert_eq!(s.obstacles, Vec::<String>::new());
+        assert_eq!(
+            s.debt_ore(),
+            spec().debt_ore(),
+            "avsatt utbytte er ikke gjeld"
+        );
+        let xml = render_business_specification(&Filing {
+            spec: &s,
+            party_number: 1,
+            small_company: true,
+        })
+        .unwrap();
+        assert!(
+            xml.contains("<id>avsattEllerForventetUtbytte</id>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(
+                "<sumFradragIEgenkapital>\n      <beloep>\n        <beloep>10000.00</beloep>"
+            ),
+            "{xml}"
+        );
+    }
+
     /// The formue is the book value only for money, receivables and debt;
     /// anything valued by its own rules stops the filing.
     #[test]
@@ -1885,7 +1961,7 @@ mod tests {
             bl("2120", -500_000),
             bl("2990", 500_000),
         ]);
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         let all = s.obstacles.join(" ");
         assert_eq!(s.obstacles.len(), 4, "{all}");
         for why in [
@@ -1909,7 +1985,7 @@ mod tests {
         for l in balance.iter_mut().filter(|l| l.number == "1920") {
             l.balance_ore -= 900_000;
         }
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
         assert!(s.obstacles[0].contains("§ 14-5 (4) e"), "{:?}", s.obstacles);
     }
@@ -1923,7 +1999,7 @@ mod tests {
         for l in balance.iter_mut().filter(|l| l.number == "1920") {
             l.balance_ore += 50_000;
         }
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
         assert!(
             s.obstacles[0].contains("Kundefordringene"),
@@ -1951,7 +2027,7 @@ mod tests {
                 .filter(|l| l.number == "2050")
                 .for_each(|l| l.balance_ore += 150_000);
         }
-        let s = BusinessSpecification::from_ledger(2025, &income, &balance);
+        let s = BusinessSpecification::from_ledger(2025, &income, &balance, &Dividends::default());
         let all = s.obstacles.join(" ");
         assert!(
             all.contains("Konto 6000") && all.contains("saldoavskrivninger"),

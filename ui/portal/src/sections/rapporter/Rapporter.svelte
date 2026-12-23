@@ -21,6 +21,7 @@
   import Arsregnskap from "./Arsregnskap.svelte";
   import Skattemelding from "./Skattemelding.svelte";
   import { isEnk } from "../../lib/me.svelte.js";
+  import { kanForlate } from "../../lib/ulagret.js";
   import { TABS as ALL_TABS, buildAddress, defaultYear, parseAddress } from "./reportAddress.js";
 
   let { companyId, extra, query = "" } = $props();
@@ -56,11 +57,17 @@
     if (location.hash !== hash) history.replaceState(null, "", hash);
   });
 
-  function velg(key) {
-    if (key === rapport) return;
+  async function velg(key) {
+    if (key === rapport || !(await kanForlate())) return;
     if (year === thisYear) year = defaultYear(key, thisYear);
     rapport = key;
     params = {};
+  }
+
+  // Says no to leaving unsaved input: the list goes back to the open tab.
+  async function velgIListe({ currentTarget: list }) {
+    await velg(list.value);
+    list.value = rapport;
   }
 
   // A new year starts the long lists from their first page again, and
@@ -83,9 +90,9 @@
     }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    velg(TABS[next][0]);
+    await velg(TABS[next][0]);
     await tick();
-    document.getElementById("rapport-tab-" + TABS[next][0])?.focus();
+    document.getElementById("rapport-tab-" + rapport)?.focus();
   }
 
   let tittel = $derived(
@@ -131,7 +138,7 @@
     </div>
     <label class="sm:hidden flex flex-col gap-1 text-sm">
       Rapport
-      <select class="select select-sm" value={rapport} onchange={(e) => velg(e.currentTarget.value)}>
+      <select class="select select-sm" value={rapport} onchange={velgIListe}>
         {#each TABS as [key, label] (key)}
           <option value={key}>{label}</option>
         {/each}

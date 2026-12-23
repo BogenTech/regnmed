@@ -11,7 +11,7 @@
 
 use crate::Ore;
 use crate::payslip::kr;
-use crate::statements::{ALLOCATION_ACCOUNT, BalanceLine, balance_sheet, result};
+use crate::statements::{BalanceLine, balance_sheet, is_allocation, result};
 use crate::vat::vat_of_base;
 use crate::voucher::EntryDraft;
 
@@ -180,10 +180,10 @@ pub fn statement(
             .map(|l| l.balance_ore)
             .sum()
     };
-    // 8800 moves the result into equity; the two cancel over a closing.
+    // 88xx/89xx move the result into equity; they cancel over a closing.
     let other: i64 = period
         .iter()
-        .filter(|l| l.number.starts_with("20") || l.number == ALLOCATION_ACCOUNT)
+        .filter(|l| l.number.starts_with("20") || is_allocation(&l.number))
         .filter(|l| l.number != WITHDRAWAL_ACCOUNT.0 && l.number != DEPOSIT_ACCOUNT.0)
         .map(|l| l.balance_ore)
         .sum();

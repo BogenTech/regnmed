@@ -26,6 +26,16 @@ export function lesSkatt(tekst) {
   return { ore };
 }
 
+// The proposed dividend as typed. Unlike the tax, empty is zero: most
+// companies propose none.
+export function lesUtbytte(tekst) {
+  if (!String(tekst ?? "").trim()) return { ore: 0 };
+  const ore = oreOrNull(tekst);
+  if (ore === null) return { feil: "Utbyttet må være et beløp, for eksempel 50 000." };
+  if (ore < 0) return { feil: "Utbyttet kan ikke være negativt." };
+  return { ore };
+}
+
 // Why a year cannot be closed here, or null when it can.
 // rader: the closed years; laastTil: the current lock (ISO) or null.
 export function kanIkkeAvslutte(ar, iDag, rader, laastTil, erAdmin) {

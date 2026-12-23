@@ -55,6 +55,26 @@ Migration 0034 gir tre tabeller:
   helheten, og selskapsnivået (post 21) og aksjonærnivået stemmer
   automatisk overens. Vedtaket bokføres (2050 → 2800) i **samme
   transaksjon** som det registreres.
+- **Typen** (`kind`, migrasjon 0152) avgjør hva som bokføres. `ordinary`
+  behandler utbyttet regnskapet for året før satte av, så bare
+  forskjellen bokføres. Er beløpene like, blir det ikke noe bilag, og
+  `voucher_id` er tom. `additional` (tilleggsutbytte) og `extraordinary`
+  bokføres i sin helhet. Uten `kind` velges `ordinary` når en avsetning
+  venter, ellers `additional`. `ordinary` uten avsetning nektes. En
+  avsetning kan bare behandles én gang: `accrual_year` er året den gjelder,
+  og er unik per selskap.
+- **Avsetningen leses fra hovedboken**: det disponeringen (88xx, eller 892x
+  i importert historikk) førte til 2800, med rettelser etterpå. Derfor kan
+  også en avsetning i importerte bøker vedtas uten å bli ført to ganger.
+  Portalen minner om alle avsetninger fra år avsluttet i regnmed, og om den
+  nyeste importerte når den er to år gammel eller nyere. Eldre importerte år
+  regnes som behandlet før de kom hit.
+- **0 kr per aksje** er generalforsamlingens nei til forslaget. Hele
+  avsetningen tilbakeføres. Det godtas bare når en avsetning venter, og
+  vedtaket er ikke med i aksjonærregisteroppgaven.
+- Vedtak fra før migrasjonen er `additional`, siden ingen avslutning hadde satt av noe.
+  Årsregnskapet og næringsspesifikasjonen leser typen
+  ([aarsregnskap.md](aarsregnskap.md), [skattemelding.md](skattemelding.md)).
 
 `regnmed-core::aksjebok` eier foldingen (`beholdning`,
 `aarsbevegelse`) og transaksjonstypene. Databasen utleder retningen fra
@@ -377,7 +397,7 @@ levering og står på innsendingen for alltid.
 | PUT | `/companies/{id}/shareholders/{sid}/contact` | kontaktopplysninger |
 | GET | `/companies/{id}/shareholders/transaction-types` | typer + `leverbar` |
 | GET/POST | `/companies/{id}/share-events` | hendelser |
-| GET/POST | `/companies/{id}/dividends` | utbyttevedtak (`?preview=true`: fordeling uten å bokføre) |
+| GET/POST | `/companies/{id}/dividends` | utbyttevedtak med type, og avsetninger som venter på vedtak (`avsatt`). `?preview=true`: fordeling og beløpet som bokføres (`bokfores_ore`), uten å bokføre |
 | GET | `/companies/{id}/reports/aksjonaeroppgave?year=&format=` | oppgaven |
 | GET | `/companies/{id}/reports/aksjonaeroppgave/submissions?year=` | innsendinger m/ status og kvittering |
 | POST | `/companies/{id}/reports/aksjonaeroppgave/submissions?year=&korriger=` | send oppgaven til Skatteetaten (`AKSJEBOK_SKRIV`); `korriger=true` for et år som er levert |

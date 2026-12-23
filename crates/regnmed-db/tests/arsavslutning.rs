@@ -109,7 +109,7 @@ async fn closing_a_year_moves_the_result_to_equity_without_double_counting() {
     assert_eq!(for_skatt, 60_000_00);
 
     let closed = regnmed_db::year_end::close_year(
-        &pool, company, 2025, 13_200_00, "test", false, false, None,
+        &pool, company, 2025, 13_200_00, 0, "test", false, false, None,
     )
     .await
     .unwrap();
@@ -184,7 +184,7 @@ async fn the_closing_locks_the_year_and_a_locked_year_refuses() {
             .is_none(),
         "ingen lås før avslutningen"
     );
-    regnmed_db::year_end::close_year(&pool, company, 2025, 0, "test", false, false, None)
+    regnmed_db::year_end::close_year(&pool, company, 2025, 0, 0, "test", false, false, None)
         .await
         .unwrap();
     assert_eq!(
@@ -197,7 +197,7 @@ async fn the_closing_locks_the_year_and_a_locked_year_refuses() {
 
     // Twice is refused — a correction is a reversing voucher.
     let error =
-        regnmed_db::year_end::close_year(&pool, company, 2025, 0, "test", false, false, None)
+        regnmed_db::year_end::close_year(&pool, company, 2025, 0, 0, "test", false, false, None)
             .await
             .expect_err("et år kan ikke disponeres to ganger");
     assert!(error.to_string().contains("allerede avsluttet"), "{error}");
@@ -210,7 +210,7 @@ async fn the_closing_locks_the_year_and_a_locked_year_refuses() {
         .await
         .unwrap();
     let error =
-        regnmed_db::year_end::close_year(&pool, company2, 2025, 0, "test", false, false, None)
+        regnmed_db::year_end::close_year(&pool, company2, 2025, 0, 0, "test", false, false, None)
             .await
             .expect_err("et låst år krever en administrator");
     assert!(error.to_string().contains("låst til og med"), "{error}");
@@ -230,10 +230,11 @@ async fn an_admin_closes_a_year_behind_a_later_lock_and_the_lock_comes_back() {
         .unwrap();
 
     // Preview: the lines, nothing kept.
-    let preview =
-        regnmed_db::year_end::close_year(&pool, company, 2025, 13_200_00, "test", true, true, None)
-            .await
-            .unwrap();
+    let preview = regnmed_db::year_end::close_year(
+        &pool, company, 2025, 13_200_00, 0, "test", true, true, None,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         preview.lines,
         vec![
@@ -272,6 +273,7 @@ async fn an_admin_closes_a_year_behind_a_later_lock_and_the_lock_comes_back() {
         company,
         2025,
         13_200_00,
+        0,
         "test",
         true,
         false,
@@ -286,6 +288,7 @@ async fn an_admin_closes_a_year_behind_a_later_lock_and_the_lock_comes_back() {
         company,
         2025,
         13_200_00,
+        0,
         "Astrid",
         true,
         false,
@@ -334,7 +337,7 @@ async fn a_year_that_has_not_ended_refuses() {
     let company = selskap_med_overskudd(&pool).await;
     let this_year = chrono::Local::now().date_naive().year();
     let error =
-        regnmed_db::year_end::close_year(&pool, company, this_year, 0, "test", true, true, None)
+        regnmed_db::year_end::close_year(&pool, company, this_year, 0, 0, "test", true, true, None)
             .await
             .expect_err("et år som ikke er over kan ikke avsluttes");
     assert!(error.to_string().contains("ikke over ennå"), "{error}");
@@ -379,9 +382,11 @@ async fn income_statement_accounts_open_the_next_year_at_zero() {
     assert_eq!(opening(&year, "1920"), 60_000_00, "banken bæres over");
     assert_eq!(sum(&year), 60_000_00, "udisponert resultat fra 2025");
 
-    regnmed_db::year_end::close_year(&pool, company, 2025, 13_200_00, "test", false, false, None)
-        .await
-        .unwrap();
+    regnmed_db::year_end::close_year(
+        &pool, company, 2025, 13_200_00, 0, "test", false, false, None,
+    )
+    .await
+    .unwrap();
 
     let year = regnmed_db::trial_balance(&pool, company, d(2026, 1, 1), d(2026, 12, 31))
         .await
@@ -446,4 +451,464 @@ async fn income_statement_accounts_open_the_next_year_at_zero() {
     .await
     .expect_err("a selection spanning two fiscal years is refused");
     assert!(error.to_string().contains("one fiscal year"), "{error}");
+}
+
+/// The proposed dividend is debt at 31.12, the general meeting adopts it
+/// the year after without booking it twice, and both reports name it.
+#[tokio::test]
+async fn a_proposed_dividend_is_accrued_adopted_once_and_reported() {
+    let Some(pool) = pool().await else { return };
+    let company = selskap_med_overskudd(&pool).await;
+    for (number, name) in [("2000", "Aksjekapital")] {
+        regnmed_db::ensure_account(&pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    let post = |day, text: &str, entries| {
+        let pool = pool.clone();
+        let draft = VoucherDraft {
+            journal_code: "GL".into(),
+            voucher_date: day,
+            description: text.into(),
+            reverses: None,
+            entries,
+        };
+        async move {
+            regnmed_db::post_voucher(&pool, company, &draft, "test")
+                .await
+                .unwrap();
+        }
+    };
+    post(
+        d(2025, 1, 2),
+        "Stiftelse",
+        vec![e("1920", 30_000_00), e("2000", -30_000_00)],
+    )
+    .await;
+    let close = |dividend_ore, preview| {
+        regnmed_db::year_end::close_year(
+            &pool,
+            company,
+            2025,
+            13_200_00,
+            dividend_ore,
+            "test",
+            false,
+            preview,
+            None,
+        )
+    };
+
+    // Free equity is the result after tax; share capital is bound.
+    let error = close(46_800_01, true)
+        .await
+        .expect_err("over fri egenkapital");
+    assert!(error.to_string().contains("asl. § 8-1"), "{error}");
+    close(46_800_00, true).await.unwrap();
+    let closed = close(30_000_00, false).await.unwrap();
+    assert_eq!(closed.closing.allocated_ore, 46_800_00);
+    assert_eq!(balance(&pool, company, "8800").await, 46_800_00);
+    assert_eq!(balance(&pool, company, "2800").await, -30_000_00);
+    assert_eq!(balance(&pool, company, "2050").await, -16_800_00);
+
+    let form =
+        regnmed_db::annual_accounts_filing::sub_form(&pool, company, 2025, d(2026, 3, 1), None)
+            .await
+            .unwrap();
+    assert_eq!(form.obstacles(), Vec::<String>::new());
+    assert_eq!(form.this_year.get("ordinaertUtbytte"), 30_000);
+    assert_eq!(
+        form.this_year.get("overfoeringTilFraAnnenEgenkapital"),
+        16_800
+    );
+    let spec = regnmed_db::tax_return_filing::business_specification(&pool, company, 2025)
+        .await
+        .unwrap();
+    assert_eq!(spec.obstacles, Vec::<String>::new());
+    assert_eq!(spec.debt_ore(), 13_200_00, "bare skatten er gjeld");
+
+    // 30 shares, 900 kr each: 3 000 kr less than the board proposed.
+    let owner = regnmed_db::share_register::create_shareholder(
+        &pool,
+        company,
+        &regnmed_db::share_register::NewShareholder {
+            kind: "person".into(),
+            name: "Kari Nordmann".into(),
+            nin: Some("26829398612".into()),
+            orgnumber: None,
+            foreign_id: None,
+            address: None,
+            postal_code: None,
+            postal_city: None,
+            country_code: None,
+            note: None,
+        },
+        "test",
+    )
+    .await
+    .unwrap();
+    regnmed_db::share_register::record_hendelse(
+        &pool,
+        company,
+        owner,
+        "stiftelse",
+        d(2025, 1, 2),
+        30,
+        Some(30_000_00),
+        None,
+        None,
+        None,
+        "test",
+    )
+    .await
+    .unwrap();
+    let decide = |day, per_share_ore, kind| {
+        regnmed_db::share_register::create_dividend(
+            &pool,
+            company,
+            day,
+            per_share_ore,
+            kind,
+            None,
+            false,
+            None,
+            "test",
+        )
+    };
+    // Adopted exactly as accrued there is nothing left to book.
+    let exact = regnmed_db::share_register::create_dividend(
+        &pool,
+        company,
+        d(2026, 5, 20),
+        1_000_00,
+        None,
+        None,
+        true,
+        None,
+        "test",
+    )
+    .await
+    .unwrap();
+    assert_eq!((exact.posted_ore, exact.voucher_id), (0, None));
+    let adopted = decide(d(2026, 5, 20), 900_00, None).await.unwrap();
+    assert_eq!(adopted.kind, "ordinary", "avsetningen venter på vedtaket");
+    assert_eq!(
+        (adopted.total_ore, adopted.posted_ore),
+        (27_000_00, -3_000_00)
+    );
+    assert_eq!(
+        balance(&pool, company, "2800").await,
+        -27_000_00,
+        "avsetningen er ikke ført en gang til"
+    );
+    let error = decide(d(2026, 5, 21), 900_00, Some("ordinary"))
+        .await
+        .expect_err("en avsetning vedtas én gang");
+    assert!(error.to_string().contains("tilleggsutbytte"), "{error}");
+    let more = decide(d(2026, 9, 1), 100_00, None).await.unwrap();
+    assert_eq!(more.kind, "additional");
+    assert_eq!(balance(&pool, company, "2800").await, -30_000_00);
+
+    let kinds = regnmed_db::year_end::dividends_for_the_year(&pool, company, 2026, &[])
+        .await
+        .unwrap();
+    assert_eq!(
+        kinds,
+        regnmed_core::statements::Dividends {
+            ordinary_ore: 0,
+            adjustment_ore: -3_000_00,
+            additional_ore: 3_000_00,
+            extraordinary_ore: 0,
+            unregistered_ore: 0,
+        }
+    );
+}
+
+async fn post_in(
+    pool: &PgPool,
+    company: Uuid,
+    journal: &str,
+    day: NaiveDate,
+    lines: &[(&str, i64)],
+) {
+    for (number, _) in lines {
+        regnmed_db::ensure_account(pool, company, number, number)
+            .await
+            .unwrap();
+    }
+    regnmed_db::post_voucher(
+        pool,
+        company,
+        &VoucherDraft {
+            journal_code: journal.into(),
+            voucher_date: day,
+            description: "Bilag".into(),
+            reverses: None,
+            entries: lines.iter().map(|(n, ore)| e(n, *ore)).collect(),
+        },
+        "test",
+    )
+    .await
+    .unwrap();
+}
+
+async fn thirty_shares(pool: &PgPool, company: Uuid) {
+    let owner = regnmed_db::share_register::create_shareholder(
+        pool,
+        company,
+        &regnmed_db::share_register::NewShareholder {
+            kind: "person".into(),
+            name: "Kari Nordmann".into(),
+            nin: Some("26829398612".into()),
+            orgnumber: None,
+            foreign_id: None,
+            address: None,
+            postal_code: None,
+            postal_city: None,
+            country_code: None,
+            note: None,
+        },
+        "test",
+    )
+    .await
+    .unwrap();
+    regnmed_db::share_register::record_hendelse(
+        pool,
+        company,
+        owner,
+        "stiftelse",
+        d(2025, 1, 2),
+        30,
+        Some(30_000_00),
+        None,
+        None,
+        None,
+        "test",
+    )
+    .await
+    .unwrap();
+}
+
+async fn decide(
+    pool: &PgPool,
+    company: Uuid,
+    day: NaiveDate,
+    per_share_ore: i64,
+    kind: Option<&str>,
+) -> anyhow::Result<regnmed_db::share_register::DividendResolution> {
+    regnmed_db::share_register::create_dividend(
+        pool,
+        company,
+        day,
+        per_share_ore,
+        kind,
+        None,
+        false,
+        None,
+        "test",
+    )
+    .await
+}
+
+async fn dividends(pool: &PgPool, company: Uuid, year: i32) -> regnmed_core::statements::Dividends {
+    let income = regnmed_db::balance_lines(
+        pool,
+        company,
+        Some(d(year, 1, 1)),
+        d(year, 12, 31),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    regnmed_db::year_end::dividends_for_the_year(pool, company, year, &income)
+        .await
+        .unwrap()
+}
+
+/// A corrected accrual is what the form, the reminder and the decision go
+/// by; the row the closing left is not.
+#[tokio::test]
+async fn a_dividend_corrected_in_the_ledger_is_corrected_everywhere() {
+    let Some(pool) = pool().await else { return };
+    let company = selskap_med_overskudd(&pool).await;
+    thirty_shares(&pool, company).await;
+    regnmed_db::year_end::close_year(
+        &pool, company, 2025, 0, 50_000_00, "test", false, false, None,
+    )
+    .await
+    .unwrap();
+    regnmed_db::set_period_lock(&pool, company, d(2025, 12, 30), "test", true)
+        .await
+        .unwrap();
+    let undo = [("2800", 10_000_00), ("2050", -10_000_00)];
+    post_in(&pool, company, "GL", d(2025, 12, 31), &undo).await;
+
+    let form =
+        regnmed_db::annual_accounts_filing::sub_form(&pool, company, 2025, d(2026, 3, 1), None)
+            .await
+            .unwrap();
+    assert_eq!(form.obstacles(), Vec::<String>::new());
+    assert_eq!(form.this_year.get("ordinaertUtbytte"), 40_000);
+    assert_eq!(form.this_year.get("utbytte"), 40_000);
+    let open = regnmed_db::share_register::open_accruals(&pool, company)
+        .await
+        .unwrap();
+    assert_eq!((open[0].year, open[0].amount_ore), (2025, 40_000_00));
+    let adopted = decide(&pool, company, d(2026, 5, 20), 2_000_00, None)
+        .await
+        .unwrap();
+    assert_eq!(adopted.posted_ore, 20_000_00, "60 000 mot 40 000 avsatt");
+
+    // An additional dividend undone by hand is gone; one only half undone
+    // cannot be explained, and stops the form.
+    decide(&pool, company, d(2026, 9, 1), 100_00, None)
+        .await
+        .unwrap();
+    let undo = [("2800", 3_000_00), ("2050", -3_000_00)];
+    post_in(&pool, company, "GL", d(2026, 9, 2), &undo).await;
+    let year = dividends(&pool, company, 2026).await;
+    assert_eq!((year.additional_ore, year.unregistered_ore), (0, 0));
+    assert_eq!(year.adjustment_ore, 20_000_00);
+    let half = [("2800", 500_00), ("2050", -500_00)];
+    post_in(&pool, company, "GL", d(2026, 9, 3), &half).await;
+    let form =
+        regnmed_db::annual_accounts_filing::sub_form(&pool, company, 2026, d(2027, 3, 1), None)
+            .await
+            .unwrap();
+    assert!(
+        form.obstacles()
+            .iter()
+            .any(|o| o.contains("uten et registrert utbyttevedtak")),
+        "{:?}",
+        form.obstacles()
+    );
+}
+
+/// The general meeting says no: the accrual is booked back and settled, so
+/// a dividend later in the year is booked whole.
+#[tokio::test]
+async fn a_rejected_proposal_is_booked_back_and_settled() {
+    let Some(pool) = pool().await else { return };
+    let company = selskap_med_overskudd(&pool).await;
+    thirty_shares(&pool, company).await;
+    let error = decide(&pool, company, d(2026, 5, 20), 0, None)
+        .await
+        .expect_err("ingenting er foreslått");
+    assert!(error.to_string().contains("positivt"), "{error}");
+    regnmed_db::year_end::close_year(
+        &pool, company, 2025, 0, 30_000_00, "test", false, false, None,
+    )
+    .await
+    .unwrap();
+    let error = decide(&pool, company, d(2026, 5, 20), 0, Some("additional"))
+        .await
+        .expect_err("bare et forslag kan avvises");
+    assert!(error.to_string().contains("positivt"), "{error}");
+
+    let no = decide(&pool, company, d(2026, 5, 20), 0, None)
+        .await
+        .unwrap();
+    assert_eq!((no.kind.as_str(), no.posted_ore), ("ordinary", -30_000_00));
+    assert_eq!(balance(&pool, company, "2800").await, 0);
+    assert!(
+        regnmed_db::share_register::open_accruals(&pool, company)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let later = decide(&pool, company, d(2026, 9, 1), 1_000_00, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (later.kind.as_str(), later.posted_ore),
+        ("additional", 30_000_00)
+    );
+    assert_eq!(balance(&pool, company, "2800").await, -30_000_00);
+    let oppgave = regnmed_db::share_register::build_return(&pool, company, 2026)
+        .await
+        .unwrap();
+    assert_eq!(
+        oppgave.main_form.dividend.len(),
+        1,
+        "et nei er ikke utbytte"
+    );
+}
+
+/// Imported books allocated the dividend without a closing here. The
+/// decision adopts it instead of booking the debt twice.
+#[tokio::test]
+async fn an_imported_accrual_is_adopted_not_booked_again() {
+    let Some(pool) = pool().await else { return };
+    for (accrual, equity) in [
+        (
+            vec![("8920", 30_000_00), ("2800", -30_000_00)],
+            ("8960", 30_000_00),
+        ),
+        (
+            vec![("8800", 30_000_00), ("2800", -30_000_00)],
+            ("8800", 30_000_00),
+        ),
+    ] {
+        let company = selskap_med_overskudd(&pool).await;
+        thirty_shares(&pool, company).await;
+        regnmed_db::ensure_journal(&pool, company, "IMP", "Import")
+            .await
+            .unwrap();
+        post_in(&pool, company, "IMP", d(2025, 12, 31), &accrual).await;
+        let rest = [equity, ("2050", -30_000_00)];
+        post_in(&pool, company, "IMP", d(2025, 12, 31), &rest).await;
+
+        assert_eq!(
+            dividends(&pool, company, 2025).await.ordinary_ore,
+            30_000_00
+        );
+        let open = regnmed_db::share_register::open_accruals(&pool, company)
+            .await
+            .unwrap();
+        assert_eq!((open[0].year, open[0].amount_ore), (2025, 30_000_00));
+        let adopted = decide(&pool, company, d(2026, 5, 20), 1_000_00, None)
+            .await
+            .unwrap();
+        assert_eq!((adopted.kind.as_str(), adopted.posted_ore), ("ordinary", 0));
+        assert_eq!(balance(&pool, company, "2800").await, -30_000_00);
+    }
+}
+
+/// Books that already allocated the year on 8960 are not closed again.
+#[tokio::test]
+async fn an_allocated_year_is_not_allocated_twice() {
+    let Some(pool) = pool().await else { return };
+    let company = selskap_med_overskudd(&pool).await;
+    for (number, name) in [("2050", "Annen egenkapital"), ("8960", "Overføringer")] {
+        regnmed_db::ensure_account(&pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::post_voucher(
+        &pool,
+        company,
+        &VoucherDraft {
+            journal_code: "GL".into(),
+            voucher_date: d(2025, 12, 31),
+            description: "Disponering".into(),
+            reverses: None,
+            entries: vec![e("8960", 60_000_00), e("2050", -60_000_00)],
+        },
+        "test",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        regnmed_db::year_end::result_for_the_year(&pool, company, 2025)
+            .await
+            .unwrap(),
+        60_000_00,
+        "8960 er ikke en resultatlinje"
+    );
+    let error =
+        regnmed_db::year_end::close_year(&pool, company, 2025, 0, 0, "test", false, true, None)
+            .await
+            .expect_err("resultatet er alt disponert");
+    assert!(error.to_string().contains("8960"), "{error}");
 }

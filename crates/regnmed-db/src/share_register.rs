@@ -63,7 +63,13 @@ pub struct DividendResolution {
     pub decided_date: NaiveDate,
     pub per_share_ore: i64,
     pub total_ore: i64,
+    /// `ordinary`, `additional` or `extraordinary` (NRS 8 § 5.3.1).
+    pub kind: String,
+    /// None when an ordinary dividend was adopted exactly as accrued: the
+    /// closing has booked it.
     pub voucher_id: Option<Uuid>,
+    /// What the decision booked out of equity. Set by `create_dividend`.
+    pub posted_ore: i64,
     pub note: Option<String>,
     pub created_by: String,
     /// Each owner's part on the decision date: (name, shares, øre).
@@ -495,7 +501,7 @@ async fn beholdning_i_tx(
 }
 
 /// Every event for one shareholder, as the core fold wants them.
-async fn hendelser_for(pool: &PgPool, shareholder_id: Uuid) -> Result<Vec<ShareEvent>> {
+pub(crate) async fn hendelser_for(pool: &PgPool, shareholder_id: Uuid) -> Result<Vec<ShareEvent>> {
     let rows = sqlx::query(
         "select type, dato, antall, belop_ore from share_event
          where shareholder_id = $1 order by dato, created_at",
@@ -517,6 +523,59 @@ async fn hendelser_for(pool: &PgPool, shareholder_id: Uuid) -> Result<Vec<ShareE
         .collect())
 }
 
+/// A dividend a year's accounts set aside that no general meeting has
+/// decided on yet.
+pub struct OpenAccrual {
+    pub year: i32,
+    pub amount_ore: i64,
+}
+
+/// What `year` set aside and the ledger still shows, or None when there is
+/// nothing or it is decided.
+async fn open_accrual(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Option<OpenAccrual>> {
+    let decided: bool = sqlx::query_scalar(
+        "select exists (select 1 from dividend where company_id = $1 and accrual_year = $2)",
+    )
+    .bind(company_id)
+    .bind(year)
+    .fetch_one(pool)
+    .await?;
+    let Some((start, end)) = regnmed_core::fiscal_year::period(year).filter(|_| !decided) else {
+        return Ok(None);
+    };
+    let income = crate::balance_lines(pool, company_id, Some(start), end, None, None).await?;
+    let amount_ore = crate::year_end::dividends_for_the_year(pool, company_id, year, &income)
+        .await?
+        .ordinary_ore;
+    Ok((amount_ore > 0).then_some(OpenAccrual { year, amount_ore }))
+}
+
+/// The accruals to remind of: every year closed here, and the newest year
+/// allocated in imported books, whose decision may still be to come. Older
+/// imported years were decided before the books came here.
+pub async fn open_accruals(pool: &PgPool, company_id: Uuid) -> Result<Vec<OpenAccrual>> {
+    let years: Vec<i32> = sqlx::query_scalar(
+        "select ar from arsavslutning where company_id = $1
+         union
+         select max(v.fiscal_year) from voucher v
+         join journal j on j.id = v.journal_id
+         join entry e on e.voucher_id = v.id
+         join account a on a.id = e.account_id
+         where v.company_id = $1 and j.code = 'IMP'
+           and (a.number like '88%' or a.number like '89%')
+         having max(v.fiscal_year) >= extract(year from current_date) - 2
+         order by 1",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    let mut open = Vec::new();
+    for year in years {
+        open.extend(open_accrual(pool, company_id, year).await?);
+    }
+    Ok(open)
+}
+
 /// Registers an utbytte decision and posts it in ONE transaction.
 ///
 /// The per-shareholder split is never stored: it is the share count on the
@@ -525,22 +584,32 @@ async fn hendelser_for(pool: &PgPool, shareholder_id: Uuid) -> Result<Vec<ShareE
 /// a locked period fails before anyone confirms and nothing is kept.
 /// `expected_total_ore` is the total a preview showed: when given, the
 /// decision is refused if the book has changed since.
+///
+/// An ordinary dividend decides on what the accounts of the year before set
+/// aside, so only a difference is booked; the others are booked whole.
+/// Zero per share is the general meeting rejecting the proposal: the whole
+/// accrual is booked back. `kind` None picks ordinary while such an accrual
+/// is open.
 #[allow(clippy::too_many_arguments)]
 pub async fn create_dividend(
     pool: &PgPool,
     company_id: Uuid,
     decided_date: NaiveDate,
     per_share_ore: i64,
+    kind: Option<&str>,
     note: Option<&str>,
     preview: bool,
     expected_total_ore: Option<i64>,
     created_by: &str,
 ) -> Result<DividendResolution> {
-    ensure!(per_share_ore > 0, "Utbytte per aksje må være positivt");
+    ensure!(
+        per_share_ore >= 0,
+        "Utbytte per aksje kan ikke være negativt"
+    );
     let book = aksjeeierbok(pool, company_id, decided_date).await?;
     let quantity: i64 = book.iter().map(|a| a.share_count).sum();
     ensure!(
-        quantity > 0,
+        quantity > 0 || per_share_ore == 0,
         "aksjeeierboken er tom den {decided_date} — registrer stiftelsen først"
     );
     let total_ore = quantity
@@ -556,18 +625,50 @@ pub async fn create_dividend(
         .map(|a| (a.name.clone(), a.share_count, a.share_count * per_share_ore))
         .collect();
 
-    let mut tx = pool.begin().await?;
+    let accounts_year = regnmed_core::fiscal_year::of(decided_date) - 1;
+    let accrual = open_accrual(pool, company_id, accounts_year).await?;
+    let kind = kind.unwrap_or(if accrual.is_some() {
+        "ordinary"
+    } else {
+        "additional"
+    });
+    let accrual = match kind {
+        "ordinary" => Some(accrual.with_context(|| {
+            format!(
+                "Regnskapet for {accounts_year} har ikke satt av noe utbytte som gjenstår å vedta. \
+                 Registrer det som tilleggsutbytte."
+            )
+        })?),
+        "additional" | "extraordinary" => None,
+        other => anyhow::bail!("ukjent utbyttetype «{other}»"),
+    };
+    ensure!(
+        per_share_ore > 0 || accrual.is_some(),
+        "Utbytte per aksje må være positivt"
+    );
+    let posted_ore = total_ore - accrual.as_ref().map_or(0, |a| a.amount_ore);
     let draft = VoucherDraft {
         journal_code: "GL".into(),
         voucher_date: decided_date,
-        description: format!("Utbytte, vedtatt {decided_date}"),
+        description: if per_share_ore == 0 {
+            format!("Foreslått utbytte for {accounts_year} ikke vedtatt {decided_date}")
+        } else {
+            format!("Utbytte, vedtatt {decided_date}")
+        },
         reverses: None,
         entries: vec![
             EntryDraft {
                 account_number: ACCOUNT_OTHER_EQUITY.into(),
-                amount: Ore(total_ore),
+                amount: Ore(posted_ore),
                 vat_code: None,
-                description: Some("Avsatt utbytte".into()),
+                description: Some(
+                    if accrual.is_some() {
+                        "Vedtatt utbytte mot avsatt"
+                    } else {
+                        "Avsatt utbytte"
+                    }
+                    .into(),
+                ),
                 party_no: None,
                 department: None,
                 project: None,
@@ -575,7 +676,7 @@ pub async fn create_dividend(
             },
             EntryDraft {
                 account_number: ACCOUNT_DIVIDEND_PAYABLE.into(),
-                amount: Ore(-total_ore),
+                amount: Ore(-posted_ore),
                 vat_code: None,
                 description: None,
                 party_no: None,
@@ -585,22 +686,34 @@ pub async fn create_dividend(
             },
         ],
     };
-    draft.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
-    let posted = post_voucher_in(&mut tx, company_id, &draft, created_by).await?;
+    let mut tx = pool.begin().await?;
+    let voucher_id = if posted_ore == 0 {
+        None
+    } else {
+        draft.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+        Some(
+            post_voucher_in(&mut tx, company_id, &draft, created_by)
+                .await?
+                .id,
+        )
+    };
 
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into dividend
-             (id, company_id, besluttet_dato, per_aksje_ore, note, voucher_id, created_by)
-         values ($1, $2, $3, $4, $5, $6, $7)",
+             (id, company_id, besluttet_dato, per_aksje_ore, note, voucher_id, created_by,
+              kind, accrual_year)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(id)
     .bind(company_id)
     .bind(decided_date)
     .bind(per_share_ore)
     .bind(note)
-    .bind(posted.id)
+    .bind(voucher_id)
     .bind(created_by)
+    .bind(kind)
+    .bind(accrual.map(|a| a.year))
     .execute(&mut *tx)
     .await?;
     if preview {
@@ -614,7 +727,9 @@ pub async fn create_dividend(
         decided_date,
         per_share_ore,
         total_ore,
-        voucher_id: (!preview).then_some(posted.id),
+        kind: kind.to_string(),
+        voucher_id: voucher_id.filter(|_| !preview),
+        posted_ore,
         note: note.map(str::to_string),
         created_by: created_by.to_string(),
         split,
@@ -627,7 +742,7 @@ pub async fn list_dividends(
     year: Option<i32>,
 ) -> Result<Vec<DividendResolution>> {
     let rows = sqlx::query(
-        "select id, besluttet_dato, per_aksje_ore, note, voucher_id, created_by
+        "select id, besluttet_dato, per_aksje_ore, note, voucher_id, created_by, kind
          from dividend
          where company_id = $1 and ($2::int is null or extract(year from besluttet_dato) = $2)
          order by besluttet_dato desc",
@@ -650,7 +765,9 @@ pub async fn list_dividends(
             decided_date: date,
             per_share_ore: per_aksje,
             total_ore: quantity * per_aksje,
+            kind: r.get("kind"),
             voucher_id: r.get("voucher_id"),
+            posted_ore: 0,
             note: r.get("note"),
             created_by: r.get("created_by"),
             split: Vec::new(),
@@ -691,7 +808,9 @@ pub async fn build_return(pool: &PgPool, company_id: Uuid, year: i32) -> Result<
         "aksjeeierboken er tom — registrer aksjonærene og stiftelsen før oppgaven"
     );
 
-    let dividend_rows = list_dividends(pool, company_id, Some(year)).await?;
+    let mut dividend_rows = list_dividends(pool, company_id, Some(year)).await?;
+    // A rejected proposal distributed nothing.
+    dividend_rows.retain(|d| d.per_share_ore > 0);
 
     let mut shares_this_year = 0i64;
     let mut shares_last_year = 0i64;

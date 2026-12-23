@@ -25,6 +25,10 @@ pub struct CloseRequest {
     /// gyldig svar som må oppgis.
     #[serde(rename = "skattekostnad_ore")]
     tax_expense_ore: i64,
+    /// What the board proposes as ordinary dividend for the year, in øre.
+    /// Booked as debt at 31.12 (NRS 8 § 5.3.1).
+    #[serde(rename = "foreslatt_utbytte_ore", default)]
+    proposed_dividend_ore: i64,
     /// The result the person saw in the preview. A ledger that has moved
     /// since is refused, not closed on a number nobody looked at.
     #[serde(rename = "forventet_resultat_ore")]
@@ -52,6 +56,7 @@ pub async fn list(
             "resultat_for_skatt_ore": a.result_before_tax_ore,
             "skattekostnad_ore": a.tax_expense_ore,
             "disponert_ore": a.allocated_ore,
+            "foreslatt_utbytte_ore": a.proposed_dividend_ore,
             "created_by": a.created_by,
         })).collect::<Vec<_>>(),
     })))
@@ -91,6 +96,7 @@ pub async fn close(
         company_id,
         request.year,
         request.tax_expense_ore,
+        request.proposed_dividend_ore,
         person.name.as_deref().unwrap_or(&person.sub),
         role.is_admin(),
         query.preview,
@@ -105,6 +111,8 @@ pub async fn close(
         "resultat_for_skatt_ore": a.result_before_tax_ore,
         "skattekostnad_ore": a.tax_expense_ore,
         "disponert_ore": a.allocated_ore,
+        "foreslatt_utbytte_ore": a.proposed_dividend_ore,
+        "advarsler": c.warnings,
         "linjer": c.lines.iter().map(|(konto, belop, tekst)| json!({
             "konto": konto, "belop_ore": belop, "tekst": tekst,
         })).collect::<Vec<_>>(),

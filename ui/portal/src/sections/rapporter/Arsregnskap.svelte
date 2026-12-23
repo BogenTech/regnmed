@@ -8,12 +8,15 @@
   import { formatDate, krWhole } from "../../lib/format.js";
   import LoadError from "../../components/LoadError.svelte";
   import ArsregnskapInnsending from "./ArsregnskapInnsending.svelte";
+  import ArsregnskapNoter from "./ArsregnskapNoter.svelte";
 
   let { companyId, year } = $props();
 
   let data = $state(null);
   let error = $state(null);
   let employeesFte = $state("");
+  let notesSaved = $state(false);
+  let notesDirty = $state(false);
   let seq = 0;
 
   function load() {
@@ -93,5 +96,6 @@
       Last ned underskjema (XML)
     </button>
   </div>
-  <ArsregnskapInnsending {companyId} {year} employeesFte={employeesFte.trim()} figuresReady={data.hindringer.length === 0} />
+  <ArsregnskapNoter {companyId} {year} bind:saved={notesSaved} bind:dirty={notesDirty} />
+  <ArsregnskapInnsending {companyId} {year} {notesSaved} {notesDirty} employeesFte={employeesFte.trim()} figuresReady={data.hindringer.length === 0} />
 {/if}

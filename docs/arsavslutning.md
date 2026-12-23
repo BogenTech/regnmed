@@ -101,6 +101,39 @@ den fra foretakets konto er den et privatuttak ([enk.md](enk.md)).
 
 Utsatt skatt er bevisst ikke bygget (saken sier det samme).
 
+### Foreslått utbytte
+
+`foreslatt_utbytte_ore` er det styret foreslår for året, og er 0 når
+styret ikke foreslår noe. Det er gjeld per 31.12 selv om
+generalforsamlingen først vedtar det året etter (NRS 8 punkt 5.3.1). Det
+føres derfor i avslutningen, ikke ved vedtaket.
+
+- **Vedtaket føres ikke en gang til.** Når utbyttet registreres under
+  Aksjonærer som ordinært utbytte, bokføres bare forskjellen fra det som
+  er avsatt ([aksjonaer.md](aksjonaer.md)).
+- **Taket er fri egenkapital** etter skatt per 31.12: 201–203, 205–209 og
+  udisponert resultat (asl. § 8-1). Aksjekapital og fond (200, 204) er
+  bundet. Taket er en øvre grense: § 8-1 trekker også fra andre poster, som
+  lån til aksjonærer, og § 3-4 krever forsvarlig egenkapital og likviditet.
+  Det må styret vurdere.
+- **Tilleggsutbytte og ekstraordinært utbytte** vedtatt etter 31.12, men
+  før generalforsamlingen som behandler årsregnskapet, er også gjeld i
+  dette året (NRS 8 punkt 5.3.3). regnmed fører dem på vedtaksdatoen, og
+  avslutningen svarer med en advarsel i `advarsler` når det finnes slike
+  vedtak.
+- **Et enkeltpersonforetak** deler ikke ut utbytte, og beløpet nektes.
+- **Vedtar generalforsamlingen ikke noe utbytte**, registreres det under
+  Aksjonærer som ordinært utbytte med 0 kr per aksje. Hele avsetningen
+  tilbakeføres da (2800 debet, 2050 kredit), og er avgjort.
+- **Rettes avsetningen etter avslutningen** med et bilag i samme år, er det
+  det rettede beløpet som gjelder i årsregnskapet og for vedtaket.
+
+### Et år som alt er disponert
+
+Har året bevegelse på 88xx eller 89xx, er resultatet disponert i en
+importert historikk eller et manuelt bilag. Avslutningen nektes da, ellers
+ville resultatet blitt trukket ut to ganger. Året låses under Periodelås.
+
 ## 5. Bilaget
 
 | Linje | Konto | |
@@ -108,13 +141,18 @@ Utsatt skatt er bevisst ikke bygget (saken sier det samme).
 | Skattekostnad | 8300 debet | utelates når skatten er 0 |
 | Betalbar skatt | 2500 kredit | |
 | Disponering | 8800 debet | overskudd; underskudd går motsatt vei |
-| Opptjent egenkapital | 2050 kredit | |
+| Avsatt utbytte | 2800 kredit | utelates når styret ikke foreslår noe |
+| Opptjent egenkapital | 2050 kredit | resultatet etter skatt minus utbyttet. Er utbyttet større enn resultatet, går linjen motsatt vei |
+
+`disponert_ore` er hele resultatet etter skatt, utbyttet medregnet.
 
 Migrasjon 0060 `arsavslutning` er innsettings-bar med unik
 (selskap, år): et år kan ikke disponeres to ganger, og en korreksjon er
-et reverserende bilag som alt annet. Raden lagrer tallene slik de var —
+et reverserende bilag som alt annet. Migrasjon 0152 la til
+`proposed_dividend_ore`. Raden lagrer tallene slik de var —
 samme grunn som balansedokumentasjonens saldo (0059): endres hovedboken
-etterpå, skal forskjellen kunne ses.
+etterpå, skal forskjellen kunne ses. Utbyttet i årsregnskapet leses fra
+hovedboken, ikke fra raden.
 
 ## 6. Web API
 
@@ -131,7 +169,8 @@ som ikke får låse en periode skal ikke kunne avslutte et år heller.
 ikke får hull, og svarer med bilagslinjene (`linjer`) og eventuell
 gjenlåsing (`relast_til`). Bekreftelsen sender med
 `forventet_resultat_ore` — resultatet personen så — og nektes hvis
-hovedboken har endret seg siden.
+hovedboken har endret seg siden. Foreslått utbytte sendes som
+`foreslatt_utbytte_ore`.
 
 Portalen: **Årsavslutning**-kortet under Administrasjon → Periode. Året
 velges med pilene (fjoråret som standard), resultatet hentes for det
@@ -142,11 +181,15 @@ tomt felt er ikke 0. «Se over avslutningen» viser bilaget; «Avslutt
 et låst år uten administratorrett sier hvorfor i stedet for å vise
 skjemaet. Skjules uten `BILAG_BOKFOR` og `PERIODE_LAAS`.
 
-Testet i `regnmed-db/tests/arsavslutning.rs`: avslutning bak en senere
+Testet i `regnmed-db/tests/arsavslutning.rs`: utbytte rettet i hovedboken,
+avvist av generalforsamlingen og avsatt i importerte bøker, avslutning bak en senere
 lås (forhåndsvisning uten spor, endret resultat nektet, gjenåpning og
 gjenlåsing i historikken, kjeden verifisert), låst år uten
-administratorrett, et år som ikke er over, og neste års inngående saldo
-(avsnitt 7, sett feile).
+administratorrett, et år som ikke er over, neste års inngående saldo
+(avsnitt 7, sett feile), et avsatt utbytte gjennom vedtaket,
+årsregnskapet og næringsspesifikasjonen, taket på fri egenkapital, og et
+år som alt er disponert på 8960. Enkeltpersonforetakets nei er testet i
+`regnmed-api/tests/grupper/owner_equity.rs`.
 
 **Bevist i testmiljøet 2026-11-24** gjennom portalen, for et syntetisk
 Tenor-AS: to bilag i 2025 (150 000 kr overskudd), oppgitt skattekostnad

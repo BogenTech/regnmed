@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
 
-use crate::statements::{ALLOCATION_ACCOUNT, BalanceLine, class_of};
+use crate::statements::{BalanceLine, Dividends, class_of, is_allocation};
 use crate::xml::{Xml, escape};
 
 /// One line of the underskjema: our key, its path under
@@ -83,6 +83,13 @@ pub const LINES: &[LineDef] = &[
     line("resultatFoerSkattekostnad", "resultatregnskapResultat/resultat/resultatFoerSkattekostnad", 167, 7042, "Resultat før skattekostnad", true),
     line("skattekostnad", "resultatregnskapResultat/resultat/skattekostnad", 11835, 11836, "Skattekostnad", false),
     line("aarsresultat", "resultatregnskapResultat/resultat/aarsresultat", 172, 7054, "Årsresultat", true),
+    line("overfoeringFond", "resultatregnskapResultat/overfoeringer/overfoeringTilFraFond", 7055, 7056, "Overføringer til/fra fond", false),
+    line("ordinaertUtbytte", "resultatregnskapResultat/overfoeringer/utbytte", 6112, 9952, "Ordinært utbytte", false),
+    line("tilleggsutbytte", "resultatregnskapResultat/overfoeringer/tilleggsutbytte", 38808, 38809, "Tilleggsutbytte", false),
+    line("ekstraordinaertUtbytte", "resultatregnskapResultat/overfoeringer/ekstraordinaertUtbytte", 38811, 38812, "Ekstraordinært utbytte", false),
+    line("mottattKonsernbidrag", "resultatregnskapResultat/overfoeringer/konsernbidrag", 6113, 10288, "Konsernbidrag", false),
+    line("avgittKonsernbidrag", "resultatregnskapResultat/overfoeringer/avgittKonsernbidrag", 36636, 36637, "Avgitt konsernbidrag", false),
+    line("fondsemisjon", "resultatregnskapResultat/overfoeringer/fondsemisjon", 183, 7064, "Fondsemisjon", false),
     line("overfoeringUdekketTap", "resultatregnskapResultat/overfoeringer/udekketTap", 185, 7070, "Udekket tap", false),
     line("overfoeringTilFraAnnenEgenkapital", "resultatregnskapResultat/overfoeringer/overfoeringTilFraAnnenEgenkapital", 7065, 7066, "Overføringer til/fra annen egenkapital", false),
     line("sumOverfoeringerOgDisponeringer", "resultatregnskapResultat/overfoeringer/sumOverfoeringerOgDisponeringer", 7071, 7072, "Sum overføringer og disponeringer", true),
@@ -284,7 +291,7 @@ fn line_for(account: &str) -> Option<&'static str> {
 }
 
 /// Øre → whole kroner, half away from zero.
-fn kroner(ore: i64) -> i64 {
+pub(crate) fn kroner(ore: i64) -> i64 {
     (ore + ore.signum() * 50) / 100
 }
 
@@ -311,7 +318,13 @@ impl Year {
     /// are read); `balance`: every account accumulated through the
     /// balance date (classes 1–2 read, 3–8 checked for an undisposed
     /// result). Both in ledger sign, as `regnmed-db::balance_lines` gives.
-    pub fn from_ledger(year: i32, income: &[BalanceLine], balance: &[BalanceLine]) -> Year {
+    /// `dividends` comes beside them: no account tells the kinds apart.
+    pub fn from_ledger(
+        year: i32,
+        income: &[BalanceLine],
+        balance: &[BalanceLine],
+        dividends: &Dividends,
+    ) -> Year {
         let mut ore: BTreeMap<&'static str, i64> = BTreeMap::new();
         let mut obstacles = Vec::new();
         let mut take = |line: &BalanceLine| {
@@ -339,7 +352,7 @@ impl Year {
             }
         };
         for line in income {
-            if matches!(class_of(&line.number), Some(3..=8)) && line.number != ALLOCATION_ACCOUNT {
+            if matches!(class_of(&line.number), Some(3..=8)) && !is_allocation(&line.number) {
                 take(line);
             }
         }
@@ -362,11 +375,46 @@ impl Year {
             ));
         }
 
+        if dividends.unregistered_ore != 0 {
+            obstacles.push(format!(
+                "{} kr er ført mellom egenkapitalen og skyldig utbytte (2800) i {year} uten et registrert utbyttevedtak. Tilbakefør bilaget, og registrer vedtaket under Aksjonærer.",
+                kroner(dividends.unregistered_ore)
+            ));
+        }
+
         let mut y = Year {
             amounts: ore.into_iter().map(|(k, v)| (k, kroner(v))).collect(),
             rounding_kr: 0,
             obstacles,
         };
+        // NS 4102's own allocation accounts, from imported books. The rest of
+        // group 88–89 is what is left for annen egenkapital and udekket tap.
+        let allocated = |prefix: &str| -> i64 {
+            let ore = income
+                .iter()
+                .filter(|l| l.number.starts_with(prefix))
+                .map(|l| l.balance_ore)
+                .sum::<i64>();
+            kroner(ore)
+        };
+        let group_contribution = allocated("893");
+        for (key, kr) in [
+            ("overfoeringFond", allocated("890")),
+            (
+                "ordinaertUtbytte",
+                kroner(dividends.ordinary_ore + dividends.adjustment_ore),
+            ),
+            ("tilleggsutbytte", kroner(dividends.additional_ore)),
+            (
+                "ekstraordinaertUtbytte",
+                kroner(dividends.extraordinary_ore),
+            ),
+            ("mottattKonsernbidrag", (-group_contribution).max(0)),
+            ("avgittKonsernbidrag", group_contribution.max(0)),
+            ("fondsemisjon", allocated("895")),
+        ] {
+            y.set(key, kr);
+        }
         y.compute_sums();
         let difference = y.get("sumEiendeler") - y.get("sumEgenkapitalGjeld");
         // Each rounded balance line moves its side by at most half a
@@ -396,11 +444,11 @@ impl Year {
         }
         // The disposition says the same as the balance: the part of the
         // result that changed the uncovered loss is udekket tap, the rest
-        // went to annen egenkapital. The opening is closing − result,
-        // since the year-end moves the result to 2050
-        // (docs/arsavslutning.md).
-        let result = y.get("aarsresultat");
-        let uncovered = other_equity.min(0) - (other_equity - result).min(0);
+        // went to annen egenkapital. The year moved the result less what
+        // went elsewhere to 2050 (docs/arsavslutning.md), so the opening
+        // is the closing less that.
+        let retained = y.get("aarsresultat") - y.allocated_elsewhere();
+        let uncovered = other_equity.min(0) - (other_equity - retained).min(0);
         y.set("overfoeringUdekketTap", uncovered);
         y.compute_sums();
         y
@@ -408,6 +456,20 @@ impl Year {
 
     fn set(&mut self, key: &'static str, value: i64) {
         self.amounts.insert(key, value);
+    }
+
+    /// The part of the result that did not go to annen egenkapital or
+    /// udekket tap. A received konsernbidrag adds to what there is to
+    /// distribute (the form's own formula subtracts it).
+    fn allocated_elsewhere(&self) -> i64 {
+        self.sum(&[
+            "overfoeringFond",
+            "ordinaertUtbytte",
+            "tilleggsutbytte",
+            "ekstraordinaertUtbytte",
+            "avgittKonsernbidrag",
+            "fondsemisjon",
+        ]) - self.get("mottattKonsernbidrag")
     }
 
     fn compute_sums(&mut self) {
@@ -472,11 +534,12 @@ impl Year {
             "aarsresultat",
             self.get("resultatFoerSkattekostnad") - self.get("skattekostnad"),
         );
-        // regnmed's year-end moves the whole result to 2050
-        // (docs/arsavslutning.md); `from_ledger` splits off the udekket tap.
+        // What no other line took. `from_ledger` splits off the udekket tap.
         self.set(
             "overfoeringTilFraAnnenEgenkapital",
-            self.get("aarsresultat") - self.get("overfoeringUdekketTap"),
+            self.get("aarsresultat")
+                - self.allocated_elsewhere()
+                - self.get("overfoeringUdekketTap"),
         );
         self.set("sumOverfoeringerOgDisponeringer", self.get("aarsresultat"));
 
@@ -955,6 +1018,15 @@ pub fn render_main_form(m: &MainForm) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::statements::ALLOCATION_ACCOUNT;
+
+    const NONE: Dividends = Dividends {
+        ordinary_ore: 0,
+        adjustment_ore: 0,
+        additional_ore: 0,
+        extraordinary_ore: 0,
+        unregistered_ore: 0,
+    };
     use serde_json::{Value, json};
 
     const SUB_SCHEMA: &str = include_str!("../../../docs/aarsregnskap/Underskjema.schema.json");
@@ -1330,7 +1402,7 @@ mod tests {
     fn sub_form() -> SubForm {
         let (income, balance) = closed_year();
         SubForm {
-            this_year: Year::from_ledger(2026, &income, &balance),
+            this_year: Year::from_ledger(2026, &income, &balance, &NONE),
             last_year: None,
             employees_fte: Some("1,5".into()),
         }
@@ -1421,7 +1493,7 @@ mod tests {
             line("6300", 6_000_49),
             line("8300", 22_000_49),
         ];
-        let y = Year::from_ledger(2026, &income, &[]);
+        let y = Year::from_ledger(2026, &income, &[], &NONE);
         let booked = crate::statements::result(&income).annual_result_ore;
         let lines = income.len() as i64;
         assert!(
@@ -1442,7 +1514,7 @@ mod tests {
             line("2000", -30_000_00),
             line("2050", 20_000_00),
         ];
-        let y = Year::from_ledger(2026, &income, &balance);
+        let y = Year::from_ledger(2026, &income, &balance, &NONE);
         assert!(y.obstacles.is_empty(), "{:?}", y.obstacles);
         assert_eq!(y.get("aarsresultat"), -20_000);
         assert_eq!(y.get("annenEgenkapital"), 0);
@@ -1458,7 +1530,7 @@ mod tests {
             line("2000", -30_000_00),
             line("2050", 15_000_00),
         ];
-        let next = Year::from_ledger(2027, &income, &balance);
+        let next = Year::from_ledger(2027, &income, &balance, &NONE);
         assert_eq!(next.get("overfoeringUdekketTap"), 5_000);
         assert_eq!(next.get("overfoeringTilFraAnnenEgenkapital"), 0);
         assert_eq!(next.get("udekketTap"), -15_000);
@@ -1479,7 +1551,7 @@ mod tests {
         // rounds up to 3: the −1 kr remainder must not sit on annen
         // egenkapital as −1, it is an udekket tap.
         let balance = vec![line("1920", 1_49), line("1500", 1_49), line("2000", -2_98)];
-        let y = Year::from_ledger(2026, &[], &balance);
+        let y = Year::from_ledger(2026, &[], &balance, &NONE);
         assert_eq!(y.rounding_kr, -1);
         assert_eq!(y.get("annenEgenkapital"), 0, "{:?}", y.amounts);
         assert_eq!(y.get("udekketTap"), -1);
@@ -1489,7 +1561,7 @@ mod tests {
     #[test]
     fn a_balance_outside_classes_1_to_8_is_an_obstacle() {
         let balance = vec![line("1920", 100_00), line("9000", -100_00)];
-        let y = Year::from_ledger(2026, &[], &balance);
+        let y = Year::from_ledger(2026, &[], &balance, &NONE);
         assert!(
             y.obstacles.iter().any(|o| o.contains("Konto 9000")),
             "{:?}",
@@ -1567,8 +1639,8 @@ mod tests {
     fn last_years_figures_ride_along_and_validate() {
         let (income, balance) = closed_year();
         let form = SubForm {
-            this_year: Year::from_ledger(2026, &income, &balance),
-            last_year: Some(Year::from_ledger(2025, &income, &balance)),
+            this_year: Year::from_ledger(2026, &income, &balance, &NONE),
+            last_year: Some(Year::from_ledger(2025, &income, &balance, &NONE)),
             employees_fte: None,
         };
         let xml = render_sub_form(&form).unwrap();
@@ -1596,7 +1668,7 @@ mod tests {
         }
         // Balance the balance sheet against annen egenkapital.
         balance.push(line("2051", -net));
-        let year = Year::from_ledger(2026, &income, &balance);
+        let year = Year::from_ledger(2026, &income, &balance, &NONE);
         assert!(year.obstacles.is_empty(), "{:?}", year.obstacles);
         let form = SubForm {
             this_year: year.clone(),
@@ -1605,9 +1677,12 @@ mod tests {
         };
         let xml = render_sub_form(&form).unwrap();
         validate(&xml, SUB_SCHEMA).unwrap_or_else(|e| panic!("{e}\n{xml}"));
-        // The disposition's udekket tap has no account; the loss-year
-        // test walks it.
-        for l in LINES.iter().filter(|l| l.key != "overfoeringUdekketTap") {
+        // The disposition's own lines have no balance account; the
+        // dividend and loss-year tests walk them.
+        for l in LINES
+            .iter()
+            .filter(|l| l.sum || !l.path.contains("/overfoeringer/"))
+        {
             assert!(
                 xml.contains(&format!("orid=\"{}\"", l.orid_this)),
                 "{} mangler",
@@ -1650,16 +1725,16 @@ mod tests {
     #[test]
     fn an_account_outside_the_plan_is_refused_not_dropped() {
         let (mut income, mut balance) = closed_year();
-        income.push(line("8960", 5_00));
+        income.push(line("8500", 5_00));
         balance.push(line("19A0", 5_00));
         let form = SubForm {
-            this_year: Year::from_ledger(2026, &income, &balance),
+            this_year: Year::from_ledger(2026, &income, &balance, &NONE),
             last_year: None,
             employees_fte: None,
         };
         let obstacles = form.obstacles();
         assert!(
-            obstacles.iter().any(|o| o.contains("Konto 8960")),
+            obstacles.iter().any(|o| o.contains("Konto 8500")),
             "{obstacles:?}"
         );
         assert!(
@@ -1669,12 +1744,112 @@ mod tests {
         assert!(render_sub_form(&form).is_err());
     }
 
+    /// NRS 8 § 5.3.1's own example, in thousands: result 30, 15 proposed,
+    /// 70 additional and 10 extraordinary paid out, 65 drawn from annen
+    /// egenkapital, which falls from 70 to 5.
+    #[test]
+    fn each_kind_of_dividend_has_its_own_line() {
+        let income = vec![line("3000", -30_000_00), line("8800", 30_000_00)];
+        let mut balance = income.clone();
+        balance.extend([
+            line("1920", 50_000_00),
+            line("2000", -30_000_00),
+            line("2050", -5_000_00),
+            line("2800", -15_000_00),
+        ]);
+        let dividends = Dividends {
+            ordinary_ore: 15_000_00,
+            adjustment_ore: 0,
+            additional_ore: 70_000_00,
+            extraordinary_ore: 10_000_00,
+            unregistered_ore: 0,
+        };
+        let year = Year::from_ledger(2026, &income, &balance, &dividends);
+        assert!(year.obstacles.is_empty(), "{:?}", year.obstacles);
+        for (key, kr) in [
+            ("ordinaertUtbytte", 15_000),
+            ("tilleggsutbytte", 70_000),
+            ("ekstraordinaertUtbytte", 10_000),
+            ("overfoeringTilFraAnnenEgenkapital", -65_000),
+            ("overfoeringUdekketTap", 0),
+            ("sumOverfoeringerOgDisponeringer", 30_000),
+            ("annenEgenkapital", 5_000),
+            ("utbytte", 15_000),
+        ] {
+            assert_eq!(year.get(key), kr, "{key}");
+        }
+        let xml = render_sub_form(&SubForm {
+            this_year: year.clone(),
+            last_year: Some(year),
+            employees_fte: None,
+        })
+        .unwrap();
+        validate(&xml, SUB_SCHEMA).unwrap_or_else(|e| panic!("{e}\n{xml}"));
+        for orid in [6112, 9952, 38808, 38809, 38811, 38812] {
+            assert!(xml.contains(&format!("orid=\"{orid}\"")), "{orid}: {xml}");
+        }
+    }
+
+    /// Imported books allocate on NS 4102's group 89. They are read, not
+    /// refused, and the received konsernbidrag is written without a sign.
+    #[test]
+    fn imported_allocation_accounts_land_on_their_lines() {
+        let income = vec![
+            line("3000", -100_00),
+            line("8900", 10_00),
+            line("8930", 20_00),
+            line("8950", 5_00),
+            line("8960", 65_00),
+        ];
+        let mut balance = income.clone();
+        balance.extend([
+            line("1920", 100_00),
+            line("2000", -5_00),
+            line("2040", -10_00),
+            line("2050", -65_00),
+            line("2920", -20_00),
+        ]);
+        let year = Year::from_ledger(2026, &income, &balance, &NONE);
+        assert!(year.obstacles.is_empty(), "{:?}", year.obstacles);
+        for (key, kr) in [
+            ("aarsresultat", 100),
+            ("overfoeringFond", 10),
+            ("avgittKonsernbidrag", 20),
+            ("mottattKonsernbidrag", 0),
+            ("fondsemisjon", 5),
+            ("overfoeringTilFraAnnenEgenkapital", 65),
+            ("sumOverfoeringerOgDisponeringer", 100),
+        ] {
+            assert_eq!(year.get(key), kr, "{key}");
+        }
+
+        let income = vec![
+            line("3000", -100_00),
+            line("8930", -20_00),
+            line("8960", 120_00),
+        ];
+        let mut balance = income.clone();
+        balance.extend([line("1920", 120_00), line("2050", -120_00)]);
+        let received = Year::from_ledger(2026, &income, &balance, &NONE);
+        assert_eq!(received.get("mottattKonsernbidrag"), 20);
+        assert_eq!(received.get("overfoeringTilFraAnnenEgenkapital"), 120);
+        for y in [year, received] {
+            let xml = render_sub_form(&SubForm {
+                this_year: y,
+                last_year: None,
+                employees_fte: None,
+            })
+            .unwrap();
+            validate(&xml, SUB_SCHEMA).unwrap_or_else(|e| panic!("{e}\n{xml}"));
+        }
+    }
+
     #[test]
     fn an_undisposed_result_is_an_obstacle() {
         let (mut income, mut balance) = closed_year();
         income.retain(|l| l.number != ALLOCATION_ACCOUNT);
         balance.retain(|l| l.number != ALLOCATION_ACCOUNT && l.number != "2050");
-        let y = Year::from_ledger(2026, &income, &balance);
+        let y = Year::from_ledger(2026, &income, &balance, &NONE);
         assert_eq!(y.obstacles.len(), 1, "{:?}", y.obstacles);
         assert!(y.obstacles[0].contains("78000 kr står udisponert"));
     }
@@ -1691,7 +1866,7 @@ mod tests {
             line(ALLOCATION_ACCOUNT, 0),
         ];
         let balance = vec![line("1920", 150), line("2000", -150)];
-        let y = Year::from_ledger(2026, &income, &balance);
+        let y = Year::from_ledger(2026, &income, &balance, &NONE);
         assert!(y.obstacles.is_empty(), "{:?}", y.obstacles);
         assert_eq!(y.get("salgsinntekt"), 2);
         assert_eq!(
@@ -1708,7 +1883,7 @@ mod tests {
     fn the_rounding_difference_lands_in_annen_egenkapital() {
         let income = vec![];
         let balance = vec![line("1500", 50), line("1920", 50), line("2000", -100)];
-        let y = Year::from_ledger(2026, &income, &balance);
+        let y = Year::from_ledger(2026, &income, &balance, &NONE);
         assert_eq!(y.get("sumEiendeler"), 2);
         assert_eq!(y.rounding_kr, 1);
         assert_eq!(y.get("annenEgenkapital"), 1);
@@ -1717,7 +1892,12 @@ mod tests {
 
     #[test]
     fn a_ledger_that_does_not_balance_is_not_called_rounding() {
-        let y = Year::from_ledger(2026, &[], &[line("1920", 500_00), line("2000", -100_00)]);
+        let y = Year::from_ledger(
+            2026,
+            &[],
+            &[line("1920", 500_00), line("2000", -100_00)],
+            &NONE,
+        );
         assert!(
             y.obstacles.iter().any(|o| o.contains("går ikke opp")),
             "{:?}",
@@ -1728,7 +1908,12 @@ mod tests {
     #[test]
     fn a_small_gap_is_not_called_rounding_either() {
         // 30 kr off with two lines: rounding can explain at most 1 kr.
-        let y = Year::from_ledger(2026, &[], &[line("1920", 130_00), line("2000", -100_00)]);
+        let y = Year::from_ledger(
+            2026,
+            &[],
+            &[line("1920", 130_00), line("2000", -100_00)],
+            &NONE,
+        );
         assert!(
             y.obstacles.iter().any(|o| o.contains("går ikke opp")),
             "{:?}",
@@ -1747,6 +1932,7 @@ mod tests {
                 line("2000", -30_000_00),
                 line("2050", 20_000_00),
             ],
+            &NONE,
         );
         assert_eq!(y.get("annenEgenkapital"), 0);
         assert_eq!(y.get("udekketTap"), -20_000);

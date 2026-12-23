@@ -49,23 +49,44 @@ Under Administrasjon → **Periode** låser du perioder du er ferdig med (ajourh
 
 ## Årsavslutning
 
-Under Administrasjon → Periode ligger kortet **Årsavslutning**. Det bokfører resultatdisponering og skattekostnad som ett ordinært bilag:
+Under Administrasjon → Periode ligger kortet **Årsavslutning**. Det bokfører resultatdisponering, skattekostnad og foreslått utbytte som ett ordinært bilag:
 
 | Linje | Konto |
 | --- | --- |
 | Skattekostnad (utelates når den er 0) | 8300 debet |
 | Betalbar skatt | 2500 kredit |
 | Disponering av årets resultat | 8800 debet (overskudd) |
+| Avsatt utbytte (utelates når styret ikke foreslår noe) | 2800 kredit |
 | Opptjent egenkapital | 2050 kredit |
 
 Slik bruker du det:
 
 1. Velg år med pilene. Fjoråret er valgt som standard, og resultatet hentes straks.
 2. Oppgi skattekostnaden. Regnmed regner den ikke ut, fordi skattemessig resultat er noe annet enn regnskapsmessig resultat. **0 er et gyldig svar, men må oppgis**: et tomt felt regnes ikke som 0. Et enkeltpersonforetak får ikke spørsmålet, fordi skatten er innehaverens.
-3. «Se over avslutningen» viser bilaget uten å bokføre det.
-4. «Avslutt {år} og lås året» bokfører det. Bekreftelsen nektes hvis hovedboken har endret seg siden du så oversikten.
+3. Oppgi utbyttet styret foreslår for året, eller la feltet stå tomt. Det føres som gjeld per 31.12, og kan ikke være større enn den frie egenkapitalen etter skatt. Når generalforsamlingen har vedtatt det, registrerer du vedtaket under [Aksjonærer](/brukerveiledning/aksjeeierbok/).
+4. «Se over avslutningen» viser bilaget uten å bokføre det.
+5. «Avslutt {år} og lås året» bokfører det. Bekreftelsen nektes hvis hovedboken har endret seg siden du så oversikten.
 
-Avslutningen låser året i samme transaksjon som bilaget. Et år kan bare avsluttes fra 1. januar året etter, og bare én gang. Har mva-låsen allerede gått forbi 31.12, kreves administrator, fordi bilaget da føres i en låst periode. Utsatt skatt er ikke bygget.
+Avslutningen låser året i samme transaksjon som bilaget. Et år kan bare avsluttes fra 1. januar året etter, og bare én gang. Har mva-låsen allerede gått forbi 31.12, kreves administrator, fordi bilaget da føres i en låst periode. Er resultatet alt disponert i en importert historikk, skal året ikke avsluttes på nytt; lås det i stedet. Utsatt skatt er ikke bygget.
+
+## Årsregnskap
+
+Under Rapporter → **Årsregnskap** ligger tallene til Regnskapsregisteret, hentet fra hovedboken. Avslutt året først. Fristen er 31. juli.
+
+1. **Oppgi antall årsverk** under tallene.
+2. **Skriv notene.** Regnmed lager et utkast fra regnskapet: prinsipper, lønn, driftsmidler, aksjonærer og gjeld. Bytt ut alt som står i `[FYLL UT: …]`. Svar på spørsmålene under notene, og legg til de som gjelder selskapet. Trykk **Lagre notene** før du sender. «Last ned notene (PDF)» viser dem slik de blir sendt. Har du egne noter, legger du ved en PDF i stedet.
+3. **Fyll ut innsendingen** med datoen generalforsamlingen fastsatte årsregnskapet, og hvem som bekrefter det. Revideres selskapet, legger du ved revisjonsberetningen.
+4. **Trykk «Godkjenn og send»** og logg inn med ID-porten. Innloggingen din er signaturen, og du må ha rett til å sende årsregnskapet for selskapet i Altinn.
+
+Endres regnskapet etter at notene ble lagret, ber regnmed deg se over dem og lagre på nytt før du sender. Du er ansvarlig for at notene er riktige og fullstendige.
+
+Innsendingen er bygget for små aksjeselskap som ikke er morselskap. Andre laster ned underskjemaet og sender i Altinn.
+
+### Er det feil i et årsregnskap som er sendt?
+
+Velg året og trykk **Send korrigert årsregnskap**. Du sender et nytt, fullstendig årsregnskap, og det må være fastsatt av generalforsamlingen. Det kan sendes fra regnmed til og med 31.12 året etter regnskapsåret. Senere må det sendes i Altinn med begrunnelse og ny protokoll.
+
+Er det tallene som er feil, må de rettes i hovedboken først. En administrator åpner året igjen under Administrasjon → Periode. Før rettelsen som et nytt bilag i året, og lås året igjen. Endrer rettelsen resultatet, fører du forskjellen fra 8800 mot 2050 i samme bilag.
 
 ## Skattemelding
 

@@ -442,7 +442,7 @@ kontoer som nektes.
 | 8140–8153 | Annen rentekostnad |
 | 8105–8109, 8120–8129, 8154–8199 | Annen finanskostnad |
 | 8300–8399 | Skattekostnad |
-| 8800 | Disponering. Inngår ikke i resultatet ([arsavslutning.md](arsavslutning.md)) |
+| 8800–8999 | Disponering. Inngår ikke i resultatet ([arsavslutning.md](arsavslutning.md)) |
 
 Grensene følger NS 4102 og Skatteetatens grupperingskodeliste, som
 SAF-T-eksporten alt bruker (`saft/naeringsspesifikasjon_2025-2026.csv`).
@@ -461,7 +461,7 @@ vurdering. Tabellen bør derfor gås over av en regnskapsfører før første
 innsending.
 
 **Det som ikke kan plasseres, stopper innsendingen.** Det gjelder 8200–8299,
-8400–8799, 8801–8999, klasse 0 og 9, og kontonumre som ikke begynner med
+8400–8799, klasse 0 og 9, og kontonumre som ikke begynner med
 fire sifre. Har en slik konto saldo, vises den som en hindring, og filen
 lages ikke (bokføringsloven § 4 nr. 2). Den forsvinner aldri i stillhet.
 
@@ -481,7 +481,27 @@ avvike fra det bokførte resultatet med høyst en halv krone per linje. Den
 samme forskjellen havner i annen egenkapital gjennom avrundingen over.
 
 **Disponeringen** følger det årsavslutningen bokfører
-([arsavslutning.md](arsavslutning.md)): årsresultatet føres på 2050.
+([arsavslutning.md](arsavslutning.md)): årsresultatet føres på 2050, minus
+det foreslåtte utbyttet, som føres på 2800.
+
+| Linje | Kommer fra |
+| --- | --- |
+| Overføringer til/fra fond | 890x |
+| Ordinært utbytte | utbyttet disponeringen satte av på 2800, eller på 892x i importert historikk, med rettelser ført etter avslutningen. Vedtok generalforsamlingen et annet beløp enn avsatt året før, kommer forskjellen med her |
+| Tilleggsutbytte, ekstraordinært utbytte | utbyttevedtakene ført i året, etter type ([aksjonaer.md](aksjonaer.md)) |
+| Mottatt og avgitt konsernbidrag | 893x, etter fortegn |
+| Fondsemisjon | 895x |
+| Udekket tap | endringen i negativ annen egenkapital |
+| Overføringer til/fra annen egenkapital | resten |
+
+Er 2800 ført mot egenkapitalen uten et registrert vedtak eller en
+disponering, stopper det filen: regnmed vet ikke hvilken type det er.
+**Grense:** et slikt bilag i importert historikk nevnes ikke, siden ingen kan
+registrere vedtaket nå. Kontroller disponeringen for et importert år.
+
+Navnene på 89xx følger NS 4102. Andre 88xx- og 89xx-kontoer, som 8940,
+8960 og 8990, er del av resten. En historikk som disponerer på 89xx, kan
+derfor sendes inn.
 
 - En negativ annen egenkapital vises i balansen som udekket tap
   (rskl. § 6-2). Flyttingen gjøres etter avrundingen, så en
@@ -489,9 +509,12 @@ samme forskjellen havner i annen egenkapital gjennom avrundingen over.
 - Disponeringen sier det samme som balansen. Den delen av resultatet som
   endret det udekkede tapet, står på «Udekket tap». Resten står på
   «Overføringer til/fra annen egenkapital».
-- Inngangen regnes som annen egenkapital ved årets slutt minus
-  årsresultatet. Andre bevegelser på 2050 i året, for eksempel utbytte,
-  gjør dette anslaget unøyaktig.
+- Inngangen regnes som annen egenkapital ved årets slutt minus den delen
+  av årsresultatet som ikke gikk til en annen linje i tabellen. Andre
+  bevegelser på 2050 i året gjør dette anslaget unøyaktig.
+- Ubetalt tilleggs- eller ekstraordinært utbytte står på 2800 og vises
+  derfor som «Utbytte» i balansen. NRS 8 punkt 6.2.1.7.1 vil ha det under
+  annen kortsiktig gjeld. Summene er de samme.
 - Et AS med 30 000 kr i aksjekapital som taper 20 000 kr første år, får
   udekket tap −20 000 både i balansen og i disponeringen.
 - Fortegnet på disponeringens «Udekket tap» følger av Brønnøysunds egen
@@ -545,6 +568,8 @@ morselskap.
 | --- | --- |
 | `GET /companies/{id}/reports/arsregnskap?year=` | `RAPPORT_LES` |
 | `GET …/reports/arsregnskap?year=&format=xml[&aarsverk=]` | `RAPPORT_LES` |
+| `GET …/reports/arsregnskap/noter?year=[&format=pdf]` | `RAPPORT_LES` |
+| `PUT …/reports/arsregnskap/noter` | `ARSREGNSKAP_SEND` |
 | `GET /companies/{id}/annual-accounts-filings?year=` | `RAPPORT_LES` |
 | `POST /companies/{id}/annual-accounts-filings` | `ARSREGNSKAP_SEND` |
 | `GET …/annual-accounts-filings/{fid}` | `RAPPORT_LES` |
@@ -578,8 +603,54 @@ fjoråret, siden inneværende år aldri kan sendes inn. Den viser linjene i
 skjemaets rekkefølge med årets og fjorårets tall, delt i
 resultatregnskap, disponering, eiendeler og egenkapital og gjeld.
 Hindringene står øverst. Nedlastingen er sperret så lenge det finnes
-hindringer. Under tallene står **Send til Regnskapsregisteret** med status,
+hindringer. Under tallene står **Noter**, der utkastet redigeres og lagres,
+og **Send til Regnskapsregisteret** med status,
 filene som er sendt og mottatt, og skjemaet for godkjenning.
+
+### Notene
+
+regnmed skriver et **utkast** fra regnskapet, og en person gjør det ferdig.
+Notene legges ved som PDF, ikke i skjemaets egne notefelt. Bare antall
+årsverk står også i skjemaet. Reglene er rskl. kapittel 7 for små foretak,
+lest gjennom NRS 8 kapittel 8 (november 2026).
+
+| Note | Kilde | Regel |
+| --- | --- | --- |
+| Regnskapsprinsipper | Standardtekst, og bare prinsipper for poster selskapet har | § 7-35 |
+| Lønnskostnader og årsverk | 50–53 og 58 lønninger, 5400–5419 folketrygdavgift, 5420–5429 og 5940–5959 pensjon, resten av klasse 5 andre ytelser, begge år | § 7-38, § 7-43 |
+| Immaterielle eiendeler, Varige driftsmidler | Anleggsregisteret, sammenlignet med balansen. Goodwill over mer enn fem år gir et åpent felt for begrunnelsen | § 7-39 |
+| Lån og sikkerhet til ledende personer | Saldo på 1370–1379 og 1565–1569 | § 7-45 |
+| Fordringer over ett år | Saldo på 1320–1329, 1340–1349 og 1390–1399. 133x er tilknyttet selskap, ikke konsern | § 7-40 |
+| Aksjekapital og aksjonærer | Aksjeeierboken per 31.12, de 20 største ved navn | Ikke påkrevd for små foretak |
+| Egne aksjer | Aksjeeierboken, når selskapet selv står der | § 7-42 |
+| Langsiktig gjeld og pant | Saldo på 2200–2299 | § 7-40 |
+| Konsern | Mellomværende med konsernselskaper, begge år | § 7-36 |
+| Fortsatt drift | Når egenkapitalen er negativ | § 7-46 |
+
+- **Det regnskapet ikke vet, blir et åpent felt,** `[FYLL UT: …]`. Notene kan
+  lagres med åpne felt, men ikke sendes. Er anleggsregisteret og balansen
+  uenige, står begge tallene i et slikt felt.
+- **Det regnskapet ikke viser tegn til, blir et spørsmål.** Pant, garantier,
+  lån til styret, fortsatt drift og konsern kan ikke utelukkes fra
+  hovedboken, så portalen spør og tilbyr noten.
+- **Endres regnskapet etterpå, nektes innsendingen** til notene er sett over
+  og lagret på nytt. Portalen sender med forslaget personen hadde på
+  skjermen (`forslag`). Det ligger i `basis` (`annual_accounts_notes`,
+  migrasjon 0153) og sammenlignes med dagens, så en endring mens noen skriver
+  også oppdages.
+- **Ulagrede endringer** stopper innsendingen i portalen, og et bytte av år
+  eller rapport spør først.
+- Utkastet kan endres fritt. Det som ble sendt, er PDF-en i innsendingen, som
+  er låst med hash.
+- Kunden kan fortsatt legge ved sin egen PDF. Da brukes ikke notene i regnmed.
+- PDF-en skriver bare vesteuropeiske tegn. Andre tegn avvises ved lagring, så
+  ingen navn blir til spørsmålstegn. Tekst i en tabellcelle brytes over flere
+  linjer, og et ord som er bredere enn kolonnen, avvises ved lagring.
+
+**Grenser.** Prinsippene er standardtekst som personen må kontrollere.
+Regnskapsloven § 7-38 er endret fra 1. januar 2027 (lov 18. desember 2026
+nr. 79). Endringen er ikke lest, og må sjekkes før regnskapsåret 2027.
+At antall årsverk i noten og i skjemaet er like, kontrolleres ikke.
 
 ### Innsending fra regnmed
 
@@ -591,7 +662,8 @@ lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
    siden serveren regner i UTC), hvem som bekrefter
    fastsettelsen, om reglene for små foretak er fulgt, om revisjonen er
    valgt bort, om en autorisert regnskapsfører har utarbeidet regnskapet,
-   og antall årsverk. Notene legges ved som PDF, og revisjonsberetningen
+   og antall årsverk. Notene er de som er lagret i regnmed, eller en egen
+   PDF, og revisjonsberetningen
    også når regnskapet er revidert. Ingenting av dette utledes.
 2. **regnmed lagrer innsendingen** (`annual_accounts_filing`, migrasjon
    0116): hovedskjemaet, underskjemaet og PDF-ene, hver med SHA-256 som
@@ -649,8 +721,8 @@ lagres før det sendes, og et usikkert steg gjentas aldri i blinde.**
 - En uavklart innsending kan lukkes av en person som har sjekket Altinn,
   med funnet og et notat. Funnet lagres som personens, ikke som en
   kvittering regnmed har sett.
-- Et år som er signert, eller lukket som levert, nektes en ny innsending.
-  Et korrigert årsregnskap sendes i Altinn.
+- Et år som er signert, eller lukket som levert, nektes en ny innsending uten
+  `korriger: true`. Se «Korrigert årsregnskap» under.
 
 **Slå på:** `AARSREGNSKAP_APP_URL` (for eksempel
 `https://brg.apps.tt02.altinn.no/brg/aarsregnskap-vanlig-202406`) på både
@@ -658,6 +730,44 @@ API-et og arbeideren, sammen med ID-porten-oppsettet mva-meldingen bruker
 ([secrets.md](secrets.md)), og `AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING`
 når Brønnøysundregistrene har svart. Uten adressen er innsendingen av.
 Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
+
+### Korrigert årsregnskap
+
+En korrigering er et nytt, fullstendig årsregnskap for et år som er sendt
+inn. Skjemaet har ikke noe felt for det, så Regnskapsregisteret får to
+innsendinger, og den siste gjelder.
+
+- **Den må sies uttrykkelig** (`korriger: true`). Uten det nektes et år som er
+  sendt inn, så ingen sender på nytt ved et uhell.
+- **Den må være endret.** Er alle filene like dem som er sendt inn, nektes den.
+- **Fristen er 31.12. året etter regnskapsåret.** Brønnøysundregistrene tar
+  imot en korrigering inntil fem måneder etter innsendingsfristen 31.7.
+  Etterpå krever de begrunnelse, ny protokoll fra generalforsamlingen og ny
+  revisjonsberetning når selskapet revideres. Den sendes i Altinn
+  ([brreg.no](https://www.brreg.no/innsending-av-arsregnskap/korrigering-av-tidligere-innsendt-arsregnskap/),
+  lest 2026-12-23). Datoen er regnet ut fra «fem måneder»; siden oppgir ingen.
+- **Er neste års årsregnskap sendt fra regnmed**, nektes korrigeringen.
+- **Begge grensene prøves på nytt ved innlogging og godkjenning**, så en
+  korrigering som har ligget åpen, ikke signeres for sent. Svaret sier hvorfor
+  i `korrigering_stengt`. Den kan fortsatt avbrytes. En signering som alt er
+  sendt uten sikkert svar, slippes gjennom, siden neste innlogging bare
+  avklarer den.
+  Brønnøysund beskriver muligheten som svært begrenset da.
+- Den nye innsendingen peker på den den erstatter (`korrigerer`), og begge
+  beholdes med filer og hash. Portalen viser hvilket årsregnskap som gjelder.
+- Portalen ber om en ny fastsettelsesdato. Siden sier ikke om et årsregnskap
+  korrigert innen fristen må fastsettes på nytt, men årsregnskapet skal være
+  fastsatt av generalforsamlingen før det sendes inn.
+
+**Er det tallene som er feil,** rettes hovedboken først. En administrator
+åpner perioden igjen ([perioder.md](perioder.md)), rettelsen føres som et nytt
+bilag datert i året, og perioden låses. Endrer rettelsen resultatet, står
+forskjellen udisponert og stopper filen. Den disponeres med et manuelt bilag
+på 8800 mot 2050, siden et år bare avsluttes én gang
+([arsavslutning.md](arsavslutning.md)). Feil som ikke krever et nytt
+årsregnskap, rettes i året de oppdages.
+
+En korrigering og notene fra regnmed er ikke prøvd i TT02 ennå.
 
 ### Testet
 
@@ -687,6 +797,9 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
   - avrunding per linje, og forskjellen havner i annen egenkapital
   - en balanse som ikke går opp, kalles ikke avrunding
   - negativ annen egenkapital vises som udekket tap
+  - hver type utbytte får sin linje, med tallene fra eksempelet i NRS 8
+    punkt 5.3.1
+  - importerte disponeringskontoer (89xx) havner på linjene sine
   - hovedskjemaet validerer, og det nekter det appen nekter
 - `regnmed-api` (`grupper/statements.rs`):
   - forhåndsvisningen og filen fra en ekte hovedbok, med fjoråret
@@ -711,6 +824,13 @@ Uten verdien lagres ingenting, og forhåndsvisningen sier hvorfor.
     en ny innsending for året kan sendes
   - nye filer erstatter en åpen innsending, og den nye sletter den gamles
     utkast før noe annet, så de nye notene er de som signeres
+  - et sendt år korrigeres med en ny innsending som peker på den første, og
+    revisjonsrapporten merker den. Like filer, et år som ikke er sendt, og en
+    dato etter fristen nektes. En lagret korrigering kan ikke godkjennes når
+    neste år er sendt eller fristen er ute
+  - notene fra regnmed sendes som PDF. Uten lagrede noter, med et åpent felt
+    og etter at regnskapet er endret, også mens notene ble skrevet, nektes
+    innsendingen
   - en uavklart innsending som en person fant levert i Altinn, stenger året
   - en avvist signering hindrer ikke nye filer, og utkastet går videre
     gjennom en kjede av erstatninger
@@ -760,9 +880,9 @@ Besvart av dokumentasjonen og TT02, og derfor strøket: komma eller
 punktum (punktum, 2027-XSD-en), avrunding (myke kontroller med avvik på
 2), fortegnet på udekket tap (sumformelen), virksomhetssertifikat (TT02
 krevde det ikke), signering med personens token (veiledningen og andre
-kjøring), noter som PDF (appens egen tekst). Utbytte i disponeringen er
-regnmeds eget spørsmål og står under neste overskrift: skjemaet har egne
-utbyttelinjer i disponeringen.
+kjøring), noter som PDF (appens egen tekst). Skjemaet har egne
+utbyttelinjer i disponeringen, og regnmed fyller dem ut. Et årsregnskap
+med utbytte er ikke prøvd i TT02 ennå.
 
 ### Det brukeren må gjøre
 
@@ -802,31 +922,6 @@ utbyttelinjer i disponeringen.
 
 ### Det som må avgjøres før det bygges videre
 
-- **Notene (#84).** Små foretak skal ha noter om blant annet
-  regnskapsprinsipper, antall årsverk, lønn og ytelser,
-  aksjekapital og aksjonærer, egne aksjer, lån til ledende personer og
-  gjeld med pant (rskl. kap. 7). regnmed lager bare tallet for antall
-  årsverk. Resten skriver kunden selv og legger ved som PDF i innsendingen.
-  Mye kan utledes:
-  - aksjonærene fra aksjeeierboken ([aksjonaer.md](aksjonaer.md))
-  - lønn og ytelser fra lønn ([lonn.md](lonn.md))
-  - anleggsmidlene fra anleggsregisteret ([anlegg.md](anlegg.md))
-
-  Om regnmed skal lage notene, og om de skal stå i skjemaet eller i en
-  PDF, er ikke avgjort.
-- **Utbytte i disponeringen.** Årsavslutningen fører hele resultatet til
-  annen egenkapital. Et foreslått utbytte, ført som avsatt utbytte per
-  31.12. (2050 mot 2800), vises riktig i balansen som kortsiktig gjeld.
-  Disponeringslinjen viser det likevel som overført til annen egenkapital,
-  ikke som utbytte. Det må avgjøres om årsavslutningen skal ta utbyttet
-  som egen linje.
-- **Disposisjonskontoene 8900–8999.** regnmed disponerer på 8800
-  ([arsavslutning.md](arsavslutning.md)). En historikk som bruker NS 4102s
-  egne disposisjonskontoer, for eksempel 8960 overføringer annen
-  egenkapital eller 8920 avsatt utbytte, får i dag hindringen «hører ikke
-  til noen linje», også når den bare står i fjorårstallene. Om de skal
-  leses som disponering og fordeles på overføringslinjene, er ikke
-  avgjort.
 - **Konsern og andre varianter.** Morselskap, konsernregnskap, IFRS,
   oppstilling etter funksjon, begrenset regnskapsplikt, ideelle
   organisasjoner, utenlandske foretak (NUF) og andre organisasjonsformer
@@ -836,7 +931,3 @@ utbyttelinjer i disponeringen.
 
 - **Årsberetning og bærekraftsvedlegg.** Bare små foretak sendes, og de
   har ingen av delene.
-- **Revisjonsrapportens kontroll** av innsendte årsregnskap (hash per fil
-  mot den lagrede), slik mva-meldingene har. Filene og hashene ligger klare.
-- **Korrigert årsregnskap** fra regnmed. Et signert år nektes en ny
-  innsending.

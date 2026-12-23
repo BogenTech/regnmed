@@ -258,11 +258,14 @@ const LOGO_SHIFT: f32 = 16.0;
 
 /// Breaks `text` into lines no wider than `width` at 9 pt, at spaces;
 /// a word longer than a line stands alone rather than being split.
-fn wrap(text: &str, width: f32) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: f32) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.lines() {
         let mut line = String::new();
-        for word in paragraph.split_whitespace() {
+        let words = paragraph
+            .split(|c: char| c.is_whitespace() && c != '\u{a0}')
+            .filter(|w| !w.is_empty());
+        for word in words {
             let candidate = if line.is_empty() {
                 word.to_string()
             } else {

@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::job::{Claimed, RetryLater, Runtime};
 pub use crate::vat_filing::{ApprovalOutcome, Event, Finding, closing};
-use crate::vat_filing::{bind_identity, closed_as_delivered};
+use crate::vat_filing::{bind_identity, closed_as_delivered, corrects};
 
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 const LOCK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
@@ -51,6 +51,9 @@ pub struct Rail {
     /// sets it from Brønnøysundregistrene's answer, and then nothing is
     /// filed: the value is never guessed.
     pub machine_note_code: Option<String>,
+    /// The day a correction is judged by. A field so the tests outlive the
+    /// limit.
+    pub today: fn() -> NaiveDate,
 }
 
 impl Rail {
@@ -71,6 +74,7 @@ impl Rail {
             machine_note_code: machine_note_code(
                 std::env::var("AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING").ok(),
             )?,
+            today: || Utc::now().date_naive(),
         }))
     }
 }
@@ -90,7 +94,9 @@ async fn year_figures(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Year
     let (start, end) = regnmed_core::fiscal_year::period(year).context("invalid year")?;
     let income = crate::balance_lines(pool, company_id, Some(start), end, None, None).await?;
     let balance = crate::balance_lines(pool, company_id, None, end, None, None).await?;
-    Ok(Year::from_ledger(year, &income, &balance))
+    let dividends =
+        crate::year_end::dividends_for_the_year(pool, company_id, year, &income).await?;
+    Ok(Year::from_ledger(year, &income, &balance, &dividends))
 }
 
 /// The underskjema as the ledger stands on `today`, with last year's
@@ -393,6 +399,83 @@ pub async fn file<'e>(
     Ok(row.map(|r| (r.get("content"), r.get("content_type"))))
 }
 
+/// The revisjon report's account of the årsregnskap filed from regnmed
+/// (docs/revisjon.md): every stored file re-hashed, and its SHA-256 printed
+/// so the revisor can compare the download. As `vat_filing::audit_check`.
+pub async fn audit_check(pool: &PgPool, company_id: Uuid) -> Result<regnmed_core::audit::Check> {
+    let filings = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select {COLUMNS} from annual_accounts_filing
+         where company_id = $1 order by year, created_at"
+    )))
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    let (mut lines, mut problems, mut other) = (Vec::new(), Vec::new(), 0);
+    for filing in filings.iter().map(filing_from) {
+        let year = filing.year;
+        let mut hashes = Vec::new();
+        for meta in files(pool, filing.id).await? {
+            let (content, _) = file(pool, filing.id, &meta.name)
+                .await?
+                .context("a listed file is missing")?;
+            if hex::encode(regnmed_core::hash::sha256(&content)) != meta.sha256 {
+                problems.push(format!(
+                    "{year}: {} stemmer ikke med hashen den ble lagret med",
+                    meta.name
+                ));
+            }
+            hashes.push(format!("{} sha256 {}", meta.name, meta.sha256));
+        }
+        let hashes = hashes.join(", ");
+        let events = events(pool, filing.id).await?;
+        // The last filing for a year is the one that counts.
+        let year = match corrects(&events) {
+            Some(_) => format!("{year} (korrigert årsregnskap)"),
+            None => year.to_string(),
+        };
+        let by = approved_by(&events)
+            .and_then(|e| e.detail["name"].as_str())
+            .unwrap_or("ukjent");
+        match status(&events) {
+            "signert" => lines.push(format!("{year} signert av {by}; {hashes}")),
+            "uavklart" => problems.push(format!(
+                "{year} er uavklart: ingen vet om årsregnskapet ble signert i Altinn"
+            )),
+            "lukket_etter_kontroll" if closed_as_delivered(&events) => {
+                lines.push(format!(
+                    "{year} levert ifølge personens kontroll i Altinn, regnmed har ikke kvitteringen; {hashes}"
+                ))
+            }
+            // Final and not filed.
+            "avbrutt" | "lukket_etter_kontroll" => other += 1,
+            open if sign_unsettled(&events) => lines.push(format!(
+                "{year} står som {open}, men signeringen er sendt uten svar og årsregnskapet kan \
+                 være levert; {hashes}"
+            )),
+            open if may_have_reached_altinn(&events) => lines.push(format!(
+                "{year} står som {open} med et usignert utkast i Altinn; {hashes}"
+            )),
+            _ => other += 1,
+        }
+    }
+    if other > 0 {
+        lines.push(format!("{other} forsøk som ikke ble sendt"));
+    }
+    Ok(regnmed_core::audit::Check {
+        name: "Årsregnskap".into(),
+        ok: problems.is_empty(),
+        detail: if filings.is_empty() {
+            "ikke noe årsregnskap er sendt fra regnmed".into()
+        } else {
+            problems
+                .into_iter()
+                .chain(lines)
+                .collect::<Vec<_>>()
+                .join("; ")
+        },
+    })
+}
+
 async fn lock_year(conn: &mut PgConnection, company_id: Uuid, year: i32) -> Result<()> {
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("annual_accounts_filing:{company_id}:{year}"))
@@ -479,31 +562,131 @@ pub enum Prepared {
     Refused(String),
 }
 
+/// Signed, or found delivered by a person.
+pub fn delivered(events: &[Event]) -> bool {
+    status(events) == "signert" || closed_as_delivered(events)
+}
+
+/// The last day regnmed sends a correction. Brønnøysundregistrene takes one
+/// until five months after the filing deadline (31 July); later they want an
+/// explanation, the minutes and a new auditor's report, sent in Altinn.
+fn last_correction_day(year: i32) -> Option<NaiveDate> {
+    NaiveDate::from_ymd_opt(year + 1, 12, 31)
+}
+
+/// The latest delivered filing of a year, if any.
+async fn delivered_filing(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    year: i32,
+) -> Result<Option<Uuid>> {
+    for filing in list(&mut *conn, company_id, year).await? {
+        if delivered(&events(&mut *conn, filing.id).await?) {
+            return Ok(Some(filing.id));
+        }
+    }
+    Ok(None)
+}
+
+/// Why a year takes no correction from regnmed any more, if it does not.
+async fn correction_closed(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    year: i32,
+    today: NaiveDate,
+) -> Result<Option<String>> {
+    if last_correction_day(year).is_none_or(|last| today > last) {
+        return Ok(Some(format!(
+            "Fristen for å korrigere årsregnskapet for {year} uten begrunnelse gikk ut 31.12.{}. \
+             Send korrigeringen i Altinn med begrunnelse og ny protokoll fra generalforsamlingen.",
+            year + 1
+        )));
+    }
+    if delivered_filing(&mut *conn, company_id, year + 1)
+        .await?
+        .is_some()
+    {
+        return Ok(Some(format!(
+            "Årsregnskapet for {} er sendt inn, så {year} kan ikke korrigeres fra regnmed. \
+             Kontakt Brønnøysundregistrene.",
+            year + 1
+        )));
+    }
+    Ok(None)
+}
+
+/// Why a stored correction may not be signed now: one that stood open while
+/// the limit passed. A sign already sent is let through, since the next
+/// sign-in only reads what became of it and never signs again.
+pub async fn correction_refused(
+    pool: &PgPool,
+    filing: &Filing,
+    events: &[Event],
+    today: NaiveDate,
+) -> Result<Option<String>> {
+    if corrects(events).is_none() || delivered(events) || sign_unsettled(events) {
+        return Ok(None);
+    }
+    let mut conn = pool.acquire().await?;
+    correction_closed(&mut conn, filing.company_id, filing.year, today).await
+}
+
+/// The delivered filing a correction may replace, or why there is none.
+async fn correctable(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    year: i32,
+    files: &[SentFile],
+    today: NaiveDate,
+) -> Result<std::result::Result<Uuid, String>> {
+    let Some(earlier) = delivered_filing(&mut *conn, company_id, year).await? else {
+        return Ok(Err(format!(
+            "Årsregnskapet for {year} er ikke sendt fra regnmed, så det er ingenting å korrigere her."
+        )));
+    };
+    if let Some(why) = correction_closed(&mut *conn, company_id, year, today).await? {
+        return Ok(Err(why));
+    }
+    if same_files(&mut *conn, earlier, files).await? {
+        return Ok(Err(
+            "Årsregnskapet og vedleggene er like dem som er sendt inn, så det er ingenting å korrigere."
+                .into(),
+        ));
+    }
+    Ok(Ok(earlier))
+}
+
 /// The filing to approve for a year: the open one if its files are
-/// unchanged, otherwise a new one. A year that is filed, or whose last
-/// attempt may have been, is refused.
+/// unchanged, otherwise a new one. A year whose last attempt may have been
+/// filed is refused; a filed year takes only a stated correction, a new
+/// complete årsregnskap.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare(
     pool: &PgPool,
     company_id: Uuid,
     year: i32,
     employees_fte: &str,
     files: &[SentFile],
+    correct: bool,
+    today: NaiveDate,
     person_id: Uuid,
     requested_by: &str,
 ) -> Result<Prepared> {
     let mut tx = pool.begin().await?;
     // Two clicks at once must not store two filings for the same year.
     lock_year(&mut tx, company_id, year).await?;
-    let earlier = list(&mut *tx, company_id, year).await?;
-    for filing in &earlier {
-        let past = events(&mut *tx, filing.id).await?;
-        if status(&past) == "signert" || closed_as_delivered(&past) {
-            return Ok(Prepared::Refused(format!(
-                "Årsregnskapet for {year} er sendt inn. Et korrigert årsregnskap sendes i Altinn."
-            )));
+    let mut created = json!({});
+    if correct {
+        match correctable(&mut tx, company_id, year, files, today).await? {
+            Ok(earlier) => created["korrigerer"] = json!(earlier),
+            Err(why) => return Ok(Prepared::Refused(why)),
         }
+    } else if delivered_filing(&mut tx, company_id, year).await?.is_some() {
+        return Ok(Prepared::Refused(format!(
+            "Årsregnskapet for {year} er sendt inn. Vil du endre det, sender du et korrigert årsregnskap."
+        )));
     }
-    let mut replaces = json!({});
+    let earlier = list(&mut *tx, company_id, year).await?;
     if let Some(latest) = earlier.first() {
         lock_writes(&mut tx, latest.id).await?;
         let past = events(&mut *tx, latest.id).await?;
@@ -546,7 +729,8 @@ pub async fn prepare(
                 )
                 .await?;
                 if let Some(url) = draft {
-                    replaces = json!({ "erstatter": latest.id, "utkast": url });
+                    created["erstatter"] = json!(latest.id);
+                    created["utkast"] = json!(url);
                 }
                 sqlx::query("delete from annual_accounts_filing_grant where filing_id = $1")
                     .bind(latest.id)
@@ -573,7 +757,7 @@ pub async fn prepare(
     for f in files {
         store_file(&mut *tx, id, f.name, f.content_type, &f.content).await?;
     }
-    record(&mut *tx, id, "opprettet", replaces).await?;
+    record(&mut *tx, id, "opprettet", created).await?;
     tx.commit().await?;
     Ok(Prepared::Ready(
         get(pool, company_id, id)
