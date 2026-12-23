@@ -703,8 +703,9 @@ a-meldingen og trekkpålegg.
 ## 8. Refusjonskravet (#490)
 
 **Bygget 2026-12-19:** kravet bokføres, og Navs oppgjørsrapport hentes
-og bokføres som innbetalingen (§8.4). **Ikke bygget ennå:** reduksjonen i
-arbeidsgiveravgiften (#524).
+og bokføres som innbetalingen (§8.4). Arbeidsgiveravgiften av det Nav
+refunderte, faller bort i samme måned (#524, docs/lonn.md «Refusjon fra
+Nav»).
 
 ### 8.1 Når kravet bokføres
 

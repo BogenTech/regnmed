@@ -240,6 +240,7 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
         Of("fetch_id", "nav_settlement_fetch"),
     ),
     ("lonn", "nav_settlement_report", Company),
+    ("lonn", "nav_refund_contribution", Company),
     ("lonn", "amelding_submission", Company),
     (
         "lonn",

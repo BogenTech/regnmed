@@ -541,6 +541,70 @@ Det kjøringen fortsatt **nekter**, med begrunnelse:
   `Constants` i `withholding_table` + nytt utvalg fra Skatteetatens fil,
   og det hører til den årlige regelverksrevisjonen.
 
+## Refusjon fra Nav: avgiften faller bort (migration 0151, #524)
+
+Det skal ikke betales arbeidsgiveravgift av «lønn og feriepenger» som
+arbeidsgiveren får refundert fra folketrygden (folketrygdloven § 23-2
+femte ledd, jf. §§ 8-20, 8-21 og 22-3). Avgiften ble betalt da lønnen
+ble det, og tas tilbake gjennom a-meldingen.
+
+**Når: i måneden Nav betaler.** Skatteetaten lar selskapet velge mellom
+måneden lønnen ble forskuttert og måneden refusjonen kommer
+([Fritak for arbeidsgiveravgift](https://www.skatteetaten.no/bedrift-og-organisasjon/arbeidsgiver/arbeidsgiveravgift/nar-skal-jeg-ikke-betale-arbeidsgiveravgift/fritak-for-arbeidsgiveravgift/)).
+regnmed bruker den siste, med datoen (`datoValutert`) og beløpet fra
+Navs oppgjørsrapport (docs/inntektsmelding.md §8.4). Da er beløpet det
+som faktisk ble refundert, og det finnes ikke noe anslag å rette siden.
+Prisen er at 5800 inntektsføres ved kravet (standarden), mens avgiften
+først går ned når Nav betaler.
+
+**Hva som teller** (`regnmed-core::nav_settlement::contribution_basis`,
+lagret per rapport som `contribution_basis_ore`): alle ytelsene på Navs
+kodeliste, feriepenger medregnet, unntatt `8` Reisetilskudd, som
+refunderer reiser og ikke lønn. `A` Trekk/tilbakebetaling teller med
+fortegnet sitt. Loven og Nav sier ikke mer om den koden, og slik blir
+fradraget aldri større enn det Nav netto betalte. En kode som ikke står
+på listen, holdes utenfor. En rapport som ikke ble bokført
+(`before_start`, `refused`), gir ikke noe fradrag.
+
+**Et mål, ikke en strøm av tillegg** (`regnmed-db::nav_refund_contribution`):
+når en rapport bokføres, og når en lønnskjøring bokføres, regnes det ut
+hva måneden skal ha i avgift: (grunnlaget − fradraget) × satsen, rundet
+ned ÉN gang. Differansen fra det som er bokført, føres som et eget bilag
+(debet 2770, kredit 5400) med regnestykket i linjeteksten. Rekkefølgen
+på kjøring og rapport er derfor likegyldig. Avrundet hver for seg kunne
+summen bomme med en krone, og F185 krever at den stemmer. Bilaget
+dateres dagen Nav betalte, eller i dag om perioden er låst. Hver endring
+er en rad i `nav_refund_contribution` (innsettings-bar), med sonen og
+satsen som ble brukt. Kjøringer og rapporter bokført samtidig går etter
+tur, på samme lås som all postering.
+
+**I a-meldingen** er fradraget en egen gruppe,
+`fradragIGrunnlagetForSone`, med `avgiftsfradragBeloep` i minus
+(Skatteetatens formatbeskrivelse v2.3: «Oppgis med negativt fortegn»;
+F183B) og månedens sone og sats. `sumArbeidsgiveravgift` er netto.
+
+- En måned **uten kjøring** bærer fradraget i månedens egen melding, med
+  sonen fra siste kjøring og satsen den måneden. Avgiften er da negativ.
+  Skatteetatens testmiljø tok imot en slik melding uten avvik (under).
+- Har **to kjøringer** samme utbetalingsmåned, bærer den som ble bokført
+  først fradraget, alene. Meldinger for samme måned legges sammen.
+- Betaler Nav **etter at meldingen er levert**, er regnskapet riktig med
+  en gang, mens Skatteetaten har den gamle summen. Måneden står da som
+  et varsel øverst i «Lønnskjøringer og a-melding»
+  (`refusjon_ikke_meldt`) til en erstatning er levert. Det leses av
+  meldingen som ble sendt, ikke av tidspunkter. regnmed sender den ikke
+  av seg selv.
+- Tar Nav tilbake mer enn den betaler i en måned, øker grunnlaget
+  tilsvarende. Avgiften blir da riktig, men Skatteetaten svarer med
+  retningslinjen F183B («Sum refusjonsgrunnlag er positivt»).
+- Et selskap som **aldri har kjørt lønn i regnmed**, får ikke noe
+  fradrag bokført: sonen er ukjent og gjettes ikke. Månedsmeldingen sier
+  det som en hindring.
+
+En rapport regnmed ikke kunne bokføre (`refused`), må føres for hånd, og
+fradraget for den må tas med i en a-melding levert på annet vis.
+Avsetningen på feriepenger (5405/2780) endres ikke av en refusjon.
+
 ## Det vi fortsatt nekter å gjøre
 
 Samme doktrine som RF-1086-kodene (docs/aksjonaer.md): der vi ikke kan
@@ -781,7 +845,8 @@ en melding som aldri sendes.
 | `inntekt` diett (`utgiftsgodtgjoerelse`, `antall` = døgn på de trekkfrie) | `payroll_travel` — trekkfri kost per overnattingstype og dagreise, trekkfritt nattillegg, og `reiseKost`/`reiseAnnet` for det over trekkfri sats (utløser aga og trekk, uten `antall`). Se docs/utlegg.md «Reise og diett» |
 | `forskuddstrekk` (`ordinaert`, negativt, F278-2) | `payroll_line.forskuddstrekk_ore` |
 | `sumForskuddstrekkPerLoennsutbetalingsdato` (fra 2026-01, F523) | `payroll_run.utbetalt_dato` + sum trekk |
-| `sumArbeidsgiveravgift` | `payroll_run.aga_ore` (ikke avsetningen på feriepenger — den er periodisering, ikke avgift å betale). Må være NØYAKTIG grunnlaget × satsen avrundet ned til hele kroner (F185, skattebetalingsforskriften § 10-4-4); ellers nektes meldingen med begge tallene |
+| `sumArbeidsgiveravgift` | `payroll_run.aga_ore` + bokført endring for refusjon fra Nav (ikke avsetningen på feriepenger — den er periodisering, ikke avgift å betale). Må være NØYAKTIG (grunnlaget − refusjonsfradraget) × satsen avrundet ned til hele kroner (F185, skattebetalingsforskriften § 10-4-4); ellers nektes meldingen med begge tallene |
+| `fradragIGrunnlagetForSone`: beregningskode, sone, fradrag (i minus), sats | `nav_refund_contribution` — lønn og feriepenger Nav refunderte i måneden, se «Refusjon fra Nav» |
 | `loennOgGodtgjoerelse`: beregningskode, sone, grunnlag, sats | `generelleNaeringer`; `payroll_run.sone` (I→`1`, Ia→`1a`, …); summen av inntektene som utløser aga (F184) — ikke den trekkfrie kjøregodtgjørelsen eller dietten; satsen fra satsregisteret på utbetalingsdatoen |
 
 `generelleNaeringer` er ikke en ny antakelse: lønnskjøringen bruker
@@ -939,7 +1004,7 @@ om det ikke er utbetalt lønn den måneden). `amelding_for_month` lager
 den: hvert arbeidsforhold som er ansatt i måneden (og en sluttdato ført
 for sent, som over), med **arbeidsforholdet alene**. Meldingen har ingen
 lønnsutbetalingsdato, så `sumForskuddstrekkPerLoennsutbetalingsdato`
-utelates; den har intet avgiftsgrunnlag, så `arbeidsgiveravgift` på
+utelates. Uten refusjon fra Nav i måneden har den intet avgiftsgrunnlag, så `arbeidsgiveravgift` på
 virksomheten utelates og `sumArbeidsgiveravgift` er 0. Alt er valgfritt
 i XSD-en, og meldingen valideres mot den i enhetstesten.
 
@@ -1186,7 +1251,7 @@ Rekkefølgen er omtrent den de bør tas i.
    men bare i testmiljøet ennå. regnmed registrerer ikke fravær, og Navs
    API tar bare imot svar på en forespørsel fra Nav; uten forespørsel
    sendes meldingen på nav.no. Se docs/inntektsmelding.md.
-4. **Sykepengerefusjon, naturalytelser, pensjonstrekk, tariff-logikk,
+4. **Naturalytelser, pensjonstrekk, tariff-logikk,
    OTP** — uttrykkelig utenfor v1 i #46 selv.
 
 ## Trekkpålegg (migration 0110, #339)
@@ -1495,6 +1560,8 @@ kjøring aldri betaler vedkommende ved et uhell. Det som er skrevet inn, beholde
 avsetningene — uten feriepengekolonnen gikk ikke tallene opp når
 feriepengene ble utbetalt. Hver kjøring har en knapp per ansatt (fullt
 navn) som laster ned lønnsslippen som `lonnsslipp-ÅÅÅÅ-MM-navn.pdf`.
+Har Nav refundert lønn i en måned som alt er meldt, står måneden øverst
+med en knapp til a-meldingen som skal erstattes.
 
 **Ansatte**-kortet har en **Portalbruker**-kolonne (koblet / invitert /
 ikke koblet) med invitasjons- og koblingsflyten fra 0050; skjemaet for
@@ -1509,6 +1576,19 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
 
 ## Testet
 
+- Refusjon fra Nav (`a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid`,
+  ekte Postgres): rapport før og etter kjøringen, en måned uten kjøring,
+  to kjøringer utbetalt i samme måned, og en rapport etter at meldingen
+  er levert. Hver melding går gjennom renderens F185-kontroll, og 2770 i
+  hovedboken er summen meldingene oppgir.
+  `a_refund_from_nav_comes_off_the_basis_and_validates` validerer
+  gruppen mot XSD-en og fester avrundingen på nettogrunnlaget.
+  **Prøvd mot Skatteetatens testmiljø 2026-12-22** for det syntetiske
+  selskapet (`amelding_live.rs`,
+  `skatteetaten_receives_a_refund_deduction_without_deviations`, kjøres
+  for hånd): et fradrag på 20 500,55 kr ved siden av 40 000 kr i lønn ga
+  `mottatt`, ingen avvik og `sumArbeidsgiveravgift` 2 749, og et fradrag
+  på 5 000 kr alene ga `mottatt`, ingen avvik og −705.
 - Sammenstillingen (`tests/grupper/annual_statement.rs`, ekte Postgres og
   ekte nats-server): tallene er det meldingene som teller rapporterte
   (februar uten kjøring (F108) avløst av kjøringens melding; mars der

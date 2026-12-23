@@ -57,6 +57,25 @@ pub(crate) async fn lock_period_changes(conn: &mut PgConnection, company_id: Uui
     Ok(())
 }
 
+/// `date`, or today when the period it falls in is locked: where a voucher
+/// for something that happened on `date` can still be posted.
+pub(crate) async fn open_date(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    date: NaiveDate,
+) -> Result<NaiveDate> {
+    let (lock, today): (Option<NaiveDate>, NaiveDate) =
+        sqlx::query_as("select current_period_lock($1), current_date")
+            .bind(company_id)
+            .fetch_one(conn)
+            .await?;
+    Ok(if lock.is_none_or(|l| date > l) {
+        date
+    } else {
+        today
+    })
+}
+
 pub(crate) fn display_date(d: NaiveDate) -> String {
     d.format("%d.%m.%Y").to_string()
 }

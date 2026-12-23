@@ -9,7 +9,8 @@
 //! refunds, Nav's own trekk). What Nav paid and what regnmed estimated
 //! will differ; the difference stays on 1576 for a person to judge, and
 //! regnmed never writes it off. The bank import then matches the voucher
-//! like any other payment.
+//! like any other payment. What was refunded also comes off that month's
+//! arbeidsgiveravgift ([`crate::nav_refund_contribution`]).
 //!
 //! The voucher carries a NAMELESS summary (`regnmed_core::nav_settlement::
 //! summary`); Nav's file, with names and fødselsnumre, stays in
@@ -23,7 +24,9 @@
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use regnmed_core::money::Ore;
-use regnmed_core::nav_settlement::{Line, kroner_to_ore, parse, split, summary};
+use regnmed_core::nav_settlement::{
+    Line, contribution_basis, kroner_to_ore, parse, split, summary,
+};
 use regnmed_core::voucher::{EntryDraft, VoucherDraft};
 use regnmed_gov::nav_settlement::{REFUND_REPORT, Report};
 use serde::Serialize;
@@ -220,17 +223,7 @@ pub async fn keep(
                 crate::ledger::ensure_account(pool, company_id, number, name).await?;
             }
             crate::ledger::ensure_journal(pool, company_id, "GL", "Hovedbok").await?;
-            let lock: Option<NaiveDate> = sqlx::query_scalar("select current_period_lock($1)")
-                .bind(company_id)
-                .fetch_one(&mut *tx)
-                .await?;
-            let date = if lock.is_none_or(|l| report.paid_on > l) {
-                report.paid_on
-            } else {
-                sqlx::query_scalar("select current_date")
-                    .fetch_one(&mut *tx)
-                    .await?
-            };
+            let date = crate::period::open_date(&mut tx, company_id, report.paid_on).await?;
             let description = format!("Refusjon fra Nav, oppgjørsrapport {}", report.id);
             let entry = |account: &str, amount: i64| EntryDraft {
                 account_number: account.into(),
@@ -277,8 +270,9 @@ pub async fn keep(
     sqlx::query(
         "insert into nav_settlement_report
              (id, company_id, nav_id, paid_on, bank_account, amount_ore, claim_ore,
-              csv, csv_sha256, voucher_id, not_booked, refused_reason, fetch_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+              csv, csv_sha256, voucher_id, not_booked, refused_reason, fetch_id,
+              contribution_basis_ore)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(Uuid::now_v7())
     .bind(company_id)
@@ -293,8 +287,15 @@ pub async fn keep(
     .bind(not_booked)
     .bind(&refused)
     .bind(fetch_id)
+    .bind(if not_booked.is_none() {
+        contribution_basis(&lines)
+    } else {
+        0
+    })
     .execute(&mut *tx)
     .await?;
+    // The pay Nav refunded carries no arbeidsgiveravgift (#524).
+    crate::nav_refund_contribution::settle(&mut tx, pool, company_id, report.paid_on, by).await?;
     tx.commit().await?;
     Ok(not_booked.is_none())
 }
@@ -318,6 +319,8 @@ pub struct ReportView {
     pub paid_on: NaiveDate,
     pub amount_ore: i64,
     pub claim_ore: i64,
+    /// What the report takes off the month's avgiftsgrunnlag.
+    pub contribution_basis_ore: i64,
     pub voucher_id: Option<Uuid>,
     /// 'before_start' or 'refused'; None when booked.
     pub not_booked: Option<String>,
@@ -326,7 +329,8 @@ pub struct ReportView {
 
 pub async fn reports(pool: &PgPool, company_id: Uuid) -> Result<Vec<ReportView>> {
     Ok(sqlx::query(
-        "select nav_id, paid_on, amount_ore, claim_ore, voucher_id, not_booked, refused_reason
+        "select nav_id, paid_on, amount_ore, claim_ore, contribution_basis_ore, voucher_id,
+                not_booked, refused_reason
            from nav_settlement_report
           where company_id = $1 order by nav_id desc",
     )
@@ -339,6 +343,7 @@ pub async fn reports(pool: &PgPool, company_id: Uuid) -> Result<Vec<ReportView>>
         paid_on: r.get("paid_on"),
         amount_ore: r.get("amount_ore"),
         claim_ore: r.get("claim_ore"),
+        contribution_basis_ore: r.get("contribution_basis_ore"),
         voucher_id: r.get("voucher_id"),
         not_booked: r.get("not_booked"),
         refused_reason: r.get("refused_reason"),

@@ -129,7 +129,13 @@ Noen rapporter lagres uten å bokføres, og kortet sier hvorfor:
 
 Står det at hentingen av oppgjørsrapporter ikke er satt opp, er den ikke slått på ennå for regnmed.
 
-**Ikke bygget ennå:** reduksjonen i arbeidsgiveravgiften for refusjonen.
+### Lavere arbeidsgiveravgift
+
+Selskapet skal ikke betale arbeidsgiveravgift av lønn og feriepenger som Nav refunderer. Regnmed trekker refusjonen fra avgiftsgrunnlaget i måneden Nav betaler, bokfører den lavere avgiften (debet 2770, kredit 5400) og tar fradraget med i a-meldingen for måneden. Du trenger ikke gjøre noe.
+
+Unntaket er når Nav betaler **etter** at du har sendt a-meldingen for måneden. Da står måneden øverst under **Lønnskjøringer og a-melding**. Trykk **Åpne a-meldingen** og **Send som erstatning**.
+
+Har regnmed ikke kunnet bokføre en rapport, må du også ta med fradraget for den selv.
 
 Se også [Teknisk dokumentasjon: Lønn](/teknisk/lonn/).
 

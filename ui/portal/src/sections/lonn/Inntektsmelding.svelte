@@ -498,7 +498,7 @@
       {:else if data.refusjon.oppgjor.length}
         <div class="overflow-x-auto">
           <table class="table table-sm">
-            <thead><tr><th>Utbetalt</th><th>Rapport</th><th class="text-right">Beløp</th><th class="text-right">Mot kravet (1576)</th><th>Bokført</th></tr></thead>
+            <thead><tr><th>Utbetalt</th><th>Rapport</th><th class="text-right">Beløp</th><th class="text-right">Mot kravet (1576)</th><th class="text-right">Fradrag i avgiftsgrunnlaget</th><th>Bokført</th></tr></thead>
             <tbody>
               {#each data.refusjon.oppgjor as o (o.rapport)}
                 <tr>
@@ -512,6 +512,7 @@
                   </td>
                   <td class="text-right tabular-nums">{kr(o.belop_ore)}</td>
                   <td class="text-right tabular-nums">{kr(o.mot_krav_ore)}</td>
+                  <td class="text-right tabular-nums">{kr(o.avgiftsfradrag_ore)}</td>
                   <td>
                     {#if o.ikke_bokfort === "refused"}
                       <span class="text-error">Ikke bokført: {o.avvist_fordi}. Bokfør den for hånd.</span>

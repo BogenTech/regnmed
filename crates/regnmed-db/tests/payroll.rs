@@ -5037,3 +5037,190 @@ mod garnishment {
         }
     }
 }
+
+/// One of Nav's settlement reports, kept and booked as the fetch does.
+async fn nav_pays(pool: &PgPool, company: Uuid, id: i64, paid_on: NaiveDate, ore: i64) {
+    let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
+        .bind(company)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let fetch = Uuid::now_v7();
+    sqlx::query(
+        "insert into nav_settlement_fetch (id, company_id, requested_by) values ($1, $2, 'Test')",
+    )
+    .bind(fetch)
+    .bind(company)
+    .execute(pool)
+    .await
+    .unwrap();
+    let report = regnmed_gov::nav_settlement::Report {
+        id,
+        orgnr: orgnumber.clone(),
+        kind: regnmed_gov::nav_settlement::REFUND_REPORT.into(),
+        paid_on,
+        bank_account: None,
+        amount: None,
+    };
+    let csv = format!(
+        "0220;{orgnumber};974760673;4;26829398612;20260301;12345678901;X;20260331;{ore:010} ;0000000000 ;00000000\r\n"
+    );
+    let booked = regnmed_db::nav_settlement::keep(
+        pool,
+        company,
+        &orgnumber,
+        &report,
+        csv.as_bytes(),
+        fetch,
+        "Test",
+    )
+    .await
+    .unwrap();
+    assert!(booked);
+}
+
+/// Pay Nav refunds carries no avgift (#524): the month Nav pays gets the
+/// deduction once, in the ledger and in the a-melding alike, whichever of
+/// the report and the run comes first.
+#[tokio::test]
+async fn a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid() {
+    use regnmed_db::amelding_submission as sub;
+    use regnmed_db::nav_refund_contribution::unreported;
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let kari = employee(&pool, company, "26829398612", "Kari Betalt", 4_000_000).await;
+    payroll::update_employment_details(&pool, company, kari, &complete_details("974760673"))
+        .await
+        .unwrap();
+    // What the ledger owes in avgift, over every voucher.
+    let owed = || async {
+        sqlx::query_scalar::<_, i64>(
+            "select -coalesce(sum(e.amount_ore), 0)::bigint from entry e
+               join account a on a.id = e.account_id
+              where a.company_id = $1 and a.number = '2770'",
+        )
+        .bind(company)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let run_paid = |month: u32, paid: NaiveDate| {
+        let pool = pool.clone();
+        async move {
+            payroll::run_payroll(
+                &pool,
+                company,
+                2026,
+                month,
+                paid,
+                "I",
+                &[run_entry(kari, None)],
+                "Test",
+            )
+            .await
+            .unwrap()
+            .id
+        }
+    };
+    // (avgift, deduction) the a-melding reports, through the renderer's F185.
+    let reported = |source: sub::Source| {
+        let pool = pool.clone();
+        async move {
+            let now = chrono::Utc::now();
+            let draft = match source {
+                sub::Source::Run(id) => payroll::amelding_for_run(&pool, company, id, now).await,
+                sub::Source::Month(m) => payroll::amelding_for_month(&pool, company, m, now).await,
+            }
+            .unwrap();
+            assert!(draft.hindrances.is_empty(), "{:?}", draft.hindrances);
+            regnmed_core::amelding::render(&draft.melding).unwrap();
+            (
+                draft.melding.employer_contribution_ore,
+                draft.melding.refund_deduction_ore,
+            )
+        }
+    };
+    let deliver = |source: sub::Source, replace: bool| {
+        let pool = pool.clone();
+        async move {
+            let s = sub::prepare_submission(&pool, company, source, replace, "Test")
+                .await
+                .unwrap();
+            sub::record_receipt(&pool, s.id, "d", "f", "Test")
+                .await
+                .unwrap();
+        }
+    };
+
+    // Nav pays before the company has ever run payroll: no zone is known,
+    // nothing is guessed, and the month's melding says why it waits.
+    nav_pays(&pool, company, 1, date(2026, 4, 10), 2_050_055).await;
+    assert_eq!(owed().await, 0);
+    let draft = payroll::amelding_for_month(&pool, company, date(2026, 4, 1), chrono::Utc::now())
+        .await
+        .unwrap();
+    assert!(
+        draft
+            .hindrances
+            .iter()
+            .any(|h| h.contains("20500,55") && h.contains("sonen")),
+        "{:?}",
+        draft.hindrances
+    );
+
+    // The run settles it: (40 000 − 20 500,55) × 14,1 % = 2 749,42 → 2 749.
+    let april = sub::Source::Run(run_paid(4, date(2026, 4, 25)).await);
+    assert_eq!(reported(april).await, (274_900, 2_050_055));
+    assert_eq!(owed().await, 274_900);
+    deliver(april, false).await;
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+
+    // Nav pays again after the melding went in: the ledger follows at once,
+    // and the month is named until a replacement carries it.
+    nav_pays(&pool, company, 2, date(2026, 4, 28), 100_000).await;
+    assert_eq!(reported(april).await, (260_800, 2_150_055));
+    assert_eq!(owed().await, 260_800);
+    let sub::Source::Run(april_run) = april else {
+        unreachable!()
+    };
+    assert_eq!(
+        unreported(&pool, company).await.unwrap(),
+        [("2026-04".to_string(), Some(april_run))]
+    );
+    deliver(april, true).await;
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+
+    // A month without a run: only the refund, and avgift back.
+    let may = sub::Source::Month(date(2026, 5, 1));
+    nav_pays(&pool, company, 3, date(2026, 5, 12), 500_000).await;
+    assert_eq!(reported(may).await, (-70_500, 500_000));
+    assert_eq!(owed().await, 260_800 - 70_500);
+    deliver(may, false).await;
+
+    // Two runs paid in May: the first one carries the refund, alone.
+    let first = sub::Source::Run(run_paid(5, date(2026, 5, 25)).await);
+    let second = sub::Source::Run(run_paid(6, date(2026, 5, 1)).await);
+    assert_eq!(reported(first).await, (493_500, 500_000));
+    assert_eq!(reported(second).await, (564_000, 0));
+    assert_eq!(owed().await, 260_800 + 493_500 + 564_000);
+
+    // Every voucher balances, and the deduction's own shows its sum.
+    let vouchers: Vec<(Uuid, String)> = sqlx::query_as(
+        "select v.id, e.description from nav_refund_contribution c
+           join voucher v on v.id = c.voucher_id
+           join entry e on e.voucher_id = v.id and e.line_no = 1
+          where c.company_id = $1 order by c.created_at",
+    )
+    .bind(company)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(vouchers.len(), 3, "{vouchers:?}");
+    assert_eq!(
+        vouchers[0].1,
+        "Fradrag i avgiftsgrunnlaget 20500,55 kr, sats 14,10 %"
+    );
+    for (id, _) in &vouchers {
+        assert_eq!(voucher_sum(&pool, *id).await, 0);
+    }
+}

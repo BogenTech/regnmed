@@ -159,6 +159,7 @@ pub async fn list(
                 "utbetalt": r.paid_on,
                 "belop_ore": r.amount_ore,
                 "mot_krav_ore": r.claim_ore,
+                "avgiftsfradrag_ore": r.contribution_basis_ore,
                 "bilag": r.voucher_id,
                 // 'before_start' or 'refused', with why: a person books it.
                 "ikke_bokfort": r.not_booked,

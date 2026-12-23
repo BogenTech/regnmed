@@ -2374,6 +2374,9 @@ async fn payroll_run(
                 "et diettkrav ble utbetalt mens lønnen ble kjørt — kjør lønnen på nytt"
             );
         }
+        // Nav may have paid this month's refund before the run (#524).
+        crate::nav_refund_contribution::settle(&mut tx, pool, company_id, paid_date, created_by)
+            .await?;
         tx.commit().await?;
         (run_id, posted.id)
     };
@@ -3072,6 +3075,13 @@ pub async fn amelding_for_run(
     }
 
     let month_start = paid_date.with_day(1).context("ugyldig dato")?;
+    // Of two runs paid in one month, only one carries the refund from Nav.
+    let refund = {
+        let mut conn = pool.acquire().await?;
+        crate::nav_refund_contribution::booked(&mut conn, company_id, month_start)
+            .await?
+            .filter(|r| r.run_id == Some(run_id))
+    };
     let paid: std::collections::HashSet<Uuid> =
         lines.iter().map(|l| l.get("employee_id")).collect();
     add_unpaid_employments(
@@ -3101,7 +3111,9 @@ pub async fn amelding_for_run(
             payment_date: Some(paid_date),
             zone,
             employer_contribution_rate_bp: rate_bp,
-            employer_contribution_ore: run.get("aga_ore"),
+            employer_contribution_ore: run.get::<i64, _>("aga_ore")
+                + refund.as_ref().map_or(0, |r| r.contribution_ore),
+            refund_deduction_ore: refund.as_ref().map_or(0, |r| r.deduction_ore),
             recipients,
         },
         hindrances,
@@ -3279,6 +3291,22 @@ pub async fn amelding_for_month(
             month_start.year()
         ));
     }
+    let refund = {
+        let mut conn = pool.acquire().await?;
+        let refund =
+            crate::nav_refund_contribution::booked(&mut conn, company_id, month_start).await?;
+        let deduction =
+            crate::nav_refund_contribution::deduction(&mut conn, company_id, month_start).await?;
+        if refund.is_none() && deduction != 0 {
+            hindrances.push(format!(
+                "Nav refunderte lønn for {} kr i måneden, men selskapet har ikke kjørt lønn i \
+                 regnmed, så sonen for arbeidsgiveravgiften er ikke kjent og fradraget er ikke \
+                 bokført — lever a-meldingen for måneden fra lønnssystemet lønnen ble kjørt i",
+                kroner(deduction)
+            ));
+        }
+        refund
+    };
     one_business_unit(&business_units, &mut hindrances);
 
     Ok(AmeldingDraft {
@@ -3292,11 +3320,12 @@ pub async fn amelding_for_month(
             business_orgnumber: business_units.into_iter().next(),
             month: month_start,
             payment_date: None,
-            // Not rendered: a melding without inntekt has no
-            // avgiftsgrunnlag, so neither sone nor sats is reported.
-            zone: Zone::I,
-            employer_contribution_rate_bp: 0,
-            employer_contribution_ore: 0,
+            // Rendered only with a refund from Nav: a melding without
+            // inntekt has no avgiftsgrunnlag of its own.
+            zone: refund.as_ref().map_or(Zone::I, |r| r.zone),
+            employer_contribution_rate_bp: refund.as_ref().map_or(0, |r| r.rate_bp),
+            employer_contribution_ore: refund.as_ref().map_or(0, |r| r.contribution_ore),
+            refund_deduction_ore: refund.as_ref().map_or(0, |r| r.deduction_ore),
             recipients,
         },
         hindrances,

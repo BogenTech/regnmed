@@ -38,6 +38,7 @@ fn melding() -> Melding {
         employer_contribution_rate_bp: 1410,
         // 40 000 × 14,1 %
         employer_contribution_ore: 564_000,
+        refund_deduction_ore: 0,
         recipients: vec![Recipient {
             name: "daglig leder (syntetisk)".into(),
             nin: "12855599579".into(),
@@ -122,6 +123,73 @@ async fn skatteetaten_receives_our_melding_without_deviations() {
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     }
     panic!("no feedback within three minutes");
+}
+
+/// Lønn Nav refunded comes off the avgiftsgrunnlag (#524): with pay in the
+/// month, and alone, where the avgift is negative. Each replaces the one
+/// before, and the last leaves only the arbeidsforhold behind.
+#[tokio::test]
+async fn skatteetaten_receives_a_refund_deduction_without_deviations() {
+    if std::env::var("AMELDING_LIVE").as_deref() != Ok("1") {
+        eprintln!("skipping: AMELDING_LIVE=1 not set");
+        return;
+    }
+    let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
+    config.scopes = SCOPES.into();
+    let provider = TokenProvider::new(config);
+    let tokens = provider.own();
+    let client = AmeldingClient::from_env();
+
+    let mut replaces = None;
+    // (pay, deduction, avgift): (40 000 − 20 500,55) × 14,1 % = 2 749,42.
+    for (pay, deduction, contribution) in [
+        (true, 2_050_055, 2_749),
+        (false, 500_000, -705),
+        (false, 0, 0),
+    ] {
+        let mut m = melding();
+        m.replaces_message_id = replaces.take();
+        m.refund_deduction_ore = deduction;
+        m.employer_contribution_ore = contribution * 100;
+        if !pay {
+            m.payment_date = None;
+            m.recipients[0].income.clear();
+            m.recipients[0].withholding_ore = 0;
+        }
+        let json = regnmed_core::amelding::render_json(&m).unwrap();
+        let period = regnmed_core::amelding::period(&m);
+        let receipt = client
+            .submit(&tokens, COMPANY, &period, json, Uuid::new_v4())
+            .await
+            .unwrap();
+        let mut answer = None;
+        for _ in 0..36 {
+            answer = client.feedback(&tokens, COMPANY, &receipt).await.unwrap();
+            if answer.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+        let answer = answer.expect("feedback within three minutes");
+        let received = answer["mottak"][0]["mottattLeveranse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["meldingsId"] == m.message_id.as_str())
+            .expect("our melding in the feedback");
+        eprintln!("{}", serde_json::to_string_pretty(received).unwrap());
+        assert_eq!(received["mottakstatus"], "mottatt");
+        assert_eq!(received["avvik"], serde_json::json!([]));
+        assert_eq!(
+            received["mottattAvgiftOgTrekkTotalt"]["sumArbeidsgiveravgift"],
+            contribution
+        );
+        eprintln!(
+            "month: {}",
+            serde_json::to_string_pretty(&answer["mottak"][0]["mottattPeriode"]).unwrap()
+        );
+        replaces = Some(m.message_id);
+    }
 }
 
 /// The Altinn Events subscription, through our own client against TT02:

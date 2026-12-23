@@ -8,7 +8,14 @@
   import { MANEDER } from "./konstanter.js";
   import { slipFilename } from "./periode.js";
 
-  let { companyId, ansatte, kjoringer, maaneder = [], onMaaneder } = $props();
+  let {
+    companyId,
+    ansatte,
+    kjoringer,
+    maaneder = [],
+    refusjonIkkeMeldt = [],
+    onMaaneder,
+  } = $props();
 
   // Skatteetaten's latest word per month. An answer for one month can put
   // an avvik on another, so this follows the company, not the open run.
@@ -45,7 +52,7 @@
     try {
       const [svar, liste] = await Promise.all([api(kilde.sti), api(kilde.sti + "/submissions")]);
       amelding = { kilde, svar, innsendinger: liste.innsendinger, mulig: liste.innsending_mulig };
-      onMaaneder?.(liste.amelding_maaneder);
+      onMaaneder?.(liste.amelding_maaneder, liste.refusjon_ikke_meldt);
     } catch (error) {
       toast(error.message, false);
     }
@@ -118,6 +125,31 @@
                 onclick={() => sjekkAmelding(kildeFor(m.periode))}
               >
                 Se avvik
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
+  {#if refusjonIkkeMeldt.length}
+    <div role="alert" class="alert alert-warning alert-soft mb-4 text-sm">
+      <div class="w-full">
+        <p class="font-semibold">Nav har refundert lønn etter at a-meldingen ble sendt</p>
+        <p>Arbeidsgiveravgiften er endret i regnskapet. Send måneden som en erstatning.</p>
+        <ul class="mt-1">
+          {#each refusjonIkkeMeldt as r (r.periode)}
+            <li class="flex flex-wrap items-center gap-2">
+              <span>{maanedNavn(r.periode)}</span>
+              <button
+                class="btn btn-xs"
+                aria-label={"Åpne a-meldingen for " + maanedNavn(r.periode)}
+                onclick={() => {
+                  const kjoring = kjoringer.find((k) => k.id === r.kjoring);
+                  sjekkAmelding(kjoring ? fraKjoring(kjoring) : fraManed(r.periode));
+                }}
+              >
+                Åpne a-meldingen
               </button>
             </li>
           {/each}
@@ -227,7 +259,9 @@
           <p class="text-sm">
             Klar: {svar.inntektsmottakere} inntektsmottaker{svar.inntektsmottakere === 1
               ? ""
-              : "e"}, arbeidsgiveravgift {kr(svar.arbeidsgiveravgift_ore)}.
+              : "e"}, arbeidsgiveravgift {kr(svar.arbeidsgiveravgift_ore)}{svar.refusjon_fradrag_ore
+              ? " (etter fradrag for " + kr(svar.refusjon_fradrag_ore) + " refundert av Nav)"
+              : ""}.
           </p>
           {@const levert = amelding.innsendinger.some((i) => i.status !== "ikke_levert")}
           <div class="flex flex-wrap gap-2">
