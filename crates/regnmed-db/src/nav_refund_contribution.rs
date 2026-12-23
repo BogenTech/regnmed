@@ -8,16 +8,22 @@
 //!
 //! A month's deduction is a TARGET, like the aga-avsetning in payroll:
 //! [`settle`] works out what the month's avgift should be with every report
-//! paid in it, and books the difference. It runs when a report is booked
-//! and when a payroll run is posted, so the order they come in does not
-//! matter, and the avgift is always one basis × rate rounded once (F185).
+//! paid in it, and books the difference. It runs after every fetch of
+//! reports ([`settle_open`]) and when a payroll run is posted, so the order
+//! they come in does not matter, and the avgift is always one basis × rate
+//! rounded once (F185).
+//!
+//! A month before the company's first run here belongs to the system that
+//! ran payroll then: regnmed knows no zone for it, and the deduction is
+//! reported from there. That is read from the run's payment date, so it
+//! stays so when the first run comes later.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use chrono::{Datelike, NaiveDate};
 use regnmed_core::money::Ore;
 use regnmed_core::payroll::{Zone, employer_contribution};
 use regnmed_core::voucher::{EntryDraft, VoucherDraft};
-use sqlx::{PgPool, Row};
+use sqlx::{AssertSqlSafe, PgPool, Row};
 use uuid::Uuid;
 
 use crate::payroll::{ACCOUNT_EMPLOYER_CONTRIBUTION_COST, ACCOUNT_EMPLOYER_CONTRIBUTION_PAYABLE};
@@ -83,8 +89,7 @@ pub async fn deduction(
 
 /// Brings the month's booked deduction to what the reports paid in it and
 /// its payroll run call for. `date` is the day Nav paid, or the run's
-/// payment date. Nothing for a company that has never run payroll here: its
-/// avgift is reported from another system.
+/// payment date. Nothing for a month before the company's first run.
 pub(crate) async fn settle(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     pool: &PgPool,
@@ -130,10 +135,11 @@ pub(crate) async fn settle(
         ),
         None => {
             let zone: Option<String> = sqlx::query_scalar(
-                "select sone from payroll_run where company_id = $1
+                "select sone from payroll_run where company_id = $1 and utbetalt_dato < $2
                   order by utbetalt_dato desc, created_at desc limit 1",
             )
             .bind(company_id)
+            .bind(month)
             .fetch_optional(&mut **tx)
             .await?;
             let Some(zone) = zone else { return Ok(()) };
@@ -170,7 +176,15 @@ pub(crate) async fn settle(
                 "Skyldig arbeidsgiveravgift",
             ),
         ] {
-            crate::ledger::ensure_account(pool, company_id, number, name).await?;
+            let id = crate::ledger::ensure_account(pool, company_id, number, name).await?;
+            let active: bool = sqlx::query_scalar("select active from account where id = $1")
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await?;
+            ensure!(
+                active,
+                "konto {number} er ikke aktiv — slå den på under Hovedbok → Kontoplan"
+            );
         }
         crate::ledger::ensure_journal(pool, company_id, "GL", "Hovedbok").await?;
         // The calculation is the voucher's documentation, with Nav's report
@@ -231,29 +245,99 @@ pub(crate) async fn settle(
     Ok(())
 }
 
-/// The months (`YYYY-MM`, with the run whose melding carries the deduction)
-/// whose DELIVERED a-melding does not carry it as it now stands: Nav paid
-/// after it was sent, and a replacement has to go in. Read from the body
-/// that was sent, not from timestamps.
-pub async fn unreported(pool: &PgPool, company_id: Uuid) -> Result<Vec<(String, Option<Uuid>)>> {
-    Ok(sqlx::query_as(
-        "select to_char(l.month, 'YYYY-MM'), l.run_id
+/// Settles every month whose booked deduction is not what the reports call
+/// for, each in its own transaction, and returns what failed in words for
+/// the person who fetched. Not part of booking a report: the money is in
+/// the bank whether or not the avgift can be posted, and what fails here is
+/// tried again after the next fetch.
+pub async fn settle_open(pool: &PgPool, company_id: Uuid, by: &str) -> Result<Vec<String>> {
+    // The day Nav last paid in the month dates the voucher.
+    let open: Vec<NaiveDate> = sqlx::query_scalar(
+        "select r.paid_on
+           from (select max(paid_on) as paid_on, sum(contribution_basis_ore) as due,
+                        date_trunc('month', paid_on)::date as month
+                   from nav_settlement_report
+                  where company_id = $1 and contribution_basis_ore <> 0
+                  group by date_trunc('month', paid_on)) r
+          where r.due <> coalesce((
+                select c.deduction_ore from nav_refund_contribution c
+                 where c.company_id = $1 and c.month = r.month
+                 order by c.created_at desc limit 1), 0)
+            and exists (select 1 from payroll_run p
+                         where p.company_id = $1 and p.utbetalt_dato < r.month + interval '1 month')
+          order by r.month",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    let mut failed = Vec::new();
+    for paid_on in open {
+        let settled = async {
+            let mut tx = pool.begin().await?;
+            settle(&mut tx, pool, company_id, paid_on, by).await?;
+            anyhow::Ok(tx.commit().await?)
+        }
+        .await;
+        if let Err(e) = settled {
+            failed.push(format!(
+                "fradrag i arbeidsgiveravgiften for {}: {e:#}",
+                paid_on.format("%m/%Y")
+            ));
+        }
+    }
+    Ok(failed)
+}
+
+/// A month whose a-melding does not carry the deduction as it now stands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unreported {
+    /// `YYYY-MM`.
+    pub period: String,
+    /// The run whose melding carries it; `None` for the month's own.
+    pub run_id: Option<Uuid>,
+    /// Delivered without it, so a replacement has to go in. False for a
+    /// month nobody was employed in: no melding is due for it otherwise, so
+    /// nothing else would ask for one.
+    pub delivered: bool,
+}
+
+/// The months to report again, or at all, for what Nav has refunded. Read
+/// from the body Skatteetaten holds, not from timestamps: the newest one
+/// with a receipt that was not answered `avvist` -- a rejected replacement
+/// leaves the one before it standing.
+pub async fn unreported(pool: &PgPool, company_id: Uuid) -> Result<Vec<Unreported>> {
+    Ok(sqlx::query(AssertSqlSafe(format!(
+        "select to_char(l.month, 'YYYY-MM') as period, l.run_id, d.body is not null as delivered
            from (select distinct on (month) month, run_id, deduction_ore
                    from nav_refund_contribution where company_id = $1
                   order by month, created_at desc) l
-           join lateral (
+           left join lateral (
                 select s.body::jsonb as body from amelding_submission s
                  where s.company_id = $1 and s.run_id is not distinct from l.run_id
                    and s.period = to_char(l.month, 'YYYY-MM')
                    and exists (select 1 from amelding_submission_event e
                                 where e.submission_id = s.id and e.kind = 'receipt')
+                   and {}
                  order by s.created_at desc limit 1) d on true
           where l.deduction_ore <> coalesce((
-                select -100 * sum((v #>> '{}')::numeric)
+                select -100 * sum((v #>> '{{}}')::numeric)
                   from jsonb_path_query(d.body, 'strict $.**.avgiftsfradragBeloep') v), 0)
+            and (d.body is not null
+                 or (l.run_id is null and not exists (
+                        select 1 from employee e
+                         where e.company_id = $1 and e.ansatt_fra < l.month + interval '1 month'
+                           and (e.ansatt_til is null or e.ansatt_til >= l.month))))
           order by l.month",
-    )
+        crate::amelding_submission::not_rejected("s")
+    )))
     .bind(company_id)
     .fetch_all(pool)
-    .await?)
+    .await?
+    .iter()
+    .map(|r| Unreported {
+        period: r.get("period"),
+        run_id: r.get("run_id"),
+        delivered: r.get("delivered"),
+    })
+    .collect())
 }

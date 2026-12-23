@@ -135,12 +135,16 @@
   {#if refusjonIkkeMeldt.length}
     <div role="alert" class="alert alert-warning alert-soft mb-4 text-sm">
       <div class="w-full">
-        <p class="font-semibold">Nav har refundert lønn etter at a-meldingen ble sendt</p>
-        <p>Arbeidsgiveravgiften er endret i regnskapet. Send måneden som en erstatning.</p>
+        <p class="font-semibold">Fradrag for refusjon fra Nav er ikke meldt</p>
+        <p>Nav har refundert lønn, og arbeidsgiveravgiften er lavere i regnskapet enn i a-meldingen.</p>
         <ul class="mt-1">
           {#each refusjonIkkeMeldt as r (r.periode)}
             <li class="flex flex-wrap items-center gap-2">
-              <span>{maanedNavn(r.periode)}</span>
+              <span>
+                {maanedNavn(r.periode)}: {r.levert
+                  ? "send den på nytt som en erstatning"
+                  : "ingen var ansatt, men fradraget må meldes"}
+              </span>
               <button
                 class="btn btn-xs"
                 aria-label={"Åpne a-meldingen for " + maanedNavn(r.periode)}

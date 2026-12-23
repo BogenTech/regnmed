@@ -567,7 +567,7 @@ på listen, holdes utenfor. En rapport som ikke ble bokført
 (`before_start`, `refused`), gir ikke noe fradrag.
 
 **Et mål, ikke en strøm av tillegg** (`regnmed-db::nav_refund_contribution`):
-når en rapport bokføres, og når en lønnskjøring bokføres, regnes det ut
+etter hver henting fra Nav, og når en lønnskjøring bokføres, regnes det ut
 hva måneden skal ha i avgift: (grunnlaget − fradraget) × satsen, rundet
 ned ÉN gang. Differansen fra det som er bokført, føres som et eget bilag
 (debet 2770, kredit 5400) med regnestykket i linjeteksten. Rekkefølgen
@@ -575,8 +575,13 @@ på kjøring og rapport er derfor likegyldig. Avrundet hver for seg kunne
 summen bomme med en krone, og F185 krever at den stemmer. Bilaget
 dateres dagen Nav betalte, eller i dag om perioden er låst. Hver endring
 er en rad i `nav_refund_contribution` (innsettings-bar), med sonen og
-satsen som ble brukt. Kjøringer og rapporter bokført samtidig går etter
+satsen som ble brukt. Kjøringer og fradrag bokført samtidig går etter
 tur, på samme lås som all postering.
+
+**Fradraget kan ikke stoppe en rapport.** Det bokføres i sin egen
+transaksjon etter at rapportene er lagret og bokført (`settle_open`). Er
+konto 5400 eller 2770 slått av, står måneden og grunnen i hentingens
+`failed`, og neste henting prøver igjen.
 
 **I a-meldingen** er fradraget en egen gruppe,
 `fradragIGrunnlagetForSone`, med `avgiftsfradragBeloep` i minus
@@ -592,14 +597,22 @@ F183B) og månedens sone og sats. `sumArbeidsgiveravgift` er netto.
   en gang, mens Skatteetaten har den gamle summen. Måneden står da som
   et varsel øverst i «Lønnskjøringer og a-melding»
   (`refusjon_ikke_meldt`) til en erstatning er levert. Det leses av
-  meldingen som ble sendt, ikke av tidspunkter. regnmed sender den ikke
-  av seg selv.
+  meldingen som gjelder hos Skatteetaten, ikke av tidspunkter: den nyeste
+  med kvittering som ikke er besvart `avvist`. En avvist erstatning lar
+  altså varselet stå, og neste erstatning viser til meldingen som gjelder,
+  ikke til den avviste. regnmed sender den ikke av seg selv.
+- Er **ingen ansatt lenger** når Nav betaler, skulle måneden ellers ikke
+  hatt noen a-melding. Da bærer den fradraget alene, uten
+  inntektsmottakere, for virksomheten i siste lønnskjøring, og måneden
+  står i det samme varselet (`levert: false`) til den er meldt.
 - Tar Nav tilbake mer enn den betaler i en måned, øker grunnlaget
   tilsvarende. Avgiften blir da riktig, men Skatteetaten svarer med
   retningslinjen F183B («Sum refusjonsgrunnlag er positivt»).
-- Et selskap som **aldri har kjørt lønn i regnmed**, får ikke noe
-  fradrag bokført: sonen er ukjent og gjettes ikke. Månedsmeldingen sier
-  det som en hindring.
+- En måned **før selskapets første lønnskjøring i regnmed** (etter
+  utbetalingsdato) får ikke noe fradrag bokført: lønnen og meldingen hører
+  til systemet som ble brukt da, og sonen er ukjent her. Månedsmeldingen
+  sier det som en hindring. Det endrer seg ikke når første kjøring kommer
+  siden, så fradraget kan ikke bli meldt fra begge systemer.
 
 En rapport regnmed ikke kunne bokføre (`refused`), må føres for hånd, og
 fradraget for den må tas med i en a-melding levert på annet vis.
@@ -1010,6 +1023,7 @@ i XSD-en, og meldingen valideres mot den i enhetstesten.
 
 Uten noen å rapportere (ingen ansatt i måneden) er det en hindring:
 uten ansatte og uten utbetalinger skal det ikke leveres a-melding.
+Unntaket er en refusjon fra Nav i måneden («Refusjon fra Nav»).
 
 **En måned som har en kjøring, er kjøringens.** Kjøringens melding tar
 allerede med arbeidsforholdene uten lønn, så en NY månedsmelding nektes
@@ -1017,6 +1031,16 @@ da. Får måneden en kjøring ETTER at månedsmeldingen er levert,
 **erstatter** kjøringens første melding den (`erstatterMeldingsId`):
 sendt ved siden av ville den rapportert de samme arbeidsforholdene to
 ganger, siden meldinger for samme måned legges sammen hos Skatteetaten.
+
+**En erstatning viser til meldingen som gjelder**, altså den nyeste med
+kvittering som ikke er besvart `avvist`
+(`amelding_submission::not_rejected`). Prøvd i Skatteetatens testmiljø
+23. desember 2026: en erstatning som viser til en AVVIST melding, blir
+også tatt imot, men da teller både den opprinnelige og den nye, og
+måneden er rapportert to ganger. Er ingen melding tatt imot, sendes
+den neste som en ny, uten `erstatterMeldingsId`. Festet av
+`a_rejected_replacement_leaves_the_melding_before_it_standing`, som
+kjøres for hånd mot testmiljøet.
 
 **En månedsmelding som feilet, blir ikke stående.** Et tidsavbrudd kan
 komme ETTER at Skatteetaten tok imot meldingen, så et lagret, ikke
@@ -1495,9 +1519,8 @@ arbeidsgiveren. **For en som har sluttet** kan den koblede adressen være
 en jobbpostkasse vedkommende ikke lenger leser, så portalen ber om
 bekreftelse med den advarselen, og PDF-en bør da gis på annen måte.
 
-**Ikke bekreftet ennå.** Bare `mottakstatus: "mottatt"` er sett fra
-testmiljøet. At en avvist melding heter `avvist`, er hentet fra
-tilbakemeldingens dokumentasjon og ikke sett i praksis.
+At en avvist melding heter `avvist`, og at den før seg blir stående som
+`mottatt`, er sett i Skatteetatens testmiljø (23. desember 2026).
 
 ## Portal
 
@@ -1560,8 +1583,8 @@ kjøring aldri betaler vedkommende ved et uhell. Det som er skrevet inn, beholde
 avsetningene — uten feriepengekolonnen gikk ikke tallene opp når
 feriepengene ble utbetalt. Hver kjøring har en knapp per ansatt (fullt
 navn) som laster ned lønnsslippen som `lonnsslipp-ÅÅÅÅ-MM-navn.pdf`.
-Har Nav refundert lønn i en måned som alt er meldt, står måneden øverst
-med en knapp til a-meldingen som skal erstattes.
+Mangler en a-melding fradraget for det Nav har refundert, står måneden
+øverst med en knapp til meldingen som skal sendes eller erstattes.
 
 **Ansatte**-kortet har en **Portalbruker**-kolonne (koblet / invitert /
 ikke koblet) med invitasjons- og koblingsflyten fra 0050; skjemaet for
@@ -1583,6 +1606,9 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
   hovedboken er summen meldingene oppgir.
   `a_refund_from_nav_comes_off_the_basis_and_validates` validerer
   gruppen mot XSD-en og fester avrundingen på nettogrunnlaget.
+  `a_refund_from_nav_is_never_lost_or_deducted_twice` tar unntakene: en
+  avvist erstatning, en måned før første kjøring, konto 5400 slått av, og
+  en måned der ingen er ansatt lenger.
   **Prøvd mot Skatteetatens testmiljø 2026-12-22** for det syntetiske
   selskapet (`amelding_live.rs`,
   `skatteetaten_receives_a_refund_deduction_without_deviations`, kjøres

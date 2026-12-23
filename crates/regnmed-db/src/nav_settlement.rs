@@ -44,6 +44,8 @@ pub const ACCOUNT_BANK: &str = "1920";
 pub struct SettlementRun {
     pub booked: usize,
     pub not_booked: usize,
+    /// The months whose arbeidsgiveravgift could not be lowered, and why.
+    pub failed: Vec<String>,
 }
 
 /// Nav's settlement API with its own scope. Configured on its own: the
@@ -120,7 +122,10 @@ pub async fn fetch_and_book(
         .bind(result.is_ok())
         .execute(pool)
         .await?;
-    result
+    // The pay Nav refunded carries no arbeidsgiveravgift (#524). Also when
+    // the fetch failed: the reports before that are kept.
+    let failed = crate::nav_refund_contribution::settle_open(pool, company_id, by).await?;
+    result.map(|run| SettlementRun { failed, ..run })
 }
 
 /// Why a report could not be booked, in words for the person who books
@@ -294,8 +299,6 @@ pub async fn keep(
     })
     .execute(&mut *tx)
     .await?;
-    // The pay Nav refunded carries no arbeidsgiveravgift (#524).
-    crate::nav_refund_contribution::settle(&mut tx, pool, company_id, report.paid_on, by).await?;
     tx.commit().await?;
     Ok(not_booked.is_none())
 }

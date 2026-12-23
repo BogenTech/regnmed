@@ -596,8 +596,8 @@ fn mask_national_ids(text: &str) -> String {
     out
 }
 
-/// The delivered months Nav has refunded pay in since, with the run whose
-/// a-melding has to be replaced (none: the month's own melding).
+/// The months to report again, or at all (`levert` false), for what Nav has
+/// refunded, with the run whose a-melding it is (none: the month's own).
 async fn unreported_refunds(
     state: &AppState,
     company_id: Uuid,
@@ -606,7 +606,7 @@ async fn unreported_refunds(
         regnmed_db::nav_refund_contribution::unreported(&state.pool, company_id)
             .await?
             .into_iter()
-            .map(|(period, run_id)| json!({ "periode": period, "kjoring": run_id }))
+            .map(|m| json!({ "periode": m.period, "kjoring": m.run_id, "levert": m.delivered }))
             .collect(),
     )
 }
@@ -690,7 +690,7 @@ async fn list_submissions(
         "innsendinger": list.iter().map(|(s, st)| submission_json(s, st)).collect::<Vec<_>>(),
         "innsending_mulig": state.amelding.is_some(),
         "amelding_maaneder": amelding_months(state, company_id).await?,
-        // Months already delivered without what Nav has refunded since.
+        // Months whose a-melding lacks what Nav has refunded.
         "refusjon_ikke_meldt": unreported_refunds(state, company_id).await?,
     })))
 }
@@ -1073,7 +1073,7 @@ pub async fn list_payroll(
     Ok(Json(json!({
         "kjoringer": runs.iter().map(run_json).collect::<Vec<_>>(),
         "amelding_maaneder": amelding_months(&state, company_id).await?,
-        // Months already delivered without what Nav has refunded since.
+        // Months whose a-melding lacks what Nav has refunded.
         "refusjon_ikke_meldt": unreported_refunds(&state, company_id).await?,
     })))
 }

@@ -3282,31 +3282,60 @@ pub async fn amelding_for_month(
         &mut hindrances,
     )
     .await?;
-    if recipients.is_empty() {
+    let (refund, deduction) = {
+        let mut conn = pool.acquire().await?;
+        (
+            crate::nav_refund_contribution::booked(&mut conn, company_id, month_start).await?,
+            crate::nav_refund_contribution::deduction(&mut conn, company_id, month_start).await?,
+        )
+    };
+    if refund.is_none() && deduction != 0 {
+        let ran_before: bool = sqlx::query_scalar(
+            "select exists (select 1 from payroll_run
+                             where company_id = $1 and utbetalt_dato < $2)",
+        )
+        .bind(company_id)
+        .bind(month_start)
+        .fetch_one(pool)
+        .await?;
+        hindrances.push(format!(
+            "Nav refunderte lønn for {} kr i måneden, men {}",
+            kroner(deduction),
+            if ran_before {
+                "fradraget i arbeidsgiveravgiften er ikke bokført — trykk «Hent fra Nav nå» under \
+                 Inntektsmelding, så får du vite hva som mangler"
+            } else {
+                "regnmed har ingen lønnskjøring fra før den, så sonen for arbeidsgiveravgiften er \
+                 ikke kjent og fradraget er ikke bokført — lever a-meldingen for måneden fra \
+                 lønnssystemet lønnen ble kjørt i"
+            }
+        ));
+    } else if recipients.is_empty() && refund.as_ref().is_some_and(|r| r.deduction_ore != 0) {
+        // Everyone has left, and the refund is all there is to report: from
+        // the virksomhet the last run paid, which is also where the zone is
+        // from.
+        business_units.extend(
+            sqlx::query_scalar::<_, String>(
+                "select distinct e.business_unit_orgnumber
+                   from payroll_line l join employee e on e.id = l.employee_id
+                  where e.business_unit_orgnumber is not null
+                    and l.run_id = (select id from payroll_run
+                                     where company_id = $1 and utbetalt_dato < $2
+                                     order by utbetalt_dato desc, created_at desc limit 1)",
+            )
+            .bind(company_id)
+            .bind(month_start)
+            .fetch_all(pool)
+            .await?,
+        );
+    } else if recipients.is_empty() {
         hindrances.push(format!(
             "ingen arbeidsforhold å rapportere for {:02}/{} — uten ansatte og uten utbetalinger \
- \
              skal det ikke leveres a-melding",
             month_start.month(),
             month_start.year()
         ));
     }
-    let refund = {
-        let mut conn = pool.acquire().await?;
-        let refund =
-            crate::nav_refund_contribution::booked(&mut conn, company_id, month_start).await?;
-        let deduction =
-            crate::nav_refund_contribution::deduction(&mut conn, company_id, month_start).await?;
-        if refund.is_none() && deduction != 0 {
-            hindrances.push(format!(
-                "Nav refunderte lønn for {} kr i måneden, men selskapet har ikke kjørt lønn i \
-                 regnmed, så sonen for arbeidsgiveravgiften er ikke kjent og fradraget er ikke \
-                 bokført — lever a-meldingen for måneden fra lønnssystemet lønnen ble kjørt i",
-                kroner(deduction)
-            ));
-        }
-        refund
-    };
     one_business_unit(&business_units, &mut hindrances);
 
     Ok(AmeldingDraft {

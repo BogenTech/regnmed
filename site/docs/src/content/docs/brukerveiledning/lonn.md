@@ -133,7 +133,12 @@ Står det at hentingen av oppgjørsrapporter ikke er satt opp, er den ikke slåt
 
 Selskapet skal ikke betale arbeidsgiveravgift av lønn og feriepenger som Nav refunderer. Regnmed trekker refusjonen fra avgiftsgrunnlaget i måneden Nav betaler, bokfører den lavere avgiften (debet 2770, kredit 5400) og tar fradraget med i a-meldingen for måneden. Du trenger ikke gjøre noe.
 
-Unntaket er når Nav betaler **etter** at du har sendt a-meldingen for måneden. Da står måneden øverst under **Lønnskjøringer og a-melding**. Trykk **Åpne a-meldingen** og **Send som erstatning**.
+I to tilfeller må du sende en a-melding selv. Måneden står da øverst under **Lønnskjøringer og a-melding**. Trykk **Åpne a-meldingen**, og så:
+
+- **Send som erstatning** når Nav betalte etter at du sendte a-meldingen for måneden.
+- **Send til Skatteetaten** når ingen var ansatt i måneden Nav betalte.
+
+Betalte Nav i en måned før den første lønnskjøringen din i regnmed, tar du fradraget med i a-meldingen fra lønnssystemet du brukte da.
 
 Har regnmed ikke kunnet bokføre en rapport, må du også ta med fradraget for den selv.
 

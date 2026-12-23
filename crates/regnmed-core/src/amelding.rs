@@ -604,7 +604,9 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         "virksomheten",
         "virksomhet (underenhet)",
     )?;
-    if m.recipients.is_empty() {
+    // A refund from Nav can come after the last employee has left; the XSD
+    // allows a virksomhet with only its avgift.
+    if m.recipients.is_empty() && m.refund_deduction_ore == 0 {
         return Err(AmeldingError::NoRecipients);
     }
     identifier("meldingsId", &m.message_id)?;
@@ -950,6 +952,12 @@ mod tests {
         validate(&xml, "refusjon-uten-lonn");
         assert!(xml.contains("<sumArbeidsgiveravgift>-2890</sumArbeidsgiveravgift>"));
         assert!(!xml.contains("loennOgGodtgjoerelse"));
+
+        // Nor anyone employed any more.
+        m.recipients.clear();
+        validate(&render(&m).unwrap(), "refusjon-uten-ansatte");
+        m.refund_deduction_ore = 0;
+        assert!(matches!(render(&m), Err(AmeldingError::NoRecipients)));
     }
 
     /// Samordnet and skatt are reported, negative and dated, and summed into

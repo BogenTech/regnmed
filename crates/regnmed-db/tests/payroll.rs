@@ -5038,8 +5038,15 @@ mod garnishment {
     }
 }
 
-/// One of Nav's settlement reports, kept and booked as the fetch does.
-async fn nav_pays(pool: &PgPool, company: Uuid, id: i64, paid_on: NaiveDate, ore: i64) {
+/// One of Nav's settlement reports, kept, booked and settled as the fetch
+/// does. Returns the months whose avgift could not be lowered.
+async fn nav_pays(
+    pool: &PgPool,
+    company: Uuid,
+    id: i64,
+    paid_on: NaiveDate,
+    ore: i64,
+) -> Vec<String> {
     let orgnumber: String = sqlx::query_scalar("select orgnr from company where id = $1")
         .bind(company)
         .fetch_one(pool)
@@ -5077,6 +5084,22 @@ async fn nav_pays(pool: &PgPool, company: Uuid, id: i64, paid_on: NaiveDate, ore
     .await
     .unwrap();
     assert!(booked);
+    regnmed_db::nav_refund_contribution::settle_open(pool, company, "Test")
+        .await
+        .unwrap()
+}
+
+/// What the ledger owes in avgift (2770), over every voucher.
+async fn contribution_owed(pool: &PgPool, company: Uuid) -> i64 {
+    sqlx::query_scalar(
+        "select -coalesce(sum(e.amount_ore), 0)::bigint from entry e
+           join account a on a.id = e.account_id
+          where a.company_id = $1 and a.number = '2770'",
+    )
+    .bind(company)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 /// Pay Nav refunds carries no avgift (#524): the month Nav pays gets the
@@ -5085,25 +5108,14 @@ async fn nav_pays(pool: &PgPool, company: Uuid, id: i64, paid_on: NaiveDate, ore
 #[tokio::test]
 async fn a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid() {
     use regnmed_db::amelding_submission as sub;
-    use regnmed_db::nav_refund_contribution::unreported;
+    use regnmed_db::nav_refund_contribution::{Unreported, unreported};
     let Some(pool) = pool().await else { return };
     let company = company(&pool).await;
     let kari = employee(&pool, company, "26829398612", "Kari Betalt", 4_000_000).await;
     payroll::update_employment_details(&pool, company, kari, &complete_details("974760673"))
         .await
         .unwrap();
-    // What the ledger owes in avgift, over every voucher.
-    let owed = || async {
-        sqlx::query_scalar::<_, i64>(
-            "select -coalesce(sum(e.amount_ore), 0)::bigint from entry e
-               join account a on a.id = e.account_id
-              where a.company_id = $1 and a.number = '2770'",
-        )
-        .bind(company)
-        .fetch_one(&pool)
-        .await
-        .unwrap()
-    };
+    let owed = || contribution_owed(&pool, company);
     let run_paid = |month: u32, paid: NaiveDate| {
         let pool = pool.clone();
         async move {
@@ -5154,7 +5166,11 @@ async fn a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid() {
 
     // Nav pays before the company has ever run payroll: no zone is known,
     // nothing is guessed, and the month's melding says why it waits.
-    nav_pays(&pool, company, 1, date(2026, 4, 10), 2_050_055).await;
+    assert!(
+        nav_pays(&pool, company, 1, date(2026, 4, 10), 2_050_055)
+            .await
+            .is_empty()
+    );
     assert_eq!(owed().await, 0);
     let draft = payroll::amelding_for_month(&pool, company, date(2026, 4, 1), chrono::Utc::now())
         .await
@@ -5177,7 +5193,11 @@ async fn a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid() {
 
     // Nav pays again after the melding went in: the ledger follows at once,
     // and the month is named until a replacement carries it.
-    nav_pays(&pool, company, 2, date(2026, 4, 28), 100_000).await;
+    assert!(
+        nav_pays(&pool, company, 2, date(2026, 4, 28), 100_000)
+            .await
+            .is_empty()
+    );
     assert_eq!(reported(april).await, (260_800, 2_150_055));
     assert_eq!(owed().await, 260_800);
     let sub::Source::Run(april_run) = april else {
@@ -5185,14 +5205,22 @@ async fn a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid() {
     };
     assert_eq!(
         unreported(&pool, company).await.unwrap(),
-        [("2026-04".to_string(), Some(april_run))]
+        [Unreported {
+            period: "2026-04".into(),
+            run_id: Some(april_run),
+            delivered: true
+        }]
     );
     deliver(april, true).await;
     assert!(unreported(&pool, company).await.unwrap().is_empty());
 
     // A month without a run: only the refund, and avgift back.
     let may = sub::Source::Month(date(2026, 5, 1));
-    nav_pays(&pool, company, 3, date(2026, 5, 12), 500_000).await;
+    assert!(
+        nav_pays(&pool, company, 3, date(2026, 5, 12), 500_000)
+            .await
+            .is_empty()
+    );
     assert_eq!(reported(may).await, (-70_500, 500_000));
     assert_eq!(owed().await, 260_800 - 70_500);
     deliver(may, false).await;
@@ -5223,4 +5251,190 @@ async fn a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid() {
     for (id, _) in &vouchers {
         assert_eq!(voucher_sum(&pool, *id).await, 0);
     }
+}
+
+/// The odd months of #524: a rejected replacement, a refund from before the
+/// company ran payroll here, accounts that are off, and nobody left.
+#[tokio::test]
+async fn a_refund_from_nav_is_never_lost_or_deducted_twice() {
+    use regnmed_db::amelding_submission as sub;
+    use regnmed_db::nav_refund_contribution::{Unreported, booked, unreported};
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let kari = employee(&pool, company, "26829398612", "Kari Slutter", 4_000_000).await;
+    payroll::update_employment_details(&pool, company, kari, &complete_details("974760673"))
+        .await
+        .unwrap();
+    let month = |m: u32| date(2026, m, 1);
+    let hindrances = async |m: u32| {
+        payroll::amelding_for_month(&pool, company, month(m), chrono::Utc::now())
+            .await
+            .unwrap()
+            .hindrances
+    };
+    let deliver = async |source: sub::Source, replace: bool| {
+        let s = sub::prepare_submission(&pool, company, source, replace, "Test")
+            .await
+            .unwrap();
+        sub::record_receipt(&pool, s.id, "d", "f", "Test")
+            .await
+            .unwrap();
+        s
+    };
+
+    // March's payroll was run in another system, which reports the refund.
+    assert!(
+        nav_pays(&pool, company, 1, date(2026, 3, 10), 2_000_000)
+            .await
+            .is_empty()
+    );
+    assert!(
+        hindrances(3)
+            .await
+            .iter()
+            .any(|h| h.contains("lønnssystemet"))
+    );
+    let april = payroll::run_payroll(
+        &pool,
+        company,
+        2026,
+        4,
+        date(2026, 4, 25),
+        "I",
+        &[run_entry(kari, None)],
+        "Test",
+    )
+    .await
+    .unwrap()
+    .id;
+    // It stays so when the first run has come, also for a late report.
+    assert!(
+        nav_pays(&pool, company, 2, date(2026, 3, 28), 100_000)
+            .await
+            .is_empty()
+    );
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(
+        booked(&mut conn, company, month(3))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        hindrances(3)
+            .await
+            .iter()
+            .any(|h| h.contains("lønnssystemet"))
+    );
+    assert_eq!(contribution_owed(&pool, company).await, 564_000);
+
+    // A rejected replacement leaves the old melding standing. The verdict
+    // is stored on another melding's answer.
+    let first = deliver(sub::Source::Run(april), false).await;
+    assert!(
+        nav_pays(&pool, company, 3, date(2026, 4, 28), 100_000)
+            .await
+            .is_empty()
+    );
+    let missing = [Unreported {
+        period: "2026-04".into(),
+        run_id: Some(april),
+        delivered: true,
+    }];
+    assert_eq!(unreported(&pool, company).await.unwrap(), missing);
+    let replacement = deliver(sub::Source::Run(april), true).await;
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+    let answer = |status: &str| {
+        serde_json::json!({"mottak": [{"kalendermaaned": "2026-04", "mottattLeveranse": [
+            {"meldingsId": first.melding_id, "mottakstatus": "mottatt"},
+            {"meldingsId": replacement.melding_id, "mottakstatus": status},
+        ]}]})
+    };
+    sub::record_feedback(&pool, replacement.id, answer("mottatt"), "Test")
+        .await
+        .unwrap();
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+    sub::record_feedback(&pool, first.id, answer("avvist"), "Test")
+        .await
+        .unwrap();
+    assert_eq!(unreported(&pool, company).await.unwrap(), missing);
+    // The next replacement replaces the melding that stands.
+    let second = deliver(sub::Source::Run(april), true).await;
+    assert_eq!(second.replaces_melding_id, Some(first.melding_id.clone()));
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+
+    // Kari leaves, payroll stops and its account is switched off. Nav's
+    // report is booked all the same, and so is the next one.
+    sqlx::query(
+        "update employee set ansatt_til = '2026-04-30',
+                end_reason = 'arbeidstakerHarSagtOppSelv' where id = $1",
+    )
+    .bind(kari)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let active = async |on: bool| {
+        sqlx::query("update account set active = $2 where company_id = $1 and number = '5400'")
+            .bind(company)
+            .bind(on)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    active(false).await;
+    let owed = contribution_owed(&pool, company).await;
+    for id in [4, 5] {
+        let failed = nav_pays(&pool, company, id, date(2026, 6, 10), 250_000).await;
+        assert_eq!(failed.len(), 1);
+        assert!(
+            failed[0].contains("06/2026") && failed[0].contains("5400"),
+            "{failed:?}"
+        );
+    }
+    assert!(
+        hindrances(6)
+            .await
+            .iter()
+            .any(|h| h.contains("Hent fra Nav nå"))
+    );
+    assert_eq!(contribution_owed(&pool, company).await, owed);
+    // The next fetch settles both once the account is back.
+    active(true).await;
+    let settle = || regnmed_db::nav_refund_contribution::settle_open(&pool, company, "Test");
+    assert!(settle().await.unwrap().is_empty());
+    assert_eq!(contribution_owed(&pool, company).await, owed - 70_500);
+    assert!(settle().await.unwrap().is_empty());
+    assert_eq!(contribution_owed(&pool, company).await, owed - 70_500);
+
+    // Nobody is employed in June, so no melding is due but for the refund:
+    // the month is named, and its melding carries nothing else.
+    assert_eq!(
+        unreported(&pool, company).await.unwrap(),
+        [Unreported {
+            period: "2026-06".into(),
+            run_id: None,
+            delivered: false
+        }]
+    );
+    // May's melding comes first: it ends the arbeidsforhold.
+    deliver(sub::Source::Month(month(5)), false).await;
+    let draft = payroll::amelding_for_month(&pool, company, month(6), chrono::Utc::now())
+        .await
+        .unwrap();
+    assert!(draft.hindrances.is_empty(), "{:?}", draft.hindrances);
+    assert!(draft.melding.recipients.is_empty());
+    assert_eq!(
+        draft.melding.business_orgnumber.as_deref(),
+        Some("974760673")
+    );
+    assert_eq!(draft.melding.employer_contribution_ore, -70_500);
+    deliver(sub::Source::Month(month(6)), false).await;
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+    // A month with neither is still refused.
+    assert!(
+        hindrances(7)
+            .await
+            .iter()
+            .any(|h| h.contains("skal det ikke leveres"))
+    );
 }

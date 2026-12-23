@@ -48,6 +48,21 @@ const FOR_SOURCE: &str = "s.company_id = $1
      and (($2::uuid is not null and s.run_id = $2)
           or ($2::uuid is null and s.run_id is null and s.period = $3))";
 
+/// Skatteetaten has not answered `avvist` on submission `alias`: a rejected
+/// melding never counted, so the one before it still stands. One answer
+/// covers a month, so the verdict can be stored on another submission.
+pub(crate) fn not_rejected(alias: &str) -> String {
+    format!(
+        "not exists (select 1 from amelding_submission_event fe
+                      join amelding_submission fs on fs.id = fe.submission_id
+                     where fs.company_id = {alias}.company_id and fe.kind = 'feedback'
+                       and jsonb_path_exists(fe.detail,
+                           '$.mottak[*].mottattLeveranse[*]
+                            ? (@.meldingsId == $id && @.mottakstatus == \"avvist\")',
+                           jsonb_build_object('id', {alias}.melding_id)))"
+    )
+}
+
 #[derive(Debug, Clone)]
 pub struct Submission {
     pub id: Uuid,
@@ -113,7 +128,7 @@ const COLUMNS: &str = "id, run_id, melding_id, idempotency_key, period, replaces
 /// is one (a retry — same body, same key), otherwise a new one rendered
 /// from the run (or the month) as it stands. A source that already has a
 /// delivered submission gets a new one only with `replace`, and then as a
-/// replacement of the latest delivered melding.
+/// replacement of the latest delivered melding Skatteetaten did not reject.
 ///
 /// A run's FIRST melding replaces a delivered run-less melding for the
 /// same month: the run reports every arbeidsforhold the month melding
@@ -180,7 +195,21 @@ pub async fn prepare_submission(
              rettes",
             row.get::<String, _>("melding_id")
         ),
-        Some(row) => Some(row.get::<String, _>("melding_id")),
+        Some(_) => {
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "select s.melding_id from amelding_submission s
+                  where {FOR_SOURCE} and {}
+                    and exists (select 1 from amelding_submission_event e
+                                 where e.submission_id = s.id and e.kind = 'receipt')
+                  order by s.created_at desc limit 1",
+                not_rejected("s")
+            )))
+            .bind(company_id)
+            .bind(source.run_id())
+            .bind(source.period())
+            .fetch_optional(&mut *tx)
+            .await?
+        }
         None if replace => bail!("det finnes ingen levert a-melding å erstatte"),
         None => None,
     };
@@ -224,17 +253,19 @@ pub async fn prepare_submission(
                      kjøringens melding den"
                 );
             }
-            sqlx::query_scalar(
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "select s.melding_id from amelding_submission s
-                  where s.company_id = $1 and s.period = $2 and s.run_id is null
+                  where s.company_id = $1 and s.period = $2 and s.run_id is null and {}
                     and exists (select 1 from amelding_submission_event e
                                  where e.submission_id = s.id and e.kind = 'receipt')
                     and not exists (select 1 from amelding_submission r
                                      join amelding_submission_event e
                                        on e.submission_id = r.id and e.kind = 'receipt'
-                                    where r.replaces_melding_id = s.melding_id)
+                                    where r.replaces_melding_id = s.melding_id and {})
                   order by s.created_at desc limit 1",
-            )
+                not_rejected("s"),
+                not_rejected("r")
+            )))
             .bind(company_id)
             .bind(&period)
             .fetch_optional(&mut *tx)
