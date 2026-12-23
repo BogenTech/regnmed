@@ -13,6 +13,7 @@ pub mod amelding_submission;
 pub mod anchor;
 pub mod anchor_thread;
 pub mod annual_accounts_filing;
+pub mod annual_notes;
 pub mod annual_statement;
 pub mod approval;
 pub mod asset;

@@ -310,16 +310,23 @@ pub async fn list_dividends(
     )
     .await?;
     let rows = regnmed_db::share_register::list_dividends(&state.pool, company_id, q.year).await?;
+    let open = regnmed_db::share_register::open_accruals(&state.pool, company_id).await?;
     Ok(Json(json!({
         "utbytte": rows.iter().map(|u| json!({
             "id": u.id,
             "besluttet_dato": u.decided_date,
             "per_aksje_ore": u.per_share_ore,
             "totalt_ore": u.total_ore,
+            "kind": u.kind,
             "voucher_id": u.voucher_id,
             "note": u.note,
             "created_by": u.created_by,
-        })).collect::<Vec<_>>()
+        })).collect::<Vec<_>>(),
+        // Set aside by a closing and not adopted yet.
+        "avsatt": open.iter().map(|a| json!({
+            "ar": a.year,
+            "belop_ore": a.amount_ore,
+        })).collect::<Vec<_>>(),
     })))
 }
 
@@ -329,6 +336,10 @@ pub struct CreateDividendRequest {
     decided_date: chrono::NaiveDate,
     #[serde(rename = "per_aksje_ore")]
     per_share_ore: i64,
+    /// `ordinary` adopts the dividend the closing of the year before set
+    /// aside, `additional` (tilleggsutbytte) and `extraordinary` do not.
+    /// Unset: ordinary while such an accrual is open, else additional.
+    kind: Option<String>,
     note: Option<String>,
     /// `totalt_ore` from the preview; refused if the book moved since.
     #[serde(rename = "forventet_totalt_ore")]
@@ -361,6 +372,7 @@ pub async fn create_dividend(
         company_id,
         request.decided_date,
         request.per_share_ore,
+        request.kind.as_deref(),
         request.note.as_deref(),
         query.preview,
         request.expected_total_ore,
@@ -371,6 +383,10 @@ pub async fn create_dividend(
     Ok(Json(json!({
         "dividend_id": (!query.preview).then_some(vedtak.id),
         "totalt_ore": vedtak.total_ore,
+        "kind": vedtak.kind,
+        // What the decision books: the whole, or the difference from what
+        // the closing had set aside.
+        "bokfores_ore": vedtak.posted_ore,
         "voucher_id": vedtak.voucher_id,
         "fordeling": vedtak.split.iter().map(|(name, shares, ore)| json!({
             "navn": name,

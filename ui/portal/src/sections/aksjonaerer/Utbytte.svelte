@@ -6,18 +6,30 @@
   // without keeping it), the person sees the total, and only then posts.
   // The confirm carries the previewed total and is refused if the book
   // changed in between.
+  //
+  // avsatt: dividends a closing set aside that await the decision. An
+  // ordinary dividend adopts one, and only the difference is booked.
   import { tick } from "svelte";
   import { post } from "../../lib/api.js";
   import { formatDate, kr, oreOrNull, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
 
-  let { companyId, utbytte, kanSkrive, onChanged } = $props();
+  let { companyId, utbytte, avsatt, kanSkrive, onChanged } = $props();
 
   let dato = $state(today());
   let perAksje = $state("");
+  let valgtType = $state(null); // null = the suggestion below
   let forslag = $state(null);
   let lagrer = $state(false);
+
+  const TYPER = {
+    ordinary: "Ordinært utbytte",
+    additional: "Tilleggsutbytte",
+    extraordinary: "Ekstraordinært utbytte",
+  };
+  let venter = $derived(avsatt.find((a) => a.ar === Number(dato.slice(0, 4)) - 1));
+  let type = $derived(valgtType ?? (venter ? "ordinary" : "additional"));
 
   const fokus = async (id) => (await tick(), document.getElementById(id)?.focus());
 
@@ -26,7 +38,7 @@
     const ore = oreOrNull(perAksje);
     if (ore == null || ore <= 0)
       return toast("Skriv inn utbytte per aksje i kroner, for eksempel 500", false);
-    const body = { besluttet_dato: dato, per_aksje_ore: ore };
+    const body = { besluttet_dato: dato, per_aksje_ore: ore, kind: type };
     try {
       const svar = await post("/companies/" + companyId + "/dividends?preview=true", body);
       forslag = { body, svar };
@@ -44,8 +56,8 @@
         ...forslag.body,
         forventet_totalt_ore: forslag.svar.totalt_ore,
       });
-      toast("Utbyttet er registrert og bokført: " + kr(svar.totalt_ore) + " kr", true);
-      forslag = null;
+      toast("Utbyttet er registrert: " + kr(svar.totalt_ore) + " kr", true);
+      forslag = valgtType = null;
       perAksje = "";
       dato = today();
       await onChanged();
@@ -66,15 +78,22 @@
 <Card title="Utbytte">
   <p class="text-sm opacity-70 mb-2">
     Hver eier får antall aksjer på vedtaksdatoen ganger utbytte per aksje. Vedtaket bokføres fra
-    annen egenkapital (2050) til skyldig utbytte (2800).
+    annen egenkapital (2050) til skyldig utbytte (2800). Utbytte årsavslutningen alt har satt av,
+    bokføres ikke en gang til.
   </p>
+  {#each avsatt as a (a.ar)}
+    <p class="alert alert-info alert-soft text-sm py-2 mb-2" role="note">
+      Årsavslutningen for {a.ar} har satt av {kr(a.belop_ore)} kr. Registrer vedtaket når generalforsamlingen
+      i {a.ar + 1} har vedtatt utbyttet.
+    </p>
+  {/each}
   {#if utbytte.length}
     <ul class="divide-y divide-base-200 text-sm">
       {#each utbytte as u (u.id)}
         <li class="py-2 flex gap-3">
           <span class="whitespace-nowrap w-20 shrink-0">{formatDate(u.besluttet_dato)}</span>
           <div class="min-w-0 flex-1">
-            <div>{kr(u.per_aksje_ore)} kr per aksje</div>
+            <div>{TYPER[u.kind]}, {kr(u.per_aksje_ore)} kr per aksje</div>
             <div class="text-xs opacity-60">Registrert av {u.created_by}</div>
           </div>
           <span class="whitespace-nowrap text-right">{kr(u.totalt_ore)} kr</span>
@@ -99,6 +118,18 @@
         />
       </label>
       <label class="fieldset py-0">
+        <span class="fieldset-legend">Type</span>
+        <select
+          class="select select-sm w-52"
+          value={type}
+          onchange={(e) => ((valgtType = e.currentTarget.value), (forslag = null))}
+        >
+          {#each Object.entries(TYPER) as [verdi, navn] (verdi)}
+            <option value={verdi} disabled={verdi === "ordinary" && !venter}>{navn}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="fieldset py-0">
         <span class="fieldset-legend">Utbytte per aksje (kr)</span>
         <input
           id="utbytte-per-aksje"
@@ -121,7 +152,7 @@
         class="mt-3 p-3 rounded-box bg-base-200 text-sm"
       >
         <h3 class="font-semibold mb-1">
-          Utbytte vedtatt {formatDate(forslag.body.besluttet_dato)}, {kr(
+          {TYPER[s.kind]} vedtatt {formatDate(forslag.body.besluttet_dato)}, {kr(
             forslag.body.per_aksje_ore,
           )} kr per aksje
         </h3>
@@ -137,12 +168,21 @@
           {/each}
         </ul>
         <p>
-          Totalt <span class="font-medium">{kr(s.totalt_ore)} kr</span> bokføres fra konto 2050 til
-          2800.
+          Totalt <span class="font-medium">{kr(s.totalt_ore)} kr</span>.
+          {#if s.kind !== "ordinary"}
+            Beløpet bokføres fra konto 2050 til 2800.
+          {:else if s.bokfores_ore === 0}
+            Årsavslutningen har alt satt av beløpet, så ingenting mer bokføres.
+          {:else if s.bokfores_ore > 0}
+            Årsavslutningen har satt av resten; {kr(s.bokfores_ore)} kr bokføres fra konto 2050 til 2800.
+          {:else}
+            Det er {kr(-s.bokfores_ore)} kr mindre enn avsatt; forskjellen bokføres tilbake fra konto 2800
+            til 2050.
+          {/if}
         </p>
         <div class="flex gap-2 mt-2">
           <button class="btn btn-sm btn-primary" disabled={lagrer} onclick={bokfor}>
-            Registrer og bokfør
+            {s.bokfores_ore ? "Registrer og bokfør" : "Registrer vedtaket"}
           </button>
           <button class="btn btn-sm btn-ghost" onclick={endre}>Endre</button>
         </div>

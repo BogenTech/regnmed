@@ -68,8 +68,31 @@ pub struct BalanceSheet {
 /// the moment the year was closed.
 pub const ALLOCATION_ACCOUNT: &str = "8800";
 
-fn er_disponering(number: &str) -> bool {
-    number == ALLOCATION_ACCOUNT
+/// 8800 is what regnmed posts; imported books also use NS 4102's own
+/// allocation accounts in group 89 (8920 avsatt utbytte, 8960
+/// overføringer annen egenkapital, ...). None of them is a result line.
+pub fn is_allocation(number: &str) -> bool {
+    number.starts_with("88") || number.starts_with("89")
+}
+
+/// What a year's accounts set aside or paid out as dividend, by the kinds
+/// the annual accounts and the tax return keep apart (NRS 8 § 5.3.1).
+/// Positive = out of equity.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dividends {
+    /// Proposed for this year and accrued at its end.
+    pub ordinary_ore: i64,
+    /// What the general meeting added to the year before's accrual, or
+    /// took from it (negative).
+    pub adjustment_ore: i64,
+    pub additional_ore: i64,
+    pub extraordinary_ore: i64,
+}
+
+impl Dividends {
+    pub fn total_ore(&self) -> i64 {
+        self.ordinary_ore + self.adjustment_ore + self.additional_ore + self.extraordinary_ore
+    }
 }
 
 pub fn class_of(number: &str) -> Option<u32> {
@@ -99,7 +122,7 @@ pub fn presentation_ore(number: &str, ledger_ore: i64) -> i64 {
 fn section(lines: &[BalanceLine], classes: &[u32], heading: &'static str, negate: bool) -> Section {
     let mut selected: Vec<BalanceLine> = lines
         .iter()
-        .filter(|l| !er_disponering(&l.number))
+        .filter(|l| !is_allocation(&l.number))
         .filter(|l| class_of(&l.number).is_some_and(|c| classes.contains(&c)))
         .filter(|l| l.balance_ore != 0)
         .cloned()
@@ -135,7 +158,7 @@ fn ledger_sum(lines: &[BalanceLine], classes: &[u32]) -> i64 {
 fn result_sum(lines: &[BalanceLine], classes: &[u32]) -> i64 {
     lines
         .iter()
-        .filter(|l| !er_disponering(&l.number))
+        .filter(|l| !is_allocation(&l.number))
         .filter(|l| class_of(&l.number).is_some_and(|c| classes.contains(&c)))
         .map(|l| l.balance_ore)
         .sum()

@@ -561,6 +561,12 @@ async fn file(s: &Setup, id: &str, name: &str) -> Vec<u8> {
     bytes
 }
 
+async fn annual_accounts_check(s: &Setup) -> regnmed_core::audit::Check {
+    regnmed_db::annual_accounts_filing::audit_check(&s.state.pool, s.company)
+        .await
+        .unwrap()
+}
+
 /// The whole road: filled, validated, confirmed, signed by the person's own
 /// token, and everything Altinn handed back kept with its hash.
 #[tokio::test]
@@ -649,6 +655,18 @@ async fn the_annual_accounts_are_signed_with_the_persons_own_token() {
         instance(&s.mock.lock().unwrap()).to_string(),
         "Altinn's own record of the ended instance"
     );
+
+    // The audit report names the signer and every file's hash.
+    let check = annual_accounts_check(&s).await;
+    assert!(check.ok, "{}", check.detail);
+    assert!(
+        check.detail.starts_with("2025 signert av Kari Nordmann"),
+        "{}",
+        check.detail
+    );
+    for f in files {
+        assert!(check.detail.contains(f["sha256"].as_str().unwrap()), "{f}");
+    }
 
     // Nothing of the person's token or national ID stays behind.
     let left: String = sqlx::query_scalar(
@@ -844,6 +862,12 @@ async fn a_person_found_it_delivered_and_the_year_stays_filed() {
     let (id, login) = start(&s).await;
     approve(&s, &s.token, &id, &login).await;
     assert_eq!(settled(&s, &id).await["status"], "uavklart");
+    let check = annual_accounts_check(&s).await;
+    assert!(
+        !check.ok && check.detail.contains("uavklart"),
+        "{}",
+        check.detail
+    );
     let (status, body) = call(
         &s.state,
         &s.token,
@@ -854,6 +878,22 @@ async fn a_person_found_it_delivered_and_the_year_stays_filed() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["status"], "lukket_etter_kontroll");
+    let check = annual_accounts_check(&s).await;
+    assert!(
+        check.ok && check.detail.contains("levert ifølge"),
+        "{}",
+        check.detail
+    );
+
+    // The stored files cannot be changed afterwards.
+    let mut tx = s.state.pool.begin().await.unwrap();
+    let refused =
+        sqlx::query("update annual_accounts_filing_file set content = 'x' where filing_id = $1")
+            .bind(id.parse::<Uuid>().unwrap())
+            .execute(&mut *tx)
+            .await;
+    assert!(refused.is_err(), "the stored files are append-only");
+    drop(tx);
     let (status, body) = call(
         &s.state,
         &s.token,
@@ -864,6 +904,218 @@ async fn a_person_found_it_delivered_and_the_year_stays_filed() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.to_string().contains("er sendt inn"), "{body}");
+}
+
+/// A filed year takes a stated correction: a new complete årsregnskap that
+/// goes the whole road again. The same files, a year never filed and a
+/// correction after the limit are refused. The clock is passed in, so the
+/// test does not expire with the limit.
+#[tokio::test]
+async fn a_filed_year_is_corrected_with_a_new_filing() {
+    use regnmed_db::annual_accounts_filing::{self as filings, Prepared, SentFile};
+    let Some(s) = setup().await else { return };
+    let person: Uuid = sqlx::query_scalar(
+        "select person_id from company_member where company_id = $1 and role = 'admin' limit 1",
+    )
+    .bind(s.company)
+    .fetch_one(&s.state.pool)
+    .await
+    .unwrap();
+    let prepare = async |year: i32, files: &[SentFile], today: NaiveDate| {
+        filings::prepare(
+            &s.state.pool,
+            s.company,
+            year,
+            "1,5",
+            files,
+            true,
+            today,
+            person,
+            "Kari Nordmann",
+        )
+        .await
+        .unwrap()
+    };
+    let refused = |p: Prepared| match p {
+        Prepared::Refused(why) => why,
+        Prepared::Ready(f) => panic!("{} was accepted", f.id),
+    };
+    let in_time = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+    let too_late = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+
+    let why = refused(prepare(2025, &[], in_time).await);
+    assert!(why.contains("ikke sendt fra regnmed"), "{why}");
+
+    let (first, login) = start(&s).await;
+    approve(&s, &s.token, &first, &login).await;
+    assert_eq!(settled(&s, &first).await["status"], "signert");
+
+    let sent = async |notes: Option<&[u8]>| {
+        let mut files = Vec::new();
+        for (name, content_type) in [
+            ("hovedskjema", "application/xml"),
+            ("underskjema", "application/xml"),
+            ("noter", "application/pdf"),
+        ] {
+            let content = match notes {
+                Some(n) if name == "noter" => n.to_vec(),
+                _ => file(&s, &first, name).await,
+            };
+            files.push(SentFile {
+                name,
+                content_type,
+                content,
+            });
+        }
+        files
+    };
+    let why = refused(prepare(2025, &sent(None).await, in_time).await);
+    assert!(why.contains("ingenting å korrigere"), "{why}");
+    let new_notes = sent(Some(b"%PDF-1.4 rettede noter")).await;
+    let why = refused(prepare(2025, &new_notes, too_late).await);
+    assert!(why.contains("31.12.2026"), "{why}");
+
+    let Prepared::Ready(correction) = prepare(2025, &new_notes, in_time).await else {
+        panic!("the correction was refused");
+    };
+    let id = correction.id.to_string();
+    let view = read(&s, &id).await;
+    assert_eq!(view["korrigerer"], first, "{view}");
+    assert_eq!(view["levert"], false);
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &format!("{}/{id}/authorize", base(&s)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let login = sign_in(&s, body["authorize_url"].as_str().unwrap());
+    let (status, body) = approve(&s, &s.token, &id, &login).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let filed = settled(&s, &id).await;
+    assert_eq!(filed["status"], "signert", "{filed}");
+    assert_eq!(s.mock.lock().unwrap().creates, 2, "its own Altinn instance");
+    let check = annual_accounts_check(&s).await;
+    assert!(
+        check.ok
+            && check
+                .detail
+                .contains("2025 (korrigert årsregnskap) signert av"),
+        "{}",
+        check.detail
+    );
+    let (_, listed) = call(
+        &s.state,
+        &s.token,
+        "GET",
+        &format!("{}?year=2025", base(&s)),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(listed["filings"][0]["id"], id, "the last one filed counts");
+}
+
+/// The notes drafted from the ledger: kept as the person wrote them, filed
+/// as a PDF, and held back while a blank is open or the figures have moved.
+#[tokio::test]
+async fn the_saved_notes_are_filed_when_they_are_ready() {
+    let Some(s) = setup().await else { return };
+    let path = format!("/companies/{}/reports/arsregnskap/noter", s.company);
+    let get = async || {
+        let (status, body) = call(
+            &s.state,
+            &s.token,
+            "GET",
+            &format!("{path}?year=2025"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    };
+    let save = async |notes: &Value| {
+        call(
+            &s.state,
+            &s.token,
+            "PUT",
+            &path,
+            json!({ "year": 2025, "noter": notes }),
+        )
+        .await
+    };
+    let file_it = async || {
+        let mut body = request();
+        body.as_object_mut().unwrap().remove("noter_pdf");
+        call(&s.state, &s.token, "POST", &base(&s), body).await
+    };
+
+    let draft = get().await;
+    assert!(draft["lagret"].is_null());
+    assert_eq!(draft["forslag"][0]["tittel"], "Regnskapsprinsipper");
+    let (status, body) = file_it().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("må ha noter"), "{body}");
+
+    let mut notes = draft["forslag"].clone();
+    notes
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "tittel": "Garantier", "tekst": "Garantiforpliktelser | [FYLL UT: beløp]" }));
+    let (status, body) = save(&notes).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body) = file_it().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("ikke fylt ut"), "{body}");
+
+    for n in notes.as_array_mut().unwrap() {
+        let text = n["tekst"].as_str().unwrap();
+        fill_blanks(n, text.to_string());
+    }
+    let (status, body) = save(&notes).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    // The books move, inside the year the notes describe.
+    regnmed_db::ensure_account(&s.state.pool, s.company, "1370", "Lån til styremedlemmer")
+        .await
+        .unwrap();
+    post_voucher(
+        &s.state,
+        s.company,
+        date(2025, 12, 31),
+        &[("1370", 1_000_00), ("1920", -1_000_00)],
+    )
+    .await;
+    let changed = get().await;
+    assert_eq!(
+        changed["lagret"]["endret_siden"],
+        json!(["Lån og sikkerhet til ledende personer"]),
+        "{changed}"
+    );
+    let (status, body) = file_it().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("endret etter"), "{body}");
+
+    let (status, body) = save(&notes).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body) = file_it().await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let filed = file(&s, body["filing"]["id"].as_str().unwrap(), "noter").await;
+    let text = regnmed_core::pdftext::extract(&filed).expect("readable");
+    assert!(
+        text.contains("Garantier") && text.contains("12 000"),
+        "{text}"
+    );
+}
+
+/// Fills every blank in a note.
+fn fill_blanks(note: &mut Value, mut text: String) {
+    while let Some(from) = text.find("[FYLL UT") {
+        let to = from + text[from..].find(']').expect("a closed blank");
+        text.replace_range(from..=to, "12 000");
+    }
+    note["tekst"] = json!(text);
 }
 
 /// New files replace an open filing. With a draft in Altinn, the new

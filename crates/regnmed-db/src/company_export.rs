@@ -97,6 +97,7 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
         Of("capital_good_id", "capital_good"),
     ),
     ("regnskap", "arsavslutning", Company),
+    ("regnskap", "annual_accounts_notes", Company),
     ("regnskap", "balanse_dokumentasjon", Company),
     ("regnskap", "budget", Company),
     ("regnskap", "budget_line", Of("budget_id", "budget")),

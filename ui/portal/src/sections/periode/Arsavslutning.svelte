@@ -15,7 +15,7 @@
   import Card from "../../components/Card.svelte";
   import LoadError from "../../components/LoadError.svelte";
   import YearPicker from "../../components/YearPicker.svelte";
-  import { kanIkkeAvslutte, lesSkatt } from "./periode.js";
+  import { kanIkkeAvslutte, lesSkatt, lesUtbytte } from "./periode.js";
 
   // laastTil: the current lock, from the card above. onavsluttet: the
   // closing locks the year, so that card must reload.
@@ -26,7 +26,9 @@
   let ar = $state(Number(iDag.slice(0, 4)) - 1);
   let resultat = $state(null); // { ar, ore } | { ar, error }
   let skatt = $state("");
+  let utbytte = $state("");
   let feil = $state("");
+  let feilFelt = $state(""); // the input the error is about, if any
   let utkast = $state(null); // the preview's response
   let lagrer = $state(false);
 
@@ -70,23 +72,27 @@
   $effect(() => {
     void ar;
     resultat = null;
-    utkast = null;
-    feil = "";
+    endret();
     if (kanAvslutte && rader && !rader.error && !hindring) hentResultat();
   });
 
-  function endreSkatt(verdi) {
-    skatt = verdi;
+  function endret() {
     utkast = null;
-    feil = "";
+    feil = feilFelt = "";
   }
+
+  // What the closing leaves in equity: the result after tax and dividend.
+  const tilEgenkapital = (a) => a.disponert_ore - a.foreslatt_utbytte_ore;
 
   async function seOver(event) {
     event.preventDefault();
+    endret();
     const lest = enk ? { ore: 0 } : lesSkatt(skatt);
-    if (lest.feil) {
-      feil = lest.feil;
-      document.getElementById("arsavslutning-skatt")?.focus();
+    const foreslatt = enk ? { ore: 0 } : lesUtbytte(utbytte);
+    if (lest.feil || foreslatt.feil) {
+      feil = lest.feil || foreslatt.feil;
+      feilFelt = lest.feil ? "arsavslutning-skatt" : "arsavslutning-utbytte";
+      document.getElementById(feilFelt)?.focus();
       return;
     }
     lagrer = true;
@@ -94,6 +100,7 @@
       utkast = await post("/companies/" + companyId + "/arsavslutning?preview=true", {
         ar,
         skattekostnad_ore: lest.ore,
+        foreslatt_utbytte_ore: foreslatt.ore,
       });
       await tick();
       document.getElementById("arsavslutning-utkast")?.focus();
@@ -111,14 +118,15 @@
       const svar = await post("/companies/" + companyId + "/arsavslutning", {
         ar: utkast.ar,
         skattekostnad_ore: utkast.skattekostnad_ore,
+        foreslatt_utbytte_ore: utkast.foreslatt_utbytte_ore,
         forventet_resultat_ore: utkast.resultat_for_skatt_ore,
       });
       toast(
-        `${svar.ar} er avsluttet med bilag ${svar.bilag}. ${kr(svar.disponert_ore)} kr er overført til egenkapitalen.`,
+        `${svar.ar} er avsluttet med bilag ${svar.bilag}. ${kr(tilEgenkapital(svar))} kr er overført til egenkapitalen.`,
         true,
       );
       utkast = null;
-      skatt = "";
+      skatt = utbytte = "";
       await last();
       await onavsluttet?.();
       await tick();
@@ -134,7 +142,7 @@
 
 <Card title="Årsavslutning">
   <p class="text-sm opacity-70 mb-3">
-    Overfører årets resultat til {enk ? "" : "opptjent "}egenkapital {enk ? "" : "og avsetter skattekostnaden, "}som ett bilag
+    Overfører årets resultat til {enk ? "" : "opptjent "}egenkapital {enk ? "" : "og avsetter skatt og foreslått utbytte, "}som ett bilag
     datert 31.12 (rskl. §6-1, §6-2). Avslutningen låser året, og kan ikke gjøres om; en rettelse er
     et reverserende bilag.
   </p>
@@ -174,17 +182,36 @@
             <legend class="fieldset-legend">Skattekostnad for {ar} (kr)</legend>
             <input
               id="arsavslutning-skatt"
+              aria-label={"Skattekostnad for " + ar + " i kroner"}
               class="input input-sm w-44"
               inputmode="decimal"
               placeholder="0,00"
-              aria-invalid={!!feil}
+              aria-invalid={feilFelt === "arsavslutning-skatt"}
               aria-describedby="arsavslutning-skatt-hjelp"
-              value={skatt}
-              oninput={(e) => endreSkatt(e.currentTarget.value)}
+              bind:value={skatt}
+              oninput={endret}
             />
             <p id="arsavslutning-skatt-hjelp" class="label whitespace-normal">
               Oppgis av deg. Skattemessig resultat er ikke regnskapsmessig resultat, og systemet
               dikter ikke opp en skattemelding. 0 er et gyldig svar.
+            </p>
+          </fieldset>
+          <fieldset class="fieldset py-0">
+            <legend class="fieldset-legend">Foreslått utbytte for {ar} (kr)</legend>
+            <input
+              id="arsavslutning-utbytte"
+              aria-label={"Foreslått utbytte for " + ar + " i kroner"}
+              class="input input-sm w-44"
+              inputmode="decimal"
+              placeholder="0,00"
+              aria-invalid={feilFelt === "arsavslutning-utbytte"}
+              aria-describedby="arsavslutning-utbytte-hjelp"
+              bind:value={utbytte}
+              oninput={endret}
+            />
+            <p id="arsavslutning-utbytte-hjelp" class="label whitespace-normal">
+              Det styret foreslår at generalforsamlingen vedtar. Det føres som gjeld per 31.12. La feltet
+              stå tomt hvis styret ikke foreslår utbytte.
             </p>
           </fieldset>
           {/if}
@@ -215,8 +242,21 @@
               {/each}
             </ul>
             <p class="text-sm mb-1">
-              Overføres til egenkapital: <strong>{kr(utkast.disponert_ore)} kr</strong>
+              {#if tilEgenkapital(utkast) < 0 && utkast.foreslatt_utbytte_ore}
+                Tas fra egenkapitalen: <strong>{kr(-tilEgenkapital(utkast))} kr</strong>
+              {:else}
+                Overføres til egenkapital: <strong>{kr(tilEgenkapital(utkast))} kr</strong>
+              {/if}
             </p>
+            {#if utkast.foreslatt_utbytte_ore}
+              <p class="text-sm opacity-70 mb-1">
+                Når generalforsamlingen har vedtatt utbyttet, registrerer du vedtaket under
+                <a class="link" href={"#/c/" + companyId + "/aksjonarer"}>Aksjonærer</a>.
+              </p>
+            {/if}
+            {#each utkast.advarsler as a, i (i)}
+              <p class="alert alert-warning alert-soft text-sm py-2 mb-2" role="note">{a}</p>
+            {/each}
             <p class="text-sm opacity-70 mb-2">
               {#if utkast.relast_til}
                 Perioden er låst til og med {formatDate(utkast.relast_til)}. Låsen flyttes tilbake
@@ -250,10 +290,11 @@
             <span class="font-medium">{a.ar}</span>
             <span class="opacity-70">bilag {a.bilag}</span>
             <span class="ml-auto tabular-nums whitespace-nowrap">
-              {kr(a.disponert_ore)} kr til egenkapital
+              {kr(tilEgenkapital(a))} kr til egenkapital
             </span>
             <span class="basis-full text-xs opacity-60 tabular-nums">
-              Før skatt {kr(a.resultat_for_skatt_ore)} kr, skatt {kr(a.skattekostnad_ore)} kr, avsluttet
+              Før skatt {kr(a.resultat_for_skatt_ore)} kr, skatt {kr(a.skattekostnad_ore)} kr,
+              {#if a.foreslatt_utbytte_ore}foreslått utbytte {kr(a.foreslatt_utbytte_ore)} kr,{/if} avsluttet
               av {a.created_by}
             </span>
           </li>

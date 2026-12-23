@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { forrigeManedsslutt, kanIkkeAvslutte, laseForslag, lesSkatt } from "./periode.js";
+import { forrigeManedsslutt, kanIkkeAvslutte, laseForslag, lesSkatt, lesUtbytte } from "./periode.js";
 
 test("forrigeManedsslutt crosses months and years", () => {
   assert.equal(forrigeManedsslutt("2026-11-15"), "2026-10-31");
@@ -23,6 +23,13 @@ test("lesSkatt reads amounts the way people type them", () => {
   assert.match(lesSkatt("").feil, /0 er et gyldig svar/);
   assert.match(lesSkatt("abc").feil, /beløp/);
   assert.match(lesSkatt("-5").feil, /negativ/);
+});
+
+test("lesUtbytte takes an empty field as no dividend", () => {
+  assert.deepEqual(lesUtbytte(""), { ore: 0 });
+  assert.deepEqual(lesUtbytte("50 000"), { ore: 5_000_000 });
+  assert.match(lesUtbytte("abc").feil, /beløp/);
+  assert.match(lesUtbytte("-1").feil, /negativt/);
 });
 
 test("kanIkkeAvslutte names why a year cannot be closed", () => {

@@ -26,6 +26,11 @@ Under **Aksjonærer** finner du **Aksjeeierbok**, **Hendelser** og **Utbytte**.
 
 «Nytt utbyttevedtak» registrerer **ett vedtak**, ikke ett beløp per eier. Hver aksjonærs utbytte er beholdningen på beslutningsdatoen ganger beløpet per aksje, så delene kan ikke avvike fra helheten. «Oversikt over utbyttet» viser fordelingen før du bokfører. Utbytte bokføres mot utbyttegjeld i samme transaksjon.
 
+Velg type:
+
+- **Ordinært utbytte** er det styret foreslo og [årsavslutningen](/brukerveiledning/rapporter-og-arsavslutning/) satte av. Beløpet er alt bokført, så bare en eventuell forskjell bokføres nå. Siden sier fra når en avsetning venter på vedtak.
+- **Tilleggsutbytte** og **ekstraordinært utbytte** bokføres i sin helhet på vedtaksdatoen.
+
 ## Aksjonærregisteroppgaven
 
 Fanen **Aksjonærregisteroppgaven** lager hovedskjema (RF-1086) og ett underskjema per aksjonær, validert mot Skatteetatens offisielle skjema. Forhåndsvisningen viser tallene og hindringene.

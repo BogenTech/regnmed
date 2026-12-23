@@ -11,12 +11,14 @@
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
   import { huskTermin, taRetur } from "../../lib/mvaretur.js";
 
-  let { companyId, year, employeesFte, figuresReady } = $props();
+  let { companyId, year, employeesFte, figuresReady, notesSaved } = $props();
 
   let loaded = $state(false);
   let available = $state(false);
   let obstacle = $state(null);
   let filing = $state(null);
+  let delivered = $state(null); // the filing that counts, if the year is filed
+  let correcting = $state(false); // the person opened the correction form
   let working = $state(false);
   let loadError = $state(null);
 
@@ -26,9 +28,11 @@
   let auditOptedOut = $state(true);
   let authorizedAccountant = $state(false);
   let notes = $state(null);
+  let ownNotes = $state(false); // attach a PDF instead of the notes saved here
   let auditReport = $state(null);
 
   const base = $derived("/companies/" + companyId + "/annual-accounts-filings");
+  const attachNotes = $derived(ownNotes || !notesSaved);
   const canSend = $derived(harRett(companyId, "ARSREGNSKAP_SEND"));
 
   const STATUS = {
@@ -60,7 +64,7 @@
   const step = $derived.by(() => {
     if (!filing) return { action: "godkjenn", poll: null };
     if (filing.jobb_aktiv) return { action: null, poll: 2_000 };
-    if (filing.status === "signert" || filing.lukking?.funn === "levert") return { action: null, poll: null };
+    if (filing.levert) return { action: "korriger", poll: null };
     if (NEW_FROM_START.includes(filing.status) || filing.lukking) return { action: "godkjenn", poll: null };
     if (!filing.kan_godkjennes) return { action: null, poll: null };
     return { action: filing.status === "opprettet" ? "godkjenn" : "fortsett", poll: null };
@@ -92,13 +96,15 @@
     available = answer.tilgjengelig;
     obstacle = answer.hindring;
     filing = answer.filings[0] ?? null;
+    delivered = answer.filings.find((f) => f.levert) ?? null;
     loaded = true;
   }
 
   $effect(() => {
     const [id, y] = [companyId, year];
     loaded = false;
-    filing = null;
+    filing = delivered = null;
+    correcting = false;
     loadError = null;
     const retur = taRetur(id, "arsregnskap");
     (retur ? finish(retur) : Promise.resolve()).then(() => load(id, y)).catch((e) => (loadError = e.message));
@@ -146,29 +152,31 @@
 
   async function approve(event) {
     event.preventDefault();
-    if (!notes) {
-      toast("Legg ved notene som PDF.", false);
+    if (attachNotes && !notes) {
+      toast("Lagre notene over, eller legg ved en PDF.", false);
       return;
     }
     working = true;
     try {
       const answer = await post(base, {
         year,
+        korriger: !!delivered,
         fastsatt_dato: adoptedOn,
         bekreftet_av: confirmedBy,
         smaa_foretak: small,
         revisjon_valgt_bort: auditOptedOut,
         autorisert_regnskapsforer: authorizedAccountant,
         aarsverk: employeesFte,
-        noter_pdf: await base64(notes),
+        noter_pdf: attachNotes ? await base64(notes) : null,
         revisjonsberetning_pdf: !auditOptedOut && auditReport ? await base64(auditReport) : null,
       });
       const ok = await bekreft(
         "Du logger inn med ID-porten, og innloggingen din er signaturen på årsregnskapet for " +
           year +
+          (delivered ? ". Det erstatter årsregnskapet som er sendt inn før" : "") +
           ". regnmed sender det til Regnskapsregisteret i Altinn som et selskapsregnskap etter regnskapslovens " +
           "alminnelige regler, for et selskap som ikke er morselskap.",
-        { tittel: "Signere og sende årsregnskapet?", ok: "Gå til ID-porten" },
+        { tittel: delivered ? "Signere og sende korrigert årsregnskap?" : "Signere og sende årsregnskapet?", ok: "Gå til ID-porten" },
       );
       if (ok) toIdporten(answer.authorize_url);
       else await load(companyId, year);
@@ -202,7 +210,8 @@
     if (!ok) return;
     working = true;
     try {
-      filing = await post(base + "/" + filing.id + "/abandon", {});
+      await post(base + "/" + filing.id + "/abandon", {});
+      await load(companyId, year);
     } catch (e) {
       toast(e.message, false);
     } finally {
@@ -241,11 +250,12 @@
     }
     working = true;
     try {
-      filing = await post(base + "/" + filing.id + "/close-unresolved", {
+      await post(base + "/" + filing.id + "/close-unresolved", {
         funn: answer.funn,
         notat: answer.notat,
         sjekket_altinn: true,
       });
+      await load(companyId, year);
     } catch (e) {
       toast(e.message, false);
     } finally {
@@ -253,6 +263,23 @@
     }
   }
 </script>
+
+{#snippet files(f)}
+  {#if f.filer?.length}
+    <div class="flex flex-wrap gap-2">
+      {#each f.filer as file (file.navn)}
+        <button
+          class="btn btn-sm"
+          title={"SHA-256 " + file.sha256}
+          onclick={() =>
+            download(base + "/" + f.id + "/files/" + file.navn, "arsregnskap-" + year + "-" + file.navn + ext(file.content_type))}
+        >
+          {FILES[file.navn] ?? file.navn}
+        </button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
 
 <section class="mt-6 grid gap-3" aria-labelledby="arsregnskap-innsending">
   <h3 id="arsregnskap-innsending" class="font-semibold">Send til Regnskapsregisteret</h3>
@@ -265,6 +292,7 @@
       <div class="alert alert-soft alert-{shown[1]}" role="status" aria-live="polite">
         <div>
           <p class="font-medium">{shown[0]}</p>
+          {#if filing.korrigerer}<p class="text-sm">Korrigert årsregnskap. Det erstatter det som ble sendt inn før.</p>{/if}
           {#if filing.melding}<p class="text-sm">{filing.melding}</p>{/if}
           {#if filing.lukking}
             <p class="text-sm">Kontrollert av {filing.lukking.av}, {formatTime(filing.lukking.tidspunkt)}: {filing.lukking.notat}</p>
@@ -285,19 +313,12 @@
           </ul>
         </div>
       {/if}
-      {#if filing.filer?.length}
-        <div class="flex flex-wrap gap-2">
-          {#each filing.filer as f (f.navn)}
-            <button
-              class="btn btn-sm"
-              title={"SHA-256 " + f.sha256}
-              onclick={() =>
-                download(base + "/" + filing.id + "/files/" + f.navn, "arsregnskap-" + year + "-" + f.navn + ext(f.content_type))}
-            >
-              {FILES[f.navn] ?? f.navn}
-            </button>
-          {/each}
-        </div>
+      {@render files(filing)}
+      {#if delivered && delivered.id !== filing.id}
+        <p class="text-sm">
+          Årsregnskapet som gjelder nå, ble {delivered.signert_at ? "signert " + formatTime(delivered.signert_at) : "levert i Altinn"}{delivered.godkjent_av ? " av " + delivered.godkjent_av : ""}.
+        </p>
+        {@render files(delivered)}
       {/if}
     {/if}
 
@@ -307,11 +328,29 @@
       {#if step.action}
         <p class="text-sm opacity-80">Du kan se årsregnskapet, men ikke sende det. Det krever rettigheten «Godkjenne og sende inn årsregnskapet».</p>
       {/if}
-    {:else if step.action === "godkjenn"}
+    {:else if delivered && step.action !== "fortsett" && today() > year + 1 + "-12-31"}
+      <p class="text-sm opacity-80">
+        Fristen for å korrigere fra regnmed gikk ut 31.12.{year + 1}. En korrigering sendes i Altinn med begrunnelse og
+        ny protokoll fra generalforsamlingen.
+      </p>
+    {:else if step.action === "korriger" && !correcting}
+      <div class="grid gap-2 justify-items-start">
+        <p class="text-sm opacity-80">
+          Er det feil i det som er sendt inn, kan du sende et nytt, fullstendig årsregnskap til og med 31.12.{year + 1}.
+        </p>
+        <button class="btn btn-sm" onclick={() => (correcting = true)}>Send korrigert årsregnskap</button>
+      </div>
+    {:else if step.action === "godkjenn" || step.action === "korriger"}
       {#if !figuresReady}
         <p class="text-sm opacity-80">Årsregnskapet kan sendes når hindringene over er borte.</p>
       {:else}
         <form class="grid gap-3 max-w-xl" onsubmit={approve}>
+          {#if delivered}
+            <p class="text-sm">
+              Fyll ut alt på nytt. Det korrigerte årsregnskapet må være fastsatt av generalforsamlingen, så oppgi datoen
+              for den nye fastsettelsen.
+            </p>
+          {/if}
           <label class="flex flex-col gap-1 text-sm">
             Dato for fastsettelse av årsregnskapet
             <input class="input input-sm w-44" type="date" required bind:value={adoptedOn} max={today()} />
@@ -332,17 +371,27 @@
             <input type="checkbox" class="checkbox checkbox-sm" bind:checked={authorizedAccountant} />
             Årsregnskapet er utarbeidet av autorisert regnskapsfører
           </label>
-          <label class="flex flex-col gap-1 text-sm">
-            Noter (PDF)
-            <input
-              class="file-input file-input-sm"
-              type="file"
-              accept="application/pdf"
-              required
-              onchange={(e) => (notes = e.currentTarget.files[0] ?? null)}
-            />
-            <span class="opacity-70">regnmed lager ikke notene. Skriv dem selv og legg dem ved her.</span>
-          </label>
+          {#if notesSaved}
+            <label class="flex gap-2 text-sm items-center">
+              <input type="checkbox" class="checkbox checkbox-sm" bind:checked={ownNotes} />
+              Legg ved en egen PDF i stedet for notene over
+            </label>
+          {/if}
+          {#if attachNotes}
+            <label class="flex flex-col gap-1 text-sm">
+              Noter (PDF)
+              <input
+                class="file-input file-input-sm"
+                type="file"
+                accept="application/pdf"
+                required
+                onchange={(e) => (notes = e.currentTarget.files[0] ?? null)}
+              />
+              {#if !notesSaved}
+                <span class="opacity-70">Lagrer du notene over, slipper du å legge ved en fil.</span>
+              {/if}
+            </label>
+          {/if}
           {#if !auditOptedOut}
             <label class="flex flex-col gap-1 text-sm">
               Revisjonsberetning (PDF)
@@ -361,6 +410,9 @@
           </p>
           <div>
             <button class="btn btn-primary" disabled={working} aria-busy={working}>Godkjenn og send</button>
+            {#if correcting}
+              <button type="button" class="btn btn-ghost" disabled={working} onclick={() => (correcting = false)}>Avbryt</button>
+            {/if}
           </div>
         </form>
       {/if}

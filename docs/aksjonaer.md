@@ -55,6 +55,16 @@ Migration 0034 gir tre tabeller:
   helheten, og selskapsnivået (post 21) og aksjonærnivået stemmer
   automatisk overens. Vedtaket bokføres (2050 → 2800) i **samme
   transaksjon** som det registreres.
+- **Typen** (`kind`, migrasjon 0152) avgjør hva som bokføres. `ordinary`
+  vedtar utbyttet årsavslutningen for året før satte av, så bare
+  forskjellen bokføres. Er beløpene like, blir det ikke noe bilag, og
+  `voucher_id` er tom. `additional` (tilleggsutbytte) og `extraordinary`
+  bokføres i sin helhet. Uten `kind` velges `ordinary` når en avsetning
+  venter, ellers `additional`. En avsetning kan bare vedtas én gang, og
+  `ordinary` uten avsetning nektes. Vedtak fra før migrasjonen er
+  `additional`, siden ingen avslutning hadde satt av noe.
+  Årsregnskapet og næringsspesifikasjonen leser typen
+  ([aarsregnskap.md](aarsregnskap.md), [skattemelding.md](skattemelding.md)).
 
 `regnmed-core::aksjebok` eier foldingen (`beholdning`,
 `aarsbevegelse`) og transaksjonstypene. Databasen utleder retningen fra
@@ -377,7 +387,7 @@ levering og står på innsendingen for alltid.
 | PUT | `/companies/{id}/shareholders/{sid}/contact` | kontaktopplysninger |
 | GET | `/companies/{id}/shareholders/transaction-types` | typer + `leverbar` |
 | GET/POST | `/companies/{id}/share-events` | hendelser |
-| GET/POST | `/companies/{id}/dividends` | utbyttevedtak (`?preview=true`: fordeling uten å bokføre) |
+| GET/POST | `/companies/{id}/dividends` | utbyttevedtak med type, og avsetninger som venter på vedtak (`avsatt`). `?preview=true`: fordeling og beløpet som bokføres (`bokfores_ore`), uten å bokføre |
 | GET | `/companies/{id}/reports/aksjonaeroppgave?year=&format=` | oppgaven |
 | GET | `/companies/{id}/reports/aksjonaeroppgave/submissions?year=` | innsendinger m/ status og kvittering |
 | POST | `/companies/{id}/reports/aksjonaeroppgave/submissions?year=&korriger=` | send oppgaven til Skatteetaten (`AKSJEBOK_SKRIV`); `korriger=true` for et år som er levert |

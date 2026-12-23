@@ -230,7 +230,9 @@ verdsetter aksjene i selskapet ut fra formuen i skattemeldingen (sktl.
 § 4-12). regnmed fyller inn `formueOgGjeld` per 31.12 fra balansen: ett
 `formuesobjekt` av typen `formuesobjektIkkeOmfattetAvVerdsettingsrabatt`
 (fra `2025_formuesobjekttypeUpersonligSkattepliktig`) lik omløpsmidlene, og
-`gjeld/annenGjeld` lik langsiktig og kortsiktig gjeld, i hele kroner, og
+`gjeld/annenGjeld` lik langsiktig og kortsiktig gjeld, i hele kroner,
+**uten utbyttet årsavslutningen satte av** (ingen skylder det før
+generalforsamlingen har vedtatt det året etter), og
 summene Skatteetaten avleder og sammenligner:
 `samletVerdiFoerEventuellVerdsettingsrabatt`, `samletGjeld` og
 `verdsettingAvAksje/samletVerdiBakAksjeneISelskapet` (formue minus gjeld;
@@ -280,20 +282,24 @@ oppstå, fordi `TAX_DIFFERENCES` nekter året.
 
 **Egenkapitalavstemmingen** (`N_EGENKAPITALAVSTEMMING_MANGLER`): inngående
 egenkapital, endringene i året og utgående egenkapital. regnmed regner
-endringen fra bevegelsen på 20xx i året og kan navngi to typer fra
-`2025_egenkapitalendringstype`: `aaretsOverskudd` (eller
+endringen fra bevegelsen på 20xx i året og navngir den med typer fra
+`2025_egenkapitalendringstype` (listen for 2026 er lik). Utbyttet kommer
+fra årsavslutningen og utbyttevedtakene: `avsattEllerForventetUtbytte`,
+`tilleggsutbytte` og `ekstraordinaertUtbytte`. Vedtok generalforsamlingen
+et annet beløp enn avsatt, blir forskjellen `annenNegativEndringIEgenkapital`
+eller `annenPositivEndringIEgenkapital`. Resten er `aaretsOverskudd` (eller
 `aaretsUnderskudd`), som årsavslutningen disponerer til 2050, og
 `kontantinnskudd`, økning på 2000 aksjekapital og 2020 overkurs (stiftelse
 og kapitalforhøyelse). Inngående egenkapital er utgående minus årets
 bevegelse; en åpningsbalanse datert i året (manuell, eller SAF-T-historikk
 som starter etter 1.1) regnes som utgangspunktet, ikke som en endring. Er
-egenkapitalen endret på noen annen måte, for eksempel ved utbytte, er det
+egenkapitalen endret på noen annen måte, for eksempel ved konsernbidrag, er det
 en **hindring**: typen står ikke på noen konto. Det samme gjelder
 aksjekapital eller overkurs ført i et bilag uten bankkonto (19xx): det er
 konvertert gjeld, tinginnskudd eller fondsemisjon, ikke kontantinnskudd
 (`regnmed-db::tax_return_filing::business_specification`). regnmed skriver
 `utgaaendeEgenkapital` som kontroll, og `sumTilleggIEgenkapital`
-(kontantinnskudd og overskudd) og `sumFradragIEgenkapital` (underskudd)
+(kontantinnskudd og overskudd) og `sumFradragIEgenkapital` (underskudd og utbytte)
 som de andre avledede summene. Skatteetaten regner dem ut selv, men sjette
 kjøring viste at en tom `sumTilleggIEgenkapital` gir et avvik;
 `sumFradragIEgenkapital` skrives likt, men er ikke prøvd i TT02.

@@ -15,13 +15,14 @@
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
 use regnmed_core::Ore;
+use regnmed_core::statements::{BalanceLine, Dividends, is_allocation};
 use regnmed_core::voucher::{EntryDraft, VoucherDraft};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 /// Konti the closing uses. Named here rather than guessed per call:
 /// 8300/2500 is the ordinary betalbar-skatt pair, 8800/2050 the
-/// disposition.
+/// disposition, 2800 the proposed dividend.
 pub const TAX_EXPENSE_ACCOUNT: &str = "8300";
 pub const TAX_PAYABLE_ACCOUNT: &str = "2500";
 pub const RETAINED_EARNINGS_ACCOUNT: &str = "2050";
@@ -32,7 +33,9 @@ pub struct Arsavslutning {
     pub voucher: (i32, i64),
     pub result_before_tax_ore: i64,
     pub tax_expense_ore: i64,
+    /// The whole result after tax, the proposed dividend included.
     pub allocated_ore: i64,
+    pub proposed_dividend_ore: i64,
     pub created_by: String,
 }
 
@@ -61,6 +64,8 @@ pub struct Closing {
     /// The lock that was in place past 31.12 and was put back after the
     /// voucher, when the closing had to reopen the year to post it.
     pub relocked_through: Option<NaiveDate>,
+    /// Worth a look, not blocking (Norwegian, shown).
+    pub warnings: Vec<String>,
 }
 
 /// Closes a year: accrues the tax, transfers the result to equity, and
@@ -72,6 +77,10 @@ pub struct Closing {
 /// computes the latter for anleggsmidler), so deriving it here would be
 /// inventing a tax return. Zero is a legitimate answer and must be
 /// stated, never assumed.
+///
+/// `proposed_dividend_ore` is what the board proposes for the year. It is
+/// debt at 31.12 though the general meeting adopts it later (NRS 8
+/// § 5.3.1), and may not exceed the free equity (asl. § 8-1).
 ///
 /// The closing is done in spring, when the first months of the new year
 /// are usually locked already for VAT. The voucher is dated 31.12, so it
@@ -90,6 +99,7 @@ pub async fn close_year(
     company_id: Uuid,
     year: i32,
     tax_expense_ore: i64,
+    proposed_dividend_ore: i64,
     created_by: &str,
     allow_reopen: bool,
     preview: bool,
@@ -99,13 +109,22 @@ pub async fn close_year(
         tax_expense_ore >= 0,
         "Skattekostnaden kan ikke være negativ. En skattefordel er utsatt skatt, som ikke er bygget ennå."
     );
-    let (_, end_of_year) = period(year)?;
+    ensure!(
+        proposed_dividend_ore >= 0,
+        "Foreslått utbytte kan ikke være negativt."
+    );
+    let (start_of_year, end_of_year) = period(year)?;
 
     let mut tx = pool.begin().await?;
     // The owner of an ENK is taxed, not the business: tax paid from its
     // account is a private withdrawal (#97).
+    let enk = crate::is_sole_proprietor(&mut *tx, company_id).await?;
     ensure!(
-        tax_expense_ore == 0 || !crate::is_sole_proprietor(&mut *tx, company_id).await?,
+        proposed_dividend_ore == 0 || !enk,
+        "Et enkeltpersonforetak deler ikke ut utbytte. Det innehaveren tar ut, er et privatuttak."
+    );
+    ensure!(
+        tax_expense_ore == 0 || !enk,
         "Et enkeltpersonforetak har ingen egen skattekostnad. Skatten er innehaverens; \
          betales den fra foretakets konto, er det et privatuttak. Oppgi 0."
     );
@@ -149,7 +168,29 @@ pub async fn close_year(
         );
     }
 
-    let result_before_tax_ore = result_for_the_year(pool, company_id, year).await?;
+    let income = crate::balance_lines(
+        pool,
+        company_id,
+        Some(start_of_year),
+        end_of_year,
+        None,
+        None,
+    )
+    .await?;
+    // Imported books, or a manual voucher, may have allocated it already;
+    // a second allocation would take the result out twice.
+    if let Some(l) = income
+        .iter()
+        .find(|l| is_allocation(&l.number) && l.balance_ore != 0)
+    {
+        anyhow::bail!(
+            "Resultatet for {year} er alt disponert i hovedboken (konto {} {}). Året skal ikke \
+             avsluttes på nytt; lås det under Periodelås.",
+            l.number,
+            l.name
+        );
+    }
+    let result_before_tax_ore = regnmed_core::statements::result(&income).annual_result_ore;
     if let Some(expected) = expected_result_ore {
         ensure!(
             expected == result_before_tax_ore,
@@ -157,6 +198,39 @@ pub async fn close_year(
         );
     }
     let allocated_ore = result_before_tax_ore - tax_expense_ore;
+    if proposed_dividend_ore > 0 {
+        let balance = crate::balance_lines(pool, company_id, None, end_of_year, None, None).await?;
+        let free_ore = free_equity_ore(&balance) - tax_expense_ore;
+        ensure!(
+            proposed_dividend_ore <= free_ore,
+            "Foreslått utbytte er {} kr, men selskapet har bare {} kr i fri egenkapital per 31.12.{year} \
+             etter skatt (asl. § 8-1).",
+            proposed_dividend_ore / 100,
+            free_ore.max(0) / 100
+        );
+    }
+    // NRS 8 § 5.3.3: decided after 31.12 but before the general meeting
+    // that adopts this year's accounts, it is debt in THIS year.
+    let decided_since: Vec<NaiveDate> = sqlx::query_scalar(
+        "select besluttet_dato from dividend
+         where company_id = $1 and kind <> 'ordinary' and besluttet_dato > $2
+         order by besluttet_dato",
+    )
+    .bind(company_id)
+    .bind(end_of_year)
+    .fetch_all(&mut *tx)
+    .await?;
+    let warnings = decided_since
+        .iter()
+        .map(|d| {
+            format!(
+                "Utbyttet vedtatt {} er ført i {}. Er det vedtatt før generalforsamlingen som \
+                 behandler årsregnskapet for {year}, skal det stå som gjeld i årsregnskapet for {year}.",
+                crate::period::display_date(*d),
+                regnmed_core::fiscal_year::of(*d)
+            )
+        })
+        .collect();
 
     let linje = |account: &str, amount: i64, text: &str| EntryDraft {
         account_number: account.to_string(),
@@ -168,7 +242,7 @@ pub async fn close_year(
         project: None,
         currency: None,
     };
-    let mut entries = Vec::with_capacity(4);
+    let mut entries = Vec::with_capacity(5);
     if tax_expense_ore != 0 {
         entries.push(linje(TAX_EXPENSE_ACCOUNT, tax_expense_ore, "Skattekostnad"));
         entries.push(linje(
@@ -186,10 +260,24 @@ pub async fn close_year(
             allocated_ore,
             "Disponering av årets resultat",
         ));
+    }
+    if proposed_dividend_ore != 0 {
+        entries.push(linje(
+            crate::share_register::ACCOUNT_DIVIDEND_PAYABLE,
+            -proposed_dividend_ore,
+            "Avsatt utbytte",
+        ));
+    }
+    let retained_ore = allocated_ore - proposed_dividend_ore;
+    if retained_ore != 0 {
         entries.push(linje(
             RETAINED_EARNINGS_ACCOUNT,
-            -allocated_ore,
-            "Overført til annen egenkapital",
+            -retained_ore,
+            if retained_ore > 0 {
+                "Overført til annen egenkapital"
+            } else {
+                "Overført fra annen egenkapital"
+            },
         ));
     }
     ensure!(
@@ -215,6 +303,10 @@ pub async fn close_year(
             "Disponering av årets resultat",
         ),
         (RETAINED_EARNINGS_ACCOUNT, "Annen egenkapital"),
+        (
+            crate::share_register::ACCOUNT_DIVIDEND_PAYABLE,
+            "Avsatt utbytte",
+        ),
     ] {
         sqlx::query(
             "insert into account (id, company_id, number, name) values ($1, $2, $3, $4)
@@ -258,8 +350,8 @@ pub async fn close_year(
     sqlx::query(
         "insert into arsavslutning
              (id, company_id, ar, voucher_id, resultat_for_skatt_ore,
-              skattekostnad_ore, disponert_ore, created_by)
-         values ($1,$2,$3,$4,$5,$6,$7,$8)",
+              skattekostnad_ore, disponert_ore, created_by, proposed_dividend_ore)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
     )
     .bind(Uuid::now_v7())
     .bind(company_id)
@@ -269,6 +361,7 @@ pub async fn close_year(
     .bind(tax_expense_ore)
     .bind(allocated_ore)
     .bind(created_by)
+    .bind(proposed_dividend_ore)
     .execute(&mut *tx)
     .await?;
     // The lock is part of the same act: after this, the year is both
@@ -294,18 +387,91 @@ pub async fn close_year(
             result_before_tax_ore,
             tax_expense_ore,
             allocated_ore,
+            proposed_dividend_ore,
             created_by: created_by.to_string(),
         },
         lines,
         relocked_through: relock,
+        warnings,
     })
+}
+
+/// The equity a dividend can be taken from: overkurs, annen innskutt and
+/// annen egenkapital less own shares, and every result not yet allocated.
+/// Share capital and funds (2000, 204x) are bound. asl. § 8-1 deducts more
+/// (loans to shareholders, for one), so this is a ceiling, not the answer.
+fn free_equity_ore(balance: &[BalanceLine]) -> i64 {
+    -balance
+        .iter()
+        .filter(|l| {
+            ["201", "202", "203", "205", "206", "207", "208", "209"]
+                .iter()
+                .any(|p| l.number.starts_with(p))
+                || matches!(regnmed_core::statements::class_of(&l.number), Some(3..=8))
+        })
+        .map(|l| l.balance_ore)
+        .sum::<i64>()
+}
+
+/// The year's dividends by kind, for the annual accounts and the tax
+/// return. The accrual comes from the closing, or from 892x in imported
+/// books (regnmed's own closing never posts there); the rest is what each
+/// decision posted in the year.
+pub async fn dividends_for_the_year(
+    pool: &PgPool,
+    company_id: Uuid,
+    year: i32,
+    income: &[BalanceLine],
+) -> Result<Dividends> {
+    let (start, end) = period(year)?;
+    let accrued: i64 = sqlx::query_scalar(
+        "select coalesce(sum(proposed_dividend_ore), 0)::bigint
+         from arsavslutning where company_id = $1 and ar = $2",
+    )
+    .bind(company_id)
+    .bind(year)
+    .fetch_one(pool)
+    .await?;
+    let mut dividends = Dividends {
+        ordinary_ore: accrued
+            + income
+                .iter()
+                .filter(|l| l.number.starts_with("892"))
+                .map(|l| l.balance_ore)
+                .sum::<i64>(),
+        ..Default::default()
+    };
+    let rows = sqlx::query(
+        "select d.kind, -sum(e.amount_ore)::bigint as ore
+         from dividend d
+         join voucher v on v.id = d.voucher_id
+         join entry e on e.voucher_id = v.id
+         join account a on a.id = e.account_id
+         where d.company_id = $1 and v.voucher_date between $2 and $3 and a.number = $4
+         group by d.kind",
+    )
+    .bind(company_id)
+    .bind(start)
+    .bind(end)
+    .bind(crate::share_register::ACCOUNT_DIVIDEND_PAYABLE)
+    .fetch_all(pool)
+    .await?;
+    for r in rows {
+        let ore: i64 = r.get("ore");
+        match r.get::<String, _>("kind").as_str() {
+            "ordinary" => dividends.adjustment_ore = ore,
+            "additional" => dividends.additional_ore = ore,
+            _ => dividends.extraordinary_ore = ore,
+        }
+    }
+    Ok(dividends)
 }
 
 /// The closed years, newest first.
 pub async fn list_arsavslutninger(pool: &PgPool, company_id: Uuid) -> Result<Vec<Arsavslutning>> {
     Ok(sqlx::query(
         "select a.ar, v.fiscal_year, v.voucher_number, a.resultat_for_skatt_ore,
-                a.skattekostnad_ore, a.disponert_ore, a.created_by
+                a.skattekostnad_ore, a.disponert_ore, a.proposed_dividend_ore, a.created_by
          from arsavslutning a join voucher v on v.id = a.voucher_id
          where a.company_id = $1 order by a.ar desc",
     )
@@ -319,6 +485,7 @@ pub async fn list_arsavslutninger(pool: &PgPool, company_id: Uuid) -> Result<Vec
         result_before_tax_ore: r.get("resultat_for_skatt_ore"),
         tax_expense_ore: r.get("skattekostnad_ore"),
         allocated_ore: r.get("disponert_ore"),
+        proposed_dividend_ore: r.get("proposed_dividend_ore"),
         created_by: r.get("created_by"),
     })
     .collect())

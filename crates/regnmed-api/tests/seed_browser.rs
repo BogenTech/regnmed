@@ -282,6 +282,7 @@ async fn seed_browser_demo() {
         company,
         date(2026, 5, 20),
         50_000,
+        None,
         Some("Ordinær generalforsamling"),
         false,
         None,

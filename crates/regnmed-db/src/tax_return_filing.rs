@@ -138,7 +138,9 @@ pub async fn business_specification(
             late_interest,
         ));
     }
-    let mut spec = BusinessSpecification::from_ledger(year, &income, &balance);
+    let dividends =
+        crate::year_end::dividends_for_the_year(pool, company_id, year, &income).await?;
+    let mut spec = BusinessSpecification::from_ledger(year, &income, &balance, &dividends);
     // from_ledger files aksjekapital and overkurs paid in as
     // kontantinnskudd. That holds only for money: capital credited in a
     // voucher with no 19xx line is converted debt, a tinginnskudd or a

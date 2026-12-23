@@ -34,7 +34,7 @@
   }
   const lastBok = () => laster((v) => (bok = v), "/shareholders", (s) => s);
   const lastHendelser = () => laster((v) => (hendelser = v), "/share-events", (s) => s.hendelser);
-  const lastUtbytte = () => laster((v) => (utbytte = v), "/dividends", (s) => s.utbytte);
+  const lastUtbytte = () => laster((v) => (utbytte = v), "/dividends", (s) => s);
   const lastTyper = () =>
     laster((v) => (typer = v), "/shareholders/transaction-types", (s) => s.typer);
 
@@ -92,10 +92,11 @@
   />
 {/if}
 
-{#if Array.isArray(utbytte)}
+{#if utbytte?.utbytte}
   <Utbytte
     {companyId}
-    {utbytte}
+    utbytte={utbytte.utbytte}
+    avsatt={utbytte.avsatt}
     {kanSkrive}
     onChanged={async () => (await lastUtbytte(), versjon++)}
   />

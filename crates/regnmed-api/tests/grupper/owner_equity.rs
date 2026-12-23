@@ -413,6 +413,10 @@ async fn an_enk_is_onboarded_with_equity_accounts_and_has_no_tax_cost_of_its_own
     let (status, r) = request(&state, "POST", &url, &token, Some(close(100_00))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(r.to_string().contains("privatuttak"), "{r}");
+    let dividend = json!({ "ar": 2025, "skattekostnad_ore": 0, "foreslatt_utbytte_ore": 100 });
+    let (status, r) = request(&state, "POST", &url, &token, Some(dividend)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(r.to_string().contains("ikke ut utbytte"), "{r}");
     let (status, r) = request(&state, "POST", &url, &token, Some(close(0))).await;
     assert_eq!(status, StatusCode::OK, "{r}");
 
