@@ -375,6 +375,13 @@ impl Year {
             ));
         }
 
+        if dividends.unregistered_ore != 0 {
+            obstacles.push(format!(
+                "{} kr er ført mellom egenkapitalen og skyldig utbytte (2800) i {year} uten et registrert utbyttevedtak. Tilbakefør bilaget, og registrer vedtaket under Aksjonærer.",
+                kroner(dividends.unregistered_ore)
+            ));
+        }
+
         let mut y = Year {
             amounts: ore.into_iter().map(|(k, v)| (k, kroner(v))).collect(),
             rounding_kr: 0,
@@ -1018,6 +1025,7 @@ mod tests {
         adjustment_ore: 0,
         additional_ore: 0,
         extraordinary_ore: 0,
+        unregistered_ore: 0,
     };
     use serde_json::{Value, json};
 
@@ -1754,6 +1762,7 @@ mod tests {
             adjustment_ore: 0,
             additional_ore: 70_000_00,
             extraordinary_ore: 10_000_00,
+            unregistered_ore: 0,
         };
         let year = Year::from_ledger(2026, &income, &balance, &dividends);
         assert!(year.obstacles.is_empty(), "{:?}", year.obstacles);

@@ -122,8 +122,11 @@ føres derfor i avslutningen, ikke ved vedtaket.
   avslutningen svarer med en advarsel i `advarsler` når det finnes slike
   vedtak.
 - **Et enkeltpersonforetak** deler ikke ut utbytte, og beløpet nektes.
-- **Vedtar generalforsamlingen ikke noe utbytte**, tilbakeføres avsetningen
-  med et manuelt bilag (2800 debet, 2050 kredit).
+- **Vedtar generalforsamlingen ikke noe utbytte**, registreres det under
+  Aksjonærer som ordinært utbytte med 0 kr per aksje. Hele avsetningen
+  tilbakeføres da (2800 debet, 2050 kredit), og er avgjort.
+- **Rettes avsetningen etter avslutningen** med et bilag i samme år, er det
+  det rettede beløpet som gjelder i årsregnskapet og for vedtaket.
 
 ### Et år som alt er disponert
 
@@ -148,7 +151,8 @@ Migrasjon 0060 `arsavslutning` er innsettings-bar med unik
 et reverserende bilag som alt annet. Migrasjon 0152 la til
 `proposed_dividend_ore`. Raden lagrer tallene slik de var —
 samme grunn som balansedokumentasjonens saldo (0059): endres hovedboken
-etterpå, skal forskjellen kunne ses.
+etterpå, skal forskjellen kunne ses. Utbyttet i årsregnskapet leses fra
+hovedboken, ikke fra raden.
 
 ## 6. Web API
 
@@ -177,7 +181,8 @@ tomt felt er ikke 0. «Se over avslutningen» viser bilaget; «Avslutt
 et låst år uten administratorrett sier hvorfor i stedet for å vise
 skjemaet. Skjules uten `BILAG_BOKFOR` og `PERIODE_LAAS`.
 
-Testet i `regnmed-db/tests/arsavslutning.rs`: avslutning bak en senere
+Testet i `regnmed-db/tests/arsavslutning.rs`: utbytte rettet i hovedboken,
+avvist av generalforsamlingen og avsatt i importerte bøker, avslutning bak en senere
 lås (forhåndsvisning uten spor, endret resultat nektet, gjenåpning og
 gjenlåsing i historikken, kjeden verifisert), låst år uten
 administratorrett, et år som ikke er over, neste års inngående saldo

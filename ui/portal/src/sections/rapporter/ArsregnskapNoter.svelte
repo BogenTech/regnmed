@@ -11,11 +11,10 @@
   import { bekreft } from "../../lib/dialog.svelte.js";
   import { vaktUlagret } from "../../lib/ulagret.js";
 
-  let { companyId, year, saved = $bindable(false) } = $props();
+  let { companyId, year, saved = $bindable(false), dirty = $bindable(false) } = $props();
 
   let data = $state(null);
   let notes = $state([]);
-  let dirty = $state(false);
   let working = $state(false);
   let error = $state(null);
   let list = $state(null);
@@ -40,7 +39,7 @@
   $effect(() => {
     const [id, y] = [companyId, year];
     data = error = null;
-    saved = false;
+    saved = dirty = false;
     load(id, y).catch((e) => (error = e.message));
   });
   onMount(() => vaktUlagret({ ulagret: () => dirty, melding: "Endringene i notene er ikke lagret." }));
@@ -52,7 +51,13 @@
       await api(path, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ year, noter: notes.map(({ tittel, tekst }) => ({ tittel, tekst })) }),
+        // The suggestion on screen goes along: if the books moved while the
+        // person wrote, the server can still tell.
+        body: JSON.stringify({
+          year,
+          noter: notes.map(({ tittel, tekst }) => ({ tittel, tekst })),
+          forslag: data.forslag,
+        }),
       });
       await load(companyId, year);
       toast("Notene er lagret.", true);

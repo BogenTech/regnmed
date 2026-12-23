@@ -16,6 +16,7 @@
   let error = $state(null);
   let employeesFte = $state("");
   let notesSaved = $state(false);
+  let notesDirty = $state(false);
   let seq = 0;
 
   function load() {
@@ -95,6 +96,6 @@
       Last ned underskjema (XML)
     </button>
   </div>
-  <ArsregnskapNoter {companyId} {year} bind:saved={notesSaved} />
-  <ArsregnskapInnsending {companyId} {year} {notesSaved} employeesFte={employeesFte.trim()} figuresReady={data.hindringer.length === 0} />
+  <ArsregnskapNoter {companyId} {year} bind:saved={notesSaved} bind:dirty={notesDirty} />
+  <ArsregnskapInnsending {companyId} {year} {notesSaved} {notesDirty} employeesFte={employeesFte.trim()} figuresReady={data.hindringer.length === 0} />
 {/if}

@@ -28,7 +28,7 @@ Under **Aksjonærer** finner du **Aksjeeierbok**, **Hendelser** og **Utbytte**.
 
 Velg type:
 
-- **Ordinært utbytte** er det styret foreslo og [årsavslutningen](/brukerveiledning/rapporter-og-arsavslutning/) satte av. Beløpet er alt bokført, så bare en eventuell forskjell bokføres nå. Siden sier fra når en avsetning venter på vedtak.
+- **Ordinært utbytte** er det styret foreslo og [årsavslutningen](/brukerveiledning/rapporter-og-arsavslutning/) satte av. Beløpet er alt bokført, så bare en eventuell forskjell bokføres nå. Siden sier fra når en avsetning venter på vedtak. Sa generalforsamlingen nei, skriver du 0 kr per aksje, og hele avsetningen føres tilbake.
 - **Tilleggsutbytte** og **ekstraordinært utbytte** bokføres i sin helhet på vedtaksdatoen.
 
 ## Aksjonærregisteroppgaven

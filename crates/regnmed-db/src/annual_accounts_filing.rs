@@ -51,6 +51,9 @@ pub struct Rail {
     /// sets it from Brønnøysundregistrene's answer, and then nothing is
     /// filed: the value is never guessed.
     pub machine_note_code: Option<String>,
+    /// The day a correction is judged by. A field so the tests outlive the
+    /// limit.
+    pub today: fn() -> NaiveDate,
 }
 
 impl Rail {
@@ -71,6 +74,7 @@ impl Rail {
             machine_note_code: machine_note_code(
                 std::env::var("AARSREGNSKAP_NOTE_MASKINELL_BEHANDLING").ok(),
             )?,
+            today: || Utc::now().date_naive(),
         }))
     }
 }
@@ -584,6 +588,49 @@ async fn delivered_filing(
     Ok(None)
 }
 
+/// Why a year takes no correction from regnmed any more, if it does not.
+async fn correction_closed(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    year: i32,
+    today: NaiveDate,
+) -> Result<Option<String>> {
+    if last_correction_day(year).is_none_or(|last| today > last) {
+        return Ok(Some(format!(
+            "Fristen for å korrigere årsregnskapet for {year} uten begrunnelse gikk ut 31.12.{}. \
+             Send korrigeringen i Altinn med begrunnelse og ny protokoll fra generalforsamlingen.",
+            year + 1
+        )));
+    }
+    if delivered_filing(&mut *conn, company_id, year + 1)
+        .await?
+        .is_some()
+    {
+        return Ok(Some(format!(
+            "Årsregnskapet for {} er sendt inn, så {year} kan ikke korrigeres fra regnmed. \
+             Kontakt Brønnøysundregistrene.",
+            year + 1
+        )));
+    }
+    Ok(None)
+}
+
+/// Why a stored correction may not be signed now: one that stood open while
+/// the limit passed. A sign already sent is let through, since the next
+/// sign-in only reads what became of it and never signs again.
+pub async fn correction_refused(
+    pool: &PgPool,
+    filing: &Filing,
+    events: &[Event],
+    today: NaiveDate,
+) -> Result<Option<String>> {
+    if corrects(events).is_none() || delivered(events) || sign_unsettled(events) {
+        return Ok(None);
+    }
+    let mut conn = pool.acquire().await?;
+    correction_closed(&mut conn, filing.company_id, filing.year, today).await
+}
+
 /// The delivered filing a correction may replace, or why there is none.
 async fn correctable(
     conn: &mut PgConnection,
@@ -597,22 +644,8 @@ async fn correctable(
             "Årsregnskapet for {year} er ikke sendt fra regnmed, så det er ingenting å korrigere her."
         )));
     };
-    if last_correction_day(year).is_none_or(|last| today > last) {
-        return Ok(Err(format!(
-            "Fristen for å korrigere årsregnskapet for {year} uten begrunnelse gikk ut 31.12.{}. \
-             Send korrigeringen i Altinn med begrunnelse og ny protokoll fra generalforsamlingen.",
-            year + 1
-        )));
-    }
-    if delivered_filing(&mut *conn, company_id, year + 1)
-        .await?
-        .is_some()
-    {
-        return Ok(Err(format!(
-            "Årsregnskapet for {} er sendt inn, så {year} kan ikke korrigeres fra regnmed. \
-             Kontakt Brønnøysundregistrene.",
-            year + 1
-        )));
+    if let Some(why) = correction_closed(&mut *conn, company_id, year, today).await? {
+        return Ok(Err(why));
     }
     if same_files(&mut *conn, earlier, files).await? {
         return Ok(Err(

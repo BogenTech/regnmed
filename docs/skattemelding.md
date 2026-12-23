@@ -283,8 +283,8 @@ oppstå, fordi `TAX_DIFFERENCES` nekter året.
 **Egenkapitalavstemmingen** (`N_EGENKAPITALAVSTEMMING_MANGLER`): inngående
 egenkapital, endringene i året og utgående egenkapital. regnmed regner
 endringen fra bevegelsen på 20xx i året og navngir den med typer fra
-`2025_egenkapitalendringstype` (listen for 2026 er lik). Utbyttet kommer
-fra årsavslutningen og utbyttevedtakene: `avsattEllerForventetUtbytte`,
+`2025_egenkapitalendringstype` (listen for 2026 er lik). Utbyttet leses fra
+bevegelsen på 2800 i hovedboken, og typen fra utbyttevedtakene: `avsattEllerForventetUtbytte`,
 `tilleggsutbytte` og `ekstraordinaertUtbytte`. Vedtok generalforsamlingen
 et annet beløp enn avsatt, blir forskjellen `annenNegativEndringIEgenkapital`
 eller `annenPositivEndringIEgenkapital`. Resten er `aaretsOverskudd` (eller

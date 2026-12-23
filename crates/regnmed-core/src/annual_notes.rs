@@ -13,7 +13,7 @@ use chrono::{Datelike, NaiveDate};
 
 use crate::annual_accounts::kroner;
 use crate::fakturapdf::wrap;
-use crate::pdf::{Font, PAGE_HEIGHT, PAGE_WIDTH, Pdf};
+use crate::pdf::{Font, PAGE_HEIGHT, PAGE_WIDTH, Pdf, text_width};
 use crate::statements::BalanceLine;
 
 pub const BLANK: &str = "[FYLL UT";
@@ -202,6 +202,7 @@ fn fixed_assets(b: &Books, title: &str, ranges: &[(u32, u32)]) -> Option<Note> {
     };
     let (mut opening, mut added, mut disposed, mut depreciated, mut this_year) = (0, 0, 0, 0, 0);
     let mut lifetimes = Vec::new();
+    let mut long_goodwill = false;
     for a in b.assets.iter().filter(in_group) {
         if a.acquired.year() > b.year || a.disposed.is_some_and(|d| d.year() < b.year) {
             continue;
@@ -213,6 +214,10 @@ fn fixed_assets(b: &Books, title: &str, ranges: &[(u32, u32)]) -> Option<Note> {
         }
         this_year += a.depreciated_this_year_ore;
         lifetimes.push(a.lifetime_months);
+        long_goodwill |= a.lifetime_months > 60
+            && a.balance_account
+                .get(..4)
+                .is_some_and(|n| ("1080"..="1099").contains(&n));
         if a.disposed.is_some_and(|d| d.year() == b.year) {
             disposed += a.cost_ore;
         } else {
@@ -267,6 +272,12 @@ fn fixed_assets(b: &Books, title: &str, ranges: &[(u32, u32)]) -> Option<Note> {
     } else {
         format!("Avskrives lineært over {} til {}.", years(low), years(high))
     };
+    // § 7-39, as NRS 8 § 4.3.1.3.2 reads it.
+    if long_goodwill {
+        text += &format!(
+            " Goodwill avskrives over mer enn fem år fordi {BLANK}: begrunnelsen for avskrivningsplanen]."
+        );
+    }
     Some(note(title, text))
 }
 
@@ -378,7 +389,8 @@ fn compared(b: &Books, rows: &[(&str, &[(u32, u32)], i64)]) -> String {
     text
 }
 
-const GROUP_RECEIVABLES: &[(u32, u32)] = &[(1320, 1349), (1501, 1509), (1560, 1564)];
+// 1330-1339 is shares in associated companies, not a receivable.
+const GROUP_RECEIVABLES: &[(u32, u32)] = &[(1320, 1329), (1340, 1349), (1501, 1509), (1560, 1564)];
 const GROUP_DEBT: &[(u32, u32)] = &[(2260, 2269), (2460, 2469), (2920, 2929)];
 const LEADER_LOANS: &[(u32, u32)] = &[(1370, 1379), (1565, 1569)];
 const LONG_TERM_DEBT: &[(u32, u32)] = &[(2200, 2299)];
@@ -428,7 +440,7 @@ pub fn suggest(b: &Books) -> (Vec<Note>, Vec<Optional>) {
         ),
     );
     either(
-        any(&b.balance, &[(1320, 1349), (1390, 1399)]),
+        any(&b.balance, &[(1320, 1329), (1340, 1349), (1390, 1399)]),
         &mut draft,
         "Har selskapet fordringer som forfaller mer enn ett år etter årets slutt?",
         note(
@@ -516,8 +528,35 @@ pub fn check(notes: &[Note]) -> Result<(), String> {
                 i + 1
             ));
         }
+        for cells in n.text.lines().map(cells).filter(|c| c.len() > 1) {
+            let width = column_width(cells.len() - 1) - CELL_GAP;
+            let too_wide = |w: &&str| text_width(Font::Bold, 9.0, w) > width;
+            // Between spaces `wrap` breaks at, as it does.
+            if let Some(word) = cells[1..]
+                .iter()
+                .flat_map(|c| c.split(|c: char| c.is_whitespace() && c != '\u{a0}'))
+                .find(too_wide)
+            {
+                return Err(format!(
+                    "«{word}» i note {} er for langt for en tabell. Skriv det som vanlig tekst, uten |.",
+                    i + 1
+                ));
+            }
+        }
     }
     Ok(())
+}
+
+/// Between a cell and the column to its left. Wide enough that a bold
+/// heading, a little wider than the regular text `wrap` measures, fits.
+const CELL_GAP: f32 = 10.0;
+
+fn cells(line: &str) -> Vec<&str> {
+    line.split('|').map(str::trim).collect()
+}
+
+fn column_width(columns: usize) -> f32 {
+    (110.0_f32).min((RIGHT - MARGIN) * 0.7 / columns as f32)
 }
 
 const MARGIN: f32 = 56.0;
@@ -564,7 +603,7 @@ pub fn render_pdf(company: &str, orgnumber: &str, year: i32, notes: &[Note]) -> 
                 y += LEADING / 2.0;
                 continue;
             }
-            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            let cells = cells(line);
             if cells.len() == 1 {
                 for part in wrap(line, RIGHT - MARGIN) {
                     room(&mut pdf, &mut y, 1);
@@ -573,26 +612,30 @@ pub fn render_pdf(company: &str, orgnumber: &str, year: i32, notes: &[Note]) -> 
                 }
                 continue;
             }
-            let columns = (cells.len() - 1) as f32;
-            let width = (110.0_f32).min((RIGHT - MARGIN) * 0.7 / columns);
-            let label = wrap(cells[0], RIGHT - MARGIN - columns * width - 6.0);
-            room(&mut pdf, &mut y, label.len().max(1));
+            let columns = cells.len() - 1;
+            let width = column_width(columns);
+            let label = wrap(cells[0], RIGHT - MARGIN - columns as f32 * width - 6.0);
+            let values: Vec<_> = cells[1..]
+                .iter()
+                .map(|cell| wrap(cell, width - CELL_GAP))
+                .collect();
+            let height = values.iter().map(Vec::len).fold(label.len(), usize::max);
+            room(&mut pdf, &mut y, height.max(1));
             let font = if cells[0].is_empty() {
                 Font::Bold
             } else {
                 Font::Regular
             };
-            for (c, cell) in cells[1..].iter().enumerate() {
-                let right = RIGHT - (columns - 1.0 - c as f32) * width;
-                pdf.text_right(right, y, 9.0, font, cell);
+            for (c, value) in values.iter().enumerate() {
+                let right = RIGHT - (columns - 1 - c) as f32 * width;
+                for (l, part) in value.iter().enumerate() {
+                    pdf.text_right(right, y + l as f32 * LEADING, 9.0, font, part);
+                }
             }
-            for part in &label {
-                pdf.text(MARGIN, y, 9.0, font, part);
-                y += LEADING;
+            for (l, part) in label.iter().enumerate() {
+                pdf.text(MARGIN, y + l as f32 * LEADING, 9.0, font, part);
             }
-            if label.is_empty() {
-                y += LEADING;
-            }
+            y += height.max(1) as f32 * LEADING;
         }
         y += LEADING;
     }
@@ -763,6 +806,51 @@ mod tests {
             find(&draft, "Lønnskostnader og årsverk"),
             "Selskapet har ikke hatt ansatte i regnskapsåret."
         );
+    }
+
+    #[test]
+    fn an_associated_company_is_no_group_receivable() {
+        let mut b = books();
+        b.balance.push(line("1332", 500_000));
+        let titles =
+            |b: &Books| -> Vec<String> { suggest(b).0.into_iter().map(|n| n.title).collect() };
+        assert_eq!(titles(&b), titles(&books()));
+        b.balance.push(line("1320", 10_000));
+        let (draft, _) = suggest(&b);
+        let group = find(&draft, "Konsern").replace('\u{a0}', " ");
+        assert!(group.contains("samme konsern | 10 000 | 0"), "{group}");
+    }
+
+    #[test]
+    fn goodwill_over_five_years_asks_for_the_reason() {
+        let mut b = books();
+        let mut goodwill = b.assets[0].clone();
+        goodwill.balance_account = "1080".into();
+        b.balance.push(line("1080", 60_000));
+        b.assets.push(goodwill);
+        let title = "Immaterielle eiendeler";
+        assert!(!incomplete(&suggest(&b).0).contains(&title), "five years");
+        b.assets[3].lifetime_months = 120;
+        assert!(incomplete(&suggest(&b).0).contains(&title), "ten years");
+    }
+
+    #[test]
+    fn table_cells_wrap_and_a_word_too_long_is_refused() {
+        let row = |cell: &str| {
+            vec![note(
+                "Lån",
+                format!("Lån | {cell} | 5,3 % rente, avdrag hvert kvartal\nNeste | 1 | 2"),
+            )]
+        };
+        let notes = row("Ola Nordmann, styreleder i selskapet");
+        assert_eq!(check(&notes), Ok(()));
+        let pdf = render_pdf("Fjell AS", "999888777", 2025, &notes);
+        let text = crate::pdftext::extract(&pdf).expect("readable text");
+        assert!(!text.contains("Nordmann, styreleder i selskapet"), "{text}");
+        assert!(text.contains("Ola Nordmann,"), "{text}");
+        let error = check(&row(&"x".repeat(40))).unwrap_err();
+        assert!(error.contains("for langt"), "{error}");
+        assert!(check(&[note("Fri tekst", "x".repeat(40))]).is_ok());
     }
 
     #[test]

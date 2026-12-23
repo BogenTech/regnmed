@@ -328,6 +328,7 @@ async fn setup_with(note_code: Option<&str>) -> Option<Setup> {
             key: SealingKey::from_hex(key).unwrap(),
             lock_wait: Duration::from_millis(150),
             machine_note_code: note_code.map(str::to_string),
+            today: || NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         })),
         tax_return: None,
     }));
@@ -982,6 +983,68 @@ async fn a_filed_year_is_corrected_with_a_new_filing() {
     let view = read(&s, &id).await;
     assert_eq!(view["korrigerer"], first, "{view}");
     assert_eq!(view["levert"], false);
+    assert_eq!(view["kan_godkjennes"], true);
+
+    // Left open past the limit, or until next year's accounts are filed,
+    // it can no longer be signed.
+    let pool = &s.state.pool;
+    let events = filings::events(pool, correction.id).await.unwrap();
+    for (day, closed) in [(in_time, false), (too_late, true)] {
+        let why = filings::correction_refused(pool, &correction, &events, day)
+            .await
+            .unwrap();
+        assert_eq!(why.is_some(), closed, "{day}: {why:?}");
+    }
+    let next = Uuid::now_v7();
+    let set_year = async |year: i32| {
+        // The rows are append-only, so the test takes the guard off for it.
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("set local session_replication_role = replica")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("update annual_accounts_filing set year = $2 where id = $1")
+            .bind(next)
+            .bind(year)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    sqlx::query(
+        "insert into annual_accounts_filing
+             (id, company_id, year, employees_fte, requested_by_person, requested_by)
+         values ($1, $2, 2026, '1', $3, 'Kari Nordmann')",
+    )
+    .bind(next)
+    .bind(s.company)
+    .bind(person)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into annual_accounts_filing_event (id, filing_id, kind, detail)
+         values ($1, $2, 'signert', '{}')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(next)
+    .execute(pool)
+    .await
+    .unwrap();
+    let blocked = read(&s, &id).await;
+    assert_eq!(blocked["kan_godkjennes"], false, "{blocked}");
+    let (status, body) = call(
+        &s.state,
+        &s.token,
+        "POST",
+        &format!("{}/{id}/authorize", base(&s)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("2026 er sendt inn"), "{body}");
+    set_year(2030).await;
+
     let (status, body) = call(
         &s.state,
         &s.token,
@@ -1035,13 +1098,13 @@ async fn the_saved_notes_are_filed_when_they_are_ready() {
         assert_eq!(status, StatusCode::OK, "{body}");
         body
     };
-    let save = async |notes: &Value| {
+    let save = async |notes: &Value, shown: &Value| {
         call(
             &s.state,
             &s.token,
             "PUT",
             &path,
-            json!({ "year": 2025, "noter": notes }),
+            json!({ "year": 2025, "noter": notes, "forslag": shown["forslag"] }),
         )
         .await
     };
@@ -1063,7 +1126,7 @@ async fn the_saved_notes_are_filed_when_they_are_ready() {
         .as_array_mut()
         .unwrap()
         .push(json!({ "tittel": "Garantier", "tekst": "Garantiforpliktelser | [FYLL UT: beløp]" }));
-    let (status, body) = save(&notes).await;
+    let (status, body) = save(&notes, &draft).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let (status, body) = file_it().await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -1073,10 +1136,9 @@ async fn the_saved_notes_are_filed_when_they_are_ready() {
         let text = n["tekst"].as_str().unwrap();
         fill_blanks(n, text.to_string());
     }
-    let (status, body) = save(&notes).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 
-    // The books move, inside the year the notes describe.
+    // The books move while the person writes, inside the year the notes
+    // describe: saving from the old page must not hide it.
     regnmed_db::ensure_account(&s.state.pool, s.company, "1370", "Lån til styremedlemmer")
         .await
         .unwrap();
@@ -1087,6 +1149,8 @@ async fn the_saved_notes_are_filed_when_they_are_ready() {
         &[("1370", 1_000_00), ("1920", -1_000_00)],
     )
     .await;
+    let (status, body) = save(&notes, &draft).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let changed = get().await;
     assert_eq!(
         changed["lagret"]["endret_siden"],
@@ -1097,7 +1161,7 @@ async fn the_saved_notes_are_filed_when_they_are_ready() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.to_string().contains("endret etter"), "{body}");
 
-    let (status, body) = save(&notes).await;
+    let (status, body) = save(&notes, &changed).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let (status, body) = file_it().await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

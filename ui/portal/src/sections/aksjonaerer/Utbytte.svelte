@@ -36,7 +36,7 @@
   async function seOver(event) {
     event.preventDefault();
     const ore = oreOrNull(perAksje);
-    if (ore == null || ore <= 0)
+    if (ore == null || ore < 0 || (ore === 0 && type !== "ordinary"))
       return toast("Skriv inn utbytte per aksje i kroner, for eksempel 500", false);
     const body = { besluttet_dato: dato, per_aksje_ore: ore, kind: type };
     try {
@@ -56,7 +56,7 @@
         ...forslag.body,
         forventet_totalt_ore: forslag.svar.totalt_ore,
       });
-      toast("Utbyttet er registrert: " + kr(svar.totalt_ore) + " kr", true);
+      toast(svar.totalt_ore ? "Utbyttet er registrert: " + kr(svar.totalt_ore) + " kr" : "Vedtaket er registrert", true);
       forslag = valgtType = null;
       perAksje = "";
       dato = today();
@@ -78,13 +78,13 @@
 <Card title="Utbytte">
   <p class="text-sm opacity-70 mb-2">
     Hver eier får antall aksjer på vedtaksdatoen ganger utbytte per aksje. Vedtaket bokføres fra
-    annen egenkapital (2050) til skyldig utbytte (2800). Utbytte årsavslutningen alt har satt av,
+    annen egenkapital (2050) til skyldig utbytte (2800). Utbytte årsregnskapet alt har satt av,
     bokføres ikke en gang til.
   </p>
   {#each avsatt as a (a.ar)}
     <p class="alert alert-info alert-soft text-sm py-2 mb-2" role="note">
-      Årsavslutningen for {a.ar} har satt av {kr(a.belop_ore)} kr. Registrer vedtaket når generalforsamlingen
-      i {a.ar + 1} har vedtatt utbyttet.
+      Regnskapet for {a.ar} har satt av {kr(a.belop_ore)} kr. Registrer vedtaket når generalforsamlingen
+      i {a.ar + 1} har behandlet det. Vedtok den ikke noe utbytte, skriver du 0 per aksje.
     </p>
   {/each}
   {#if utbytte.length}
@@ -93,7 +93,9 @@
         <li class="py-2 flex gap-3">
           <span class="whitespace-nowrap w-20 shrink-0">{formatDate(u.besluttet_dato)}</span>
           <div class="min-w-0 flex-1">
-            <div>{TYPER[u.kind]}, {kr(u.per_aksje_ore)} kr per aksje</div>
+            <div>
+              {u.per_aksje_ore ? TYPER[u.kind] + ", " + kr(u.per_aksje_ore) + " kr per aksje" : "Foreslått utbytte ble ikke vedtatt"}
+            </div>
             <div class="text-xs opacity-60">Registrert av {u.created_by}</div>
           </div>
           <span class="whitespace-nowrap text-right">{kr(u.totalt_ore)} kr</span>
@@ -152,12 +154,16 @@
         class="mt-3 p-3 rounded-box bg-base-200 text-sm"
       >
         <h3 class="font-semibold mb-1">
-          {TYPER[s.kind]} vedtatt {formatDate(forslag.body.besluttet_dato)}, {kr(
-            forslag.body.per_aksje_ore,
-          )} kr per aksje
+          {#if s.totalt_ore}
+            {TYPER[s.kind]} vedtatt {formatDate(forslag.body.besluttet_dato)}, {kr(
+              forslag.body.per_aksje_ore,
+            )} kr per aksje
+          {:else}
+            Foreslått utbytte ikke vedtatt {formatDate(forslag.body.besluttet_dato)}
+          {/if}
         </h3>
         <ul class="mb-2">
-          {#each s.fordeling as f, i (i)}
+          {#each s.totalt_ore ? s.fordeling : [] as f, i (i)}
             <li class="flex gap-2">
               <span class="min-w-0 flex-1 truncate">{f.navn}</span>
               <span class="whitespace-nowrap opacity-60"
@@ -172,9 +178,9 @@
           {#if s.kind !== "ordinary"}
             Beløpet bokføres fra konto 2050 til 2800.
           {:else if s.bokfores_ore === 0}
-            Årsavslutningen har alt satt av beløpet, så ingenting mer bokføres.
+            Beløpet er alt satt av i årsregnskapet, så ingenting mer bokføres.
           {:else if s.bokfores_ore > 0}
-            Årsavslutningen har satt av resten; {kr(s.bokfores_ore)} kr bokføres fra konto 2050 til 2800.
+            Resten er alt satt av i årsregnskapet; {kr(s.bokfores_ore)} kr bokføres fra konto 2050 til 2800.
           {:else}
             Det er {kr(-s.bokfores_ore)} kr mindre enn avsatt; forskjellen bokføres tilbake fra konto 2800
             til 2050.

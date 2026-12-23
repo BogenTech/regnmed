@@ -233,6 +233,9 @@ pub struct SaveNotesRequest {
     year: i32,
     #[serde(rename = "noter")]
     notes: Vec<NoteLine>,
+    /// `forslag` as the page showed it while the notes were written.
+    #[serde(rename = "forslag")]
+    shown: Vec<NoteLine>,
 }
 
 /// Blanks may stay in a draft; filing refuses them.
@@ -259,8 +262,23 @@ pub async fn save_notes(
         })
         .collect();
     annual_notes::check(&notes).map_err(ApiError::BadRequest)?;
-    regnmed_db::annual_notes::save(&state.pool, company_id, request.year, &notes, name(&person))
-        .await?;
+    let shown: Vec<Note> = request
+        .shown
+        .into_iter()
+        .map(|n| Note {
+            title: n.title,
+            text: n.text,
+        })
+        .collect();
+    regnmed_db::annual_notes::save(
+        &state.pool,
+        company_id,
+        request.year,
+        &notes,
+        &shown,
+        name(&person),
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -301,7 +319,21 @@ fn rail(state: &AppState) -> Result<(&IdportenRail, &filings::Rail), ApiError> {
     Ok((idporten, rail))
 }
 
+async fn correction_refused(
+    state: &AppState,
+    filing: &Filing,
+    events: &[Event],
+) -> Result<Option<String>, ApiError> {
+    // With the rail off nothing can be signed, so there is nothing to refuse.
+    let Ok((_, rail)) = rail(state) else {
+        return Ok(None);
+    };
+    let today = (rail.today)();
+    Ok(filings::correction_refused(&state.pool, filing, events, today).await?)
+}
+
 async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Value, ApiError> {
+    let refused = correction_refused(state, filing, events).await?;
     let open_job = filings::job_open(&state.pool, filing.company_id, filing.id).await?;
     let status = filings::status(events);
     let approved = filings::approved_by(events);
@@ -330,7 +362,9 @@ async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Val
         "mangler_altinn_rett": problem.is_some_and(|e| e.detail["mangler_altinn_rett"] == true),
         "filer": filings::files(&state.pool, filing.id).await?,
         "jobb_aktiv": open_job,
-        "kan_godkjennes": filings::can_authorize(events, open_job),
+        "kan_godkjennes": filings::can_authorize(events, open_job) && refused.is_none(),
+        // Why a stored correction can no longer be signed.
+        "korrigering_stengt": refused,
         "kan_avbrytes": filings::can_abandon(events, open_job),
         "kan_lukkes": filings::can_close_unresolved(events, open_job),
         "kan_vaere_sendt": filings::may_have_reached_altinn(events),
@@ -608,7 +642,7 @@ pub async fn create(
         request.employees_fte.trim(),
         &files,
         request.correct,
-        Utc::now().date_naive(),
+        (rail.today)(),
         person.person_id,
         name(&person),
     )
@@ -648,6 +682,9 @@ pub async fn authorize(
             "Denne innsendingen kan ikke godkjennes nå.".into(),
         ));
     }
+    if let Some(why) = correction_refused(&state, &filing, &events).await? {
+        return Err(ApiError::BadRequest(why));
+    }
     let authorize_url = begin_login(&state, idporten, &filing, person.person_id).await?;
     Ok(Json(json!({
         "filing": view(&state, &filing, &events).await?,
@@ -682,6 +719,9 @@ pub async fn approve(
         return Err(ApiError::BadRequest(
             "Denne innsendingen kan ikke godkjennes nå.".into(),
         ));
+    }
+    if let Some(why) = correction_refused(&state, &filing, &events).await? {
+        return Err(ApiError::BadRequest(why));
     }
     // Used up here, whatever happens next: a sign-in works once.
     let sealed = filings::take_login(

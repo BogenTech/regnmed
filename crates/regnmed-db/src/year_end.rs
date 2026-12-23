@@ -414,9 +414,11 @@ fn free_equity_ore(balance: &[BalanceLine]) -> i64 {
 }
 
 /// The year's dividends by kind, for the annual accounts and the tax
-/// return. The accrual comes from the closing, or from 892x in imported
-/// books (regnmed's own closing never posts there); the rest is what each
-/// decision posted in the year.
+/// return. Read from what the ledger moved from equity to 2800, so a
+/// correction counts: the register's rows say only which kind each is. The
+/// accrual is what an allocation (8800, or 892x in imported books) set
+/// aside, with what was corrected after the closing. Imported vouchers that
+/// allocate nothing are left out, since nobody can register them now.
 pub async fn dividends_for_the_year(
     pool: &PgPool,
     company_id: Uuid,
@@ -424,44 +426,73 @@ pub async fn dividends_for_the_year(
     income: &[BalanceLine],
 ) -> Result<Dividends> {
     let (start, end) = period(year)?;
-    let accrued: i64 = sqlx::query_scalar(
-        "select coalesce(sum(proposed_dividend_ore), 0)::bigint
-         from arsavslutning where company_id = $1 and ar = $2",
-    )
-    .bind(company_id)
-    .bind(year)
-    .fetch_one(pool)
-    .await?;
-    let mut dividends = Dividends {
-        ordinary_ore: accrued
-            + income
-                .iter()
-                .filter(|l| l.number.starts_with("892"))
-                .map(|l| l.balance_ore)
-                .sum::<i64>(),
-        ..Default::default()
-    };
     let rows = sqlx::query(
-        "select d.kind, -sum(e.amount_ore)::bigint as ore
-         from dividend d
-         join voucher v on v.id = d.voucher_id
-         join entry e on e.voucher_id = v.id
-         join account a on a.id = e.account_id
-         where d.company_id = $1 and v.voucher_date between $2 and $3 and a.number = $4
-         group by d.kind",
+        "select * from (
+             select d.kind,
+                    bool_or(a.number like '88%' or a.number like '89%') as allocates,
+                    j.code = 'IMP' as imported,
+                    coalesce(v.created_at > c.created_at, false) as after_closing,
+                    -sum(e.amount_ore) filter (where a.number like '28%' or a.number like '892%')
+                        ::bigint as ore
+             from voucher v
+             join journal j on j.id = v.journal_id
+             join entry e on e.voucher_id = v.id
+             join account a on a.id = e.account_id
+             left join dividend d on d.voucher_id = v.id
+             left join arsavslutning y on y.company_id = v.company_id and y.ar = $4
+             left join voucher c on c.id = y.voucher_id
+             where v.company_id = $1 and v.voucher_date between $2 and $3
+               and v.description not like 'Åpningsbalanse%'
+             group by v.id, d.kind, j.code, c.created_at
+             having bool_or(a.number like '28%')
+                and bool_or(a.number like '20%' or a.number like '88%' or a.number like '89%')
+         ) moved
+         where ore <> 0",
     )
     .bind(company_id)
     .bind(start)
     .bind(end)
-    .bind(crate::share_register::ACCOUNT_DIVIDEND_PAYABLE)
+    .bind(year)
     .fetch_all(pool)
     .await?;
-    for r in rows {
+    let mut dividends = Dividends {
+        ordinary_ore: income
+            .iter()
+            .filter(|l| l.number.starts_with("892"))
+            .map(|l| l.balance_ore)
+            .sum::<i64>(),
+        ..Default::default()
+    };
+    let (decided, other): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .partition(|r| r.get::<Option<&str>, _>("kind").is_some());
+    let mut decided: Vec<(&str, i64)> = decided
+        .into_iter()
+        .map(|r| (r.get("kind"), r.get("ore")))
+        .collect();
+    for r in other {
         let ore: i64 = r.get("ore");
-        match r.get::<String, _>("kind").as_str() {
-            "ordinary" => dividends.adjustment_ore = ore,
-            "additional" => dividends.additional_ore = ore,
-            _ => dividends.extraordinary_ore = ore,
+        if r.get("allocates") {
+            dividends.ordinary_ore += ore;
+        } else if r.get("imported") {
+            continue;
+        } else if let Some(i) = decided.iter().position(|(_, d)| *d == -ore) {
+            // The decision's own amount, the other way: it was undone.
+            decided.remove(i);
+        } else if r.get("after_closing") {
+            dividends.ordinary_ore += ore;
+        } else {
+            dividends.unregistered_ore += ore;
+        }
+    }
+    if dividends.ordinary_ore < 0 {
+        dividends.unregistered_ore += std::mem::take(&mut dividends.ordinary_ore);
+    }
+    for (kind, ore) in decided {
+        match kind {
+            "ordinary" => dividends.adjustment_ore += ore,
+            "additional" => dividends.additional_ore += ore,
+            _ => dividends.extraordinary_ore += ore,
         }
     }
     Ok(dividends)

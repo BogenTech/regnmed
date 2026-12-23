@@ -487,12 +487,17 @@ det foreslåtte utbyttet, som føres på 2800.
 | Linje | Kommer fra |
 | --- | --- |
 | Overføringer til/fra fond | 890x |
-| Ordinært utbytte | utbyttet årsavslutningen satte av, og 892x i importert historikk. Vedtok generalforsamlingen et annet beløp enn avsatt året før, kommer forskjellen med her |
+| Ordinært utbytte | utbyttet disponeringen satte av på 2800, eller på 892x i importert historikk, med rettelser ført etter avslutningen. Vedtok generalforsamlingen et annet beløp enn avsatt året før, kommer forskjellen med her |
 | Tilleggsutbytte, ekstraordinært utbytte | utbyttevedtakene ført i året, etter type ([aksjonaer.md](aksjonaer.md)) |
 | Mottatt og avgitt konsernbidrag | 893x, etter fortegn |
 | Fondsemisjon | 895x |
 | Udekket tap | endringen i negativ annen egenkapital |
 | Overføringer til/fra annen egenkapital | resten |
+
+Er 2800 ført mot egenkapitalen uten et registrert vedtak eller en
+disponering, stopper det filen: regnmed vet ikke hvilken type det er.
+**Grense:** et slikt bilag i importert historikk nevnes ikke, siden ingen kan
+registrere vedtaket nå. Kontroller disponeringen for et importert år.
 
 Navnene på 89xx følger NS 4102. Andre 88xx- og 89xx-kontoer, som 8940,
 8960 og 8990, er del av resten. En historikk som disponerer på 89xx, kan
@@ -613,9 +618,9 @@ lest gjennom NRS 8 kapittel 8 (november 2026).
 | --- | --- | --- |
 | Regnskapsprinsipper | Standardtekst, og bare prinsipper for poster selskapet har | § 7-35 |
 | Lønnskostnader og årsverk | 50–53 og 58 lønninger, 5400–5419 folketrygdavgift, 5420–5429 og 5940–5959 pensjon, resten av klasse 5 andre ytelser, begge år | § 7-38, § 7-43 |
-| Immaterielle eiendeler, Varige driftsmidler | Anleggsregisteret, sammenlignet med balansen | § 7-39 |
+| Immaterielle eiendeler, Varige driftsmidler | Anleggsregisteret, sammenlignet med balansen. Goodwill over mer enn fem år gir et åpent felt for begrunnelsen | § 7-39 |
 | Lån og sikkerhet til ledende personer | Saldo på 1370–1379 og 1565–1569 | § 7-45 |
-| Fordringer over ett år | Saldo på 1320–1349 og 1390–1399 | § 7-40 |
+| Fordringer over ett år | Saldo på 1320–1329, 1340–1349 og 1390–1399. 133x er tilknyttet selskap, ikke konsern | § 7-40 |
 | Aksjekapital og aksjonærer | Aksjeeierboken per 31.12, de 20 største ved navn | Ikke påkrevd for små foretak |
 | Egne aksjer | Aksjeeierboken, når selskapet selv står der | § 7-42 |
 | Langsiktig gjeld og pant | Saldo på 2200–2299 | § 7-40 |
@@ -629,13 +634,18 @@ lest gjennom NRS 8 kapittel 8 (november 2026).
   lån til styret, fortsatt drift og konsern kan ikke utelukkes fra
   hovedboken, så portalen spør og tilbyr noten.
 - **Endres regnskapet etterpå, nektes innsendingen** til notene er sett over
-  og lagret på nytt. Forslaget fra lagringen ligger i `basis`
-  (`annual_accounts_notes`, migrasjon 0153) og sammenlignes med dagens.
+  og lagret på nytt. Portalen sender med forslaget personen hadde på
+  skjermen (`forslag`). Det ligger i `basis` (`annual_accounts_notes`,
+  migrasjon 0153) og sammenlignes med dagens, så en endring mens noen skriver
+  også oppdages.
+- **Ulagrede endringer** stopper innsendingen i portalen, og et bytte av år
+  eller rapport spør først.
 - Utkastet kan endres fritt. Det som ble sendt, er PDF-en i innsendingen, som
   er låst med hash.
 - Kunden kan fortsatt legge ved sin egen PDF. Da brukes ikke notene i regnmed.
 - PDF-en skriver bare vesteuropeiske tegn. Andre tegn avvises ved lagring, så
-  ingen navn blir til spørsmålstegn.
+  ingen navn blir til spørsmålstegn. Tekst i en tabellcelle brytes over flere
+  linjer, og et ord som er bredere enn kolonnen, avvises ved lagring.
 
 **Grenser.** Prinsippene er standardtekst som personen må kontrollere.
 Regnskapsloven § 7-38 er endret fra 1. januar 2027 (lov 18. desember 2026
@@ -737,6 +747,11 @@ innsendinger, og den siste gjelder.
   ([brreg.no](https://www.brreg.no/innsending-av-arsregnskap/korrigering-av-tidligere-innsendt-arsregnskap/),
   lest 2026-12-23). Datoen er regnet ut fra «fem måneder»; siden oppgir ingen.
 - **Er neste års årsregnskap sendt fra regnmed**, nektes korrigeringen.
+- **Begge grensene prøves på nytt ved innlogging og godkjenning**, så en
+  korrigering som har ligget åpen, ikke signeres for sent. Svaret sier hvorfor
+  i `korrigering_stengt`. Den kan fortsatt avbrytes. En signering som alt er
+  sendt uten sikkert svar, slippes gjennom, siden neste innlogging bare
+  avklarer den.
   Brønnøysund beskriver muligheten som svært begrenset da.
 - Den nye innsendingen peker på den den erstatter (`korrigerer`), og begge
   beholdes med filer og hash. Portalen viser hvilket årsregnskap som gjelder.
@@ -811,9 +826,11 @@ En korrigering og notene fra regnmed er ikke prøvd i TT02 ennå.
     utkast før noe annet, så de nye notene er de som signeres
   - et sendt år korrigeres med en ny innsending som peker på den første, og
     revisjonsrapporten merker den. Like filer, et år som ikke er sendt, og en
-    dato etter fristen nektes
+    dato etter fristen nektes. En lagret korrigering kan ikke godkjennes når
+    neste år er sendt eller fristen er ute
   - notene fra regnmed sendes som PDF. Uten lagrede noter, med et åpent felt
-    og etter at regnskapet er endret, nektes innsendingen
+    og etter at regnskapet er endret, også mens notene ble skrevet, nektes
+    innsendingen
   - en uavklart innsending som en person fant levert i Altinn, stenger året
   - en avvist signering hindrer ikke nye filer, og utkastet går videre
     gjennom en kjede av erstatninger

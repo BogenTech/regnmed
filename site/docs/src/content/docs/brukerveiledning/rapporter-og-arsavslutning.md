@@ -74,7 +74,7 @@ Avslutningen låser året i samme transaksjon som bilaget. Et år kan bare avslu
 Under Rapporter → **Årsregnskap** ligger tallene til Regnskapsregisteret, hentet fra hovedboken. Avslutt året først. Fristen er 31. juli.
 
 1. **Oppgi antall årsverk** under tallene.
-2. **Skriv notene.** Regnmed lager et utkast fra regnskapet: prinsipper, lønn, driftsmidler, aksjonærer og gjeld. Bytt ut alt som står i `[FYLL UT: …]`. Svar på spørsmålene under notene, og legg til de som gjelder selskapet. Trykk **Lagre notene**. «Last ned notene (PDF)» viser dem slik de blir sendt. Har du egne noter, legger du ved en PDF i stedet.
+2. **Skriv notene.** Regnmed lager et utkast fra regnskapet: prinsipper, lønn, driftsmidler, aksjonærer og gjeld. Bytt ut alt som står i `[FYLL UT: …]`. Svar på spørsmålene under notene, og legg til de som gjelder selskapet. Trykk **Lagre notene** før du sender. «Last ned notene (PDF)» viser dem slik de blir sendt. Har du egne noter, legger du ved en PDF i stedet.
 3. **Fyll ut innsendingen** med datoen generalforsamlingen fastsatte årsregnskapet, og hvem som bekrefter det. Revideres selskapet, legger du ved revisjonsberetningen.
 4. **Trykk «Godkjenn og send»** og logg inn med ID-porten. Innloggingen din er signaturen, og du må ha rett til å sende årsregnskapet for selskapet i Altinn.
 

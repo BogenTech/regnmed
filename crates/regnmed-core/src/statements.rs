@@ -87,6 +87,10 @@ pub struct Dividends {
     pub adjustment_ore: i64,
     pub additional_ore: i64,
     pub extraordinary_ore: i64,
+    /// Moved between equity and 2800 by a voucher no decision or accrual
+    /// explains. Not part of the total: which kind it is, only the person
+    /// knows.
+    pub unregistered_ore: i64,
 }
 
 impl Dividends {

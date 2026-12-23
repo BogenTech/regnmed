@@ -161,15 +161,16 @@ pub async fn load(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Notes> {
     })
 }
 
-/// Keeps the person's notes, with today's suggestion as what they saw.
+/// Keeps the person's notes. `shown` is the suggestion they had in front of
+/// them, not today's: books that moved while they wrote must still show.
 pub async fn save(
     pool: &PgPool,
     company_id: Uuid,
     year: i32,
     notes: &[Note],
+    shown: &[Note],
     saved_by: &str,
 ) -> Result<()> {
-    let (suggested, _) = suggest(&books(pool, company_id, year).await?);
     sqlx::query(
         "insert into annual_accounts_notes (company_id, year, notes, basis, saved_by)
          values ($1, $2, $3, $4, $5)
@@ -180,7 +181,7 @@ pub async fn save(
     .bind(company_id)
     .bind(year)
     .bind(stored(notes))
-    .bind(stored(&suggested))
+    .bind(stored(shown))
     .bind(saved_by)
     .execute(pool)
     .await?;

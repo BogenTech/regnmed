@@ -11,7 +11,7 @@
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
   import { huskTermin, taRetur } from "../../lib/mvaretur.js";
 
-  let { companyId, year, employeesFte, figuresReady, notesSaved } = $props();
+  let { companyId, year, employeesFte, figuresReady, notesSaved, notesDirty } = $props();
 
   let loaded = $state(false);
   let available = $state(false);
@@ -154,6 +154,10 @@
     event.preventDefault();
     if (attachNotes && !notes) {
       toast("Lagre notene over, eller legg ved en PDF.", false);
+      return;
+    }
+    if (!attachNotes && notesDirty) {
+      toast("Du har endringer i notene som ikke er lagret. Lagre dem først.", false);
       return;
     }
     working = true;
@@ -328,7 +332,7 @@
       {#if step.action}
         <p class="text-sm opacity-80">Du kan se årsregnskapet, men ikke sende det. Det krever rettigheten «Godkjenne og sende inn årsregnskapet».</p>
       {/if}
-    {:else if delivered && step.action !== "fortsett" && today() > year + 1 + "-12-31"}
+    {:else if delivered && step.action && step.action !== "fortsett" && today() > year + 1 + "-12-31"}
       <p class="text-sm opacity-80">
         Fristen for å korrigere fra regnmed gikk ut 31.12.{year + 1}. En korrigering sendes i Altinn med begrunnelse og
         ny protokoll fra generalforsamlingen.
@@ -417,6 +421,9 @@
         </form>
       {/if}
     {:else}
+      {#if filing?.korrigering_stengt}
+        <p class="text-sm opacity-80">{filing.korrigering_stengt}</p>
+      {/if}
       <div class="flex flex-wrap gap-2">
         {#if step.action === "fortsett"}
           <button class="btn btn-primary" onclick={signInAgain} disabled={working} aria-busy={working}>
