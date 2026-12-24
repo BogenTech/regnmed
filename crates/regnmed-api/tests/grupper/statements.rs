@@ -795,10 +795,10 @@ async fn the_business_specification_follows_the_ledger() {
     assert_eq!(preview["advarsler"].as_array().unwrap().len(), 1);
     assert_eq!(line("2050")["belop_ore"], 117_000_50);
 
-    // 2026's schema version is not confirmed by Skatteetaten.
+    // A year without a confirmed schema version is refused.
     let (_, unconfirmed) = get(
         &state,
-        &format!("/companies/{company}/reports/skattemelding?year=2026"),
+        &format!("/companies/{company}/reports/skattemelding?year=2099"),
         &token,
     )
     .await;

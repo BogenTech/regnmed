@@ -91,10 +91,10 @@
         <tr><th scope="row">Næringsinntekt</th><td class="text-right tabular-nums">{kr(data.inntekt_for_skatt_ore)}</td></tr>
         <tr><th scope="row">− Kapitalinntekter</th><td class="text-right tabular-nums">{kr(e.kapitalinntekt_ore)}</td></tr>
         <tr>
-          <th scope="row">− Skjermingsfradrag ({(e.skjermingsrente_bp / 100).toLocaleString("nb-NO")} % av {kr(e.skjermingsgrunnlag_ore)})</th>
-          <td class="text-right tabular-nums">{kr(e.skjermingsfradrag_ore)}</td>
+          <th scope="row">− Skjermingsfradrag{#if e.skjermingsfradrag_ore == null}{" "}(satsen er ikke lagt inn ennå){:else if e.skjermingsrente_bp != null}{" "}({(e.skjermingsrente_bp / 100).toLocaleString("nb-NO")} % av {kr(e.skjermingsgrunnlag_ore)}){/if}</th>
+          <td class="text-right tabular-nums">{e.skjermingsfradrag_ore == null ? "–" : kr(e.skjermingsfradrag_ore)}</td>
         </tr>
-        <tr><th scope="row">Personinntekt</th><td class="text-right tabular-nums">{kr(e.personinntekt_ore)}</td></tr>
+        <tr><th scope="row">Personinntekt</th><td class="text-right tabular-nums">{e.personinntekt_ore == null ? "–" : kr(e.personinntekt_ore)}</td></tr>
         <tr><th scope="row">Privatuttak i året</th><td class="text-right tabular-nums">{kr(e.privatuttak_ore)}</td></tr>
         <tr><th scope="row">Privat innskudd i året</th><td class="text-right tabular-nums">{kr(e.privat_innskudd_ore)}</td></tr>
       </tbody>

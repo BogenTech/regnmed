@@ -59,7 +59,9 @@ A recurring checklist, done as one reviewed commit in December:
 2. Skatteetaten: ny næringsspesifikasjon for kommende inntektsår? →
    vendor the new CSV (per-year selection: issue #50). Until it is in,
    SAF-T exports of the new year use the newest list and say so (#418);
-   the tax return refuses the year.
+   the tax return refuses the year. The tax return also needs its own row
+   in `tax_return::VERSIONS` with both XSDs (docs/skattemelding.md), and
+   the skjermingsrente for enkeltpersonforetak, which is set in January.
 3. SAF-T / mva-melding schema versions unchanged? → if new, vendor and
    wire per-period selection.
 4. Alle dated tables: newest `valid_from` still correct for the new

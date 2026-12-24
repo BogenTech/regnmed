@@ -298,6 +298,8 @@ I tillegg, også på plass (#414):
 
 ## 6. Ikke med
 
-- **Skattemelding for inntektsår 2026:** skjemaversjonen er ikke
-  bekreftet (SSV-6691). 2026 nektes til da.
+- **Skattemelding for inntektsår 2026:** bygget mot Skatteetatens skjemaer
+  for 2026, men ikke prøvd i TT02 ennå. Et enkeltpersonforetak med
+  skjermingsgrunnlag nektes til skjermingsrenten for 2026 er lagt inn
+  (januar 2027, docs/skattemelding.md).
 - **Krav og betalinger:** gitt i test, men ikke bygget.

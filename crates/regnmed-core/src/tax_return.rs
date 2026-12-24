@@ -28,25 +28,37 @@ pub struct Version {
     /// `skattemeldingUpersonlig_v{n}_ekstern.xsd`
     pub corporate_return: u32,
     pub source: &'static str,
-    /// Maksimal skjermingsrente for enkeltpersonforetak, basis points:
-    /// set by Skattedirektoratet in January after the year.
-    pub sole_proprietor_shield_rate_bp: i64,
-    pub shield_rate_source: &'static str,
+    /// Maksimal skjermingsrente for enkeltpersonforetak, basis points and
+    /// where it was read. Skattedirektoratet sets it in January after the
+    /// year; until then an enkeltpersonforetak that needs it is refused.
+    pub sole_proprietor_shield_rate: Option<(i64, &'static str)>,
 }
 
 // One reviewed row per income year (the yearly regelverksrevisjon): vendor
 // the XSD under docs/skattemelding/, add the row, and the XSD test below
 // validates the renderer against it.
-pub const VERSIONS: &[Version] = &[Version {
-    income_year: 2025,
-    business_specification: 6,
-    corporate_return: 5,
-    source: "Skatteetaten/skattemeldingen, docs/informasjonsmodell/Inntektsår 2025/: \
-             uml_naeringsspesifikasjon_v6.pdf og uml_skattemelding_upersonlige_v5.pdf",
-    sole_proprietor_shield_rate_bp: 460,
-    shield_rate_source: "skatteetaten.no/satser/skjermingsrente-for-aksjer-og-enkeltpersonforetak/?year=2025: \
-                         «Maksimal skjermingsrente for enkeltpersonforetak settes for inntektsåret 2025 til 4,6 prosent.»",
-}];
+pub const VERSIONS: &[Version] = &[
+    Version {
+        income_year: 2025,
+        business_specification: 6,
+        corporate_return: 5,
+        source: "Skatteetaten/skattemeldingen, docs/informasjonsmodell/Inntektsår 2025/: \
+                 uml_naeringsspesifikasjon_v6.pdf og uml_skattemelding_upersonlige_v5.pdf",
+        sole_proprietor_shield_rate: Some((
+            460,
+            "skatteetaten.no/satser/skjermingsrente-for-aksjer-og-enkeltpersonforetak/?year=2025: \
+             «Maksimal skjermingsrente for enkeltpersonforetak settes for inntektsåret 2025 til 4,6 prosent.»",
+        )),
+    },
+    Version {
+        income_year: 2026,
+        business_specification: 7,
+        corporate_return: 6,
+        source: "Skatteetatens API-dokumentasjon for skattemeldingen, tabellen «Oversikt over \
+                 inntektsår og XSD-versjoner», lest 2026-12-24",
+        sole_proprietor_shield_rate: None,
+    },
+];
 
 pub fn version(income_year: i32) -> Result<&'static Version, String> {
     VERSIONS
@@ -302,7 +314,8 @@ pub struct SoleProprietor {
     /// Skjermingsgrunnlag per 2025_skjermingsgrunnlagstype, value per 1.1
     /// and 31.12.
     pub shield_basis: Vec<(&'static str, i64, i64)>,
-    pub shield_rate_bp: i64,
+    /// None until the year's rate is set ([`Version`]).
+    pub shield_rate_bp: Option<i64>,
 }
 
 impl SoleProprietor {
@@ -334,17 +347,21 @@ impl SoleProprietor {
     }
 
     /// The average after gjeldsfradrag times the skjermingsrente, for a
-    /// whole year of drift.
-    pub fn shield_deduction_ore(&self) -> i64 {
-        half_up(self.after_debt_doubled() * self.shield_rate_bp, 2 * 10_000)
+    /// whole year of drift. None when it needs a rate that is not set.
+    pub fn shield_deduction_ore(&self) -> Option<i64> {
+        let basis = self.after_debt_doubled();
+        if basis == 0 {
+            return Some(0);
+        }
+        Some(half_up(basis * self.shield_rate_bp?, 2 * 10_000))
     }
 
     /// aaretsBeregnedePersoninntektFoerFordelingOgSamordning: the taxable
     /// result less kapitalinntekter and the skjermingsfradrag. Kapital-
     /// kostnader would be added back; `for_sole_proprietor` refuses years
     /// with any.
-    pub fn personal_income_ore(&self, taxable_ore: i64) -> i64 {
-        taxable_ore - self.capital_income_ore - self.shield_deduction_ore()
+    pub fn personal_income_ore(&self, taxable_ore: i64) -> Option<i64> {
+        Some(taxable_ore - self.capital_income_ore - self.shield_deduction_ore()?)
     }
 }
 
@@ -676,13 +693,25 @@ impl BusinessSpecification {
         })
         .filter(|(_, open, close)| *open != 0 || *close != 0)
         .collect();
-        self.sole_proprietor = Some(SoleProprietor {
+        let sole = SoleProprietor {
             withdrawals_ore,
             contributions_ore,
             capital_income_ore,
             shield_basis,
-            shield_rate_bp: version(year).map_or(0, |v| v.sole_proprietor_shield_rate_bp),
-        });
+            shield_rate_bp: version(year)
+                .ok()
+                .and_then(|v| v.sole_proprietor_shield_rate)
+                .map(|(bp, _)| bp),
+        };
+        // An unknown year has its own obstacle already.
+        if version(year).is_ok() && sole.shield_deduction_ore().is_none() {
+            self.obstacles.push(format!(
+                "Skjermingsrenten for enkeltpersonforetak for {year} er ikke lagt inn i regnmed ennå. \
+                 Skattedirektoratet fastsetter den i januar {}, og personinntekten kan ikke regnes ut før det.",
+                year + 1
+            ));
+        }
+        self.sole_proprietor = Some(sole);
     }
 
     fn sum(&self, categories: &[&str]) -> i64 {
@@ -1064,7 +1093,7 @@ fn has(spec: &BusinessSpecification, categories: &[&str]) -> bool {
 
 /// An AS's næringsinntekt: the result before tax, with the booked tax
 /// cost as the one permanent difference.
-fn company_income(x: &mut Xml, spec: &BusinessSpecification, taxable: i64) {
+fn company_income(x: &mut Xml, v: &Version, spec: &BusinessSpecification, taxable: i64) {
     x.open("beregnetNaeringsinntekt");
     x.open("fordeltBeregnetNaeringsinntektForUpersonligSkattepliktig");
     x.leaf("id", "1");
@@ -1075,7 +1104,7 @@ fn company_income(x: &mut Xml, spec: &BusinessSpecification, taxable: i64) {
     x.close("beregnetNaeringsinntekt");
 
     // The tax cost is booked but is no cost in the tax calculation: it
-    // goes back in as a permanent difference (2025_permanentForskjellstype,
+    // goes back in as a permanent difference ({år}_permanentForskjellstype,
     // `N_AVVIK_TILBAKEFØRT_SKATTEKOSTNAD` when it is missing). TAX_DIFFERENCES
     // refuses every other difference, so this is the only one.
     let tax = spec.sum(&["skattekostnad"]);
@@ -1085,15 +1114,28 @@ fn company_income(x: &mut Xml, spec: &BusinessSpecification, taxable: i64) {
         } else {
             ("negativSkattekostnad", "sumFradragINaeringsinntekt")
         };
+        // v7 split the element by direction, and put the reducing one
+        // after the sums.
+        let element = match (v.business_specification >= 7, tax > 0) {
+            (false, _) => "permanentForskjell",
+            (true, true) => "inntektsoekendePermanentForskjell",
+            (true, false) => "inntektsreduserendePermanentForskjell",
+        };
+        let sum_first = element == "inntektsreduserendePermanentForskjell";
         x.open("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
-        x.open("permanentForskjell");
+        if sum_first {
+            amount(x, sum, tax.abs());
+        }
+        x.open(element);
         x.leaf("id", kind);
         x.open("permanentForskjellstype");
         x.leaf("permanentForskjellstype", kind);
         x.close("permanentForskjellstype");
         amount(x, "beloep", tax.abs());
-        x.close("permanentForskjell");
-        amount(x, sum, tax.abs());
+        x.close(element);
+        if !sum_first {
+            amount(x, sum, tax.abs());
+        }
         x.close("forskjellMellomRegnskapsmessigOgSkattemessigVerdi");
     }
 }
@@ -1101,7 +1143,9 @@ fn company_income(x: &mut Xml, spec: &BusinessSpecification, taxable: i64) {
 /// An enkeltpersonforetak's næringsinntekt goes to the owner whole, and
 /// the beregnet personinntekt beside it, laid out as Skatteetaten's own
 /// example (Naeringspesifikasjon-enk-v3.xml): `n1` and `p1` tie the two.
-fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) {
+fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) -> Result<(), String> {
+    // The obstacles stop this earlier, with the reason.
+    let missing = "Skjermingsrenten for inntektsåret mangler.";
     let percent = |x: &mut Xml, tag: &str, value: &str| {
         x.open(tag);
         x.leaf("prosent", value);
@@ -1136,7 +1180,7 @@ fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) {
     amount(x, "skattemessigResultat", taxable);
     x.close("beregnetNaeringsinntekt");
 
-    let personal = sole.personal_income_ore(taxable);
+    let personal = sole.personal_income_ore(taxable).ok_or(missing)?;
     x.open("beregnetPersoninntekt");
     x.open("fordeltBeregnetPersoninntekt");
     x.leaf("id", "p1");
@@ -1160,7 +1204,11 @@ fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) {
             "sumSkjermingsgrunnlagEtterGjeldsfradrag",
             sole.shield_after_debt_ore(),
         );
-        amount(x, "skjermingsfradrag", sole.shield_deduction_ore());
+        amount(
+            x,
+            "skjermingsfradrag",
+            sole.shield_deduction_ore().ok_or(missing)?,
+        );
         for (kind, open, close) in &sole.shield_basis {
             x.open("spesifikasjonAvSkjermingsgrunnlag");
             x.leaf("id", kind);
@@ -1171,12 +1219,11 @@ fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) {
             amount(x, "utgaaendeVerdi", *close);
             x.close("spesifikasjonAvSkjermingsgrunnlag");
         }
-        let rate = format!(
-            "{}.{:02}",
-            sole.shield_rate_bp / 100,
-            sole.shield_rate_bp % 100
-        );
-        percent(x, "skjermingsrente", &rate);
+        // Without a rate the deduction above was 0 at any rate.
+        if let Some(bp) = sole.shield_rate_bp {
+            let rate = format!("{}.{:02}", bp / 100, bp % 100);
+            percent(x, "skjermingsrente", &rate);
+        }
     }
     amount(
         x,
@@ -1196,6 +1243,7 @@ fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) {
     );
     x.close("fordeltBeregnetPersoninntekt");
     x.close("beregnetPersoninntekt");
+    Ok(())
 }
 
 /// The næringsspesifikasjon as UTF-8 XML. Refuses while there are
@@ -1297,17 +1345,23 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
         let debt_and_equity = ["langsiktigGjeld", "kortsiktigGjeld", "egenkapital"];
         if has(spec, &debt_and_equity) {
             x.open("gjeldOgEgenkapital");
-            for (sum, category) in [
-                ("sumLangsiktigGjeld", "langsiktigGjeld"),
-                ("sumKortsiktigGjeld", "kortsiktigGjeld"),
-                ("sumEgenkapital", "egenkapital"),
-            ] {
+            let sum = |x: &mut Xml, tag: &str, category: &'static str| {
                 if has(spec, &[category]) {
-                    amount(&mut x, sum, spec.sum(&[category]));
+                    amount(x, tag, spec.sum(&[category]));
                 }
+            };
+            // v7 moved the equity sum after the sections.
+            let equity_last = v.business_specification >= 7;
+            sum(&mut x, "sumLangsiktigGjeld", "langsiktigGjeld");
+            sum(&mut x, "sumKortsiktigGjeld", "kortsiktigGjeld");
+            if !equity_last {
+                sum(&mut x, "sumEgenkapital", "egenkapital");
             }
             for category in debt_and_equity {
                 section(&mut x, spec, category);
+            }
+            if equity_last {
+                sum(&mut x, "sumEgenkapital", "egenkapital");
             }
             x.close("gjeldOgEgenkapital");
         }
@@ -1326,9 +1380,9 @@ pub fn render_business_specification(f: &Filing) -> Result<String, String> {
     // `avvikSkattemelding` 117 000 against 150 000 without them).
     let taxable = spec.income_before_tax_ore();
     if let Some(sole) = &spec.sole_proprietor {
-        sole_proprietor_income(&mut x, sole, taxable);
+        sole_proprietor_income(&mut x, sole, taxable)?;
     } else {
-        company_income(&mut x, spec, taxable);
+        company_income(&mut x, v, spec, taxable);
     }
 
     x.open("virksomhet");
@@ -1616,7 +1670,7 @@ mod tests {
     #[test]
     fn an_unconfirmed_year_fails_loudly() {
         let (income, balance) = closed_year();
-        let s = BusinessSpecification::from_ledger(2026, &income, &balance, &Dividends::default());
+        let s = BusinessSpecification::from_ledger(2027, &income, &balance, &Dividends::default());
         assert!(
             s.obstacles[0].contains("ikke bekreftet hvilken versjon"),
             "{:?}",
@@ -1646,43 +1700,106 @@ mod tests {
         assert_eq!(kr(0), "0.00");
     }
 
-    /// Every registered version validates against its vendored XSD.
+    /// Validates `xml` against the vendored XSD its own namespace names.
     /// Skips without xmllint (CI installs it).
-    #[test]
-    fn validates_against_the_official_xsd() {
-        let s = spec();
-        for small_company in [false, true] {
-            let xml = render_business_specification(&Filing {
-                spec: &s,
-                party_number: 3_001_217_497,
-                small_company,
+    fn xsd_valid(xml: &str) {
+        static FILE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let version = |namespace: &str| {
+            let rest = &xml[xml.find(namespace)? + namespace.len()..];
+            rest.split('"').next().map(str::to_string)
+        };
+        let schema = version(":naeringsspesifikasjon:ekstern:")
+            .map(|v| format!("naeringsspesifikasjon_{v}"))
+            .or_else(|| {
+                version(":upersonlig:ekstern:").map(|v| format!("skattemeldingUpersonlig_{v}"))
             })
-            .unwrap();
-            assert!(xml.contains("<id>3000</id>"));
-            assert!(xml.contains("<aarsresultat>"));
-            for v in VERSIONS {
-                let xsd = format!(
-                    "{}/../../docs/skattemelding/naeringsspesifikasjon_v{}_ekstern.xsd",
-                    env!("CARGO_MANIFEST_DIR"),
-                    v.business_specification
-                );
-                let path = std::env::temp_dir().join(format!(
-                    "naeringsspesifikasjon-{}-{}.xml",
-                    std::process::id(),
-                    small_company
-                ));
-                std::fs::write(&path, &xml).unwrap();
-                let output = std::process::Command::new("xmllint")
-                    .args(["--noout", "--schema", &xsd])
-                    .arg(&path)
-                    .output();
-                std::fs::remove_file(&path).ok();
-                match output {
-                    Ok(o) => {
-                        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr))
-                    }
-                    Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+            .expect("a known namespace");
+        let xsd = format!(
+            "{}/../../docs/skattemelding/{schema}_ekstern.xsd",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let path = std::env::temp_dir().join(format!(
+            "{schema}-{}-{}.xml",
+            std::process::id(),
+            FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::write(&path, xml).unwrap();
+        let output = std::process::Command::new("xmllint")
+            .args(["--noout", "--schema", &xsd])
+            .arg(&path)
+            .output();
+        std::fs::remove_file(&path).ok();
+        match output {
+            Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+            Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+        }
+    }
+
+    /// Every registered year validates against its own XSDs, with a tax
+    /// cost and with a tax income (which v7 files under different names).
+    #[test]
+    fn every_year_validates_against_its_official_xsds() {
+        let (income, balance) = closed_year();
+        // The same year with a tax income of 5 000: the 22 699,61 it
+        // moves is result, equity and a tax receivable.
+        let tax_income = |lines: &[BalanceLine]| -> Vec<BalanceLine> {
+            let mut lines = lines.to_vec();
+            for l in &mut lines {
+                match l.number.as_str() {
+                    "8300" => l.balance_ore = -500_000,
+                    "8800" => l.balance_ore += 2_269_961,
+                    "2050" => l.balance_ore -= 2_269_961,
+                    "1920" => l.balance_ore += 500_000,
+                    _ => {}
                 }
+            }
+            lines.retain(|l| l.number != "2500");
+            lines
+        };
+        for v in VERSIONS {
+            for (income, balance, kind, direction) in [
+                (
+                    income.clone(),
+                    balance.clone(),
+                    "positivSkattekostnad",
+                    "inntektsoekendePermanentForskjell",
+                ),
+                (
+                    tax_income(&income),
+                    tax_income(&balance),
+                    "negativSkattekostnad",
+                    "inntektsreduserendePermanentForskjell",
+                ),
+            ] {
+                let s = BusinessSpecification::from_ledger(
+                    v.income_year,
+                    &income,
+                    &balance,
+                    &Dividends::default(),
+                );
+                assert_eq!(s.obstacles, Vec::<String>::new());
+                for small_company in [false, true] {
+                    let xml = render_business_specification(&Filing {
+                        spec: &s,
+                        party_number: 3_001_217_497,
+                        small_company,
+                    })
+                    .unwrap();
+                    assert!(xml.contains("<id>3000</id>"));
+                    assert!(xml.contains("<aarsresultat>"));
+                    assert!(xml.contains(&format!("<id>{kind}</id>")), "{xml}");
+                    let element = if v.business_specification >= 7 {
+                        direction
+                    } else {
+                        "permanentForskjell"
+                    };
+                    assert!(xml.contains(&format!("<{element}>")), "{element} in {xml}");
+                    xsd_valid(&xml);
+                }
+                let draft = DRAFT
+                    .replace("ekstern:v5", &format!("ekstern:v{}", v.corporate_return))
+                    .replace("2025", &v.income_year.to_string());
+                xsd_valid(&fill_corporate_return(&draft, &s).unwrap());
             }
         }
     }
@@ -1737,24 +1854,8 @@ mod tests {
             stamped.contains("</formueOgGjeld><skattemeldingOpprettet>"),
             "{stamped}"
         );
-        let xsd = format!(
-            "{}/../../docs/skattemelding/skattemeldingUpersonlig_v5_ekstern.xsd",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        for xml in [filled, stamped] {
-            let path =
-                std::env::temp_dir().join(format!("skattemelding-{}.xml", std::process::id()));
-            std::fs::write(&path, &xml).unwrap();
-            let output = std::process::Command::new("xmllint")
-                .args(["--noout", "--schema", &xsd])
-                .arg(&path)
-                .output();
-            std::fs::remove_file(&path).ok();
-            match output {
-                Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
-                Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
-            }
-        }
+        xsd_valid(&filled);
+        xsd_valid(&stamped);
     }
 
     #[test]
@@ -1842,23 +1943,7 @@ mod tests {
             "{xml}"
         );
         assert!(!xml.contains("sumFradragIEgenkapital"), "{xml}");
-        let xsd = format!(
-            "{}/../../docs/skattemelding/naeringsspesifikasjon_v6_ekstern.xsd",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let valid = |name: &str, xml: &str| {
-            let path = std::env::temp_dir().join(format!("{name}-{}.xml", std::process::id()));
-            std::fs::write(&path, xml).unwrap();
-            let output = std::process::Command::new("xmllint")
-                .args(["--noout", "--schema", &xsd])
-                .arg(&path)
-                .output();
-            std::fs::remove_file(&path).ok();
-            if let Ok(o) = output {
-                assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-            }
-        };
-        valid("innskudd", &xml);
+        xsd_valid(&xml);
         // A tax cost above the profit leaves a deficit after tax: a
         // deduction, and nothing is added.
         let income = vec![
@@ -1895,7 +1980,7 @@ mod tests {
         );
         assert!(!xml.contains("sumTilleggIEgenkapital"), "{xml}");
         assert!(xml.contains("<id>aaretsUnderskudd</id>"), "{xml}");
-        valid("underskudd", &xml);
+        xsd_valid(&xml);
     }
 
     /// A proposed dividend is named in the egenkapitalavstemming and left
@@ -2109,10 +2194,10 @@ mod tests {
         // Average kundefordringer 30 000 less average leverandørgjeld
         // 10 000, at 4,6 %.
         assert_eq!(sole.shield_before_debt_ore(), 20_000_00);
-        assert_eq!(sole.shield_deduction_ore(), 920_00);
+        assert_eq!(sole.shield_deduction_ore(), Some(920_00));
         assert_eq!(
             sole.personal_income_ore(s.income_before_tax_ore()),
-            349_280_00
+            Some(349_280_00)
         );
 
         let xml = render_business_specification(&Filing {
@@ -2168,27 +2253,62 @@ mod tests {
         );
     }
 
-    fn xsd_valid(xml: &str) {
-        for v in VERSIONS {
-            let xsd = format!(
-                "{}/../../docs/skattemelding/naeringsspesifikasjon_v{}_ekstern.xsd",
-                env!("CARGO_MANIFEST_DIR"),
-                v.business_specification
-            );
-            let path = std::env::temp_dir().join(format!(
-                "naeringsspesifikasjon-enk-{}.xml",
-                std::process::id()
-            ));
-            std::fs::write(&path, xml).unwrap();
-            let output = std::process::Command::new("xmllint")
-                .args(["--noout", "--schema", &xsd])
-                .arg(&path)
-                .output();
-            std::fs::remove_file(&path).ok();
-            match output {
-                Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
-                Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
-            }
+    /// The skjermingsrente is set in January after the year. Until then a
+    /// foretak whose skjermingsgrunnlag needs it is refused, never given 0.
+    #[test]
+    fn a_missing_shield_rate_is_an_obstacle_not_zero() {
+        let (income, balance) = sole_proprietor_year();
+        let s = BusinessSpecification::for_sole_proprietor(2026, &income, &balance, 200_00);
+        assert_eq!(s.obstacles.len(), 1, "{:?}", s.obstacles);
+        assert!(
+            s.obstacles[0].contains("Skjermingsrenten") && s.obstacles[0].contains("januar 2027"),
+            "{:?}",
+            s.obstacles
+        );
+        let mut sole = s.sole_proprietor.clone().unwrap();
+        assert_eq!(sole.shield_deduction_ore(), None);
+        assert_eq!(sole.personal_income_ore(351_200_00), None);
+        // With the rate in place the v7 document is complete.
+        sole.shield_rate_bp = Some(460);
+        let rated = BusinessSpecification {
+            obstacles: Vec::new(),
+            sole_proprietor: Some(sole.clone()),
+            ..s
+        };
+        let xml = render_business_specification(&Filing {
+            spec: &rated,
+            party_number: 22_257_666,
+            small_company: false,
+        })
+        .unwrap();
+        xsd_valid(&xml);
+        // Nothing to shield, nothing to look up.
+        sole.shield_basis.clear();
+        sole.shield_rate_bp = None;
+        assert_eq!(sole.personal_income_ore(351_200_00), Some(350_200_00));
+    }
+
+    /// Debt as large as the receivables leaves a deduction of 0 at any
+    /// rate, so the year is filed without one.
+    #[test]
+    fn a_shield_basis_eaten_by_debt_needs_no_rate() {
+        let (mut income, mut balance) = sole_proprietor_year();
+        for lines in [&mut income, &mut balance] {
+            lines.push(bl("2400", -100_000_00));
+            lines.push(bl("1920", 100_000_00));
         }
+        let s = BusinessSpecification::for_sole_proprietor(2026, &income, &balance, 200_00);
+        assert_eq!(s.obstacles, Vec::<String>::new());
+        let sole = s.sole_proprietor.as_ref().unwrap();
+        assert!(!sole.shield_basis.is_empty());
+        assert_eq!(sole.shield_deduction_ore(), Some(0));
+        let xml = render_business_specification(&Filing {
+            spec: &s,
+            party_number: 22_257_666,
+            small_company: false,
+        })
+        .unwrap();
+        assert!(!xml.contains("skjermingsrente"), "{xml}");
+        xsd_valid(&xml);
     }
 }
