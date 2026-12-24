@@ -349,11 +349,11 @@ impl SoleProprietor {
     /// The average after gjeldsfradrag times the skjermingsrente, for a
     /// whole year of drift. None when it needs a rate that is not set.
     pub fn shield_deduction_ore(&self) -> Option<i64> {
-        if self.shield_basis.is_empty() {
+        let basis = self.after_debt_doubled();
+        if basis == 0 {
             return Some(0);
         }
-        let rate = self.shield_rate_bp?;
-        Some(half_up(self.after_debt_doubled() * rate, 2 * 10_000))
+        Some(half_up(basis * self.shield_rate_bp?, 2 * 10_000))
     }
 
     /// aaretsBeregnedePersoninntektFoerFordelingOgSamordning: the taxable
@@ -1219,9 +1219,11 @@ fn sole_proprietor_income(x: &mut Xml, sole: &SoleProprietor, taxable: i64) -> R
             amount(x, "utgaaendeVerdi", *close);
             x.close("spesifikasjonAvSkjermingsgrunnlag");
         }
-        let bp = sole.shield_rate_bp.ok_or(missing)?;
-        let rate = format!("{}.{:02}", bp / 100, bp % 100);
-        percent(x, "skjermingsrente", &rate);
+        // Without a rate the deduction above was 0 at any rate.
+        if let Some(bp) = sole.shield_rate_bp {
+            let rate = format!("{}.{:02}", bp / 100, bp % 100);
+            percent(x, "skjermingsrente", &rate);
+        }
     }
     amount(
         x,
@@ -2284,5 +2286,29 @@ mod tests {
         sole.shield_basis.clear();
         sole.shield_rate_bp = None;
         assert_eq!(sole.personal_income_ore(351_200_00), Some(350_200_00));
+    }
+
+    /// Debt as large as the receivables leaves a deduction of 0 at any
+    /// rate, so the year is filed without one.
+    #[test]
+    fn a_shield_basis_eaten_by_debt_needs_no_rate() {
+        let (mut income, mut balance) = sole_proprietor_year();
+        for lines in [&mut income, &mut balance] {
+            lines.push(bl("2400", -100_000_00));
+            lines.push(bl("1920", 100_000_00));
+        }
+        let s = BusinessSpecification::for_sole_proprietor(2026, &income, &balance, 200_00);
+        assert_eq!(s.obstacles, Vec::<String>::new());
+        let sole = s.sole_proprietor.as_ref().unwrap();
+        assert!(!sole.shield_basis.is_empty());
+        assert_eq!(sole.shield_deduction_ore(), Some(0));
+        let xml = render_business_specification(&Filing {
+            spec: &s,
+            party_number: 22_257_666,
+            small_company: false,
+        })
+        .unwrap();
+        assert!(!xml.contains("skjermingsrente"), "{xml}");
+        xsd_valid(&xml);
     }
 }
