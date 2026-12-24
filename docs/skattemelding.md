@@ -11,8 +11,11 @@ av Skatteetaten, og sender den gjennom Altinn-appen
 **Godtatt i TT02 (2026-12-05):** tre syntetiske aksjeselskap sendt fra
 test.regnmed.no og kvittert `validertOK`, den sjuende kjøringen uten avvik
 og uten merknader (kjøringene står under). Innsendingen er av til
-`SKATTEMELDING_APP_URL` settes. Den er satt i produksjon, men ingen
-skattemelding er sendt derfra per 2026-12-24.
+`SKATTEMELDING_APP_URL` settes. Den er satt i produksjon, men
+skattemeldingen kan ikke sendes derfra ennå: Skatteetatens scope
+`skatteetaten:formueinntekt/skattemelding` legges på ID-porten-klienten når
+SSV-7015 er innvilget ([produksjon.md](produksjon.md), avsnitt 2.2 og 5).
+Ingen er sendt per 2026-12-24.
 **Bygget (2026-12-19, #420):** enkeltpersonforetak — næringsspesifikasjonen
 med beregnet personinntekt sendes med innehaverens egen skattemelding som
 `ikkeKomplett`, godkjent av innehaveren selv (avsnittet

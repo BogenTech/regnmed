@@ -103,6 +103,12 @@ per 2026-12-23.
   godtok det i kjøring 2.
 - **Januar 2027-modellen** er ikke tatt i bruk i TT02 ennå. Filene
   validerer mot XSD-en, men er ikke sendt til en app som bruker den.
+- **To innsendinger for samme år:** kjøring 4 viser at en korrigering blir
+  tatt imot og arkivert. Hvordan Regnskapsregisteret behandler den mot den
+  første innsendingen, vises ikke i TT02.
+- **Tilleggsutbytte og ekstraordinært utbytte** har egne linjer i skjemaet,
+  og regnmed fyller dem ut, men de er ikke sendt i TT02. Bare ordinært
+  utbytte er prøvd (kjøring 4).
 
 **Ikke støttet** (avvises i regnmed, sendes aldri halvt)
 
