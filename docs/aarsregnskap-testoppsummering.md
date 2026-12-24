@@ -16,7 +16,7 @@ Den tekniske beskrivelsen står i [aarsregnskap.md](aarsregnskap.md).
 | Skjema | RR-0002 Årsregnskap, appen `brg/aarsregnskap-vanlig-202406` |
 | Miljø | TT02 (`brg.apps.tt02.altinn.no`) |
 | Testdata | Syntetiske aksjeselskap fra Tenor (311032240 og 310857734) og deres syntetiske daglige ledere, innlogget med TestID |
-| Oppdatert | 2026-12-06 |
+| Oppdatert | 2026-12-23 |
 
 ## Hva som er testet
 
@@ -32,10 +32,13 @@ signerer (`sign`) med personens token.
 | 1 | 2026-12-05 | Stoppet etter validering. Appen meldte `DataElementFileScanPending` mens notene ble virusskannet, og regnmed leste det som en feil. Rettet: regnmed venter nå på skanningen. |
 | 2 | 2026-12-06 | **Hele flyten gikk gjennom.** Instansen ble validert, låst og signert, og Altinn avsluttet prosessen og arkiverte den. Notene ble skannet `Clean`. |
 | 3 | 2026-12-06 | **Hele flyten gikk gjennom** for et annet selskap (310857734), med `noteMaskinellBehandling` 10 og 0,5 årsverk (sendt som `0.5`). Signert og arkivert. |
+| 4 | 2026-12-23 | **Korrigert årsregnskap** for 310857734, med ordinært utbytte og noter skrevet av regnmed. Ny instans, signert og arkivert. Notene ble skannet `Clean`. |
 
 Tallene i appens PDF av den signerte innsendingen stemmer med hovedboken:
 salgsinntekt 120 000, annen driftskostnad 20 000, skattekostnad 22 000,
 årsresultat 78 000 overført til annen egenkapital, bankinnskudd 130 000.
+I kjøring 4 er årsresultatet disponert med 50 000 til ordinært utbytte og
+28 000 til annen egenkapital, og utbyttet står som kortsiktig gjeld.
 
 ### Mot skjemaene
 
@@ -70,8 +73,9 @@ Hele listen står under «Testet» i [aarsregnskap.md](aarsregnskap.md).
 ## Status etter testen
 
 Innsending av årsregnskap for **små aksjeselskap uten konsern** virker i
-TT02 fra innlogging til arkivert innsending. Produksjon er ikke satt opp.
-Funksjonen står av til `AARSREGNSKAP_APP_URL` er satt.
+TT02 fra innlogging til arkivert innsending. Funksjonen er satt opp i
+produksjon (`AARSREGNSKAP_APP_URL`), men ingen årsregnskap er sendt derfra
+per 2026-12-23.
 
 ## Feil og mangler
 
@@ -107,6 +111,8 @@ Funksjonen står av til `AARSREGNSKAP_APP_URL` er satt.
 - begrenset regnskapsplikt, ideelle organisasjoner, NUF og andre
   organisasjonsformer enn AS;
 - årsberetning og bærekraftsvedlegg;
-- korrigert årsregnskap: et år som er signert, kan ikke sendes på nytt
-  fra regnmed.
-- Notene utover antall årsverk skriver kunden selv og legger ved som PDF.
+- korrigering etter 31.12. året etter regnskapsåret, eller når neste års
+  årsregnskap er sendt fra regnmed. Den sendes i Altinn.
+
+regnmed lager et utkast til notene fra hovedboken. Kunden retter og
+godkjenner det, eller legger ved en egen PDF.

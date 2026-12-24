@@ -229,6 +229,20 @@ bekreftet og signert 20:36:19, og Altinn avsluttet prosessen
 godtar altså 10. Om Brønnøysund faktisk behandler innsendingen maskinelt,
 vises ikke i TT02.
 
+**Fjerde kjøring i TT02** (2026-12-23, innsending `01a2a38d`, 310857734,
+regnskapsår 2025, image `sha-fe264b80`): den første **korrigeringen**, det
+første årsregnskapet med **utbytte** og de første **notene skrevet av
+regnmed**, i samme innsending. Perioden ble åpnet igjen, et utelatt foreslått
+utbytte på 50 000 kr ført med bilag datert 31.12.2025 (2050 mot 2800), og
+perioden låst. Innlogging med selskapets syntetiske daglige leder, ny instans
+`51600592/10e33b7e…` opprettet 16:39:25, signert 16:39:31, og Altinn avsluttet
+prosessen (`EndEvent_1`) og arkiverte den. Notene ble skannet `Clean`.
+Innsendingen peker på den fra tredje kjøring (`korrigerer`), og appens PDF
+viser tallene fra hovedboken: årsresultat 78 000, ordinært utbytte 50 000,
+28 000 til annen egenkapital, utbytte 50 000 som kortsiktig gjeld,
+egenkapital 58 000 og 0 årsverk. Hvordan Regnskapsregisteret behandler to
+innsendinger for samme år, vises ikke i TT02.
+
 ### Brønnøysunds egen dokumentasjon
 
 Lest 2026-12-06 fra
@@ -767,7 +781,8 @@ på 8800 mot 2050, siden et år bare avsluttes én gang
 ([arsavslutning.md](arsavslutning.md)). Feil som ikke krever et nytt
 årsregnskap, rettes i året de oppdages.
 
-En korrigering og notene fra regnmed er ikke prøvd i TT02 ennå.
+En korrigering med noter fra regnmed gikk gjennom i TT02 2026-12-23 (fjerde
+kjøring over).
 
 ### Testet
 
@@ -881,8 +896,8 @@ punktum (punktum, 2027-XSD-en), avrunding (myke kontroller med avvik på
 2), fortegnet på udekket tap (sumformelen), virksomhetssertifikat (TT02
 krevde det ikke), signering med personens token (veiledningen og andre
 kjøring), noter som PDF (appens egen tekst). Skjemaet har egne
-utbyttelinjer i disponeringen, og regnmed fyller dem ut. Et årsregnskap
-med utbytte er ikke prøvd i TT02 ennå.
+utbyttelinjer i disponeringen, og regnmed fyller dem ut (ordinært utbytte
+prøvd i fjerde kjøring).
 
 ### Det brukeren må gjøre
 
