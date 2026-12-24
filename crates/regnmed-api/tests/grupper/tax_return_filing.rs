@@ -1117,8 +1117,9 @@ async fn only_a_person_with_the_right_files_a_finished_year() {
     let (status, answer) = approve(&s, &colleague, &id, &login).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
 
-    // A year that is not over, or not a confirmed schema year, is refused.
-    let (status, answer) = call(&s.state, &s.token, "POST", &base(&s), stated(2026)).await;
+    // A year that is not over is refused.
+    let this_year = chrono::Datelike::year(&chrono::Utc::now());
+    let (status, answer) = call(&s.state, &s.token, "POST", &base(&s), stated(this_year)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(answer.to_string().contains("ikke over"), "{answer}");
 
