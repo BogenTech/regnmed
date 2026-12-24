@@ -11,7 +11,11 @@ av Skatteetaten, og sender den gjennom Altinn-appen
 **Godtatt i TT02 (2026-12-05):** tre syntetiske aksjeselskap sendt fra
 test.regnmed.no og kvittert `validertOK`, den sjuende kjøringen uten avvik
 og uten merknader (kjøringene står under). Innsendingen er av til
-`SKATTEMELDING_APP_URL` settes, og den er ikke satt i produksjon.
+`SKATTEMELDING_APP_URL` settes. Den er satt i produksjon, men
+skattemeldingen kan ikke sendes derfra ennå: Skatteetatens scope
+`skatteetaten:formueinntekt/skattemelding` legges på ID-porten-klienten når
+SSV-7015 er innvilget ([produksjon.md](produksjon.md), avsnitt 2.2 og 5).
+Ingen er sendt per 2026-12-24.
 **Bygget (2026-12-19, #420):** enkeltpersonforetak — næringsspesifikasjonen
 med beregnet personinntekt sendes med innehaverens egen skattemelding som
 `ikkeKomplett`, godkjent av innehaveren selv (avsnittet
@@ -302,7 +306,8 @@ konvertert gjeld, tinginnskudd eller fondsemisjon, ikke kontantinnskudd
 (kontantinnskudd og overskudd) og `sumFradragIEgenkapital` (underskudd og utbytte)
 som de andre avledede summene. Skatteetaten regner dem ut selv, men sjette
 kjøring viste at en tom `sumTilleggIEgenkapital` gir et avvik;
-`sumFradragIEgenkapital` skrives likt, men er ikke prøvd i TT02.
+`sumFradragIEgenkapital` skrives likt, og ble godtatt med utbytte i åttende
+kjøring. Med underskudd er den ikke prøvd i TT02.
 
 **Femte kjøring i TT02** (2026-12-05, innsending `01a2435e`, 314048679,
 inntektsår 2025) var den første som ble godtatt: komplett, kontrollert,
@@ -335,6 +340,16 @@ leder. Kvittert `validertOK` etter 58 sekunder **uten avvik og uten
 merknader**, og Skatteetatens beregnede skatt (22 000 kr) var lik
 skattekostnaden i årsavslutningen. Dette er den første innsendingen der
 svaret ikke har noe å utsette.
+
+**Åttende kjøring i TT02** (2026-12-24, innsending `01a2a71e`, 311777378,
+inntektsår 2025, image `sha-fe264b80`) var den første med **utbytte**: samme
+lille år som før, men årsavslutningen avsatte 50 000 kr i foreslått utbytte.
+Innloggingen ble gjort med selskapets syntetiske daglige leder. Kvittert
+`validertOK` etter 45 sekunder **uten avvik og uten merknader**. Endringen
+gikk som `avsattEllerForventetUtbytte`, og Skatteetatens tall var like
+regnmeds: `sumFradragIEgenkapital` 50 000, `sumTilleggIEgenkapital` 108 000 og
+`utgaaendeEgenkapital` 58 000. Utbyttet er ikke med i den skattemessige
+gjelden (22 000 kr), og beregnet skatt var 22 000 kr.
 
 Næringsspesifikasjonen fører nå alltid `regeltypeForAarsregnskap`: XSD-en
 tillater å utelate den, kontrollen gjør det ikke
