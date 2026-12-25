@@ -242,6 +242,8 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
     ),
     ("lonn", "nav_settlement_report", Company),
     ("lonn", "nav_refund_contribution", Company),
+    ("lonn", "pension_agreement", Company),
+    ("lonn", "pension_premium", Company),
     ("lonn", "amelding_submission", Company),
     (
         "lonn",

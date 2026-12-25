@@ -14,6 +14,7 @@
   import Lonnskjoring from "./Lonnskjoring.svelte";
   import Sammenstilling from "./Sammenstilling.svelte";
   import Skattekort from "./Skattekort.svelte";
+  import Tjenestepensjon from "./Tjenestepensjon.svelte";
   import Trekkpalegg from "./Trekkpalegg.svelte";
   import Inntektsmelding from "./Inntektsmelding.svelte";
   import { harRett } from "../../lib/me.svelte.js";
@@ -42,7 +43,7 @@
       canFetchCard: employees.can_fetch_tax_card,
       kjoringer: payroll.kjoringer,
       ameldingMaaneder: payroll.amelding_maaneder,
-      refusjonIkkeMeldt: payroll.refusjon_ikke_meldt,
+      avgiftIkkeMeldt: payroll.avgift_ikke_meldt,
       invitasjoner: invitasjoner ? invitasjoner.invitasjoner : null,
       medlemmer: medlemmer ? medlemmer.medlemmer : null,
     };
@@ -78,10 +79,10 @@
     ansatte={data.ansatte}
     kjoringer={data.kjoringer}
     maaneder={data.ameldingMaaneder}
-    refusjonIkkeMeldt={data.refusjonIkkeMeldt}
+    avgiftIkkeMeldt={data.avgiftIkkeMeldt}
     onMaaneder={(m, r) => {
       data.ameldingMaaneder = m;
-      data.refusjonIkkeMeldt = r;
+      data.avgiftIkkeMeldt = r;
     }}
   />
   <Ansatte
@@ -94,6 +95,7 @@
     onDone={reload}
   />
   <Skattekort {companyId} ansatte={data.ansatte} onDone={reload} />
+  <Tjenestepensjon {companyId} ansatte={data.ansatte} onDone={reload} />
   <Trekkpalegg {companyId} employees={data.ansatte} />
   <Sammenstilling {companyId} />
   {#if harRett(companyId, "LONN_SYKEPENGER_LES")}

@@ -2374,7 +2374,7 @@ async fn payroll_run(
                 "et diettkrav ble utbetalt mens lønnen ble kjørt — kjør lønnen på nytt"
             );
         }
-        // Nav may have paid this month's refund before the run (#524).
+        // Nav's refund or a pension premium may have been paid before the run.
         crate::nav_refund_contribution::settle(&mut tx, pool, company_id, paid_date, created_by)
             .await?;
         tx.commit().await?;
@@ -3075,7 +3075,8 @@ pub async fn amelding_for_run(
     }
 
     let month_start = paid_date.with_day(1).context("ugyldig dato")?;
-    // Of two runs paid in one month, only one carries the refund from Nav.
+    // Of two runs paid in one month, only one carries the refund from Nav and
+    // the pension premium. The provider is named in both.
     let refund = {
         let mut conn = pool.acquire().await?;
         crate::nav_refund_contribution::booked(&mut conn, company_id, month_start)
@@ -3114,6 +3115,8 @@ pub async fn amelding_for_run(
             employer_contribution_ore: run.get::<i64, _>("aga_ore")
                 + refund.as_ref().map_or(0, |r| r.contribution_ore),
             refund_deduction_ore: refund.as_ref().map_or(0, |r| r.deduction_ore),
+            pension_premium_ore: refund.as_ref().map_or(0, |r| r.pension_ore),
+            pension_providers: crate::pension::providers(pool, company_id, month_start).await?,
             recipients,
         },
         hindrances,
@@ -3310,8 +3313,12 @@ pub async fn amelding_for_month(
                  lønnssystemet lønnen ble kjørt i"
             }
         ));
-    } else if recipients.is_empty() && refund.as_ref().is_some_and(|r| r.deduction_ore != 0) {
-        // Everyone has left, and the refund is all there is to report: from
+    } else if recipients.is_empty()
+        && refund
+            .as_ref()
+            .is_some_and(|r| r.deduction_ore != 0 || r.pension_ore != 0)
+    {
+        // Everyone has left, and this is all there is to report: from
         // the virksomhet the last run paid, which is also where the zone is
         // from.
         business_units.extend(
@@ -3349,12 +3356,14 @@ pub async fn amelding_for_month(
             business_orgnumber: business_units.into_iter().next(),
             month: month_start,
             payment_date: None,
-            // Rendered only with a refund from Nav: a melding without
-            // inntekt has no avgiftsgrunnlag of its own.
+            // Rendered only with a refund from Nav or a pension premium: a
+            // melding without inntekt has no avgiftsgrunnlag of its own.
             zone: refund.as_ref().map_or(Zone::I, |r| r.zone),
             employer_contribution_rate_bp: refund.as_ref().map_or(0, |r| r.rate_bp),
             employer_contribution_ore: refund.as_ref().map_or(0, |r| r.contribution_ore),
             refund_deduction_ore: refund.as_ref().map_or(0, |r| r.deduction_ore),
+            pension_premium_ore: refund.as_ref().map_or(0, |r| r.pension_ore),
+            pension_providers: crate::pension::providers(pool, company_id, month_start).await?,
             recipients,
         },
         hindrances,

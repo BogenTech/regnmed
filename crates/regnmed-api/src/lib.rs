@@ -51,6 +51,7 @@ pub mod offboarding;
 pub mod owner_equity;
 pub mod payments;
 pub mod payroll;
+pub mod pension;
 pub mod peppol;
 pub mod period;
 pub mod platform;
@@ -1082,6 +1083,23 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/payroll/sick-pay/submissions/{submission_id}/status",
             axum::routing::post(sick_pay::status),
+        )
+        .route("/companies/{company_id}/payroll/pension", get(pension::show))
+        .route(
+            "/companies/{company_id}/payroll/pension/agreements",
+            axum::routing::post(pension::add_agreement),
+        )
+        .route(
+            "/companies/{company_id}/payroll/pension/agreements/{agreement_id}",
+            axum::routing::put(pension::end_agreement).delete(pension::remove_agreement),
+        )
+        .route(
+            "/companies/{company_id}/payroll/pension/premiums",
+            axum::routing::post(pension::register_premium),
+        )
+        .route(
+            "/companies/{company_id}/payroll/pension/premiums/{premium_id}/cancel",
+            axum::routing::post(pension::cancel_premium),
         )
         .route(
             "/companies/{company_id}/payroll/garnishments",

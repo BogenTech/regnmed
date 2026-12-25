@@ -39,6 +39,8 @@ fn melding() -> Melding {
         // 40 000 × 14,1 %
         employer_contribution_ore: 564_000,
         refund_deduction_ore: 0,
+        pension_premium_ore: 0,
+        pension_providers: Vec::new(),
         recipients: vec![Recipient {
             name: "daglig leder (syntetisk)".into(),
             nin: "12855599579".into(),
@@ -153,6 +155,79 @@ async fn skatteetaten_receives_a_refund_deduction_without_deviations() {
         let mut m = melding();
         m.replaces_message_id = replaces.take();
         m.refund_deduction_ore = deduction;
+        m.employer_contribution_ore = contribution * 100;
+        if !pay {
+            m.payment_date = None;
+            m.recipients[0].income.clear();
+            m.recipients[0].withholding_ore = 0;
+        }
+        if !employed {
+            m.recipients.clear();
+        }
+        let json = regnmed_core::amelding::render_json(&m).unwrap();
+        let period = regnmed_core::amelding::period(&m);
+        let receipt = client
+            .submit(&tokens, COMPANY, &period, json, Uuid::new_v4())
+            .await
+            .unwrap();
+        let mut answer = None;
+        for _ in 0..36 {
+            answer = client.feedback(&tokens, COMPANY, &receipt).await.unwrap();
+            if answer.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+        let answer = answer.expect("feedback within three minutes");
+        let received = answer["mottak"][0]["mottattLeveranse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["meldingsId"] == m.message_id.as_str())
+            .expect("our melding in the feedback");
+        eprintln!("{}", serde_json::to_string_pretty(received).unwrap());
+        assert_eq!(received["mottakstatus"], "mottatt");
+        assert_eq!(received["avvik"], serde_json::json!([]));
+        assert_eq!(
+            received["mottattAvgiftOgTrekkTotalt"]["sumArbeidsgiveravgift"],
+            contribution
+        );
+        eprintln!(
+            "month: {}",
+            serde_json::to_string_pretty(&answer["mottak"][0]["mottattPeriode"]).unwrap()
+        );
+        replaces = Some(m.message_id);
+    }
+}
+
+/// The pension provider and the premium (#46): both named and paid, the
+/// provider alone, and the premium after everyone has left. The provider is
+/// Skatteetaten's own number: any valid organisasjonsnummer is accepted.
+#[tokio::test]
+async fn skatteetaten_receives_a_pension_premium_without_deviations() {
+    if std::env::var("AMELDING_LIVE").as_deref() != Ok("1") {
+        eprintln!("skipping: AMELDING_LIVE=1 not set");
+        return;
+    }
+    let mut config = MaskinportenConfig::from_env().expect("MASKINPORTEN_* from the test env file");
+    config.scopes = SCOPES.into();
+    let provider = TokenProvider::new(config);
+    let tokens = provider.own();
+    let client = AmeldingClient::from_env();
+
+    let mut replaces = None;
+    // (pay, employed, premium, avgift): (40 000 + 1 005,50) × 14,1 % =
+    // 5 781,78; 1 005,50 × 14,1 % = 141,78.
+    for (pay, employed, premium, contribution) in [
+        (true, true, 100_550, 5_781),
+        (true, true, 0, 5_640),
+        (false, false, 100_550, 141),
+        (false, true, 0, 0),
+    ] {
+        let mut m = melding();
+        m.replaces_message_id = replaces.take();
+        m.pension_premium_ore = premium;
+        m.pension_providers = vec!["974761076".into()];
         m.employer_contribution_ore = contribution * 100;
         if !pay {
             m.payment_date = None;

@@ -66,6 +66,12 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/months/{period}/amelding/submissions/{submission_id}/feedback` | — |
+| GET | `/companies/{company_id}/payroll/pension` | `LONN_LES` |
+| POST | `/companies/{company_id}/payroll/pension/agreements` | `LONN_SKRIV` |
+| DELETE | `/companies/{company_id}/payroll/pension/agreements/{agreement_id}` | `LONN_SKRIV` |
+| PUT | `/companies/{company_id}/payroll/pension/agreements/{agreement_id}` | `LONN_SKRIV` |
+| POST | `/companies/{company_id}/payroll/pension/premiums` | `LONN_KJOR` |
+| POST | `/companies/{company_id}/payroll/pension/premiums/{premium_id}/cancel` | `LONN_KJOR` |
 | GET | `/companies/{company_id}/payroll/sick-pay` | `LONN_SYKEPENGER_LES`, `LONN_SYKEPENGER_SEND` |
 | POST | `/companies/{company_id}/payroll/sick-pay/fetch` | `LONN_SYKEPENGER_LES` |
 | PUT | `/companies/{company_id}/payroll/sick-pay/refund-basis` | `LONN_SYKEPENGER_SEND` |

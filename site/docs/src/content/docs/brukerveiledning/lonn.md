@@ -14,6 +14,7 @@ Lønn finner du i menyen under **Lønn**. Les denne siden først: lønn i regnme
 - arbeidsgiveravgift per sone
 - feriepenger, med avsetning og avgift på avsetningen
 - lønnsslipp som PDF
+- pensjonsinnretning og arbeidsgiveravgift av pensjonspremie i a-meldingen
 - a-melding som lages og valideres mot Skatteetatens skjema, og som kan sendes
 
 ## Hva som ikke virker ennå
@@ -96,6 +97,21 @@ Feriepengesatsen settes per ansatt (lovens minimum 10,2 %, eller 12,5 % fra og m
 **Sluttoppgjør.** Den som slutter, skal ha alle opptjente feriepenger i siste lønn. Sett sluttdatoen først. Da er «Sluttoppgjør: betal ut alt opptjent» huket av i lønnskjøringen, og regnmed regner ut beløpet, også det som opptjenes i samme kjøring. Ble det glemt, står den ansatte i listen i senere måneder til feriepengene er betalt. Feriepenger opptjent før dere tok i bruk regnmed må du skrive inn selv, og de holder ikke den ansatte i listen: betal dem i siste lønn.
 
 Hvis feriepengegjeld stammer fra noe annet enn lønnskjøringene (åpningsbalanse, import, manuelt bilag), kan regnmed ikke knytte den til en ansatt. Kjøringen sier fra med beløpet. Den delen må avsettes manuelt.
+
+## Tjenestepensjon (OTP)
+
+De fleste arbeidsgivere må ha en pensjonsordning for de ansatte. Avtalen inngår du med en pensjonsinnretning, og den regner ut premien. I regnmed gjør du to ting, begge i kortet **Tjenestepensjon (OTP)** under **Lønn**:
+
+1. **Registrer avtale** med organisasjonsnummeret til pensjonsinnretningen, ikke til en agent eller megler. Den blir med i a-meldingen hver måned. Bytter dere, setter du **Siste dag** på den gamle avtalen og registrerer den nye.
+2. **Registrer premie** når en premie er betalt. Oppgi datoen den ble betalt og arbeidsgivers andel, med administrasjonskostnader. Trekk fra det de ansatte har betalt selv, og det som er dekket av premiefondet. Regnmed bokfører arbeidsgiveravgiften av premien og tar den med i a-meldingen for måneden.
+
+Selve fakturaen fra pensjonsinnretningen bokfører du som en vanlig leverandørfaktura.
+
+Hadde du alt sendt a-meldingen for måneden, står måneden øverst under **Lønnskjøringer og a-melding**. Trykk **Åpne a-meldingen** og send den som erstatning. Registrerte du feil beløp, velger du **Annuller** og registrerer premien på nytt.
+
+Kjør lønnen for måneden i regnmed før du registrerer den første premien. En premie betalt før dere tok i bruk regnmed, meldes fra lønnssystemet dere brukte da.
+
+Kortet sier fra når stillingsprosentene i ansattlisten tyder på at dere har plikt til pensjonsordning uten å ha registrert en avtale. Ordningen skal være på plass innen seks måneder etter at vilkårene ble oppfylt. Regnmed ser ikke alt loven spør om, så er du i tvil, spør regnskapsføreren.
 
 ## Lønnsslipp
 

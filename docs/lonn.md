@@ -596,7 +596,7 @@ F183B) og månedens sone og sats. `sumArbeidsgiveravgift` er netto.
 - Betaler Nav **etter at meldingen er levert**, er regnskapet riktig med
   en gang, mens Skatteetaten har den gamle summen. Måneden står da som
   et varsel øverst i «Lønnskjøringer og a-melding»
-  (`refusjon_ikke_meldt`) til en erstatning er levert. Det leses av
+  (`avgift_ikke_meldt`) til en erstatning er levert. Det leses av
   meldingen som gjelder hos Skatteetaten, ikke av tidspunkter: den nyeste
   med kvittering som ikke er besvart `avvist`. En avvist erstatning lar
   altså varselet stå, og neste erstatning viser til meldingen som gjelder,
@@ -617,6 +617,62 @@ F183B) og månedens sone og sats. `sumArbeidsgiveravgift` er netto.
 En rapport regnmed ikke kunne bokføre (`refused`), må føres for hånd, og
 fradraget for den må tas med i en a-melding levert på annet vis.
 Avsetningen på feriepenger (5405/2780) endres ikke av en refusjon.
+
+## Tjenestepensjon (migration 0154, #46)
+
+OTP-loven pålegger de fleste private arbeidsgivere en pensjonsordning.
+regnmed selger ingen ordning og regner ikke ut premien; det gjør
+pensjonsinnretningen. Det regnmed gjør, er det som hører til lønn og
+a-melding.
+
+**Hvem avtalen er med** (OTP-loven § 7; Skatteetatens
+[veiledning](https://www.skatteetaten.no/bedrift-og-organisasjon/arbeidsgiver/a-meldingen/veiledning/pensjonsinnretning-obligatorisk-tjenestepensjon/)):
+`pension_agreement` har pensjonsinnretningens organisasjonsnummer (eller
+egen ID for en utenlandsk) med første og siste dag. Hver a-melding, også
+månedens egen uten lønnskjøring, navngir alle innretningene som hadde
+avtale en eller annen dag i måneden (`pensjonsinnretning`). Byttes
+innretningen midt i en måned, står begge der. En feilregistrert avtale kan
+fjernes. Det som ble rapportert, ligger i den innsendte meldingen, og
+Skatteetaten lar en feil rettes i neste melding uten å endre de gamle.
+
+**Avgiften av premien** (folketrygdloven § 23-2 fjerde ledd,
+[Skattedirektoratets melding for 2026](https://www.skatteetaten.no/rettskilder/type/skattedirektoratets-meldinger/arbeidsgiveravgift-til-folketrygden-for-2026/)
+punkt 10): det skal betales arbeidsgiveravgift av arbeidsgivers tilskudd i
+kalendermåneden det **betales**. Fakturaen bokføres som en vanlig
+leverandørfaktura. Betalingen registreres i tillegg i `pension_premium` med
+dato og arbeidsgivers andel, og da bokfører regnmed avgiften (debet 5400,
+kredit 2770) i samme transaksjon.
+
+- Beløpet er arbeidsgivers andel, med administrasjonskostnader. Det de
+  ansatte har betalt selv, og det som er dekket av premiefondet, skal ikke
+  med. regnmed kan ikke lese dette av fakturaen, så et menneske oppgir det.
+- Premien går inn i samme mål som refusjonen fra Nav (over): månedens avgift
+  er (lønnsgrunnlaget + premien − refusjonen) × satsen, rundet ned én gang.
+  Rekkefølgen på premie, lønnskjøring og rapport er likegyldig, og
+  `nav_refund_contribution` (`pension_basis_ore`) er sporet av begge.
+- I a-meldingen er premien en egen gruppe, `tilskuddOgPremieTilPensjon`,
+  med månedens sone og sats. Har to kjøringer samme utbetalingsmåned, bærer
+  den som ble bokført først premien, alene.
+- Registreres en premie etter at a-meldingen er levert, står måneden i
+  varselet `avgift_ikke_meldt` til en erstatning er levert, som ved refusjon.
+- Registreringen er innsettings-bar. En feil annulleres med en egen rad, og
+  avgiften føres tilbake med et nytt bilag.
+- Den nektes uten en pensjonsavtale (F507), for en dato fram i tid, og for
+  en måned før selskapets første lønnskjøring i regnmed, der sonen er
+  ukjent og a-meldingen hører til det gamle systemet.
+
+**Påminnelsen om plikten** (`regnmed-core::pension::scheme_required`) leser
+stillingsprosentene i ansattregisteret mot de tre vilkårene i OTP-loven § 1
+første ledd: to personer i minst 75 %, én uten eierinteresse i minst 75 %,
+eller to årsverk fra personer i minst 20 %. Den som eier aksjer etter
+aksjeeierboken, regnes som eier. Portalen sier «ser ut til», fordi regnmed
+ikke ser eiere som ikke er ansatt, eierskap gjennom et annet selskap, eller
+når vilkårene først ble oppfylt (fristen er seks måneder, § 2). Loven krever
+at både arbeidstid og lønn er på 75 eller 20 prosent. regnmed ser på
+stillingsprosenten.
+
+**Ikke bygget:** trekk i lønn for ansattes egen innbetaling, avsetning for
+påløpt premie og avgiften av den, og lesing av premien fra fakturaen.
 
 ## Det vi fortsatt nekter å gjøre
 
@@ -801,6 +857,11 @@ numrene med seg.
 | GET | `/companies/{id}/payroll/statements/{år}/{employee}` (PDF) |
 | POST | `/companies/{id}/payroll/statements/{år}/{employee}/send` (e-post til den ansatte) |
 | GET | `/companies/{id}/employees/{employee}/income-report?inntektsdato=` (månedsinntekt til inntektsmeldingen, docs/inntektsmelding.md; `LONN_SYKEPENGER_LES`) |
+| GET | `/companies/{id}/payroll/pension` (avtaler, premier og om plikten ser ut til å gjelde) |
+| POST | `/companies/{id}/payroll/pension/agreements` |
+| PUT/DELETE | `/companies/{id}/payroll/pension/agreements/{avtale}` (siste dag / fjern en feil) |
+| POST | `/companies/{id}/payroll/pension/premiums` (betalt premie, bokfører avgiften; `LONN_KJOR`) |
+| POST | `/companies/{id}/payroll/pension/premiums/{premie}/cancel` |
 | GET/POST | `/companies/{id}/payroll/garnishments` (trekkpålegg, docs/trekkpalegg.md §2 og §6) |
 | POST | `/companies/{id}/payroll/garnishments/fetch` (hent fra Skatteetaten) |
 | POST | `/companies/{id}/payroll/garnishments/letters?filename=` (brevet, rå kropp) |
@@ -858,8 +919,10 @@ en melding som aldri sendes.
 | `inntekt` diett (`utgiftsgodtgjoerelse`, `antall` = døgn på de trekkfrie) | `payroll_travel` — trekkfri kost per overnattingstype og dagreise, trekkfritt nattillegg, og `reiseKost`/`reiseAnnet` for det over trekkfri sats (utløser aga og trekk, uten `antall`). Se docs/utlegg.md «Reise og diett» |
 | `forskuddstrekk` (`ordinaert`, negativt, F278-2) | `payroll_line.forskuddstrekk_ore` |
 | `sumForskuddstrekkPerLoennsutbetalingsdato` (fra 2026-01, F523) | `payroll_run.utbetalt_dato` + sum trekk |
-| `sumArbeidsgiveravgift` | `payroll_run.aga_ore` + bokført endring for refusjon fra Nav (ikke avsetningen på feriepenger — den er periodisering, ikke avgift å betale). Må være NØYAKTIG (grunnlaget − refusjonsfradraget) × satsen avrundet ned til hele kroner (F185, skattebetalingsforskriften § 10-4-4); ellers nektes meldingen med begge tallene |
+| `sumArbeidsgiveravgift` | `payroll_run.aga_ore` + bokført endring for refusjon fra Nav og pensjonspremie (ikke avsetningen på feriepenger — den er periodisering, ikke avgift å betale). Må være NØYAKTIG (grunnlaget + pensjonspremien − refusjonsfradraget) × satsen avrundet ned til hele kroner (F185, skattebetalingsforskriften § 10-4-4); ellers nektes meldingen med begge tallene |
 | `fradragIGrunnlagetForSone`: beregningskode, sone, fradrag (i minus), sats | `nav_refund_contribution` — lønn og feriepenger Nav refunderte i måneden, se «Refusjon fra Nav» |
+| `tilskuddOgPremieTilPensjon`: samme felt | `nav_refund_contribution.pension_basis_ore` — premien betalt i måneden, se «Tjenestepensjon» |
+| `pensjonsinnretning/identifikator` | `pension_agreement` — hver innretning med avtale i måneden |
 | `loennOgGodtgjoerelse`: beregningskode, sone, grunnlag, sats | `generelleNaeringer`; `payroll_run.sone` (I→`1`, Ia→`1a`, …); summen av inntektene som utløser aga (F184) — ikke den trekkfrie kjøregodtgjørelsen eller dietten; satsen fra satsregisteret på utbetalingsdatoen |
 
 `generelleNaeringer` er ikke en ny antakelse: lønnskjøringen bruker
@@ -1023,7 +1086,8 @@ i XSD-en, og meldingen valideres mot den i enhetstesten.
 
 Uten noen å rapportere (ingen ansatt i måneden) er det en hindring:
 uten ansatte og uten utbetalinger skal det ikke leveres a-melding.
-Unntaket er en refusjon fra Nav i måneden («Refusjon fra Nav»).
+Unntaket er en refusjon fra Nav («Refusjon fra Nav») eller en betalt
+pensjonspremie («Tjenestepensjon») i måneden.
 
 **En måned som har en kjøring, er kjøringens.** Kjøringens melding tar
 allerede med arbeidsforholdene uten lønn, så en NY månedsmelding nektes
@@ -1275,8 +1339,8 @@ Rekkefølgen er omtrent den de bør tas i.
    men bare i testmiljøet ennå. regnmed registrerer ikke fravær, og Navs
    API tar bare imot svar på en forespørsel fra Nav; uten forespørsel
    sendes meldingen på nav.no. Se docs/inntektsmelding.md.
-4. **Naturalytelser, pensjonstrekk, tariff-logikk,
-   OTP** — uttrykkelig utenfor v1 i #46 selv.
+4. **Naturalytelser, pensjonstrekk og tariff-logikk** — uttrykkelig
+   utenfor v1 i #46 selv.
 
 ## Trekkpålegg (migration 0110, #339)
 
@@ -1599,6 +1663,23 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
 
 ## Testet
 
+- Tjenestepensjon: at avgiften av premien blir den samme i hovedboken og
+  a-meldingen enten premien eller kjøringen kommer først, også sammen med en
+  refusjon fra Nav; at en annullering fører den tilbake én gang; at en levert
+  måned varsles til en erstatning bærer endringen; at begge innretningene
+  navngis i måneden avtalen byttes; hva som nektes; og at raden ikke kan
+  endres (`a_pension_premium_raises_the_contribution_of_the_month_it_is_paid`).
+  Plikten mot Skatteetatens egne eksempler
+  (`the_three_conditions_of_the_otp_act`) og mot aksjeeierboken, XML og JSON
+  mot XSD-en (`the_pension_premium_and_its_providers_validate`), og
+  tilgangen gjennom API-et
+  (`pension_is_registered_by_payroll_and_reaches_the_amelding`).
+  **Prøvd mot Skatteetatens testmiljø 2026-12-25** for det syntetiske
+  selskapet (`amelding_live.rs`,
+  `skatteetaten_receives_a_pension_premium_without_deviations`, kjøres for
+  hånd). Fire meldinger ble alle `mottatt` uten avvik: premie og innretning
+  ved siden av lønn (`sumArbeidsgiveravgift` 5 781), innretningen uten premie
+  (5 640), premie uten ansatte (141) og innretningen alene (0).
 - Refusjon fra Nav (`a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid`,
   ekte Postgres): rapport før og etter kjøringen, en måned uten kjøring,
   to kjøringer utbetalt i samme måned, og en rapport etter at meldingen

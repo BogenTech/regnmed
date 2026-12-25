@@ -13,7 +13,7 @@
     ansatte,
     kjoringer,
     maaneder = [],
-    refusjonIkkeMeldt = [],
+    avgiftIkkeMeldt = [],
     onMaaneder,
   } = $props();
 
@@ -52,7 +52,7 @@
     try {
       const [svar, liste] = await Promise.all([api(kilde.sti), api(kilde.sti + "/submissions")]);
       amelding = { kilde, svar, innsendinger: liste.innsendinger, mulig: liste.innsending_mulig };
-      onMaaneder?.(liste.amelding_maaneder, liste.refusjon_ikke_meldt);
+      onMaaneder?.(liste.amelding_maaneder, liste.avgift_ikke_meldt);
     } catch (error) {
       toast(error.message, false);
     }
@@ -132,18 +132,18 @@
       </div>
     </div>
   {/if}
-  {#if refusjonIkkeMeldt.length}
+  {#if avgiftIkkeMeldt.length}
     <div role="alert" class="alert alert-warning alert-soft mb-4 text-sm">
       <div class="w-full">
-        <p class="font-semibold">Fradrag for refusjon fra Nav er ikke meldt</p>
-        <p>Nav har refundert lønn, og arbeidsgiveravgiften er lavere i regnskapet enn i a-meldingen.</p>
+        <p class="font-semibold">Endret arbeidsgiveravgift er ikke meldt</p>
+        <p>Refusjon fra Nav eller betalt pensjonspremie har endret arbeidsgiveravgiften i regnskapet, men ikke i a-meldingen.</p>
         <ul class="mt-1">
-          {#each refusjonIkkeMeldt as r (r.periode)}
+          {#each avgiftIkkeMeldt as r (r.periode)}
             <li class="flex flex-wrap items-center gap-2">
               <span>
                 {maanedNavn(r.periode)}: {r.levert
                   ? "send den på nytt som en erstatning"
-                  : "ingen var ansatt, men fradraget må meldes"}
+                  : "ingen var ansatt, men avgiften må meldes"}
               </span>
               <button
                 class="btn btn-xs"
@@ -265,6 +265,8 @@
               ? ""
               : "e"}, arbeidsgiveravgift {kr(svar.arbeidsgiveravgift_ore)}{svar.refusjon_fradrag_ore
               ? " (etter fradrag for " + kr(svar.refusjon_fradrag_ore) + " refundert av Nav)"
+              : ""}{svar.pensjonspremie_ore
+              ? ", medregnet pensjonspremie på " + kr(svar.pensjonspremie_ore)
               : ""}.
           </p>
           {@const levert = amelding.innsendinger.some((i) => i.status !== "ikke_levert")}

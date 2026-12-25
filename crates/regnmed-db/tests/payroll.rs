@@ -5253,6 +5253,243 @@ async fn a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid() {
     }
 }
 
+/// A pension premium carries avgift in the month it is paid (#46), whichever
+/// of the premium and the run comes first; a cancelled one takes it back;
+/// and every melding names the providers of its month.
+#[tokio::test]
+async fn a_pension_premium_raises_the_contribution_of_the_month_it_is_paid() {
+    use regnmed_db::amelding_submission as sub;
+    use regnmed_db::nav_refund_contribution::{Unreported, unreported};
+    use regnmed_db::pension;
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let kari = employee(&pool, company, "26829398612", "Kari Pensjon", 4_000_000).await;
+    payroll::update_employment_details(&pool, company, kari, &complete_details("974760673"))
+        .await
+        .unwrap();
+    let owed = || contribution_owed(&pool, company);
+    let run = async |month: u32| {
+        payroll::run_payroll(
+            &pool,
+            company,
+            2026,
+            month,
+            date(2026, month, 25),
+            "I",
+            &[run_entry(kari, None)],
+            "Test",
+        )
+        .await
+        .unwrap()
+        .id
+    };
+    let pay = async |on: NaiveDate, ore: i64| {
+        pension::register_premium(&pool, company, on, ore, None, "Test").await
+    };
+    // (avgift, premium, providers), through the renderer's F185.
+    let reported = async |source: sub::Source| {
+        let now = chrono::Utc::now();
+        let draft = match source {
+            sub::Source::Run(id) => payroll::amelding_for_run(&pool, company, id, now).await,
+            sub::Source::Month(m) => payroll::amelding_for_month(&pool, company, m, now).await,
+        }
+        .unwrap();
+        assert!(draft.hindrances.is_empty(), "{:?}", draft.hindrances);
+        regnmed_core::amelding::render(&draft.melding).unwrap();
+        (
+            draft.melding.employer_contribution_ore,
+            draft.melding.pension_premium_ore,
+            draft.melding.pension_providers,
+        )
+    };
+    let deliver = async |source: sub::Source, replace: bool| {
+        let s = sub::prepare_submission(&pool, company, source, replace, "Test")
+            .await
+            .unwrap();
+        sub::record_receipt(&pool, s.id, "d", "f", "Test")
+            .await
+            .unwrap();
+    };
+
+    // An agreement first, then a zone, and never before the money is paid.
+    let err = pay(date(2026, 4, 10), 100_550).await.unwrap_err();
+    assert!(err.to_string().contains("pensjonsavtalen"), "{err}");
+    let agree = async |id: &str, name: &str, from: NaiveDate| {
+        pension::add_agreement(&pool, company, id, name, false, from, "Test").await
+    };
+    assert!(
+        agree("953748887", "Feil AS", date(2026, 1, 1))
+            .await
+            .is_err()
+    );
+    let old = agree("953 748 886", "Pensjon 1", date(2026, 1, 1))
+        .await
+        .unwrap();
+    let err = pay(date(2026, 4, 10), 100_550).await.unwrap_err();
+    assert!(err.to_string().contains("sonen"), "{err}");
+    let april = sub::Source::Run(run(4).await);
+    let tomorrow = chrono::Utc::now().date_naive() + chrono::Days::new(1);
+    assert!(pay(tomorrow, 100_550).await.is_err());
+    assert_eq!(owed().await, 564_000);
+    deliver(april, false).await;
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+
+    // (40 000 + 1 005,50) × 14,1 % = 5 781,78 → 5 781. The melding is
+    // already in, so the month is named until a replacement carries it.
+    let (premium, change) = pay(date(2026, 4, 10), 100_550).await.unwrap();
+    assert_eq!(change, 14_100);
+    let providers = |ids: &[&str]| ids.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        reported(april).await,
+        (578_100, 100_550, providers(&["953748886"]))
+    );
+    assert_eq!(owed().await, 578_100);
+    let sub::Source::Run(april_run) = april else {
+        unreachable!()
+    };
+    let missing = [Unreported {
+        period: "2026-04".into(),
+        run_id: Some(april_run),
+        delivered: true,
+    }];
+    assert_eq!(unreported(&pool, company).await.unwrap(), missing);
+    deliver(april, true).await;
+    assert!(unreported(&pool, company).await.unwrap().is_empty());
+
+    // Cancelled once, and only once.
+    let cancel = || pension::cancel_premium(&pool, company, premium, "Test");
+    assert_eq!(cancel().await.unwrap(), -14_100);
+    assert!(cancel().await.is_err());
+    assert_eq!(owed().await, 564_000);
+    assert_eq!(unreported(&pool, company).await.unwrap(), missing);
+    assert!(pension::premiums(&pool, company).await.unwrap()[0].cancelled);
+
+    // The provider changes in May: both are named that month, one in June.
+    pension::end_agreement(&pool, company, old, Some(date(2026, 5, 10)))
+        .await
+        .unwrap();
+    agree("974760673", "Pensjon 2", date(2026, 5, 11))
+        .await
+        .unwrap();
+    // The premium is paid before the May run, together with a refund from
+    // Nav: the run settles both as one product.
+    pay(date(2026, 5, 5), 200_000).await.unwrap();
+    assert_eq!(owed().await, 564_000 + 28_200);
+    let may = sub::Source::Run(run(5).await);
+    assert!(
+        nav_pays(&pool, company, 9, date(2026, 5, 28), 50_050)
+            .await
+            .is_empty()
+    );
+    // (40 000 + 2 000 − 500,50) × 14,1 % = 5 851,43 → 5 851.
+    assert_eq!(
+        reported(may).await,
+        (585_100, 200_000, providers(&["953748886", "974760673"]))
+    );
+    assert_eq!(owed().await, 564_000 + 585_100);
+    // A month without a run carries its premium in its own melding.
+    pay(date(2026, 6, 20), 200_000).await.unwrap();
+    assert_eq!(
+        reported(sub::Source::Month(date(2026, 6, 1))).await,
+        (28_200, 200_000, providers(&["974760673"]))
+    );
+
+    // Each voucher balances and says what changed.
+    let vouchers: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "select v.id, v.description, e.description from nav_refund_contribution c
+           join voucher v on v.id = c.voucher_id
+           join entry e on e.voucher_id = v.id and e.line_no = 1
+          where c.company_id = $1 order by c.created_at",
+    )
+    .bind(company)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let texts: Vec<_> = vouchers
+        .iter()
+        .map(|(_, v, e)| (v.as_str(), e.as_str()))
+        .collect();
+    let (premium, refund) = (
+        "Arbeidsgiveravgift av pensjonspremie",
+        "Arbeidsgiveravgift av refusjon fra Nav",
+    );
+    assert_eq!(
+        texts,
+        [
+            (
+                format!("{premium} 04/2026").as_str(),
+                "Pensjonspremie 1005,50 kr, sats 14,10 %"
+            ),
+            (
+                format!("{premium} 04/2026").as_str(),
+                "Pensjonspremie 0,00 kr, sats 14,10 %"
+            ),
+            (
+                format!("{premium} 05/2026").as_str(),
+                "Pensjonspremie 2000,00 kr, sats 14,10 %"
+            ),
+            (
+                format!("{refund} 05/2026").as_str(),
+                "Fradrag i avgiftsgrunnlaget 500,50 kr, Pensjonspremie 2000,00 kr, sats 14,10 %"
+            ),
+            (
+                format!("{premium} 06/2026").as_str(),
+                "Pensjonspremie 2000,00 kr, sats 14,10 %"
+            ),
+        ]
+    );
+    for (id, _, _) in &vouchers {
+        assert_eq!(voucher_sum(&pool, *id).await, 0);
+    }
+    for sql in [
+        "update pension_premium set amount_ore = 1 where company_id = $1",
+        "delete from pension_premium where company_id = $1",
+    ] {
+        assert!(sqlx::query(sql).bind(company).execute(&pool).await.is_err());
+    }
+}
+
+/// The duty reads today's employees; whoever owns shares counts as an owner.
+#[tokio::test]
+async fn the_pension_duty_follows_the_employees_and_the_share_register() {
+    use regnmed_db::pension::duty;
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let day = date(2026, 6, 1);
+    assert!(!duty(&pool, company, day).await.unwrap().required);
+    let kari = employee(&pool, company, "26829398612", "Kari Eier", 4_000_000).await;
+    let unknown = duty(&pool, company, day).await.unwrap();
+    assert!(!unknown.required);
+    assert_eq!(unknown.unknown, ["Kari Eier"]);
+    payroll::update_employment_details(&pool, company, kari, &complete_details("974760673"))
+        .await
+        .unwrap();
+    assert!(duty(&pool, company, day).await.unwrap().required);
+    let holder = Uuid::now_v7();
+    sqlx::query(
+        "insert into shareholder (id, company_id, kind, fodselsnummer, navn, created_by)
+         values ($1, $2, 'person', '26829398612', 'Kari Eier', 'Test')",
+    )
+    .bind(holder)
+    .bind(company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(duty(&pool, company, day).await.unwrap().required);
+    sqlx::query(
+        "insert into share_event (id, company_id, shareholder_id, type, dato, antall, created_by)
+         values ($1, $2, $3, $4, '2026-01-01', 100, 'Test')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company)
+    .bind(holder)
+    .bind(regnmed_core::share_register::TransactionType::Stiftelse.slug())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!duty(&pool, company, day).await.unwrap().required);
+}
+
 /// The odd months of #524: a rejected replacement, a refund from before the
 /// company ran payroll here, accounts that are off, and nobody left.
 #[tokio::test]

@@ -355,6 +355,12 @@ pub struct Melding {
     /// avgiftsgrunnlag (docs/lonn.md «Refusjon fra Nav»). Already taken off
     /// `employer_contribution_ore`.
     pub refund_deduction_ore: i64,
+    /// The employer's pension premium paid this month, which joins the
+    /// avgiftsgrunnlag. Already in `employer_contribution_ore`.
+    pub pension_premium_ore: i64,
+    /// Every pension provider the company had an agreement with in the
+    /// month (OTP-loven § 7): organisasjonsnummer, or a foreign id.
+    pub pension_providers: Vec<String>,
     pub recipients: Vec<Recipient>,
 }
 
@@ -478,7 +484,9 @@ const JSON_LISTS: &[&str] = &[
     "forskuddstrekk",
     "utleggstrekk",
     "loennOgGodtgjoerelse",
+    "tilskuddOgPremieTilPensjon",
     "fradragIGrunnlagetForSone",
+    "pensjonsinnretning",
     "sumForskuddstrekkPerLoennsutbetalingsdato",
 ];
 
@@ -604,9 +612,9 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         "virksomheten",
         "virksomhet (underenhet)",
     )?;
-    // A refund from Nav can come after the last employee has left; the XSD
-    // allows a virksomhet with only its avgift.
-    if m.recipients.is_empty() && m.refund_deduction_ore == 0 {
+    // A refund from Nav or the last pension premium can come after the last
+    // employee has left; the XSD allows a virksomhet with only its avgift.
+    if m.recipients.is_empty() && m.refund_deduction_ore == 0 && m.pension_premium_ore == 0 {
         return Err(AmeldingError::NoRecipients);
     }
     identifier("meldingsId", &m.message_id)?;
@@ -618,6 +626,16 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         return Err(AmeldingError::InvalidValue {
             field: "kildesystem",
             value: m.source_system.clone(),
+        });
+    }
+    if let Some(id) = m
+        .pension_providers
+        .iter()
+        .find(|id| !(1..=255).contains(&id.chars().count()))
+    {
+        return Err(AmeldingError::InvalidValue {
+            field: "pensjonsinnretning",
+            value: id.clone(),
         });
     }
     let (year, month) = (m.month.year(), m.month.month());
@@ -653,10 +671,10 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         .filter(|i| i.kind.is_pay())
         .map(|i| i.amount_ore)
         .sum();
-    // One product on the net basis, so one rounding: F185 adds basis and
-    // refusjonsgrunnlag, each × sats.
+    // One product on the net basis, so one rounding: F185 adds every
+    // grunnlag × sats.
     let computed_ore = crate::payroll::contribution_whole_kroner(
-        basis_ore - m.refund_deduction_ore,
+        basis_ore + m.pension_premium_ore - m.refund_deduction_ore,
         m.employer_contribution_rate_bp,
     );
     if computed_ore != m.employer_contribution_ore {
@@ -712,6 +730,11 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
     let groups = [
         ("loennOgGodtgjoerelse", "avgiftsgrunnlagBeloep", basis_ore),
         (
+            "tilskuddOgPremieTilPensjon",
+            "avgiftsgrunnlagBeloep",
+            m.pension_premium_ore,
+        ),
+        (
             "fradragIGrunnlagetForSone",
             "avgiftsfradragBeloep",
             -m.refund_deduction_ore,
@@ -733,6 +756,11 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         x.close("arbeidsgiveravgift");
     }
     x.close("virksomhet");
+    for id in &m.pension_providers {
+        x.open("pensjonsinnretning");
+        x.leaf("identifikator", id);
+        x.close("pensjonsinnretning");
+    }
     x.close("oppgave");
     Ok(x.finish())
 }
@@ -890,6 +918,8 @@ mod tests {
             // 14,1 % of 50 000 + 3 000 = 7 473 kr.
             employer_contribution_ore: 747_300,
             refund_deduction_ore: 0,
+            pension_premium_ore: 0,
+            pension_providers: Vec::new(),
             recipients: vec![Recipient {
                 name: "Kari Nordmann".into(),
                 // Synthetic Tenor number (month + 80), from nin.rs's own tests.
@@ -958,6 +988,54 @@ mod tests {
         validate(&render(&m).unwrap(), "refusjon-uten-ansatte");
         m.refund_deduction_ore = 0;
         assert!(matches!(render(&m), Err(AmeldingError::NoRecipients)));
+    }
+
+    /// The premium is a grunnlag of its own in the same product, and every
+    /// provider is named (OTP-loven § 7), also in a month without a premium.
+    #[test]
+    fn the_pension_premium_and_its_providers_validate() {
+        let mut m = melding();
+        m.pension_providers = vec!["953748886".into()];
+        let xml = render(&m).unwrap();
+        validate(&xml, "pensjonsinnretning");
+        assert!(!xml.contains("tilskuddOgPremieTilPensjon"));
+
+        // (53 000 + 1 005,50 − 500) × 14,1 % = 7 544,27; rounded apart it
+        // would be 7 473 + 141 − 71 = 7 543.
+        m.pension_providers.push("TIN-1".into());
+        m.pension_premium_ore = 100_550;
+        m.refund_deduction_ore = 50_000;
+        m.employer_contribution_ore = 754_400;
+        let xml = render(&m).unwrap();
+        validate(&xml, "pensjonspremie");
+        let xml: String = xml.lines().map(str::trim).collect();
+        assert!(xml.contains(
+            "<tilskuddOgPremieTilPensjon>\
+             <beregningskodeForArbeidsgiveravgift>generelleNaeringer</beregningskodeForArbeidsgiveravgift>\
+             <sone>1</sone><avgiftsgrunnlagBeloep>1005.50</avgiftsgrunnlagBeloep>\
+             <prosentsatsForAvgiftsberegning>14.1</prosentsatsForAvgiftsberegning>\
+             </tilskuddOgPremieTilPensjon>"
+        ), "{xml}");
+        assert!(
+            xml.contains(
+                "</virksomhet><pensjonsinnretning><identifikator>953748886</identifikator>\
+             </pensjonsinnretning><pensjonsinnretning><identifikator>TIN-1</identifikator>"
+            ),
+            "{xml}"
+        );
+        let v: serde_json::Value = serde_json::from_str(&render_json(&m).unwrap()).unwrap();
+        let task = &v["leveranse"]["oppgave"];
+        assert_eq!(task["pensjonsinnretning"][1]["identifikator"], "TIN-1");
+        assert!(
+            task["virksomhet"][0]["arbeidsgiveravgift"]["tilskuddOgPremieTilPensjon"].is_array()
+        );
+
+        // The last premium, after everyone has left.
+        m.recipients.clear();
+        m.payment_date = None;
+        m.refund_deduction_ore = 0;
+        m.employer_contribution_ore = 14_100;
+        validate(&render(&m).unwrap(), "pensjonspremie-uten-ansatte");
     }
 
     /// Samordnet and skatt are reported, negative and dated, and summed into

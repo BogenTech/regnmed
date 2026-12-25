@@ -67,6 +67,7 @@ pub mod opening;
 pub mod owner_equity;
 pub mod payments;
 pub mod payroll;
+pub mod pension;
 pub mod peppol;
 pub mod peppol_receive;
 pub mod peppol_worker;
