@@ -39,14 +39,14 @@ const withAgents = plans.filter((p) => p.integration_limit !== 0);
     </div>
     <div class="topic">
       <h2>Hva kreves for å komme i gang?</h2>
-      <div><p>Lag en agent i regnmed, velg modell og legg inn API-nøkkelen fra leverandøren. Så kjører vi agenten for deg.</p><p>Vil du heller bruke en agent på din egen maskin, må du i dag bygge tilkoblingen fra kildekoden. Tilkobling med innlogging i nettleseren er planlagt.</p></div>
+      <div><p><b>Bruk den du har.</b> Legg inn én adresse i Claude eller en annen AI som støtter MCP, og logg inn i nettleseren. Den handler for deg og har tilgangen din, men kan aldri godkjenne betalinger, utlegg eller bilag. Det den henter, sendes til leverandøren av den.</p><p><b>Eller la oss kjøre den.</b> Lag en agent i regnmed, velg modell og legg inn API-nøkkelen fra leverandøren. Den får sitt eget navn og sin egen rolle.</p></div>
     </div>
     {capped && (
       <div class="topic">
         <h2>Hvor mange agenter kan jeg ha?</h2>
         <div>
           {withAgents.length > 0
-            ? <p>Det følger pakken, sammen med andre integrasjoner: {withAgents.map((p, i) => <>{i > 0 && (i === withAgents.length - 1 ? " og " : ", ")}<b>{p.name}</b> {p.integration_limit == null ? "uten grense" : `opptil ${fmtN(p.integration_limit)}`}</>)}. <a href="/priser/">Se prisene</a></p>
+            ? <p>Det følger pakken, sammen med andre integrasjoner: {withAgents.map((p, i) => <>{i > 0 && (i === withAgents.length - 1 ? " og " : ", ")}<b>{p.name}</b> {p.integration_limit == null ? "uten grense" : `opptil ${fmtN(p.integration_limit)}`}</>)}. Agenter folk kobler til ved å logge inn, teller ikke med. <a href="/priser/">Se prisene</a></p>
             : <p>Integrasjoner og agenter er ikke med i noen pakke akkurat nå. <a href="/priser/">Se prisene</a></p>}
         </div>
       </div>
