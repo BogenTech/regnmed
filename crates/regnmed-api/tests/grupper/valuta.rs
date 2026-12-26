@@ -433,3 +433,256 @@ async fn valuta_invoice_agio_and_regulation() {
         Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
     }
 }
+
+/// Paying a currency invoice from the invoice itself: the preview says
+/// what the posting then does, the difference is booked on the payment
+/// date, and full, partial and credited invoices all end at zero in both
+/// NOK and the currency. The agio accounts are not in the chart here:
+/// the first settlement must add them.
+#[tokio::test]
+async fn a_currency_invoice_is_paid_from_the_invoice() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Valuta Betaler"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Oppgjør AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [("1500", "Kundefordringer"), ("3000", "Salgsinntekt")] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Zürich AG", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Valuta Betaler");
+    let base = format!("/companies/{company}");
+    // The same row the other test registers: the table is global.
+    let rate = serde_json::json!({ "valuta": "CHF", "dato": "2026-07-01", "kurs": "11,50" });
+    let uri = format!("{base}/currency/rates");
+    let (status, _) = request(&state, "POST", &uri, &token, Some(rate.to_string())).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let issue = async || {
+        let body = serde_json::json!({
+            "party_no": party_no, "invoice_date": "2026-07-02", "due_date": "2026-07-16",
+            "valuta": "CHF",
+            "lines": [{ "description": "Rådgivning", "unit_price_ore": 100_00, "vat_code": "52" }],
+        });
+        let uri = format!("{base}/invoices");
+        let (status, issued) = request(&state, "POST", &uri, &token, Some(body.to_string())).await;
+        assert_eq!(status, StatusCode::OK, "{issued}");
+        format!("{uri}/{}", issued["invoice_id"].as_str().unwrap())
+    };
+    let pay = async |invoice: &str, query: &str, nok: i64, cent: Option<i64>| {
+        let body = serde_json::json!({
+            "dato": "2026-07-10", "belop_ore": nok, "valuta_cent": cent,
+        });
+        let uri = format!("{invoice}/payments{query}");
+        request(&state, "POST", &uri, &token, Some(body.to_string())).await
+    };
+    let detail = async |invoice: &str| request(&state, "GET", invoice, &token, None).await.1;
+    let vouchers = async || -> i64 {
+        sqlx::query_scalar("select count(*) from voucher where company_id = $1")
+            .bind(company)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap()
+    };
+
+    // Full payment at a gain. The preview books nothing.
+    let full = issue().await;
+    let before = vouchers().await;
+    let (status, preview) = pay(&full, "?preview=true", 1_160_00, Some(100_00)).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["agio_ore"], 10_00);
+    assert_eq!(preview["remaining_ore"], 0);
+    assert_eq!(preview["remaining_valuta_cent"], 0);
+    assert!(preview["voucher"].is_null(), "{preview}");
+    assert_eq!(vouchers().await, before, "a preview posts nothing");
+    assert_eq!(detail(&full).await["remaining_valuta_cent"], 100_00);
+
+    // Refused: no currency amount, and more currency than is open.
+    let (status, error) = pay(&full, "", 1_160_00, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error.to_string().contains("CHF"), "{error}");
+    let (status, error) = pay(&full, "", 1_160_00, Some(100_01)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error.to_string().contains("100,00 CHF"), "{error}");
+
+    let (status, paid) = pay(&full, "", 1_160_00, Some(100_00)).await;
+    assert_eq!(status, StatusCode::OK, "{paid}");
+    assert_eq!(paid["agio_ore"], preview["agio_ore"]);
+    let after = detail(&full).await;
+    assert_eq!(after["status"], "paid");
+    assert_eq!(after["remaining_ore"], 0);
+    assert_eq!(after["remaining_valuta_cent"], 0);
+    assert_eq!(balance(&state, company, "1920").await, 1_160_00);
+    assert_eq!(balance(&state, company, "8060").await, -10_00);
+    assert_eq!(balance(&state, company, "1500").await, 0);
+    let (agio_date, text): (chrono::NaiveDate, String) = sqlx::query_as(
+        "select v.voucher_date, v.description from voucher v
+         join entry e on e.voucher_id = v.id join account a on a.id = e.account_id
+         where v.company_id = $1 and a.number = '8060'",
+    )
+    .bind(company)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(agio_date.to_string(), "2026-07-10", "dated as the payment");
+    assert!(
+        text.contains(paid["voucher"].as_str().unwrap()),
+        "names the payment it explains: {text}"
+    );
+    let (status, _) = pay(&full, "", 1_00, Some(1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "nothing left to pay");
+
+    // Three part payments whose shares do not divide evenly, at a loss.
+    // 33,33 of 100 CHF is 383,295 kr: the rounding must not leave an øre.
+    let parts = issue().await;
+    let (status, first) = pay(&parts, "", 380_00, Some(33_33)).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["agio_ore"], -3_30);
+    let after = detail(&parts).await;
+    assert_ne!(after["status"], "paid");
+    assert_eq!(after["remaining_ore"], 1_150_00 - 383_30);
+    assert_eq!(after["remaining_valuta_cent"], 66_67);
+    for cent in [33_33, 33_34] {
+        let (status, body) = pay(&parts, "", 380_00, Some(cent)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let after = detail(&parts).await;
+    assert_eq!(after["status"], "paid");
+    assert_eq!(after["remaining_ore"], 0);
+    assert_eq!(after["remaining_valuta_cent"], 0);
+    assert_eq!(balance(&state, company, "8160").await, 10_00);
+    assert_eq!(balance(&state, company, "1500").await, 0);
+
+    // A credit note closes the invoice in both, with no agio.
+    let credited = issue().await;
+    let uri = format!("{credited}/credit-note");
+    let (status, _) = request(&state, "POST", &uri, &token, Some("{}".into())).await;
+    assert_eq!(status, StatusCode::OK);
+    let after = detail(&credited).await;
+    assert_eq!(after["status"], "credited");
+    assert_eq!(after["remaining_ore"], 0);
+    assert_eq!(after["remaining_valuta_cent"], 0);
+    assert_eq!(balance(&state, company, "8060").await, -10_00);
+
+    // Every party entry is closed, payments and transfers included.
+    let open: i64 = sqlx::query_scalar(
+        "select count(*) from subledger_entry_open o join voucher v on v.id = o.voucher_id
+         where v.company_id = $1 and o.remaining_ore <> 0",
+    )
+    .bind(company)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(open, 0);
+    regnmed_db::verify_chain(&state.pool, company)
+        .await
+        .unwrap();
+
+    // A match made in NOK alone leaves the currency open; settling the
+    // currency on top of it would book agio that never happened.
+    let mixed = issue().await;
+    let nok_payment = VoucherDraft {
+        journal_code: "GL".into(),
+        voucher_date: chrono::NaiveDate::from_ymd_opt(2026, 7, 10).unwrap(),
+        description: "Innbetaling uten valuta".into(),
+        reverses: None,
+        entries: vec![
+            entry("1920", 1_000_00, None),
+            EntryDraft {
+                party_no: Some(party_no.clone()),
+                ..entry("1500", -1_000_00, None)
+            },
+        ],
+    };
+    let posted = regnmed_db::post_voucher(&state.pool, company, &nok_payment, "test")
+        .await
+        .unwrap();
+    let (receivable, payment): (Uuid, Uuid) = sqlx::query_as(
+        "select (select receivable_entry_id from invoice where id = $1),
+                (select id from entry where voucher_id = $2 and party_id is not null)",
+    )
+    .bind(Uuid::parse_str(mixed.rsplit('/').next().unwrap()).unwrap())
+    .bind(posted.id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    regnmed_db::match_items(&state.pool, company, receivable, payment, 1_000_00, "test")
+        .await
+        .unwrap();
+    let (status, error) = pay(&mixed, "", 1_150_00, Some(100_00)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error.to_string().contains("løs opp"), "{error}");
+}
+
+/// A payment in a low-value currency derives its rate from two amounts,
+/// and six decimals cannot carry it: 130 000 kr for 3 000 000 JPY must
+/// not be taken for a unit mistake.
+#[tokio::test]
+async fn a_large_payment_in_a_small_currency_is_not_a_unit_mistake() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Yen AS")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for number in ["1920", "3000"] {
+        regnmed_db::ensure_account(&state.pool, company, number, number)
+            .await
+            .unwrap();
+    }
+    let draft = |rate_micro| VoucherDraft {
+        journal_code: "GL".into(),
+        voucher_date: chrono::NaiveDate::from_ymd_opt(2026, 7, 3).unwrap(),
+        description: "JPY".into(),
+        reverses: None,
+        entries: vec![
+            // 0,0433335 kr per JPY: at 0,043333 that is 1,49 kr off.
+            entry(
+                "1920",
+                130_000_49,
+                Some(Currency {
+                    code: "JPY".into(),
+                    amount_cent: 3_000_000_00,
+                    rate_micro,
+                }),
+            ),
+            entry("3000", -130_000_49, None),
+        ],
+    };
+    assert!(
+        regnmed_db::post_voucher(&state.pool, company, &draft(43_333), "test")
+            .await
+            .is_ok()
+    );
+    assert!(
+        regnmed_db::post_voucher(&state.pool, company, &draft(433_330), "test")
+            .await
+            .is_err()
+    );
+}

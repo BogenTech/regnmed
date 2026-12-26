@@ -1111,12 +1111,13 @@ pub async fn settle_invoice_from_bank_line(
         booking_date.format("%d.%m.%Y"),
         Ore(amount)
     );
-    let (posted, money_entry) = crate::invoice::register_invoice_payment_in(
+    let payment = crate::invoice::register_invoice_payment_in(
         &mut tx,
         company_id,
         invoice_id,
         booking_date,
         amount,
+        None,
         &line.get::<String, _>("bank_account"),
         Some(note),
         created_by,
@@ -1127,10 +1128,10 @@ pub async fn settle_invoice_from_bank_line(
          values ($1, $2, 'manual', $3)",
     )
     .bind(bank_transaction_id)
-    .bind(money_entry)
+    .bind(payment.money_entry)
     .bind(created_by)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(posted)
+    Ok(payment.voucher)
 }

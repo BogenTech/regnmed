@@ -167,7 +167,9 @@ async fn a_lost_claim_is_written_off_with_its_vat_and_recovered_in_part() {
         invoice,
         d(2026, 2, 1),
         400_00,
+        None,
         "1920",
+        false,
         "test",
     )
     .await

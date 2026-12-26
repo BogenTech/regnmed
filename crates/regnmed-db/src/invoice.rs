@@ -683,6 +683,10 @@ pub async fn credit_invoice(
                 i.invoice_date, i.delivery_date, i.delivery_place, i.buyer_reference, i.language,
                 (select e.kurs_micro from entry e where e.id = i.receivable_entry_id)
                     as kurs_micro,
+                (select abs(e.valutabelop_cent) - coalesce((
+                            select sum(m.valuta_cent) from reskontro_match m
+                            where e.id in (m.entry_a, m.entry_b)), 0)::bigint
+                 from entry e where e.id = i.receivable_entry_id) as open_cent,
                 (select exists (select 1 from invoice c where c.credits_invoice_id = i.id))
                     as already_credited,
                 (select exists (select 1 from receivable_loss l
@@ -798,14 +802,19 @@ pub async fn credit_invoice(
         .find(|i| i.entry_id == original_entry)
         .map(|i| i.remaining_ore)
         .unwrap_or(0);
-    let creditable = remaining.min(-credit.gross_ore - prepaid);
+    // In valuta the document amounts are cent; the reskontro is in NOK.
+    let creditable = remaining.min(-credit.gross_nok_ore - prepaid);
     if creditable > 0 {
-        crate::subledger::match_items(
+        // The original closes in its currency too. The rate is its own, so
+        // there is no exchange difference to book.
+        let open_cent: Option<i64> = original.get("open_cent");
+        crate::subledger::match_amount(
             pool,
             company_id,
             original_entry,
             credit_entry,
             creditable,
+            open_cent.filter(|cent| *cent > 0),
             created_by,
         )
         .await?;
@@ -1032,6 +1041,8 @@ pub struct InvoiceDetail {
     /// The document language fixed at issue (#92): "nb" or "en".
     pub language: String,
     pub currency: Option<String>,
+    /// Still open in the invoice's own currency; None for a NOK invoice.
+    pub remaining_currency_cent: Option<i64>,
     /// Forskudd the invoice took back at issue (#90).
     pub prepaid_ore: i64,
     pub party_email: Option<String>,
@@ -1070,6 +1081,10 @@ pub async fn get_invoice(
         "{INVOICE_STATUS_CTE}
          select inv.*, i.delivery_date, i.delivery_place, i.buyer_reference, i.language, i.valuta,
                 i.prepaid_ore, i.created_by, p.email,
+                (select abs(e.valutabelop_cent) - coalesce((
+                            select sum(m.valuta_cent) from reskontro_match m
+                            where e.id in (m.entry_a, m.entry_b)), 0)::bigint
+                 from entry e where e.id = i.receivable_entry_id) as remaining_currency_cent,
                 o.id as credits_id, o.invoice_no as credits_no,
                 c.id as credited_by_id, c.invoice_no as credited_by_no,
                 i.voucher_id, iv.fiscal_year as voucher_year, iv.voucher_number
@@ -1161,6 +1176,7 @@ pub async fn get_invoice(
         buyer_reference: r.get("buyer_reference"),
         language: r.get("language"),
         currency: r.get("valuta"),
+        remaining_currency_cent: r.get("remaining_currency_cent"),
         prepaid_ore: r.get("prepaid_ore"),
         party_email: r.get("email"),
         created_by: r.get("created_by"),
@@ -1305,15 +1321,25 @@ pub async fn set_invoice_series_start(
 /// twice by two people at once. Part payments are allowed; paying more
 /// than is open is not (an overpayment is a credit balance the user must
 /// decide about, not something to post silently).
+///
+/// An invoice in valuta also needs `currency_cent`, the currency amount
+/// the money settles; the exchange difference is then booked by
+/// `match_valuta_in` in the same transaction (docs/valuta.md).
+///
+/// `preview` runs exactly the same posting and rolls it back, so what the
+/// user is shown before confirming cannot differ from what is booked.
+#[allow(clippy::too_many_arguments)]
 pub async fn register_invoice_payment(
     pool: &PgPool,
     company_id: Uuid,
     invoice_id: Uuid,
     payment_date: NaiveDate,
     amount_ore: i64,
+    currency_cent: Option<i64>,
     account: &str,
+    preview: bool,
     created_by: &str,
-) -> Result<crate::ledger::PostedVoucher> {
+) -> Result<InvoicePayment> {
     let today: NaiveDate = sqlx::query_scalar("select current_date")
         .fetch_one(pool)
         .await?;
@@ -1321,30 +1347,48 @@ pub async fn register_invoice_payment(
         payment_date <= today,
         "innbetalingsdatoen kan ikke være fram i tid"
     );
-    if account == "1920" {
-        crate::ensure_account(pool, company_id, "1920", "Bankinnskudd").await?;
-    }
     let mut tx = pool.begin().await?;
-    let (posted, _) = register_invoice_payment_in(
+    if account == "1920" {
+        crate::subledger::ensure_standard_account(&mut tx, company_id, "1920").await?;
+    }
+    let payment = register_invoice_payment_in(
         &mut tx,
         company_id,
         invoice_id,
         payment_date,
         amount_ore,
+        currency_cent,
         account,
         None,
         created_by,
     )
     .await?;
-    tx.commit().await?;
-    Ok(posted)
+    if preview {
+        tx.rollback().await?;
+    } else {
+        tx.commit().await?;
+    }
+    Ok(payment)
+}
+
+/// What recording a payment did.
+#[derive(Debug)]
+pub struct InvoicePayment {
+    pub voucher: crate::ledger::PostedVoucher,
+    /// The money entry — the one a bank line is matched to.
+    pub money_entry: Uuid,
+    /// Realized exchange difference: positive is a gain (8060), negative
+    /// a loss (8160). Always 0 for a NOK invoice.
+    pub agio_ore: i64,
+    /// Still open on the invoice afterwards.
+    pub remaining_ore: i64,
+    pub remaining_currency_cent: Option<i64>,
 }
 
 /// [`register_invoice_payment`] inside the caller's transaction, so a
 /// bank line can be posted, settled AND reconciled as one step
 /// (`bank::settle_invoice_from_bank_line`). `note` documents the money
-/// side (the statement line it came from). Returns the voucher and the
-/// money entry — the one a bank line is matched to.
+/// side (the statement line it came from).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn register_invoice_payment_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -1352,10 +1396,11 @@ pub(crate) async fn register_invoice_payment_in(
     invoice_id: Uuid,
     payment_date: NaiveDate,
     amount_ore: i64,
+    currency_cent: Option<i64>,
     account: &str,
     note: Option<String>,
     created_by: &str,
-) -> Result<(crate::ledger::PostedVoucher, Uuid)> {
+) -> Result<InvoicePayment> {
     ensure!(amount_ore > 0, "beløpet må være større enn null");
     // Only where money can actually land: kontanter, bank, clearing.
     ensure!(
@@ -1366,7 +1411,7 @@ pub(crate) async fn register_invoice_payment_in(
     );
     let row = sqlx::query(
         "select i.invoice_no, i.receivable_entry_id, i.valuta, i.credits_invoice_id,
-                p.id as party_id, p.party_no, a.number as receivable_account
+                e.valutabelop_cent, p.id as party_id, p.party_no, a.number as receivable_account
          from invoice i
          join party p on p.id = i.party_id
          join entry e on e.id = i.receivable_entry_id
@@ -1383,12 +1428,30 @@ pub(crate) async fn register_invoice_payment_in(
         row.get::<Option<Uuid>, _>("credits_invoice_id").is_none(),
         "en kreditnota betales ikke inn — den er allerede ført mot fakturaen den krediterer"
     );
-    if let Some(currency) = row.get::<Option<String>, _>("valuta") {
-        bail!(
-            "faktura {invoice_no} er i {currency}; registrer innbetalingen fra Bank, \
-             der kursdifferansen bokføres"
-        );
-    }
+    // The payment in the invoice's currency, at the rate the bank gave.
+    let currency = match (row.get::<Option<String>, _>("valuta"), currency_cent) {
+        (None, None) => None,
+        (None, Some(_)) => bail!("faktura {invoice_no} er i kroner og har ikke noe valutabeløp"),
+        (Some(code), None) => bail!(
+            "faktura {invoice_no} er i {code}. Registrer innbetalingen på fakturaen, der du også \
+             oppgir beløpet i {code}, så føres kursforskjellen. Banklinjen kobles til bilaget etterpå."
+        ),
+        (Some(code), Some(cent)) => {
+            ensure!(cent > 0, "beløpet i {code} må være større enn null");
+            let rate =
+                (i128::from(amount_ore) * 1_000_000 + i128::from(cent) / 2) / i128::from(cent);
+            let rate_micro = i64::try_from(rate).unwrap_or(0);
+            ensure!(
+                rate_micro > 0,
+                "kronebeløpet og beløpet i {code} gir ingen gyldig kurs — kontroller begge"
+            );
+            Some(regnmed_core::currency::Currency {
+                code,
+                amount_cent: cent,
+                rate_micro,
+            })
+        }
+    };
     let receivable_entry: Uuid = row.get("receivable_entry_id");
     let party_id: Uuid = row.get("party_id");
     let account_exists: bool = sqlx::query_scalar(
@@ -1414,12 +1477,29 @@ pub(crate) async fn register_invoice_payment_in(
         .find(|i| i.entry_id == receivable_entry)
         .map_or(0, |i| i.remaining_ore);
     ensure!(open > 0, "faktura {invoice_no} har ikke noe utestående");
-    ensure!(
-        amount_ore <= open,
-        "faktura {invoice_no} har bare {} kr utestående, så {} kr kan ikke registreres",
-        regnmed_core::Ore(open),
-        regnmed_core::Ore(amount_ore)
-    );
+    // In valuta the kroner may exceed what is open (that is the gain);
+    // the currency amount may not.
+    let open_cent = match row.get::<Option<i64>, _>("valutabelop_cent") {
+        Some(total) => {
+            Some(crate::subledger::currency_remaining(tx, receivable_entry, total).await?)
+        }
+        None => None,
+    };
+    match (&currency, open_cent) {
+        (Some(c), Some(rest)) => ensure!(
+            c.amount_cent <= rest,
+            "faktura {invoice_no} har bare {} {code} utestående, så {} {code} kan ikke registreres",
+            regnmed_core::Ore(rest),
+            regnmed_core::Ore(c.amount_cent),
+            code = c.code
+        ),
+        _ => ensure!(
+            amount_ore <= open,
+            "faktura {invoice_no} har bare {} kr utestående, så {} kr kan ikke registreres",
+            regnmed_core::Ore(open),
+            regnmed_core::Ore(amount_ore)
+        ),
+    }
 
     let party_no: String = row.get("party_no");
     let receivable_account: String = row.get("receivable_account");
@@ -1437,7 +1517,7 @@ pub(crate) async fn register_invoice_payment_in(
                 party_no: None,
                 department: None,
                 project: None,
-                currency: None,
+                currency: currency.clone(),
             },
             regnmed_core::voucher::EntryDraft {
                 account_number: receivable_account,
@@ -1447,7 +1527,10 @@ pub(crate) async fn register_invoice_payment_in(
                 party_no: Some(party_no),
                 department: None,
                 project: None,
-                currency: None,
+                currency: currency.clone().map(|c| regnmed_core::currency::Currency {
+                    amount_cent: -c.amount_cent,
+                    ..c
+                }),
             },
         ],
     };
@@ -1460,23 +1543,53 @@ pub(crate) async fn register_invoice_payment_in(
             .bind(posted.id)
             .fetch_one(&mut **tx)
             .await?;
-    sqlx::query(
-        "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by)
-         values ($1,$2,$3,$4,$5)",
+    let agio_ore = if let Some(c) = &currency {
+        crate::subledger::match_valuta_in(
+            tx,
+            company_id,
+            receivable_entry,
+            payment_entry,
+            c.amount_cent,
+            "8060",
+            "8160",
+            payment_date,
+            created_by,
+        )
+        .await?
+    } else {
+        sqlx::query(
+            "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by)
+             values ($1,$2,$3,$4,$5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(receivable_entry)
+        .bind(payment_entry)
+        .bind(amount_ore)
+        .bind(created_by)
+        .execute(&mut **tx)
+        .await?;
+        0
+    };
+    let remaining_ore: i64 = sqlx::query_scalar(
+        "select remaining_ore::bigint from subledger_entry_open where entry_id = $1",
     )
-    .bind(Uuid::now_v7())
     .bind(receivable_entry)
-    .bind(payment_entry)
-    .bind(amount_ore)
-    .bind(created_by)
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
     let money_entry: Uuid =
         sqlx::query_scalar("select id from entry where voucher_id = $1 and party_id is null")
             .bind(posted.id)
             .fetch_one(&mut **tx)
             .await?;
-    Ok((posted, money_entry))
+    Ok(InvoicePayment {
+        voucher: posted,
+        money_entry,
+        agio_ore,
+        remaining_ore,
+        remaining_currency_cent: open_cent
+            .zip(currency)
+            .map(|(rest, c)| rest - c.amount_cent),
+    })
 }
 
 /// Kontantfaktura (#89, bokføringsforskriften §5-3): a salgsdokument for

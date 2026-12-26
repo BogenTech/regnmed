@@ -4,7 +4,7 @@
   // faktura bor her i stedet for som fem knapper per rad i listen.
   import { api, post } from "../../lib/api.js";
   import Traad from "../../components/Traad.svelte";
-  import { kr, parseKr, today, formatDate, antallStr } from "../../lib/format.js";
+  import { kr, oreOrNull, parseKr, today, formatDate, antallStr } from "../../lib/format.js";
   import { harRett } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft, skjema } from "../../lib/dialog.svelte.js";
@@ -45,13 +45,12 @@
     load();
   });
 
-  // Recording a payment posts a voucher, so it needs both rights; a
-  // currency invoice is settled from Bank, where the agio is booked.
+  // Recording a payment posts a voucher, so it needs both rights.
   let canRecordPayment = $derived(
     harRett(companyId, "FAKTURA_SKRIV") && harRett(companyId, "BILAG_BOKFOR"),
   );
   let payable = $derived(
-    !!inv && !inv.is_credit_note && !inv.valuta && inv.remaining_ore > 0 && canRecordPayment,
+    !!inv && !inv.is_credit_note && inv.remaining_ore > 0 && canRecordPayment,
   );
 
   // Tap på krav (#83): what is written off and not yet paid after all.
@@ -80,7 +79,11 @@
       return {
         text:
           "Venter på betaling, forfall " + formatDate(inv.due_date) + "." +
-          (payable ? " Kom pengene inn utenom bankavstemmingen (kontant, Vipps), registrer dem her." : ""),
+          (!payable
+            ? ""
+            : inv.valuta
+              ? " Når pengene er i banken, registrer dem her, så føres kursforskjellen."
+              : " Kom pengene inn utenom bankavstemmingen (kontant, Vipps), registrer dem her."),
         action: payable ? "payment" : null,
       };
     if (inv.status === "paid") return { text: "Fakturaen er betalt.", action: null };
@@ -95,13 +98,91 @@
     return { text: "Kreditnotaen er ført mot fakturaen den krediterer.", action: null };
   });
 
-  async function recordPayment() {
+  async function moneyAccounts() {
     const accounts = await api("/companies/" + companyId + "/accounts")
       .then((a) => (a.kontoer || []).filter((k) => k.active && /^19\d\d$/.test(k.number)))
       .catch(() => []);
-    const choices = accounts.length
+    return accounts.length
       ? accounts.map((k) => [k.number, k.number + " " + k.name])
       : [["1920", "1920 Bankinnskudd"]];
+  }
+
+  const defaultAccount = (choices) => (choices.some(([n]) => n === "1920") ? "1920" : choices[0][0]);
+
+  // In currency the person states two amounts: what the money settles, and
+  // the kroner that reached the bank. The server answers the exchange
+  // difference (?preview=true books nothing), and only a yes posts it.
+  async function recordCurrencyPayment() {
+    const code = inv.valuta;
+    const choices = await moneyAccounts();
+    let answer = {
+      dato: today(),
+      valutabelop: kr(inv.remaining_valuta_cent),
+      belop: "",
+      konto: defaultAccount(choices),
+    };
+    let problem = null;
+    // Back to the form, with what was typed, until it is booked or dropped.
+    for (;;) {
+      answer = await skjema(
+        "Registrer innbetaling på faktura " + inv.invoice_no,
+        [
+          { navn: "dato", etikett: "Betalt dato", type: "date", standard: answer.dato },
+          {
+            navn: "valutabelop",
+            etikett: "Beløp kunden betalte (" + code + ")",
+            standard: answer.valutabelop,
+            hjelp: "Utestående er " + kr(inv.remaining_valuta_cent) + " " + code + ". Et mindre beløp er en delbetaling.",
+          },
+          {
+            navn: "belop",
+            etikett: "Beløp inn på konto (kr)",
+            standard: answer.belop,
+            hjelp: "Kronebeløpet på kontoutskriften. Det utestående er bokført til " + kr(inv.remaining_ore) + " kr.",
+          },
+          { navn: "konto", etikett: "Pengene kom inn på", type: "select", standard: answer.konto, valg: choices },
+        ],
+        { ok: "Se kursforskjellen", melding: problem ?? "Ingenting bokføres før du har sett kursforskjellen." },
+      );
+      if (!answer) return;
+      const cent = oreOrNull(answer.valutabelop);
+      const ore = oreOrNull(answer.belop);
+      if (cent === null || ore === null) {
+        problem = "Skriv begge beløpene som tall, f.eks. 1250 eller 99,50.";
+        continue;
+      }
+      const body = { dato: answer.dato, valuta_cent: cent, belop_ore: ore, konto: answer.konto };
+      try {
+        const p = await post(base + "/payments?preview=true", body);
+        const difference =
+          p.agio_ore > 0
+            ? "Kursgevinsten på " + kr(p.agio_ore) + " kr føres på konto 8060."
+            : p.agio_ore < 0
+              ? "Kurstapet på " + kr(-p.agio_ore) + " kr føres på konto 8160."
+              : "Det er ingen kursforskjell.";
+        const rest = p.remaining_valuta_cent
+          ? "Utestående etterpå er " + kr(p.remaining_valuta_cent) + " " + code + " (" + kr(p.remaining_ore) + " kr)."
+          : "Fakturaen er da betalt.";
+        const ok = await bekreft(
+          kr(cent) + " " + code + " ble til " + kr(ore) + " kr, kurs " +
+            (ore / cent).toFixed(4).replace(".", ",") + ". " + difference + " " + rest,
+          { tittel: "Bokføre innbetalingen?", ok: "Registrer innbetaling", avbryt: "Endre" },
+        );
+        problem = null;
+        if (!ok) continue;
+        const posted = await post(base + "/payments", body);
+        toast("Innbetalingen er registrert (bilag " + posted.voucher + ")", true);
+        load();
+        return;
+      } catch (e) {
+        problem = e.message;
+      }
+    }
+  }
+
+  async function recordPayment() {
+    if (inv.valuta) return recordCurrencyPayment();
+    const choices = await moneyAccounts();
     const answer = await skjema(
       "Registrer innbetaling på faktura " + inv.invoice_no,
       [
@@ -116,7 +197,7 @@
           navn: "konto",
           etikett: "Pengene kom inn på",
           type: "select",
-          standard: choices.some(([n]) => n === "1920") ? "1920" : choices[0][0],
+          standard: defaultAccount(choices),
           valg: choices,
         },
       ],
@@ -395,11 +476,11 @@
         {#if automaticReminders && !inv.auto_reminders.paused_note && harRett(companyId, "PURRING_SKRIV")}
           <button class="btn btn-ghost" onclick={() => setPaused(true)}>Unnta fra automatisk purring</button>
         {/if}
-        {#if payable}
+        {#if payable && !inv.valuta}
           <button class="btn btn-ghost sm:ml-auto" onclick={writeOff}>Tapsfør</button>
         {/if}
         {#if !inv.is_credit_note && inv.status !== "credited" && inv.status !== "written_off"}
-          <button class="btn btn-ghost text-error {payable ? '' : 'sm:ml-auto'}" onclick={creditNote}>
+          <button class="btn btn-ghost text-error {payable && !inv.valuta ? '' : 'sm:ml-auto'}" onclick={creditNote}>
             Lag kreditnota
           </button>
         {/if}
@@ -510,7 +591,9 @@
         <dt class="opacity-70">KID</dt>
         <dd class="font-mono">{inv.kid}</dd>
         <dt class="opacity-70">Utestående</dt>
-        <dd class="tabular-nums">{kr(inv.remaining_ore)}</dd>
+        <dd class="tabular-nums">
+          {#if inv.valuta}{kr(inv.remaining_valuta_cent)} {inv.valuta} ({kr(inv.remaining_ore)} kr){:else}{kr(inv.remaining_ore)}{/if}
+        </dd>
         {#if inv.credits}
           <dt class="opacity-70">Krediterer</dt>
           <dd>

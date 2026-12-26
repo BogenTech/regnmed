@@ -384,6 +384,23 @@ pub async fn match_items(
     amount_ore: i64,
     matched_by: &str,
 ) -> Result<Uuid> {
+    match_amount(
+        pool, company_id, entry_a, entry_b, amount_ore, None, matched_by,
+    )
+    .await
+}
+
+/// [`match_items`] that also closes `valuta_cent` of both entries, for a
+/// credit note issued at the invoice's own rate.
+pub(crate) async fn match_amount(
+    pool: &PgPool,
+    company_id: Uuid,
+    entry_a: Uuid,
+    entry_b: Uuid,
+    amount_ore: i64,
+    valuta_cent: Option<i64>,
+    matched_by: &str,
+) -> Result<Uuid> {
     ensure!(amount_ore > 0, "beløpet må være positivt");
     let mut tx = pool.begin().await?;
     let party_id: Option<Uuid> = sqlx::query_scalar(
@@ -435,13 +452,14 @@ pub async fn match_items(
 
     let id = Uuid::now_v7();
     sqlx::query(
-        "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by)
-         values ($1, $2, $3, $4, $5)",
+        "insert into reskontro_match (id, entry_a, entry_b, amount_ore, valuta_cent, matched_by)
+         values ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(entry_a)
     .bind(entry_b)
     .bind(amount_ore)
+    .bind(valuta_cent)
     .bind(matched_by)
     .execute(&mut *tx)
     .await?;
@@ -569,26 +587,7 @@ pub async fn match_with_difference(
         });
     }
 
-    // A standard account the company has not used yet becomes its own
-    // here, as it would from the hovedbok's account picker.
-    let standard_name = difference_account.parse::<u32>().ok().and_then(|n| {
-        regnmed_core::saft::standard_accounts()
-            .iter()
-            .find(|(num, _)| *num == n)
-            .map(|(_, name)| *name)
-    });
-    if let Some(name) = standard_name {
-        sqlx::query(
-            "insert into account (id, company_id, number, name) values ($1, $2, $3, $4)
-             on conflict (company_id, number) do nothing",
-        )
-        .bind(Uuid::now_v7())
-        .bind(company_id)
-        .bind(difference_account)
-        .bind(name)
-        .execute(&mut *tx)
-        .await?;
-    }
+    ensure_standard_account(&mut tx, company_id, difference_account).await?;
     let usable: bool = sqlx::query_scalar(
         "select exists (select 1 from account where company_id = $1 and number = $2 and active)",
     )
@@ -665,6 +664,35 @@ pub async fn match_with_difference(
     })
 }
 
+/// A standard account the company has not used yet becomes its own here,
+/// as it would from the hovedbok's account picker. Any other number is
+/// left for the posting to refuse.
+pub(crate) async fn ensure_standard_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    number: &str,
+) -> Result<()> {
+    let standard_name = number.parse::<u32>().ok().and_then(|n| {
+        regnmed_core::saft::standard_accounts()
+            .iter()
+            .find(|(num, _)| *num == n)
+            .map(|(_, name)| *name)
+    });
+    if let Some(name) = standard_name {
+        sqlx::query(
+            "insert into account (id, company_id, number, name) values ($1, $2, $3, $4)
+             on conflict (company_id, number) do nothing",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(number)
+        .bind(name)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 pub async fn unmatch_items(pool: &PgPool, company_id: Uuid, match_id: Uuid) -> Result<()> {
     // A currency settlement posted its agio voucher in the same
     // transaction as the match rows; undoing one row would leave that
@@ -729,8 +757,9 @@ pub async fn set_account_subledger(
 /// TRANSACTION as the match rows (docs/valuta.md):
 ///
 /// - the NOK each side consumes for `valuta_cent` is proportional to
-///   its own booked relation (amount / valutabeløp), so no external
-///   kurs enters the settlement;
+///   what is still open on it (NOK / valuta, i.e. its own booked
+///   relation), so no external kurs enters the settlement and the part
+///   that closes the currency also closes the last øre;
 /// - the difference posts against gevinstkonto (8060) / tapskonto
 ///   (8160) with a party-carrying transfer entry on the reskontro
 ///   account, and a second match row closes that transfer — both
@@ -746,23 +775,57 @@ pub async fn match_valuta(
     loss_account: &str,
     matched_by: &str,
 ) -> Result<i64> {
+    let mut tx = pool.begin().await?;
+    let today: NaiveDate = sqlx::query_scalar("select current_date")
+        .fetch_one(&mut *tx)
+        .await?;
+    let agio = match_valuta_in(
+        &mut tx,
+        company_id,
+        entry_a,
+        entry_b,
+        valuta_cent,
+        gain_account,
+        loss_account,
+        today,
+        matched_by,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(agio)
+}
+
+/// [`match_valuta`] inside the caller's transaction, with the agio
+/// voucher dated `voucher_date`: a payment and the exchange difference it
+/// realizes belong in the same period.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn match_valuta_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    entry_a: Uuid,
+    entry_b: Uuid,
+    valuta_cent: i64,
+    gain_account: &str,
+    loss_account: &str,
+    voucher_date: NaiveDate,
+    matched_by: &str,
+) -> Result<i64> {
     ensure!(valuta_cent > 0, "valutabeløpet må være positivt");
     // Same per-party lock as match_items: the remainders read below and
     // the rows written at the end must not interleave with another match.
-    let mut tx = pool.begin().await?;
     let party_id: Option<Uuid> = sqlx::query_scalar(
         "select e.party_id from entry e join voucher v on v.id = e.voucher_id
          where e.id = $1 and v.company_id = $2",
     )
     .bind(entry_a)
     .bind(company_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     .flatten();
     if let Some(party_id) = party_id {
         sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
             .bind(party_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
     let pair = sqlx::query(
@@ -770,7 +833,9 @@ pub async fn match_valuta(
                 a.valutabelop_cent as belop_a,
                 b.amount_ore as amount_b, b.valuta as valuta_b,
                 b.valutabelop_cent as belop_b,
-                p.party_no, acc.number as account_number, va.voucher_date
+                p.party_no, acc.number as account_number,
+                va.fiscal_year || '-' || va.voucher_number as label_a,
+                vb.fiscal_year || '-' || vb.voucher_number as label_b
          from entry a
          join voucher va on va.id = a.voucher_id and va.company_id = $1
          join entry b on b.id = $3
@@ -784,7 +849,7 @@ pub async fn match_valuta(
     .bind(company_id)
     .bind(entry_a)
     .bind(entry_b)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?
     .context("entries must belong to the same company, party and reskontro account")?;
     let valuta_a: Option<String> = pair.get("valuta_a");
@@ -793,6 +858,7 @@ pub async fn match_valuta(
         valuta_a.is_some() && valuta_a == valuta_b,
         "begge posteringene må være i samme valuta"
     );
+    let code = valuta_a.unwrap_or_default();
     let currency_amount_a: i64 = pair
         .get::<Option<i64>, _>("belop_a")
         .context("entry_a mangler valutabeløp")?;
@@ -806,59 +872,59 @@ pub async fn match_valuta(
         "entry_a må være debetsiden (positivt valutabeløp), entry_b kreditsiden"
     );
 
-    // Open remainders in valuta on both sides.
-    let matched_cent = |entry: Uuid, as_a: bool| async move {
-        let sum: i64 = sqlx::query_scalar(if as_a {
-            "select coalesce(sum(valuta_cent), 0)::bigint from reskontro_match where entry_a = $1"
-        } else {
-            "select coalesce(sum(valuta_cent), 0)::bigint from reskontro_match where entry_b = $1"
-        })
-        .bind(entry)
-        .fetch_one(pool)
-        .await?;
-        anyhow::Ok(sum)
-    };
-    let rest_a = currency_amount_a - matched_cent(entry_a, true).await?;
-    let rest_b = -currency_amount_b - matched_cent(entry_b, false).await?;
+    let rest_a = currency_remaining(tx, entry_a, currency_amount_a).await?;
+    let rest_b = currency_remaining(tx, entry_b, currency_amount_b).await?;
     ensure!(
         valuta_cent <= rest_a && valuta_cent <= rest_b,
-        "åpent valutabeløp er {rest_a} / {rest_b} cent — kan ikke matche {valuta_cent}"
+        "åpent valutabeløp er {} / {} {code}, så {} {code} kan ikke avstemmes",
+        Ore(rest_a),
+        Ore(rest_b),
+        Ore(valuta_cent)
     );
-
-    // NOK consumed per side, proportional to each entry's own booking.
-    let andel = |amount: i64, currency_amount: i64| -> i64 {
-        let product = i128::from(valuta_cent) * i128::from(amount.abs());
-        let currency_amount = i128::from(currency_amount.abs());
-        i64::try_from((product + currency_amount / 2) / currency_amount)
-            .expect("NOK share fits in i64")
-    };
-    let nok_a = andel(amount_a, currency_amount_a);
-    let nok_b = andel(amount_b, currency_amount_b);
+    let nok_a = nok_share(
+        tx,
+        entry_a,
+        amount_a,
+        currency_amount_a,
+        rest_a,
+        valuta_cent,
+    )
+    .await?;
+    let nok_b = nok_share(
+        tx,
+        entry_b,
+        amount_b,
+        currency_amount_b,
+        rest_b,
+        valuta_cent,
+    )
+    .await?;
     let agio = nok_b - nok_a; // > 0: settlement brought more NOK → gevinst
     let felles = nok_a.min(nok_b);
 
-    if felles > 0 {
-        sqlx::query(
-            "insert into reskontro_match (id, entry_a, entry_b, amount_ore, valuta_cent, matched_by)
-             values ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(entry_a)
-        .bind(entry_b)
-        .bind(felles)
-        .bind(valuta_cent)
-        .bind(matched_by)
-        .execute(&mut *tx)
-        .await?;
-    }
+    // The match row carries the currency; without NOK there is no row, and
+    // the currency would silently stay open.
+    ensure!(
+        felles > 0,
+        "{} {code} tilsvarer under ett øre og kan ikke avstemmes",
+        Ore(valuta_cent)
+    );
+    sqlx::query(
+        "insert into reskontro_match (id, entry_a, entry_b, amount_ore, valuta_cent, matched_by)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(entry_a)
+    .bind(entry_b)
+    .bind(felles)
+    .bind(valuta_cent)
+    .bind(matched_by)
+    .execute(&mut **tx)
+    .await?;
     if agio != 0 {
-        use regnmed_core::Ore;
         use regnmed_core::voucher::{EntryDraft, VoucherDraft};
         let party_no: String = pair.get("party_no");
         let account: String = pair.get("account_number");
-        let today: NaiveDate = sqlx::query_scalar("select current_date")
-            .fetch_one(&mut *tx)
-            .await?;
         let (income_account, result_amount, party_amount) = if agio > 0 {
             (gain_account, -agio, agio)
         } else {
@@ -866,11 +932,12 @@ pub async fn match_valuta(
         };
         let draft = VoucherDraft {
             journal_code: "GL".into(),
-            voucher_date: today,
+            voucher_date,
             description: format!(
-                "Realisert {} valuta ({})",
+                "Realisert {} valuta ({code}), bilag {} mot {}",
                 if agio > 0 { "agio" } else { "disagio" },
-                valuta_a.as_deref().unwrap_or("")
+                pair.get::<String, _>("label_a"),
+                pair.get::<String, _>("label_b"),
             ),
             reverses: None,
             entries: vec![
@@ -897,13 +964,16 @@ pub async fn match_valuta(
             ],
         };
         draft.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
-        let posted =
-            crate::ledger::post_voucher_in(&mut tx, company_id, &draft, matched_by).await?;
+        ensure_standard_account(tx, company_id, income_account).await?;
+        // As for match_with_difference: a voucher without a document, so a
+        // small payment cannot carry a large loss past the policy.
+        crate::chart_of_accounts::refuse_if_attestation_required(tx, company_id, &draft).await?;
+        let posted = crate::ledger::post_voucher_in(tx, company_id, &draft, matched_by).await?;
         let agio_entry: Uuid = sqlx::query_scalar(
             "select id from entry where voucher_id = $1 and party_id is not null",
         )
         .bind(posted.id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         // Close the leftover with the transfer entry: gevinst leaves a
         // credit rest on b (transfer is debit); tap leaves a debit rest
@@ -922,11 +992,56 @@ pub async fn match_valuta(
         .bind(mb)
         .bind(agio.abs())
         .bind(matched_by)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
-    tx.commit().await?;
     Ok(agio)
+}
+
+/// What is still open on an entry in its own currency, as a positive
+/// number of cents.
+pub(crate) async fn currency_remaining(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    entry: Uuid,
+    currency_amount: i64,
+) -> Result<i64> {
+    let matched: i64 = sqlx::query_scalar(
+        "select coalesce(sum(valuta_cent), 0)::bigint from reskontro_match
+         where $1 in (entry_a, entry_b)",
+    )
+    .bind(entry)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(currency_amount.abs() - matched)
+}
+
+/// The NOK an entry gives up for `valuta_cent` of its `rest_cent` open.
+async fn nok_share(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    entry: Uuid,
+    amount: i64,
+    currency_amount: i64,
+    rest_cent: i64,
+    valuta_cent: i64,
+) -> Result<i64> {
+    let rest_nok: i64 = sqlx::query_scalar(
+        "select abs(remaining_ore)::bigint from subledger_entry_open where entry_id = $1",
+    )
+    .bind(entry)
+    .fetch_one(&mut **tx)
+    .await?;
+    let ratio = |part: i64, nok: i64, whole: i64| -> i64 {
+        let whole = i128::from(whole.abs());
+        let product = i128::from(part) * i128::from(nok.abs());
+        i64::try_from((product + whole / 2) / whole).expect("NOK share fits in i64")
+    };
+    // A match made in NOK alone leaves the currency open, and the
+    // difference would come out as agio nobody realized.
+    ensure!(
+        (rest_nok - ratio(rest_cent, amount, currency_amount)).abs() <= 1_00,
+        "posten er delvis avstemt i kroner uten valutabeløp — løs opp den avstemmingen under Reskontro først"
+    );
+    Ok(ratio(valuta_cent, rest_nok, rest_cent))
 }
 
 /// Urealisert kursregulering (docs/valuta.md): every open valuta item
