@@ -47,6 +47,11 @@ datoen i arkivet, og at to versjoner ikke gjelder fra samme dato
 
 ### E-postvarselet
 
+**Av siden 2026-12-26** (`suspend: true` i manifestet, både test og prod):
+regnmed har ingen kunder å varsle ennå. Slå det på igjen før den første
+kunden godtar vilkårene, ellers får kunden ikke varselet §14.1 lover.
+Resten av avsnittet beskriver jobben når den er på.
+
 CronJobben `regnmed terms-notice` (`deploy/shared/terms-notice.yaml`,
 daglig) sender e-post til hvert selskap som har godtatt en tidligere
 versjon, men verken har godtatt eller fått varsel om den gjeldende.
