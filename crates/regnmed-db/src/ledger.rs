@@ -337,11 +337,14 @@ pub async fn post_voucher_in(
     for (i, entry) in draft.entries.iter().enumerate() {
         // Valuta sanity: the NOK amount is authoritative, but it must
         // agree with cent × kurs within 1 kr — anything larger is a
-        // unit mistake (kurs off by a power of ten), not rounding.
+        // unit mistake (kurs off by a power of ten), not rounding. The
+        // kurs has six decimals, so half its last digit times the amount
+        // is rounding too: it passes 1 kr above 2 million units (JPY, ISK).
         if let Some(currency) = &entry.currency {
             let expected =
                 regnmed_core::currency::nok_ore(currency.amount_cent, currency.rate_micro);
-            if (entry.amount.0 - expected).abs() > 1_00 {
+            let tolerance = 1_00.max(currency.amount_cent.abs() / 2_000_000 + 1);
+            if (entry.amount.0 - expected).abs() > tolerance {
                 bail!(
                     "entry line {}: {} {} à kurs {} tilsier {} øre, men beløpet er {} øre — \
                      sjekk enhetene (cent / mikro-NOK)",

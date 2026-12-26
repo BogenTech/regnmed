@@ -311,6 +311,7 @@ pub async fn get_invoice(
     out["buyer_reference"] = json!(d.buyer_reference);
     out["language"] = json!(d.language);
     out["valuta"] = json!(d.currency);
+    out["remaining_valuta_cent"] = json!(d.remaining_currency_cent);
     out["forskudd_ore"] = json!(d.prepaid_ore);
     out["party_email"] = json!(d.party_email);
     out["credits"] = json!(pair(d.credits));
@@ -387,18 +388,31 @@ pub struct PaymentRequest {
     date: chrono::NaiveDate,
     #[serde(rename = "belop_ore")]
     amount_ore: i64,
+    /// Required for an invoice in valuta (docs/valuta.md): how much of
+    /// the invoice's own currency the money settles, in cents. The
+    /// exchange difference is booked in the same transaction.
+    valuta_cent: Option<i64>,
     /// The money account (19xx); 1920 bank when absent.
     #[serde(rename = "konto")]
     account: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct PaymentQuery {
+    /// Answer what would be booked, and book nothing.
+    #[serde(default)]
+    preview: bool,
+}
+
 /// Records a payment on the invoice: posts it and matches it against the
 /// receivable in one transaction. Issuing rights plus the right to post
-/// vouchers, since it is both.
+/// vouchers, since it is both. `?preview=true` answers the exchange
+/// difference and what is left open, and books nothing.
 pub async fn register_payment(
     State(state): State<AppState>,
     person: AuthPerson,
     Path((company_id, invoice_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<PaymentQuery>,
     Json(request): Json<PaymentRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let access = require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
@@ -407,21 +421,31 @@ pub async fn register_payment(
     }
     refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
-    let posted = regnmed_db::register_invoice_payment(
+    let payment = regnmed_db::register_invoice_payment(
         &state.pool,
         company_id,
         invoice_id,
         request.date,
         request.amount_ore,
+        request.valuta_cent,
         request.account.as_deref().unwrap_or("1920"),
+        query.preview,
         created_by,
     )
     .await
     .map_err(ApiError::domain)?;
-    Ok(Json(json!({
-        "voucher_id": posted.id,
-        "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
-    })))
+    let mut out = json!({
+        "agio_ore": payment.agio_ore,
+        "remaining_ore": payment.remaining_ore,
+        "remaining_valuta_cent": payment.remaining_currency_cent,
+    });
+    // A preview's voucher was rolled back: naming it would be a lie.
+    if !query.preview {
+        let posted = &payment.voucher;
+        out["voucher_id"] = json!(posted.id);
+        out["voucher"] = json!(format!("{}-{}", posted.fiscal_year, posted.voucher_number));
+    }
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]

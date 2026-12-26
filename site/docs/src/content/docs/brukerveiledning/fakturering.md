@@ -146,7 +146,7 @@ KID krever en OCR-/KID-avtale med banken din. Nye selskaper har sjelden en fra d
 
 ## Faktura i valuta
 
-Velg en annen **Valuta** enn NOK i fakturaskjemaet. Prisene skriver du da i valutaen, og hver linje regnes om til kroner med dagens kurs fra Norges Bank. Kursene hentes under Bank → Valutakurser. Fakturaen viser motverdien i NOK, og kundefordringen bokføres i kroner. En kreditnota reverserer til den opprinnelige kursen. Oppgjøret av en faktura i valuta, med kursforskjellen, kan foreløpig ikke gjøres i portalen. Se [Valuta](/brukerveiledning/valuta/).
+Velg en annen **Valuta** enn NOK i fakturaskjemaet. Prisene skriver du da i valutaen, og hver linje regnes om til kroner med dagens kurs fra Norges Bank. Kursene hentes under Bank → Valutakurser. Fakturaen viser motverdien i NOK, og kundefordringen bokføres i kroner. En kreditnota reverserer til den opprinnelige kursen. Når kunden betaler, trykker du **Registrer innbetaling** på fakturaen og oppgir beløpet både i valutaen og i kroner. Du ser kursforskjellen før den bokføres. Se [Valuta](/brukerveiledning/valuta/#når-kunden-betaler).
 
 ## Kontantsalg
 
