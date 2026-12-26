@@ -5,13 +5,12 @@
 //! (2) it is one company, a day at most, reading without payroll until the
 //! customer asked for more; (3) approvals, filings, sick leave and who has
 //! access stay the customer's; (4) nothing is done with it unlogged, and
-//! vouchers say BogenTech; (5) the customer is told and can end it.
+//! vouchers say BogenTech; (5) the customer can read it all and end it.
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
-use sqlx::Row;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -151,18 +150,6 @@ impl Fixture {
         )
         .await
     }
-    async fn notices(&self) -> Vec<(String, String)> {
-        sqlx::query(
-            "select subject, body from access_notice where company_id = $1 order by created_at, id",
-        )
-        .bind(self.company)
-        .fetch_all(&self.state.pool)
-        .await
-        .unwrap()
-        .iter()
-        .map(|r| (r.get("subject"), r.get("body")))
-        .collect()
-    }
 }
 
 /// It opens for every company, also one that has accepted no terms: a
@@ -178,7 +165,6 @@ async fn support_access_opens_for_any_company() {
     let (code, body) = call(&f.state, "POST", &uri, &f.staff, reason).await;
     assert!(code.is_success(), "{code} {body}");
     assert_eq!(f.staff_get("vouchers").await, StatusCode::OK);
-    assert_eq!(f.notices().await.len(), 1);
 }
 
 /// Opening needs a platform role and a reason, and gives reading in that one
@@ -314,10 +300,17 @@ async fn changes_and_payroll_come_on_the_customers_word_and_are_marked() {
         "{body}"
     );
 
-    let notices = f.notices().await;
-    assert_eq!(notices.len(), 3, "opened, changes, payroll");
-    assert!(notices[0].1.contains("Sak 12: banken stemmer ikke"));
-    assert!(notices[1].1.contains("Kari Kunde, telefon"));
+    // The customer reads why, and who asked, in the log.
+    let (_, list) = call(&f.state, "GET", &f.uri("support-access"), &f.admin, None).await;
+    let entry = &list["entries"][0];
+    assert_eq!(entry["reason"], "Sak 12: banken stemmer ikke");
+    for (event, kind) in ["changes", "payroll"].iter().enumerate() {
+        assert_eq!(entry["events"][event]["kind"], *kind);
+        assert_eq!(
+            entry["events"][event]["customer_contact"],
+            "Kari Kunde, telefon"
+        );
+    }
 }
 
 /// Expiry, the customer ending it and a revoked platform role each stop the
@@ -353,19 +346,16 @@ async fn it_stops_by_itself_by_the_customer_and_with_the_platform_role() {
     let id = f.open().await;
     assert_eq!(f.staff_get("vouchers").await, StatusCode::OK);
     // The customer sees who is in, what they did, and ends it.
-    let (_, me) = call(&f.state, "GET", "/me", &f.admin, None).await;
-    assert_eq!(me["companies"][0]["support"][0]["person"], "Siri Støtte");
     let (code, list) = call(&f.state, "GET", &f.uri("support-access"), &f.admin, None).await;
     assert_eq!(code, StatusCode::OK);
     let entry = &list["entries"][0];
     assert_eq!(entry["active"], true);
+    assert_eq!(entry["person"], "Siri Støtte");
     assert_eq!(entry["requests"][0]["path"], json!(f.uri("vouchers")));
     let end = f.uri(&format!("support-access/{id}/end"));
     let (code, _) = call(&f.state, "POST", &end, &f.admin, None).await;
     assert_eq!(code, StatusCode::NO_CONTENT);
     assert_eq!(f.staff_get("vouchers").await, StatusCode::NOT_FOUND);
-    let (_, me) = call(&f.state, "GET", "/me", &f.admin, None).await;
-    assert!(me["companies"][0]["support"].is_null());
 
     f.open().await;
     assert_eq!(f.staff_get("vouchers").await, StatusCode::OK);

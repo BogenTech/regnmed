@@ -4,7 +4,6 @@
 //! live database. Once the dev database is a fixture of CI, migrate hot
 //! paths to `sqlx::query!` + `cargo sqlx prepare` for compile-time checking.
 
-pub mod access_notice;
 pub mod accrual;
 pub mod agent_task;
 pub mod agentllm;

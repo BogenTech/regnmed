@@ -334,6 +334,7 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
         "support_access_log",
         Of("support_access_id", "support_access"),
     ),
+    // No longer written (docs/auth.md §8); older rows still follow the company.
     ("tilgang", "access_notice", Company),
     (
         "tilgang",

@@ -1960,8 +1960,7 @@ async fn me(
 
     // Support access (docs/auth.md §8). `support_access` is what the caller,
     // as BogenTech staff, has open: beside `companies`, not in it, since it
-    // is no membership. On a company it is who from support is in there now,
-    // for those who can end it.
+    // is no membership.
     let mut own_support = Vec::new();
     if plattform.is_some() {
         for a in regnmed_db::support_access::active_for(&state.pool, person.person_id).await? {
@@ -1979,23 +1978,6 @@ async fn me(
                 "payroll": a.payroll,
                 "rettigheter": access::support_rights(a.changes, a.payroll)
                     .iter().map(|r| r.slug()).collect::<Vec<_>>(),
-            }));
-        }
-    }
-    let administers: Vec<uuid::Uuid> = rights
-        .iter()
-        .filter(|(_, slugs)| slugs.contains(&access::Right::MemberAdmin.slug()))
-        .map(|(id, _)| *id)
-        .collect();
-    let mut visitors = std::collections::HashMap::<uuid::Uuid, Vec<serde_json::Value>>::new();
-    if !administers.is_empty() {
-        for a in regnmed_db::support_access::active_in(&state.pool, &administers).await? {
-            visitors.entry(a.company_id).or_default().push(json!({
-                "id": a.id,
-                "person": a.person_name,
-                "expires_at": a.expires_at.to_rfc3339(),
-                "changes": a.changes,
-                "payroll": a.payroll,
             }));
         }
     }
@@ -2036,7 +2018,6 @@ async fn me(
                 // When its data goes (docs/personvern.md §6).
                 "deletes_on": closed.get(&a.company_id),
                 "rettigheter": rights.get(&a.company_id),
-                "support": visitors.get(&a.company_id),
             }))
             .collect::<Vec<_>>(),
     })))

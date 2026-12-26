@@ -120,7 +120,6 @@ støttetilgang (docs/auth.md §8).
 | `/platform/companies/{company_id}/support-access` | GET POST |
 | `/platform/companies/{company_id}/support-access/{access_id}/extend` | POST |
 | `/platform/companies/{company_id}/support-access/{access_id}/end` | POST |
-| `/platform/notices` | GET |
 | `/platform/companies/{company_id}/subscription` | POST |
 | `/platform/companies/{company_id}/subscription/end` | POST |
 | `/platform/firms` | GET |

@@ -18,7 +18,6 @@ use anyhow::{Context as _, Result};
 // async-nats dependency.
 pub use async_nats::jetstream;
 
-pub mod access_notice;
 pub mod chat_digest;
 pub mod chatbus;
 pub mod deletion_notice;

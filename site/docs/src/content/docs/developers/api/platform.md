@@ -32,7 +32,6 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/platform/members` | plattformrolle |
 | POST | `/platform/members` | plattformrolle |
 | DELETE | `/platform/members/{member_id}` | plattformrolle |
-| GET | `/platform/notices` | plattformrolle |
 | GET | `/platform/overview` | plattformrolle |
 | GET | `/platform/plans` | plattformrolle |
 | PUT | `/platform/plans/{slug}` | plattformrolle |

@@ -274,10 +274,6 @@ pub async fn set_active(
         source,
     )
     .await?;
-    if active && source == "plattform" {
-        let target = crate::access_notice::Target::Company(company_id);
-        crate::platform::notify_assignment(&mut tx, target, person_id, &role).await?;
-    }
     tx.commit().await?;
     Ok(())
 }

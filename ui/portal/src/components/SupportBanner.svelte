@@ -1,6 +1,6 @@
 <script>
-  // Support access while it is open (docs/auth.md §8): the customer's admins
-  // see who is in, and BogenTech's own see that they are in as support.
+  // Tells BogenTech's own staff that they are in a company as support
+  // (docs/auth.md §8). The customer reads the log under Brukere og roller.
   import { formatTime } from "../lib/format.js";
 
   let { company } = $props();
@@ -20,13 +20,3 @@
     </span>
   </div>
 {/if}
-{#each company?.support ?? [] as a (a.id)}
-  <div class="alert alert-warning mb-4 text-sm" role="status">
-    <span>
-      {a.person} i BogenTech har støttetilgang til {formatTime(a.expires_at)}, og kan {kan(a)}.
-      <a class="link" href={"#/c/" + company.company_id + "/admin/brukere"}>
-        Se hva som blir gjort, eller avslutt
-      </a>
-    </span>
-  </div>
-{/each}

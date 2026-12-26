@@ -32,7 +32,6 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/platform/members` | platform role |
 | POST | `/platform/members` | platform role |
 | DELETE | `/platform/members/{member_id}` | platform role |
-| GET | `/platform/notices` | platform role |
 | GET | `/platform/overview` | platform role |
 | GET | `/platform/plans` | platform role |
 | PUT | `/platform/plans/{slug}` | platform role |

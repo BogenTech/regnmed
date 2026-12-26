@@ -1,16 +1,15 @@
 //! Support access (docs/auth.md §8): BogenTech staff in ONE company's
-//! accounts, opened by themselves with a reason, for at most 24 hours.
+//! accounts, opened by themselves with a reason, for at most 24 hours. The
+//! customer reads the log of it in regnmed; no e-mail is sent.
 //!
 //! Not a membership: `tenancy.rs` never sees it. `regnmed-api::access` asks
 //! [`active_for`] on every request, so expiry, the customer ending it and a
 //! revoked platform role all take effect on the next one.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use chrono::{DateTime, Duration, Utc};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
-
-use crate::access_notice::{self, Target};
 
 /// An access that works right now.
 #[derive(Debug, Clone)]
@@ -35,8 +34,8 @@ const WORKS: &str = "a.expires_at > now()
                  where m.person_id = a.person_id and m.created_at <= a.created_at
                    and m.valid_from <= current_date and current_date < m.valid_to)";
 
-async fn active_where(pool: &PgPool, condition: &str, ids: &[Uuid]) -> Result<Vec<Active>> {
-    // `condition` is one of the literals below — never caller input.
+/// The person's working accesses, across companies.
+pub async fn active_for(pool: &PgPool, person_id: Uuid) -> Result<Vec<Active>> {
     let sql = format!(
         "select a.id, a.company_id, c.name, c.orgnr, c.orgform, a.expires_at,
                 coalesce(p.name, p.oidc_sub) as person_name,
@@ -47,11 +46,11 @@ async fn active_where(pool: &PgPool, condition: &str, ids: &[Uuid]) -> Result<Ve
            from support_access a
            join company c on c.id = a.company_id
            join person p on p.id = a.person_id
-          where {condition} and {WORKS}
+          where a.person_id = $1 and {WORKS}
           order by a.created_at desc"
     );
     Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(ids)
+        .bind(person_id)
         .fetch_all(pool)
         .await?
         .iter()
@@ -67,16 +66,6 @@ async fn active_where(pool: &PgPool, condition: &str, ids: &[Uuid]) -> Result<Ve
             payroll: r.get("payroll"),
         })
         .collect())
-}
-
-/// The person's working accesses, across companies.
-pub async fn active_for(pool: &PgPool, person_id: Uuid) -> Result<Vec<Active>> {
-    active_where(pool, "a.person_id = any($1)", &[person_id]).await
-}
-
-/// Who from support is in these companies right now.
-pub async fn active_in(pool: &PgPool, company_ids: &[Uuid]) -> Result<Vec<Active>> {
-    active_where(pool, "a.company_id = any($1)", company_ids).await
 }
 
 /// One request made with the access. The caller must refuse the request if
@@ -142,13 +131,6 @@ pub async fn open(pool: &PgPool, company_id: Uuid, person_id: Uuid, reason: &str
     .bind(reason)
     .execute(&mut *tx)
     .await?;
-    notify(
-        &mut tx,
-        id,
-        "BogenTech har åpnet støttetilgang",
-        "har åpnet støttetilgang til regnskapet. Tilgangen er lesing, uten lønn.",
-    )
-    .await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -163,11 +145,10 @@ pub async fn extend(
     customer_contact: &str,
     customer_asked_at: DateTime<Utc>,
 ) -> Result<()> {
-    let what = match kind {
-        "changes" => "å gjøre endringer",
-        "payroll" => "å se lønn",
-        _ => anyhow::bail!("ukjent utvidelse «{kind}» — gyldige er changes og payroll"),
-    };
+    ensure!(
+        matches!(kind, "changes" | "payroll"),
+        "ukjent utvidelse «{kind}» — gyldige er changes og payroll"
+    );
     let contact = customer_contact.trim();
     ensure!(!contact.is_empty(), "skriv hvem hos kunden som ba om det");
     // A minute's slack for a clock that runs ahead of ours.
@@ -202,17 +183,6 @@ pub async fn extend(
     .rows_affected()
         == 1;
     ensure!(new, "det er allerede slått på");
-    let asked = oslo(&mut tx, customer_asked_at).await?;
-    notify(
-        &mut tx,
-        id,
-        "BogenTech har utvidet støttetilgangen",
-        &format!(
-            "har utvidet støttetilgangen til {what}. Registrert at {contact} hos dere ba om det \
-             {asked}."
-        ),
-    )
-    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -236,59 +206,6 @@ pub async fn end(pool: &PgPool, company_id: Uuid, id: Uuid, person_id: Uuid) -> 
     .execute(pool)
     .await?;
     Ok(())
-}
-
-/// "27.12.2026 kl. 14.05", in Norwegian time.
-async fn oslo(tx: &mut Transaction<'_, Postgres>, t: DateTime<Utc>) -> Result<String> {
-    Ok(sqlx::query_scalar(
-        "select to_char($1::timestamptz at time zone 'Europe/Oslo', 'DD.MM.YYYY \"kl.\" HH24.MI')",
-    )
-    .bind(t)
-    .fetch_one(&mut **tx)
-    .await?)
-}
-
-/// Queues the e-mail that tells the company, in the caller's transaction.
-async fn notify(
-    tx: &mut Transaction<'_, Postgres>,
-    id: Uuid,
-    subject: &str,
-    what: &str,
-) -> Result<()> {
-    let r = sqlx::query(
-        "select a.company_id, a.person_id, a.reason, a.expires_at, c.name,
-                coalesce(p.name, p.oidc_sub) as person_name
-           from support_access a
-           join company c on c.id = a.company_id
-           join person p on p.id = a.person_id
-          where a.id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .context("no such support access")?;
-    let company: String = r.get("name");
-    let until = oslo(tx, r.get("expires_at")).await?;
-    let body = format!(
-        "Hei,\n\n\
-         {} i BogenTech {what}\n\n\
-         Selskap: {company}\n\
-         Begrunnelse: {}\n\
-         Tilgangen slutter av seg selv {until}.\n\n\
-         En administrator kan avslutte den når som helst, og se alt som blir gjort, i regnmed \
-         under Administrasjon → Brukere og roller.\n\n\
-         Hilsen\nregnmed (BogenTech AS)\n",
-        r.get::<String, _>("person_name"),
-        r.get::<String, _>("reason"),
-    );
-    access_notice::queue_in(
-        tx,
-        Target::Company(r.get("company_id")),
-        r.get("person_id"),
-        &format!("{subject}: {company}"),
-        &body,
-    )
-    .await
 }
 
 /// One access as the customer and the console see it.
