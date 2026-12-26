@@ -27,7 +27,7 @@ use std::collections::HashSet;
 use chrono::NaiveDate;
 
 use crate::csvutil::{
-    find_column, find_column_ranked, norm, parse_amount, read_header, split_record,
+    find_column, find_column_ranked, next_record, norm, parse_amount, read_header, split_record,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,6 +39,12 @@ pub enum MigrationError {
     BadAmount(String),
     /// A price list with VAT included and no price without it.
     OnlyGrossPrice,
+    /// Several columns could be the sales price. Carries their headers.
+    SeveralPrices(String),
+    /// A quoted cell that is still open when the file ends.
+    UnclosedQuote {
+        line: usize,
+    },
     /// A row without the one thing that makes it usable.
     MissingField {
         line: usize,
@@ -61,6 +67,15 @@ impl std::fmt::Display for MigrationError {
                 f,
                 "filen har bare pris inkl. mva, og produktregisteret trenger prisen eks. mva. \
                  Eksporter listen på nytt med pris eks. mva"
+            ),
+            Self::SeveralPrices(headers) => write!(
+                f,
+                "flere kolonner kan være salgsprisen eks. mva ({headers}). \
+                 Behold bare den ene i filen"
+            ),
+            Self::UnclosedQuote { line } => write!(
+                f,
+                "linje {line}: et anførselstegn avsluttes aldri, så resten av filen kan ikke leses"
             ),
             Self::MissingField { line, field } => {
                 write!(f, "linje {line}: mangler {field}")
@@ -398,27 +413,42 @@ pub struct ImportedProduct {
 
 /// The sales VAT code a cell means: a standard code, a rate or the rate's
 /// name. A zero rate is refused, not guessed: exempt (5), outside the act
-/// (6) and export (52) are all 0 % and go in different return lines.
+/// (6) and export (52) are all 0 % and go in different return lines. A cell
+/// with both, "3 (25 %)", must agree with itself: another system's own
+/// numbering can say "5 (25 %)".
 fn sales_vat_code(raw: &str) -> Option<&'static str> {
-    const CODES: [&str; 9] = ["3", "31", "32", "33", "5", "51", "52", "6", "7"];
-    let number: String = raw
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || matches!(c, ',' | '.'))
-        .collect();
-    let number = number.trim_end_matches(['.', ',']).replace(',', ".");
-    if !number.is_empty() {
-        if !raw.contains('%')
-            && let Some(code) = CODES.into_iter().find(|c| *c == number)
-        {
-            return Some(code);
+    const CODES: [(&str, &str); 9] = [
+        ("3", "25"),
+        ("31", "15"),
+        ("32", "11.11"),
+        ("33", "12"),
+        ("5", "0"),
+        ("51", "0"),
+        ("52", "0"),
+        ("6", "0"),
+        ("7", "0"),
+    ];
+    let numeric = |c: char| c.is_ascii_digit() || matches!(c, ',' | '.');
+    let plain = |number: &str| {
+        let number = number.trim_matches(['.', ',']).replace(',', ".");
+        match number.contains('.') {
+            true => number.trim_end_matches('0').trim_end_matches('.').into(),
+            false => number,
         }
-        return match number.trim_end_matches('0').trim_end_matches('.') {
-            "25" => Some("3"),
-            "15" => Some("31"),
-            "12" => Some("33"),
-            "11.11" => Some("32"),
-            _ => None,
-        };
+    };
+    let leading = plain(raw.split(|c| !numeric(c)).next().unwrap_or_default());
+    if !leading.is_empty() {
+        let stated_rate = raw
+            .split_once('%')
+            .and_then(|(before, _)| before.trim_end().rsplit(|c| !numeric(c)).next())
+            .map(plain);
+        if let Some((code, rate)) = CODES.into_iter().find(|(code, _)| *code == leading) {
+            return stated_rate.is_none_or(|r| r == rate).then_some(code);
+        }
+        return CODES
+            .into_iter()
+            .find(|(_, rate)| *rate == leading && leading != "0")
+            .map(|(code, _)| code);
     }
     let word = norm(raw);
     if word.contains("inngaende") || word.contains("direct") {
@@ -439,45 +469,128 @@ fn sales_vat_code(raw: &str) -> Option<&'static str> {
     .map(|(_, code)| code)
 }
 
+/// What a header says about the sales price, `None` when it is something
+/// else. The name in front of the VAT words must be one we know: "contains
+/// pris" also takes the price unit, the campaign price and the cost.
+fn sales_price_column(header: &str) -> Option<PriceColumn> {
+    const NET: [&str; 10] = [
+        "eks", "excl", "ex vat", "exvat", "ex mva", "exmva", "uten", "without", "umva", "u mva",
+    ];
+    const GROSS: [&str; 7] = [
+        "ink", "incl", "med mva", "med moms", "mmva", "m mva", "with vat",
+    ];
+    let first = |words: &[&str]| words.iter().filter_map(|w| header.find(w)).min();
+    let (net, gross) = (first(&NET), first(&GROSS));
+    let end = net.into_iter().chain(gross).min().unwrap_or(header.len());
+    let foreign = ["eur", "usd", "sek", "dkk", "gbp"];
+    if header.split(' ').any(|w| foreign.contains(&w)) {
+        return None;
+    }
+    let name = header[..end]
+        .split(' ')
+        .filter(|w| !["", "nok", "kr", "kroner", "per", "pr", "stk"].contains(w))
+        .collect::<String>();
+    // A retail price is with VAT by definition, unless the header says not.
+    let retail = [
+        "utsalgspris",
+        "bruttopris",
+        "prisbrutto",
+        "veiledendepris",
+        "veilpris",
+        "grossprice",
+        "retailprice",
+    ]
+    .contains(&name.as_str());
+    let known = [
+        "pris",
+        "salgspris",
+        "utpris",
+        "enhetspris",
+        "stykkpris",
+        "nettopris",
+        "prisnetto",
+        "price",
+        "salesprice",
+        "sellingprice",
+        "unitprice",
+        "netprice",
+        "listprice",
+    ]
+    .contains(&name.as_str());
+    match (net, gross) {
+        _ if !retail && !known => None,
+        (_, Some(_)) => Some(PriceColumn::Gross),
+        (Some(_), None) => Some(PriceColumn::Net),
+        (None, None) if retail => Some(PriceColumn::Gross),
+        (None, None) => Some(PriceColumn::Unsaid),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PriceColumn {
+    Net,
+    /// "Pris" alone, taken as without VAT when no column says it is.
+    Unsaid,
+    Gross,
+}
+
+/// The first header that is one of `names`, spaces ignored ("Vare nr" is
+/// "Varenr"), else the first that contains one of `parts`.
+fn named_column(
+    headers: &[String],
+    names: &[&str],
+    parts: &[&str],
+    avoid: &[&str],
+) -> Option<usize> {
+    let headers: Vec<String> = headers.iter().map(|h| h.replace(' ', "")).collect();
+    names
+        .iter()
+        .find_map(|name| headers.iter().position(|h| h == name))
+        .or_else(|| {
+            headers.iter().position(|h| {
+                parts.iter().any(|p| h.contains(p)) && !avoid.iter().any(|a| h.contains(a))
+            })
+        })
+}
+
 /// Produkter (#73). Returns the usable rows and one warning per row that
 /// was left out. A price is never guessed: a blank one is not 0 kr, and a
 /// file that only has prices including VAT is refused.
-//
-// shortcut: a quoted text with a line break is split into two lines, both
-// reported as warnings; read whole records when a real export needs it.
 pub fn parse_products(text: &str) -> Result<(Vec<ImportedProduct>, Vec<String>), MigrationError> {
-    let (header, lines) = read_header(text).ok_or(MigrationError::Empty)?;
+    let (header, mut lines) = read_header(text).ok_or(MigrationError::Empty)?;
     let h = &header.headers;
     let unknown = || MigrationError::UnknownLayout(h.join(", "));
 
-    let number_col = find_column_ranked(
+    const NUMBERS: [&str; 13] = [
+        "varenr",
+        "varenummer",
+        "produktnr",
+        "produktnummer",
+        "artikkelnr",
+        "artikkelnummer",
+        "productnumber",
+        "productno",
+        "itemnumber",
+        "itemno",
+        "varekode",
+        "produktkode",
+        "productcode",
+    ];
+    // The number is permanent, so a bare "nummer" must be the whole
+    // header: "Serienummer" and "Tolltariffnummer" contain it too.
+    let number_col = named_column(
         h,
+        &[&NUMBERS[..], &["sku", "nummer", "number", "nr", "no"]].concat(),
+        &NUMBERS,
         &[
-            "varenr",
-            "varenummer",
-            "produktnr",
-            "produktnummer",
-            "artikkelnr",
-            "artikkelnummer",
-            "product number",
-            "productnumber",
-            "varekode",
-            "produktkode",
-            "sku",
-            "nummer",
-            "number",
-            "nr",
-        ],
-        &[
-            "ean",
-            "gtin",
-            "konto",
-            "account",
             "leverandor",
             "supplier",
+            "produsent",
+            "manufacturer",
             "gruppe",
-            "mva",
-            "vat",
+            "group",
+            "ean",
+            "gtin",
         ],
     )
     .ok_or_else(unknown)?;
@@ -509,54 +622,41 @@ pub fn parse_products(text: &str) -> Result<(Vec<ImportedProduct>, Vec<String>),
         ],
     )
     .ok_or_else(unknown)?;
-    const PRICES: [&str; 11] = [
-        "pris eks",
-        "priseks",
-        "pris uten",
-        "price ex",
-        "priceex",
-        "salgspris",
-        "utsalgspris",
-        "enhetspris",
-        "unit price",
-        "pris",
-        "price",
-    ];
-    const NOT_SALES: [&str; 12] = [
-        "kost",
-        "cost",
-        "innkjop",
-        "innpris",
-        "purchase",
-        "leverandor",
-        "supplier",
-        "rabatt",
-        "discount",
-        "gruppe",
-        "liste",
-        "group",
-    ];
-    let net = [&NOT_SALES[..], &["ink", "incl", "med mva"]].concat();
-    let price_col =
-        find_column_ranked(h, &PRICES, &net).ok_or_else(|| {
-            match find_column_ranked(h, &PRICES, &NOT_SALES) {
-                Some(_) => MigrationError::OnlyGrossPrice,
-                None => unknown(),
-            }
-        })?;
-    let vat_col = find_column_ranked(
+    let prices = |kind| {
+        (0..h.len())
+            .filter(|i| sales_price_column(&h[*i]) == Some(kind))
+            .collect::<Vec<_>>()
+    };
+    let price_col = match (
+        &prices(PriceColumn::Net)[..],
+        &prices(PriceColumn::Unsaid)[..],
+    ) {
+        ([one], _) | ([], [one]) => *one,
+        ([], []) if prices(PriceColumn::Gross).is_empty() => return Err(unknown()),
+        ([], []) => return Err(MigrationError::OnlyGrossPrice),
+        ([], several) | (several, _) => {
+            let headers: Vec<&str> = several.iter().map(|i| h[*i].as_str()).collect();
+            return Err(MigrationError::SeveralPrices(headers.join(", ")));
+        }
+    };
+    // Not every header with "mva" in it: "Omsetning eks. mva" is an amount.
+    let vat_col = named_column(
         h,
-        &["mvakode", "mva kode", "vat code", "mva", "vat", "avgift"],
+        &["mva", "vat", "moms", "avgift", "utgaendemva", "mvautgaende"],
         &[
-            "pris",
-            "price",
-            "belop",
-            "amount",
-            "kost",
-            "innkjop",
-            "inngaende",
-            "purchase",
+            "mvakode",
+            "mvasats",
+            "mvatype",
+            "mvaprosent",
+            "mvaklasse",
+            "momskode",
+            "vatcode",
+            "vatrate",
+            "vattype",
+            "avgiftskode",
+            "avgiftssats",
         ],
+        &["kjop", "inngaende", "purchase", "belop", "amount"],
     );
     let account_col = find_column_ranked(
         h,
@@ -567,28 +667,47 @@ pub fn parse_products(text: &str) -> Result<(Vec<ImportedProduct>, Vec<String>),
             "konto",
             "account",
         ],
-        &[
-            "kost", "cost", "innkjop", "purchase", "lager", "navn", "name",
-        ],
+        &["kost", "cost", "kjop", "purchase", "lager", "navn", "name"],
     );
     let stocked_col = find_column_ranked(
         h,
         &["lagerfort", "lagervare", "stock item", "stockitem"],
+        &["antall", "verdi", "quantity", "value"],
+    );
+    let currency_col = named_column(
+        h,
+        &["valuta", "currency"],
+        &["valutakode", "currencycode"],
         &[],
     );
 
     let mut rows = Vec::new();
     let mut warnings = Vec::new();
     let mut seen = HashSet::new();
-    for (i, line) in lines.enumerate() {
-        let fields = split_record(line, header.delimiter);
+    let mut next_line = header.first_row;
+    while let Some(record) = next_record(&mut lines, header.delimiter) {
+        let line = next_line;
+        next_line += record.lines;
+        if !record.closed {
+            return Err(MigrationError::UnclosedQuote { line });
+        }
+        let fields = record.fields;
         if fields.iter().all(|f| f.trim().is_empty()) {
             continue;
         }
-        let line = i + 2;
-        let mut skip = |why: String| warnings.push(format!("linje {line}: {why}, hoppet over"));
+        // A row over several lines names them all, so nothing a stray
+        // quote pulled in goes unmentioned.
+        let place = match record.lines {
+            1 => format!("linje {line}"),
+            _ => format!("linje {line}–{}", next_line - 1),
+        };
+        let mut skip = |why: String| warnings.push(format!("{place}: {why}, hoppet over"));
         let number = cell(&fields, Some(number_col));
-        let name = cell(&fields, Some(name_col));
+        // A line break inside the cell is not part of the name.
+        let name = cell(&fields, Some(name_col))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if number.is_empty() || name.is_empty() {
             let field = if number.is_empty() { "nummer" } else { "navn" };
             skip(format!("mangler {field}"));
@@ -606,6 +725,13 @@ pub fn parse_products(text: &str) -> Result<(Vec<ImportedProduct>, Vec<String>),
                 continue;
             }
         };
+        let currency = cell(&fields, currency_col);
+        if !["", "nok", "kr"].contains(&norm(&currency).as_str()) {
+            skip(format!(
+                "{number} {name} har pris i «{currency}», og registeret er i kroner"
+            ));
+            continue;
+        }
         let vat = cell(&fields, vat_col);
         let vat_code = sales_vat_code(&vat);
         if vat_code.is_none() && !vat.is_empty() {
@@ -615,6 +741,18 @@ pub fn parse_products(text: &str) -> Result<(Vec<ImportedProduct>, Vec<String>),
             ));
             continue;
         }
+        let stocked = cell(&fields, stocked_col);
+        let stocked = match stocked.to_lowercase().as_str() {
+            "" => None,
+            "ja" | "j" | "x" | "1" | "true" | "yes" | "y" | "sann" => Some(true),
+            "nei" | "n" | "0" | "false" | "no" | "usann" => Some(false),
+            _ => {
+                skip(format!(
+                    "{number} {name} har lagerført «{stocked}», som verken er ja eller nei"
+                ));
+                continue;
+            }
+        };
         if !seen.insert(number.clone()) {
             skip(format!("nummeret {number} står flere ganger i filen"));
             continue;
@@ -628,12 +766,7 @@ pub fn parse_products(text: &str) -> Result<(Vec<ImportedProduct>, Vec<String>),
             // "3000 Salgsinntekt" is the account and its name.
             account: some_nonempty(cell(&fields, account_col))
                 .and_then(|a| a.split_whitespace().next().map(str::to_string)),
-            stocked: some_nonempty(cell(&fields, stocked_col)).map(|s| {
-                matches!(
-                    s.to_lowercase().as_str(),
-                    "ja" | "j" | "x" | "1" | "true" | "yes" | "sann"
-                )
-            }),
+            stocked,
         });
     }
     Ok((rows, warnings))
@@ -860,6 +993,12 @@ mod tests {
             ("OUTSIDE", Some("6")),
             // Not a sales code, or not one meaning.
             ("1", None),
+            ("3 (25 %)", Some("3")),
+            ("3 - Utgående avgift 25%", Some("3")),
+            ("31: 15,0 %", Some("31")),
+            ("5 (0 %)", Some("5")),
+            // Another system's own numbering, not our 5 (exempt).
+            ("5 (25 %)", None),
             ("6 %", None),
             ("0 %", None),
             ("Fritatt", None),
@@ -879,5 +1018,120 @@ mod tests {
             parse_products("Varenr;Navn;Kostpris\n1;Kaffe;60,00\n"),
             Err(MigrationError::UnknownLayout(_))
         ));
+    }
+
+    /// The one product of a file with these headers and this row.
+    fn one(headers: &str, row: &str) -> ImportedProduct {
+        let (rows, warnings) = parse_products(&format!("{headers}\n{row}\n")).unwrap();
+        assert_eq!(warnings, Vec::<String>::new(), "{headers}");
+        assert_eq!(rows.len(), 1, "{headers}");
+        rows.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn the_price_column_is_the_net_sales_price_or_the_file_is_refused() {
+        for (headers, row) in [
+            ("Varenr;Navn;Pris m/mva;Pris u/mva", "1;Kaffe;125;100"),
+            ("Varenr;Navn;Utsalgspris;Pris", "1;Kaffe;125;100"),
+            (
+                "Varenr;Navn;Price with VAT;Price ex. VAT",
+                "1;Kaffe;125;100",
+            ),
+            ("Varenr;Navn;Prisenhet;Pris NOK", "1;Kaffe;1;100"),
+            ("Varenr;Navn;Kampanjepris;Pris pr. stk", "1;Kaffe;80;100"),
+            ("Varenr;Navn;Pris;Salgspris ekskl. mva", "1;Kaffe;125;100"),
+            ("Varenr;Navn;Utsalgspris eks. mva", "1;Kaffe;100"),
+            (
+                "number;name;priceIncludingVat;priceExcludingVat",
+                "1;Kaffe;125;100",
+            ),
+        ] {
+            assert_eq!(one(headers, row).sales_price_ore, 100_00, "{headers}");
+        }
+        for gross in ["Pris m/mva", "Utsalgspris", "Bruttopris", "Price with VAT"] {
+            assert_eq!(
+                parse_products(&format!("Varenr;Navn;{gross}\n1;Kaffe;125\n")),
+                Err(MigrationError::OnlyGrossPrice),
+                "{gross}"
+            );
+        }
+        for other in ["Prisenhet", "Kampanjepris", "Pris eks. mva (EUR)"] {
+            assert!(
+                matches!(
+                    parse_products(&format!("Varenr;Navn;{other}\n1;Kaffe;125\n")),
+                    Err(MigrationError::UnknownLayout(_))
+                ),
+                "{other}"
+            );
+        }
+        assert_eq!(
+            parse_products("Varenr;Navn;Pris;Salgspris\n1;Kaffe;100;125\n"),
+            Err(MigrationError::SeveralPrices("pris, salgspris".into()))
+        );
+    }
+
+    #[test]
+    fn a_column_is_not_taken_for_a_word_it_only_contains() {
+        let vare_nr = one("Vare nr;Navn;Serienummer;Pris", "10;Kaffe;SN1;100");
+        assert_eq!(vare_nr.number, "10", "the number can never be changed");
+        assert!(parse_products("Serienummer;Navn;Pris\nSN1;Kaffe;100\n").is_err());
+
+        let margin = "Varenr;Navn;Pris eks. mva;Dekningsbidrag eks. mva";
+        assert_eq!(one(margin, "1;Te;50;5").vat_code, None);
+        let coded = "Varenr;Navn;Pris;Omsetning eks. mva;Mva-kode (salg)";
+        assert_eq!(one(coded, "1;Te;50;5;31").vat_code.as_deref(), Some("31"));
+
+        let purchase = "Varenr;Navn;Pris;Varekjøpskonto";
+        assert_eq!(one(purchase, "1;Te;50;4300").account, None);
+    }
+
+    #[test]
+    fn an_unknown_stocked_value_or_currency_leaves_the_row_out() {
+        let csv = "Varenr;Navn;Pris;Lagervare;Valuta\n\
+                   1;Kaffe;100;Y;NOK\n\
+                   2;Kurs;100;nei;\n\
+                   3;Te;100;kanskje;NOK\n\
+                   4;Lisens;100;nei;EUR\n";
+        let (rows, warnings) = parse_products(csv).unwrap();
+        assert_eq!(
+            rows.iter().map(|r| r.stocked).collect::<Vec<_>>(),
+            [Some(true), Some(false)]
+        );
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].starts_with("linje 4: 3 Te har lagerført «kanskje»"));
+        assert!(warnings[1].starts_with("linje 5: 4 Lisens har pris i «EUR»"));
+    }
+
+    #[test]
+    fn a_cell_with_a_line_break_is_one_record() {
+        // The second line looks like a product of its own.
+        let csv = "Varenr;Navn;Pris;Beskrivelse\n\
+                   1;Kaffe;10;\"God\nog;varm;200;x\"\n\
+                   2;\"Te\ngrønn\";20;\n\
+                   3;Skjerm 24\";30;\n\
+                   4;Uten pris;;\n\
+                   5;\"Åpen;40;\n\
+                   6;Saft;\"50\";\n";
+        let (rows, warnings) = parse_products(csv).unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.line, r.name.as_str()))
+                .collect::<Vec<_>>(),
+            [(2, "Kaffe"), (4, "Te grønn"), (6, "Skjerm 24\"")]
+        );
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].starts_with("linje 7: 4 Uten pris"));
+        // The stray quote took line 9 with it, and the warning says so.
+        assert!(warnings[1].starts_with("linje 8–9: 5 "), "{warnings:?}");
+
+        assert_eq!(
+            parse_products("Varenr;Navn;Pris\n1;Kaffe;10\n2;\"Te;20\n3;Saft;30\n"),
+            Err(MigrationError::UnclosedQuote { line: 3 })
+        );
+        // A header broken over two lines keeps its "inkl. mva".
+        assert_eq!(
+            parse_products("Varenr;Navn;\"Pris\ninkl. mva\"\n1;Kaffe;125\n"),
+            Err(MigrationError::OnlyGrossPrice)
+        );
     }
 }

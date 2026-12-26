@@ -49,7 +49,7 @@ SAF-T flytter hovedboken, men ikke alt. Kontaktinformasjon (adresse, e-post, kon
 
 - Regnmed leser kolonnene fra **overskriftene**, ikke fra en profil per leverandør. En fil den ikke forstår feiler med kolonnene den faktisk så.
 - **Kontakter** importeres idempotent: samme kunde blir ikke to. Et numerisk kundenummer blir partsnummeret.
-- **Produkter** trenger nummer, navn og salgspris eks. mva. Mva-kode, inntektskonto og lagerført leses også. Et nummer som finnes fra før, får navn og pris fra filen. Rader regnmed ikke kan lese, for eksempel uten pris eller med 0 % mva, blir hoppet over og listet med linjenummer: rett filen og send den på nytt. Lagerbeholdningen følger ikke med, så ta en varetelling etterpå.
+- **Produkter** trenger nummer, navn og salgspris eks. mva. Mva-kode, inntektskonto og lagerført leses også. Et nummer som finnes fra før, får navn og pris fra filen. Rader regnmed ikke kan lese, for eksempel uten pris, i en annen valuta enn kroner eller med 0 % mva, blir hoppet over og listet med linjenummer: rett filen og send den på nytt. Lagerbeholdningen følger ikke med, så ta en varetelling etterpå.
 - **Åpne poster** har en forhåndsvisning som sjekker alt uten å bokføre. Der **vinner restbeløp over fakturabeløp**, og retningen bestemmes av om parten er kunde eller leverandør, ikke av fortegnet i filen.
 - Postene bokføres som ett bilag mot en motkonto. Reskontrokontoen må stå på null først, og regnmed sier fra med den faktiske saldoen hvis den ikke gjør det.
 

@@ -170,15 +170,27 @@ Reglene i registeret (docs/produkter.md) gjelder som ellers. Det som
 ikke lar seg lese, gjettes ikke:
 
 - **Prisen er eks. mva.** Har filen begge prisene, brukes den uten mva.
-  Har den bare pris inkl. mva, avvises hele filen. Kostpris og
-  innkjøpspris leses aldri som salgspris.
+  Har den bare pris inkl. mva, avvises hele filen. Utsalgspris og
+  bruttopris regnes som inkl. mva når overskriften ikke sier noe annet;
+  «Pris» alene regnes som eks. mva. Bare kjente navn på salgsprisen
+  godtas, så kostpris, kampanjepris og prisenhet leses aldri som den. Kan
+  flere kolonner være salgsprisen, avvises filen med navnene på dem.
+- **Prisen er i kroner.** Har filen en valutakolonne, hoppes rader i en
+  annen valuta over.
+- **Nummeret kan aldri endres**, så en kolonne som bare inneholder ordet
+  «nummer», for eksempel Serienummer, brukes ikke som produktnummer.
 - **En tom pris er ikke 0 kr.** Raden hoppes over og nevnes i svaret med
   linjenummer, det samme gjelder pris med mer enn to desimaler, rader
   uten nummer eller navn, og et nummer som står to ganger i filen.
 - **Mva** kan være standardkoden, satsen (25, 15, 12 eller 11,11 %) eller
   satsens navn. **0 % avvises**, fordi fritatt (5), utenfor loven (6) og
   utførsel (52) alle er 0 %, men føres ulikt i mva-meldingen. Koder for
-  inngående mva avvises også: et produkt er et salg.
+  inngående mva avvises også: et produkt er et salg. Står både kode og
+  sats i feltet, må de stemme overens: «3 (25 %)» godtas, «5 (25 %)» er et
+  annet systems nummerering og avvises.
+- **Lagerført** må være ja eller nei. Andre verdier leses ikke som nei.
+- **Linjeskift i et felt** med anførselstegn hører til samme rad. Et
+  anførselstegn som aldri avsluttes, avviser filen.
 - Nye produkter uten mva-kode i filen legges inn uten mva, og svaret sier
   hvor mange det gjelder.
 
@@ -279,8 +291,11 @@ fast. Regelen og låsingen står i docs/faktura.md.
   winning over beløp, credit notes keeping their sign, settled items
   skipped, forfallsdato not stealing the fakturadato column, unknown
   layouts naming the headers). Products: the net price chosen over the
-  gross price and the cost price, a gross-only file refused, unreadable
-  rows named with their line, VAT codes from codes, rates and names.
+  gross price and the cost price, a gross-only file refused, two possible
+  price columns refused, look-alike headers not taken (serial number,
+  price unit, margin, purchase account), other currencies left out, line
+  breaks inside a cell, unreadable rows named with their line, VAT codes
+  from codes, rates and names.
 - `regnmed-api/tests/grupper/migrering.rs` (real Postgres, also CI): contacts
   import twice (created, then updated — idempotent), kundenr surviving
   as party_no, MOD11-validated kontonummer, open-items preview with

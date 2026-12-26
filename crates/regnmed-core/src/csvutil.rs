@@ -11,35 +11,70 @@
 
 use chrono::NaiveDate;
 
-/// Splits one CSV record, honoring double quotes (`"a;b"` is one field,
-/// `""` inside quotes is an escaped quote).
-pub(crate) fn split_record(line: &str, delimiter: char) -> Vec<String> {
-    let mut fields = Vec::new();
+/// One CSV record, which spans several lines when a quoted cell does.
+pub(crate) struct Record {
+    pub fields: Vec<String>,
+    /// Lines of the file it was read from.
+    pub lines: usize,
+    /// False when the file ended inside a quoted cell.
+    pub closed: bool,
+}
+
+/// Reads the next record, honoring double quotes (`"a;b"` is one field,
+/// `""` inside quotes is an escaped quote). A quote opens a cell only at
+/// its start, so the inch mark in `Skjerm 24"` is just text.
+pub(crate) fn next_record<'a>(
+    lines: &mut impl Iterator<Item = &'a str>,
+    delimiter: char,
+) -> Option<Record> {
+    let mut line = lines.next()?;
+    let mut record = Record {
+        fields: Vec::new(),
+        lines: 1,
+        closed: true,
+    };
     let mut field = String::new();
     let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        if in_quotes {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    field.push('"');
+    loop {
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            if in_quotes {
+                if c == '"' {
+                    if chars.peek() == Some(&'"') {
+                        chars.next();
+                        field.push('"');
+                    } else {
+                        in_quotes = false;
+                    }
                 } else {
-                    in_quotes = false;
+                    field.push(c);
                 }
+            } else if c == '"' && field.trim().is_empty() {
+                in_quotes = true;
+            } else if c == delimiter {
+                record.fields.push(std::mem::take(&mut field));
             } else {
                 field.push(c);
             }
-        } else if c == '"' {
-            in_quotes = true;
-        } else if c == delimiter {
-            fields.push(std::mem::take(&mut field));
-        } else {
-            field.push(c);
         }
+        if !in_quotes {
+            break;
+        }
+        let Some(next) = lines.next() else {
+            record.closed = false;
+            break;
+        };
+        line = next;
+        record.lines += 1;
+        field.push('\n');
     }
-    fields.push(field);
-    fields
+    record.fields.push(field);
+    Some(record)
+}
+
+/// One line as a record, for the importers that read line by line.
+pub(crate) fn split_record(line: &str, delimiter: char) -> Vec<String> {
+    next_record(&mut std::iter::once(line), delimiter).map_or_else(Vec::new, |r| r.fields)
 }
 
 pub(crate) fn detect_delimiter(header: &str) -> char {
@@ -170,23 +205,32 @@ pub(crate) fn parse_date(raw: &str) -> Result<NaiveDate, String> {
 pub(crate) struct CsvHeader {
     pub delimiter: char,
     pub headers: Vec<String>,
+    /// The file's line number of the first line after the header.
+    pub first_row: usize,
 }
 
 pub(crate) fn read_header(text: &str) -> Option<(CsvHeader, std::str::Lines<'_>)> {
     let text = text.trim_start_matches('\u{feff}');
     let mut lines = text.lines();
+    let mut first_row = 1;
     let header_line = loop {
         let line = lines.next()?;
         if !line.trim().is_empty() {
             break line;
         }
+        first_row += 1;
     };
     let delimiter = detect_delimiter(header_line);
-    let headers = split_record(header_line, delimiter)
-        .iter()
-        .map(|h| norm(h))
-        .collect();
-    Some((CsvHeader { delimiter, headers }, lines))
+    let record = next_record(
+        &mut std::iter::once(header_line).chain(lines.by_ref()),
+        delimiter,
+    )?;
+    let header = CsvHeader {
+        delimiter,
+        headers: record.fields.iter().map(|h| norm(h)).collect(),
+        first_row: first_row + record.lines,
+    };
+    Some((header, lines))
 }
 
 /// One CSV cell, semicolon-separated. A text a spreadsheet would read as a
