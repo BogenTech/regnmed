@@ -10,13 +10,13 @@ const groups = [
     guides: [["fakturering", "Fakturering"], ["purring", "Purring"], ["produkter-og-varelager", "Produkter og varelager"]],
     items: [
       ["Tilbud og ordre", "Lag et tilbud, gjør det om til en ordre og så til en faktura. Linjene følger med."],
-      ["Faktura og kreditnota", "Send på e-post som PDF med KID, din egen logo og tekst på norsk eller engelsk. Feil rettes med kreditnota."],
-      ["Faste fakturaer", "Husleie og abonnement lages av seg selv hver måned, hvert kvartal eller hvert år."],
-      ["Samlefakturering", "Send samme faktura til en hel gruppe kunder i én omgang."],
+      ["Faktura og kreditnota", "Send på e-post som PDF med din egen logo, på norsk eller engelsk. KID er med når du har avtale med banken. Feil rettes med kreditnota."],
+      ["Faste fakturaer", "Husleie og abonnement lages av seg selv hver måned, hvert kvartal eller hvert år. Du sender dem når du har sett over."],
+      ["Samlefakturering", "Lag samme faktura til en hel gruppe kunder i én omgang."],
       ["Purring", "Påminnelse, purring og inkassovarsel med riktig gebyr og rente. Send selv, eller la regnmed gjøre det."],
       ["Forskudd, rabatt og tap", "Trekk forskudd fra på sluttfakturaen, gi rabatt per linje, og før tap på krav med mva."],
       ["E-faktura", "Last ned fakturaen som EHF. Sending rett til mottakeren er prøvd på testnettet, men ikke åpnet ennå."],
-      ["Valuta", "Fakturer i utenlandsk valuta med dagens kurs fra Norges Bank. Kursforskjellen bokføres når kunden betaler."],
+      ["Valuta", "Fakturer i utenlandsk valuta med dagens kurs fra Norges Bank."],
       ["Produkter og varelager", "Fast pris, mva og konto per vare. Lageret telles ned når du fakturerer."],
     ] },
   { id: "kjop", title: "Bilag og utlegg", lede: "Lever kvitteringen med en gang. Resten er å kontrollere og godkjenne.",
@@ -34,10 +34,10 @@ const groups = [
     shot: { slug: "bank", alt: "Bankavstemming med poster som mangler bilag" },
     guides: [["bank", "Bank"], ["valuta", "Valuta"]],
     items: [
-      ["Avstemming", "Last opp kontoutskriften. Poster som passer sammen, kobles av seg selv, og resten får forslag."],
+      ["Avstemming", "Last opp kontoutskriften. Poster som passer sammen, kobles av seg selv. For resten foreslår regnmed bilag med samme beløp."],
       ["Bokfør fra banklinjen", "Gebyrer, renter og små kjøp bokføres rett fra kontoutskriften."],
       ["Betaling av regninger", "Velg det som forfaller, godkjenn listen og last opp betalingsfilen i nettbanken."],
-      ["Innbetalinger med KID", "OCR-filen fra banken fører hver innbetaling mot riktig faktura."],
+      ["Innbetalinger med KID", "Har innbetalingen KID, foreslår regnmed riktig faktura, og du registrerer den med ett klikk."],
       ["Firmakort", "Kortet har sin egen konto og avstemmes på samme måte som banken."],
       ["Automatisk henting fra banken", "Kommer som et tillegg. Fram til det åpnes, laster du opp kontoutskriften som fil."],
     ] },
@@ -50,7 +50,7 @@ const groups = [
       ["Feriepenger og avgift", "Feriepenger og arbeidsgiveravgift settes av hver måned, etter satsen i selskapets sone."],
       ["Sluttoppgjør", "Når en ansatt slutter, regner regnmed ut det som er opptjent og skal betales."],
       ["Pensjon", "Registrer avtalen og premien for tjenestepensjon, så blir de med i a-meldingen."],
-      ["A-melding", "Lages og kontrolleres mot Skatteetatens skjema. Sending fra regnmed er godkjent i test, men ikke åpnet ennå."],
+      ["A-melding", "Lages av lønnskjøringen, etter Skatteetatens skjema. Sending fra regnmed er godkjent i test, men ikke åpnet ennå."],
     ] },
   { id: "timer", title: "Timer og prosjekter", lede: "Ukeskjemaet fungerer som et regneark og lagrer mens du skriver.",
     shot: { slug: "timer", alt: "Ukeskjema for timer med prosjekter og dager" },
@@ -66,7 +66,7 @@ const groups = [
     items: [
       ["Riktig sats", "Satsen følger datoen på bilaget. Kjøp fra utlandet med omvendt avgiftsplikt bokføres riktig."],
       ["Terminer og frister", "Seks terminer, årstermin eller primærnæring. Neste frist står på oversikten."],
-      ["Mva-melding", "Last ned meldingen som fil, kontrollert mot Skatteetatens skjema. Sending fra regnmed er ikke åpnet ennå."],
+      ["Mva-melding", "Last ned meldingen som fil, laget etter Skatteetatens skjema. Sending fra regnmed er ikke åpnet ennå."],
     ] },
   { id: "regnskap", title: "Rapporter og årsslutt", lede: "Tallene kommer rett fra bilagene, så du kan klikke deg fra rapporten til kvitteringen.",
     shot: { slug: "hovedbok", alt: "En konto i hovedboken med posteringer og saldo" },
@@ -82,12 +82,12 @@ const groups = [
     ] },
   { id: "samarbeid", title: "Samarbeid og tilgang", lede: "Alle jobber i det samme regnskapet, med hver sin tilgang.",
     shot: { slug: "meldinger", alt: "Samtale mellom bedriften og regnskapsføreren" },
-    guides: [["tilgang-og-roller", "Tilgang og roller"], ["for-regnskapsforere", "For regnskapsførere"], ["ai-agent", "AI-agenter"], ["migrering", "Flytte regnskapet"]],
+    guides: [["tilgang-og-roller", "Tilgang og roller"], ["for-regnskapsforere", "For regnskapsførere"], ["ai-agent", "AI-agenter"], ["migrering", "Flytte regnskapet"], ["ta-med-data-og-avslutte", "Ta med data"]],
     items: [
       ["Meldinger", "Skriv til regnskapsføreren og kollegene, i egne samtaler eller rett på bilaget det gjelder."],
       ["Roller", "Bruk de ferdige rollene, eller lag dine egne. En ansatt ser sine egne timer, utlegg og lønnsslipper."],
       ["Regnskapsfører og revisor", "Gi tilgang til et byrå gjennom et oppdrag. Avslutter du det, stopper tilgangen med en gang."],
-      ["AI-agenter", "La din egen AI-modell foreslå bokføring, med en rolle du velger. Du kan kreve at et menneske godkjenner alt."],
+      ["AI-agenter", "La din egen AI-modell foreslå bokføring, med en rolle du velger. Du kan kreve at et menneske godkjenner bilagene."],
       ["Flytt hit", "Hent regnskapet fra et annet system med SAF-T, og kunder, produkter og åpne poster fra regneark."],
       ["Ta med deg alt", "Last ned regnskapet, bilagene og resten av dataene i én fil når du vil."],
     ] },
@@ -96,7 +96,7 @@ const groups = [
 <Base title="Funksjoner" description="Alt regnmed gjør: faktura, bilag, bank, lønn, timer, mva, rapporter, årsavslutning og samarbeid med regnskapsføreren.">
   <section class="pagehead"><div class="wrap">
     <h1>Dette kan du gjøre i regnmed</h1>
-    <p class="lede">Alt er med i alle pakkene. Under hver del finner du veiledningen som viser hvordan du gjør det.</p>
+    <p class="lede">Alle regnskapsfunksjonene er med i alle pakkene. AI-agenter og integrasjoner følger med fra Standard. Under hver del finner du veiledningen som viser hvordan du gjør det.</p>
     <nav aria-label="Deler av regnmed" style="margin-top:2rem"><ul class="jump" role="list">{groups.map((g) => <li><a href={`#${g.id}`}>{g.title}</a></li>)}</ul></nav>
   </div></section>
   {groups.map((g, i) => (

@@ -7,7 +7,7 @@ const { plans } = await loadPricing();
 const capped = plans.some((p) => p.integration_limit != null);
 const withAgents = plans.filter((p) => p.integration_limit !== 0);
 ---
-<Base title="AI-agenter" description="La din egen AI-modell hjelpe til med regnskapet. Du bestemmer hva den får gjøre, og du kan kreve at et menneske godkjenner alt den bokfører.">
+<Base title="AI-agenter" description="La din egen AI-modell hjelpe til med regnskapet. Du bestemmer hva den får gjøre, og du kan kreve at et menneske godkjenner bilagene.">
   <section class="pagehead"><div class="wrap">
     <h1>La din egen AI hjelpe til med regnskapet</h1>
     <p class="lede">Koble til AI-modellen du allerede bruker. Den kan lese bilag, foreslå bokføring og svare på spørsmål, og du bestemmer hva den får lov til.</p>
@@ -20,7 +20,7 @@ const withAgents = plans.filter((p) => p.integration_limit !== 0);
     <div class="section-head"><h2>Du har kontrollen</h2></div>
     <div class="cols">
       <article><h3>Agenten har en rolle</h3><p>Du gir den en rolle, akkurat som en ansatt. Alt den gjør, lagres med navnet dens, og du kan fjerne tilgangen med en gang.</p></article>
-      <article><h3>Et menneske godkjenner</h3><p>Du kan kreve at alt en agent vil bokføre, godkjennes av et menneske, uansett beløp. En annen agent kan ikke godkjenne.</p></article>
+      <article><h3>Et menneske godkjenner</h3><p>Du kan kreve at et menneske godkjenner hvert bilag agenten bokfører fra innboksen, uansett beløp. En annen agent kan ikke godkjenne.</p></article>
       <article><h3>Noe får den aldri gjøre</h3><p>En agent kan ikke gi seg selv eller andre tilgang, og den kan ikke gi seg selv oppgaver. Det gjelder uansett hvilken rolle den har.</p></article>
     </div>
   </div></section>
@@ -39,7 +39,7 @@ const withAgents = plans.filter((p) => p.integration_limit !== 0);
     </div>
     <div class="topic">
       <h2>Hva kreves for å komme i gang?</h2>
-      <div><p>I dag må du bygge tilkoblingen fra kildekoden og kjøre den på egen maskin, så du trenger noen med teknisk erfaring. Tilkobling med innlogging i nettleseren er planlagt.</p></div>
+      <div><p>Lag en agent i regnmed, velg modell og legg inn API-nøkkelen fra leverandøren. Så kjører vi agenten for deg.</p><p>Vil du heller bruke en agent på din egen maskin, må du i dag bygge tilkoblingen fra kildekoden. Tilkobling med innlogging i nettleseren er planlagt.</p></div>
     </div>
     {capped && (
       <div class="topic">

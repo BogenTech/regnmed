@@ -21,10 +21,10 @@ import { DOCS } from "../data/links.js";
   <section class="section"><div class="wrap">
     <div class="section-head">
       <h2>Tre lag beskytter det som er bokført</h2>
-      <p class="lede">Hvert lag stopper det som eventuelt slapp gjennom det forrige.</p>
+      <p class="lede">Slipper noe gjennom ett lag, fanges det opp av det neste.</p>
     </div>
     <ol class="layers" role="list">
-      <li><h3>Programmet</h3><p>regnmed har ingen funksjon for å endre eller slette et bokført bilag. En feil rettes med et nytt bilag som peker tilbake på det gamle, slik god bokføringsskikk krever.</p></li>
+      <li><h3>Programmet</h3><p>Ingen kan endre eller slette et enkelt bilag etter at det er bokført. En feil rettes med et nytt bilag som peker tilbake på det gamle, slik god bokføringsskikk krever.</p></li>
       <li><h3>Databasen</h3><p>Databasen avviser forsøk på å endre eller slette bilag. Det gjelder også om det skulle være en feil i programmet.</p></li>
       <li><h3>Kontrollsummen</h3><p>Hvert bilag har en kontrollsum (SHA-256) av innholdet og bilaget før. Endrer noen en rad rett i databasen, stemmer den ikke lenger.</p></li>
     </ol>
@@ -42,7 +42,7 @@ import { DOCS } from "../data/links.js";
       <h2>Hvem kan se regnskapet?</h2>
       <div>
         <p>Bare de du har gitt tilgang, og bare det rollen deres åpner for. Regnskapsføreren kommer inn gjennom et oppdrag, og tilgangen stopper når oppdraget avsluttes.</p>
-        <p>Supporten vår har ingen vei inn til bilagene eller hovedboken din. Den kan bare se opplysninger om selskapet og brukerne. Tilgangen er tidsbegrenset, og du ser i loggen når den er brukt.</p>
+        <p>Supportrollen gir ikke tilgang til bilag eller hovedbok. Den kan se opplysninger om selskapet og gi brukere tilgang. Alt som gjøres med rollen, står i en logg du kan lese, og rollen er tidsbegrenset.</p>
         <p><a href={`${DOCS}/brukerveiledning/tilgang-og-roller/`}>Les om tilgang og roller</a></p>
       </div>
     </div>

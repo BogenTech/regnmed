@@ -3,14 +3,14 @@
 // Illustration only: the production format is the canonical netstring serialization in regnmed-core::hash.
 import { createHash } from "node:crypto";
 const rows = [
-  { no: "2026-0141", date: "03.12", text: "Faktura 1038 til Fjellvik Bygg AS", amount: "48 750,00" },
-  { no: "2026-0142", date: "05.12", text: "Kontorrekvisita fra Nordlys Kontor AS", amount: "−6 240,00" },
-  { no: "2026-0143", date: "07.12", text: "Innbetaling fra Fjellvik Bygg AS", amount: "48 750,00" },
-  { no: "2026-0144", date: "10.12", text: "Husleie desember", amount: "−18 500,00" },
+  { no: "2026-0141", text: "Faktura 1038 til Fjellvik Bygg AS", amount: "48 750,00" },
+  { no: "2026-0142", text: "Kontorrekvisita fra Nordlys Kontor AS", amount: "−6 240,00" },
+  { no: "2026-0143", text: "Innbetaling fra Fjellvik Bygg AS", amount: "48 750,00" },
+  { no: "2026-0144", text: "Husleie desember", amount: "−18 500,00" },
 ];
 let prev = "genesis";
 const sealed = rows.map((r) => {
-  prev = createHash("sha256").update(`${prev}|${r.no}|${r.date}|${r.text}|${r.amount}`).digest("hex");
+  prev = createHash("sha256").update(`${prev}|${r.no}|${r.text}|${r.amount}`).digest("hex");
   return { ...r, hash: prev };
 });
 ---
@@ -31,7 +31,7 @@ const sealed = rows.map((r) => {
 <noscript><p class="quiet">Slå på JavaScript for å prøve eksemplet selv.</p></noscript>
 <script>
   const root = document.getElementById("ledger")!;
-  const sealed: { no: string; date: string; text: string; amount: string; hash: string }[] = JSON.parse(root.dataset.rows!);
+  const sealed: { no: string; text: string; amount: string; hash: string }[] = JSON.parse(root.dataset.rows!);
   const rows = [...root.querySelectorAll<HTMLElement>(".ledger-row[data-i]")];
   const msg = document.getElementById("ledger-msg")!;
   const hex = async (s: string) =>
@@ -42,8 +42,8 @@ const sealed = rows.map((r) => {
     let prev = "genesis", firstBroken = -1;
     for (let i = 0; i < sealed.length; i++) {
       const r = sealed[i];
-      const amount = rows[i].querySelector("input")!.value;
-      prev = await hex(`${prev}|${r.no}|${r.date}|${r.text}|${amount}`);
+      const amount = rows[i].querySelector("input")!.value.replace("-", "−"); // a typed hyphen is a minus
+      prev = await hex(`${prev}|${r.no}|${r.text}|${amount}`);
       if (mine !== run) return; // a newer edit superseded this run
       const bad = prev !== r.hash;
       if (bad && firstBroken < 0) firstBroken = i;

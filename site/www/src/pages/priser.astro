@@ -7,14 +7,14 @@ const { plans, addons } = await loadPricing();
 const anyUpcoming = plans.some((p) => !p.in_force);
 const sized = plans.some((p) => p.voucher_limit);
 ---
-<Base title="Priser" description="Pris per selskap etter hvor mange bilag du har. Alle funksjoner er med i alle pakkene, og brukere koster aldri ekstra.">
+<Base title="Priser" description="Pris per selskap etter hvor mange bilag du har. Alle regnskapsfunksjonene er med i alle pakkene, og brukere koster aldri ekstra.">
   <section class="pagehead"><div class="wrap">
     <h1>Pris etter størrelsen på regnskapet</h1>
-    <p class="lede">Alle funksjonene er med i alle pakkene, og du kan ha så mange brukere du vil. Prøv gratis i 30 dager først.</p>
+    <p class="lede">Alle regnskapsfunksjonene er med i alle pakkene, og du kan ha så mange brukere du vil. Prøv gratis i 30 dager først.</p>
   </div></section>
   <section class="section tight"><div class="wrap stack" style="--s:1.5rem">
     {anyUpcoming && (
-      <div class="notice"><b>Nye pakker er ikke innført ennå.</b> Til de gjelder, er det gjeldende abonnement som gjelder. Vi varsler før noe endres, og ingen får høyere pris uten å ha fått beskjed.</div>
+      <div class="notice"><b>Nye pakker er ikke innført ennå.</b> Til da beholder du abonnementet du har. Vi varsler før noe endres, og ingen får høyere pris uten å ha fått beskjed.</div>
     )}
     <Plans plans={plans} heading="h2" />
     <p class="quiet">Prisene er per selskap og uten mva.{sized && " Har du flere bilag enn den største pakken dekker, gir vi deg et tilbud."}</p>

@@ -24,7 +24,7 @@ const product = {
   ...(from != null && { offers: { "@type": "Offer", price: (from / 100).toFixed(2), priceCurrency: "NOK", url: "https://www.regnmed.no/priser/" } }),
 };
 const areas = [
-  ["faktura", "salg", "Faktura", "Tilbud, ordre, faktura og kreditnota. Faste fakturaer og purringer kan gå av seg selv."],
+  ["faktura", "salg", "Faktura", "Tilbud, ordre, faktura og kreditnota. Faste fakturaer lages av seg selv, og purringer kan sendes automatisk."],
   ["bilag", "kjop", "Bilag og utlegg", "Ta bilde av kvitteringen eller send den på e-post. regnmed leser den og foreslår bokføringen."],
   ["bank", "bank", "Bank", "Last opp kontoutskriften, så kobles den mot regnskapet. Lag betalingsfil til nettbanken."],
   ["lonn", "lonn", "Lønn", "Fastlønn og timelønn med skattetrekk, feriepenger, arbeidsgiveravgift og lønnsslipp."],
@@ -56,7 +56,7 @@ const areas = [
     <div class="wrap">
       <div class="section-head">
         <h2>Alt du trenger for å føre regnskapet</h2>
-        <p class="lede">Alle funksjonene er med i alle pakkene.</p>
+        <p class="lede">Alle regnskapsfunksjonene er med i alle pakkene.</p>
       </div>
       <ul class="areas" role="list">
         {areas.map(([icon, id, title, text]) => <li><Icon name={icon} /><h3><a href={`/funksjoner/#${id}`}>{title}</a></h3><p>{text}</p></li>)}
@@ -83,7 +83,7 @@ const areas = [
           <h2>Se hvem som har betalt</h2>
           <p class="lede">Fakturalisten viser hva som er betalt, hva som er forfalt, og hva du bør gjøre nå.</p>
           <ul class="ticks" role="list">
-            <li>Innbetalinger med KID finner riktig faktura</li>
+            <li>Innbetalinger med KID får forslag til riktig faktura</li>
             <li>Purregebyr og rente regnes ut etter gjeldende satser</li>
             <li>Du velger selv om purringer skal sendes automatisk</li>
           </ul>
@@ -138,7 +138,7 @@ const areas = [
         <ul class="ticks" role="list">
           <li>Samtaler med regnskapsføreren og kollegene</li>
           <li>Kommentarer på bilag, fakturaer og utlegg</li>
-          <li>Varsel på e-post når noen venter på svar</li>
+          <li>Varsel på e-post om nye meldinger</li>
         </ul>
       </div>
       <Shot slug="meldinger" alt="En samtale mellom bedriften og regnskapsføreren i regnmed" ratio="16 / 9" phoneX={0.285} />
@@ -149,7 +149,7 @@ const areas = [
     <div class="wrap">
       <div class="section-head">
         <h2>Pris etter størrelsen på regnskapet</h2>
-        <p class="lede">Alle funksjonene er med i alle pakkene, og du kan ha så mange brukere du vil.</p>
+        <p class="lede">Alle regnskapsfunksjonene er med i alle pakkene, og du kan ha så mange brukere du vil.</p>
       </div>
       <Plans plans={plans} />
       <p class="quiet" style="margin-top:1.25rem">Prisene er per selskap og uten mva. <a href="/priser/">Se hva som er med i pakkene</a></p>
