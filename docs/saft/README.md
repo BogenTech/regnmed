@@ -156,23 +156,11 @@ fil, 10 filer, ikke zip) gjelder **e-posttestinnsendingen** til
 **Test** krever en kontrollsak på en syntetisk Tenor-organisasjon, som
 Skatteetaten oppretter etter henvendelse til brukerstøtte (fanen Test).
 
-**Scopet tildelt i test 2026-11-30** (DM-51, token utstedt), etter
-**bestilling 2026-11-27, sak SSV-6691** på desken (eksternjira.sits.no,
-kategori Innrapportering, test), sammen med de andre manglende scopene
-(docs/gov.md, punkt 3 under «Gjenstår»): `skatteetaten:innleveringkontroll`, en
-kontrollsak på en syntetisk Tenor-organisasjon, og spørsmålene om
-største filstørrelse, hvordan et sluttbrukersystem får `dialogid`, og
-hvilken id `PUT /innsending` skal ha. `ske-kontroll` er lagt til
-systemets `rights` i TT02 2026-11-27, og testselskapets systembruker
-har fått den (endringsforespørselen godkjent samme dag, docs/gov.md).
-
-SSV-6691 behandlet bare den avkryssede tjenesten; kontrollsaken og
-spørsmålene sto i fritekst og ble ikke besvart. **Ny sak 2026-12-16,
-SSV-6958** (Innrapportering → Spørsmål til tjenesten, Kontrollopplysninger,
-Testdata): kontrollsak på 311032240, hvor `dialogid` finnes, og største
-filstørrelse. `PUT /innsending` er avgjort av skjemaet (over) og ikke
-spurt om igjen. Levering i test venter på kontrollsaken; saken var
-ubesvart 2026-12-18.
+**Scopet er tildelt i test** (2026-11-30, token utstedt), og `ske-kontroll`
+ligger i systemets `rights` i TT02 siden 2026-11-27. Testselskapets
+systembruker har fått den (docs/gov.md). Levering i test venter på at
+Skatteetaten oppretter en kontrollsak på 311032240. Største filstørrelse og
+hvor `dialogid` finnes, er ikke avklart.
 
 **Bygget 2026-12-16 (#183), bevist mot en etterligning av API-et, ikke
 mot Skatteetaten ennå.**

@@ -240,7 +240,7 @@ Validation and submission against Skatteetaten's APIs: see
 
 En mva-melding må kunne tilskrives en **person**: Skatteetaten godtar ikke
 Maskinporten eller systembruker for validering og innsending
-(docs/gov.md, SSV-5760). Alt annet gjør systemet, men sendingen skjer ved
+(docs/gov.md). Alt annet gjør systemet, men sendingen skjer ved
 at en person med rett til det godkjenner akkurat denne meldingen med
 ID-porten. Det er ikke en innlogging i regnmed: brukeren beholder sin
 vanlige innlogging, og godkjenningen gjelder én innsending.

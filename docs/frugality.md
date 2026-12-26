@@ -1,6 +1,6 @@
 # The frugality budget
 
-Competing on the least resources is a product principle (ROADMAP.md):
+Competing on the least resources is a product principle:
 regnmed's pitch includes running a full accounting platform where
 others need a rack. Principles that aren't enforced decay, so this one
 is a CI gate — **a service that grows fat fails the build** (issue

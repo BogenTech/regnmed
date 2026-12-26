@@ -35,7 +35,7 @@ endepunkt er dokumentert i sitt eget fagdokument — kolonnen «Covers» i
 Endepunktene under er i bruk av portalen og regnes som stabile: felter
 kan komme til, men eksisterende felter fjernes eller endrer betydning
 bare med et varsel i CHANGELOG og en overgangsperiode. Nye endepunkter
-dukker opp med hver sak i ROADMAP.md.
+kommer til etter hvert.
 
 ## Endepunkter
 

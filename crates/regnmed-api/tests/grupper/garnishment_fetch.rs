@@ -6,7 +6,7 @@
 //!
 //! The list is in the shape of Skatteetaten's documentation examples
 //! (docs/trekkpalegg/liste-fra-dokumentasjonen.json); no live answer exists
-//! yet (the scope is on order, SSV-6690).
+//! yet (the scope is on order).
 //!
 //! Requires DATABASE_URL — skips politely otherwise.
 

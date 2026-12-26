@@ -46,8 +46,7 @@ the env file when you need them:
 set -a; . ~/.config/regnmed/maskinporten-test.env; set +a
 ```
 
-The production keys exist since 2026-12-18 (table above, docs/produksjon.md
-2.1): one in the cluster and one on the operator's Mac, both on the same
+The production keys exist since 2026-12-18 (table above): one in the cluster and one on the operator's Mac, both on the same
 client.
 
 ### regnmed-agent (maskintilgang til prod-API-et)

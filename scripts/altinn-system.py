@@ -101,17 +101,17 @@ SYSTEM = {
             "ske-innrapportering-amelding",
             "ske-skattekort-til-arbeidsgiver",
             "ske-innrapportering-aksjonaerregisteroppgave",
-            # Garnishment orders (#334, docs/trekkpalegg.md); scope ordered in SSV-6690.
+            # Garnishment orders (#334, docs/trekkpalegg.md).
             "ske-informasjon-om-trekkpaalegg",
-            # The company's deadlines (docs/frister.md); granted in test and prod (SSV-6690).
+            # The company's deadlines (docs/frister.md); granted in test and prod.
             "ske-frister",
-            # SAF-T delivered in a control (#183, docs/saft/README.md); scope granted in test (SSV-6691).
+            # SAF-T delivered in a control (#183, docs/saft/README.md); scope granted in test.
             "ske-kontroll",
             # Skattemelding with næringsspesifikasjon (#11): Skatteetaten's Altinn 3 app,
-            # needed for both their API and Altinn's (onboarding guide, docs/gov.md); scope granted in test (SSV-6691).
+            # needed for both their API and Altinn's (onboarding guide, docs/gov.md); scope granted in test.
             "app_skd_formueinntekt-skattemelding-v2",
             # Payments to self-employed people, former RF-1321 (third-party reporting,
-            # docs/gov.md); scope ordered in SSV-6691, not yet granted.
+            # docs/gov.md); scope granted in test.
             "ske-innrapportering-betalinger-selvstendig-naeringsdrivende",
             # Nav's inntektsmelding for sykepenger (#184, docs/inntektsmelding.md);
             # scope nav:helseytelser/sykepenger is open to all, added in test 2026-12-16.
