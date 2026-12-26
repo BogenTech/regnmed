@@ -18,7 +18,7 @@ Under **Administrasjon → Abonnement** ser du pakken du er på og hvor mye du b
 
 Prisene er data med dato og kilde. En ny pris gjelder fra en dato som er satt fram i tid, og et selskap som står på en eldre pakke beholder den og prisen sin, også om abonnementet har vært ute en stund og startes igjen.
 
-**Byråer betaler ikke.** All fakturering er per selskap, og hver klient har sitt eget abonnement. Byråavtaler med rabatt er ikke bygget.
+**Regnmed er gratis for byrået.** Hver klient har sitt eget abonnement. Byrået kan velge å betale for klientene og får da én faktura i måneden med én linje per klient. Det gir ikke byrået flere rettigheter, og klienten ser hvem som betaler. Byråavtaler med rabatt er ikke bygget.
 
 ## Prøvetid, frist og sperre
 

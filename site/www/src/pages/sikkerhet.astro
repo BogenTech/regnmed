@@ -3,57 +3,56 @@ import Base from "../layouts/Base.astro";
 import LedgerDemo from "../components/LedgerDemo.astro";
 import { DOCS } from "../data/links.js";
 ---
-<Base title="Etterprøvbarhet" description="Tre lag hindrer at hovedboken endres, og forankring utenfor vår kontroll gjør selv en omskriving i databasen synlig. Slik etterprøver du det selv.">
+<Base title="Sikkerhet" description="Slik er regnskapet sikret mot endringer i ettertid, hvem som kan se det, og hvordan du kontrollerer det selv.">
   <section class="pagehead"><div class="wrap">
-    <p class="eyebrow">Etterprøvbarhet</p>
-    <h1 style="margin-top:1rem;max-width:18ch">Kontroller selv at ingenting er endret.</h1>
-    <p class="lede">Hvert bilag er låst til det forrige med en hash. Blir et bokført bilag endret, slår kontrollen ut. Du, regnskapsføreren din og revisoren kan kjøre den hver for seg, uten vår hjelp.</p>
+    <h1>Kontroller selv at ingenting er endret</h1>
+    <p class="lede">Hvert bilag er låst til det forrige. Blir et bokført bilag endret, slår kontrollen ut. Du, regnskapsføreren og revisoren kan kjøre den hver for dere, uten vår hjelp.</p>
   </div></section>
 
-  <section class="section"><div class="wrap stack" style="--s:2.5rem">
-    <div class="stack narrow"><h2>Tre lag, som hver for seg hindrer endring</h2></div>
-    <div class="layers">
-      <div><span class="n">1</span><div><h3>Domenet</h3><p>Det finnes ingen operasjon som endrer et bilag. En feil rettes med et nytt, reverserende bilag som peker tilbake på det opprinnelige. Rettingen er synlig i bokføringen, som god bokføringsskikk krever.</p></div></div>
-      <div><span class="n">2</span><div><h3>Databasen</h3><p>Triggere avviser UPDATE, DELETE og TRUNCATE på bilag og posteringer. Applikasjonens databasebruker har bare INSERT og SELECT på hovedboken. Selv en feil i koden får ikke skrevet om historikken.</p></div></div>
-      <div><span class="n">3</span><div><h3>Kryptografien</h3><p>Hvert bilag lagrer SHA-256 av forrige bilags hash og eget innhold. Endrer noen en rad, også direkte i databasen, stemmer ikke lenger hash-en, og alle bilag etter følger med. <code class="inline">regnmed verify-ledger</code> regner kjeden om fra første bilag.</p></div></div>
+  <section class="section deep"><div class="wrap">
+    <div class="section-head">
+      <h2>Prøv å endre et beløp</h2>
+      <p class="lede">Kontrollsummen til et bilag bygger på alt som kom før det. Derfor avslører resten av bilagene en endring.</p>
     </div>
+    <LedgerDemo />
+    <p class="quiet" style="margin-top:1rem">Eksemplet er forenklet og regnes ut i nettleseren din.</p>
   </div></section>
 
-  <section class="section"><div class="wrap split">
-    <div class="stack" style="--s:1.25rem">
-      <h2>Prøv kjeden selv</h2>
-      <p class="lede">Dette er en forenklet versjon som regnes ut i nettleseren din.</p>
-      <p>Poenget er det samme som i regnmed: hash-en til et bilag avhenger av alt som kom før. Du kan ikke endre én rad uten at resten av kjeden røper det.</p>
+  <section class="section"><div class="wrap">
+    <div class="section-head">
+      <h2>Tre lag beskytter det som er bokført</h2>
+      <p class="lede">Hvert lag stopper det som eventuelt slapp gjennom det forrige.</p>
     </div>
-    <div><LedgerDemo /></div>
+    <ol class="layers" role="list">
+      <li><h3>Programmet</h3><p>regnmed har ingen funksjon for å endre eller slette et bokført bilag. En feil rettes med et nytt bilag som peker tilbake på det gamle, slik god bokføringsskikk krever.</p></li>
+      <li><h3>Databasen</h3><p>Databasen avviser forsøk på å endre eller slette bilag. Det gjelder også om det skulle være en feil i programmet.</p></li>
+      <li><h3>Kontrollsummen</h3><p>Hvert bilag har en kontrollsum (SHA-256) av innholdet og bilaget før. Endrer noen en rad rett i databasen, stemmer den ikke lenger.</p></li>
+    </ol>
   </div></section>
 
-  <section class="section"><div class="wrap split">
-    <div class="stack" style="--s:1.25rem">
-      <p class="eyebrow">Mot den som har full tilgang</p>
-      <h2>Forankring som lar andre holde oss ansvarlige</h2>
+  <section class="section tint"><div class="wrap">
+    <div class="topic">
+      <h2>Også vi kan kontrolleres</h2>
+      <div>
+        <p>Den som har full tilgang til databasen, kunne i teorien regnet ut alle kontrollsummene på nytt. Derfor lager regnmed hver natt ett samlet fingeravtrykk av alle regnskapene og publiserer det åpent. Har du lagret et tidligere fingeravtrykk, kan du bevise at regnskapet er endret etterpå.</p>
+        <p>Selskapet får et eget bevis for at regnskapet er med i fingeravtrykket. <a href={`${DOCS}/brukerveiledning/verifiser-regnskapet/`}>Slik kontrollerer du regnskapet ditt</a>, eller les den <a href={`${DOCS}/teknisk/anchoring/`}>tekniske beskrivelsen</a>.</p>
+      </div>
     </div>
-    <div class="stack prose" style="--s:1rem">
-      <p style="margin-top:0">En kjede som en databaseadministrator regner om fra bunnen, ser gyldig ut. Derfor tar regnmed hver natt et Merkle-snapshot av toppen på alle kjedene og publiserer rotverdien på et åpent endepunkt, <code>/anchors</code>. Roten kan i tillegg bevitnes med et RFC 3161-tidsstempel fra en uavhengig tidsstemplingstjeneste når den er konfigurert. Det er tidsstempelet og kopiene andre har lagret som gjør bevisene uavhengige av oss.</p>
-      <p>Det betyr at en omskriving i etterkant ikke bare kan mistenkes. Den kan bevises, av hvem som helst som har lagret en tidligere rot. Hvert selskap får et inklusjonsbevis mot roten, og revisjonsrapporten kontrollerer at forankrede kjedetopper fortsatt ligger på den levende kjeden.</p>
-      <p><a href={`${DOCS}/teknisk/anchoring/`}>Teknisk beskrivelse av forankringen →</a></p>
+    <div class="topic">
+      <h2>Hvem kan se regnskapet?</h2>
+      <div>
+        <p>Bare de du har gitt tilgang, og bare det rollen deres åpner for. Regnskapsføreren kommer inn gjennom et oppdrag, og tilgangen stopper når oppdraget avsluttes.</p>
+        <p>Supporten vår har ingen vei inn til bilagene eller hovedboken din. Den kan bare se opplysninger om selskapet og brukerne. Tilgangen er tidsbegrenset, og du ser i loggen når den er brukt.</p>
+        <p><a href={`${DOCS}/brukerveiledning/tilgang-og-roller/`}>Les om tilgang og roller</a></p>
+      </div>
     </div>
-  </div></section>
-
-  <section class="section"><div class="wrap split">
-    <div class="stack" style="--s:1.25rem">
-      <p class="eyebrow">Tilgang</p>
-      <h2>Autorisasjon bor i databasen, ikke i tokens</h2>
+    <div class="topic">
+      <h2>Du får alltid ut dataene dine</h2>
+      <div><p>Du kan lese regnskapet og laste ned alt, også etter at abonnementet er utløpt. Filen inneholder regnskapet som SAF-T, bilagene og en kontrollsum for hver fil.</p></div>
     </div>
-    <div class="stack prose">
-      <p style="margin-top:0">Innloggingen skjer hos en egen identitetstjeneste. Tokenet beviser hvem du er, og regnmed avgjør hva du får gjøre ut fra person, byrå, oppdrag og selskap. Har du ikke tilgang til et selskap, svarer systemet 404 og ikke 403, så ingen lærer at selskapet finnes.</p>
-      <p>Det finnes ingen plattformadministrator med bakdør inn i en hovedbok. Leverandørroller kan lese stamdata på tvers, men aldri bilag, og hver slik tilgang er tidsbegrenset, loggført og synlig for selskapet det gjelder.</p>
-      <p><a href={`${DOCS}/teknisk/auth/`}>Tilgangsmatrisen, maskinsjekket mot koden →</a></p>
+    <div class="topic">
+      <h2>Kildekoden er åpen</h2>
+      <div><p>Alle kan lese hvordan regnmed fører og sikrer regnskapet. <a href="/apen-kildekode/">Les om åpen kildekode</a>.</p></div>
     </div>
-  </div></section>
-
-  <section class="section dark"><div class="wrap cta-band">
-    <h2>Alt dette er åpen kildekode. Les den, kjør den, kontroller den.</h2>
-    <div class="btn-row"><a class="btn primary" href="/apen-kildekode/">Om åpen kildekode</a><a class="btn" href={`${DOCS}/developers/`}>Verifiser selv: for utviklere</a></div>
   </div></section>
 </Base>

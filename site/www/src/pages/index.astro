@@ -2,11 +2,12 @@
 import Base from "../layouts/Base.astro";
 import Shot from "../components/Shot.astro";
 import LedgerDemo from "../components/LedgerDemo.astro";
+import Plans from "../components/Plans.astro";
+import Icon from "../components/Icon.astro";
 import { APP, DOCS } from "../data/links.js";
-import { loadPricing, priceLabel, fromPrice, fmtN, fmtKr } from "../data/pricing.js";
+import { loadPricing, fromPrice, fmtKr } from "../data/pricing.js";
 const { plans } = await loadPricing();
 const from = fromPrice(plans);
-const anyUpcoming = plans.some((p) => !p.in_force);
 const product = {
   "@type": "SoftwareApplication",
   "@id": "https://www.regnmed.no/#app",
@@ -16,173 +17,171 @@ const product = {
   applicationSubCategory: "Regnskapssystem",
   operatingSystem: "Web",
   inLanguage: "nb",
-  description: "Regnskapssystem for det norske markedet med en hovedbok som ikke kan endres i det stille.",
+  description: "Regnskap, faktura og lønn for norske bedrifter og regnskapsførerne deres.",
   license: "https://www.gnu.org/licenses/agpl-3.0.html",
   isAccessibleForFree: false,
   publisher: { "@id": "https://www.bogentech.no/#org" },
   ...(from != null && { offers: { "@type": "Offer", price: (from / 100).toFixed(2), priceCurrency: "NOK", url: "https://www.regnmed.no/priser/" } }),
 };
 const areas = [
-  ["Hovedbok og bilag", "Fortløpende bilagsnummer uten hull, korrigering med reverserende bilag, periodelåsing og vedlegg med oppbevaringsplikt.", "bokføringsloven §§ 4, 13"],
-  ["Faktura og purring", "Kreditnota, repeterende faktura, tilbud og ordre, KID, PDF og EHF. Purregebyr og forsinkelsesrente beregnes etter satsene som gjelder.", "bokføringsforskriften § 5-1-1"],
-  ["MVA", "Standard mva-koder, daterte satser, alle terminordninger og mva-melding som skjema-validert XML.", "merverdiavgiftsloven § 15-1"],
-  ["Bank", "Import av camt.053 og bank-CSV, avstemming der uavgjort aldri gjettes, og betalingsliste som pain.001.", "bokføringsforskriften § 3-1"],
-  ["Lønn", "Fastlønn og timelønn, tabelltrekk, arbeidsgiveravgift per sone, feriepenger, lønnsslipp og a-melding.", "ferieloven § 10"],
-  ["Bilagsinnboks", "Last opp et kvitteringsfoto eller send på e-post. Forslag til bokføring leses fra dokumentet, og et menneske godkjenner.", "bokføringsloven § 11"],
-  ["Rapporter", "Saldobalanse, resultat og balanse per NS 4102, kontospesifikasjon, nøkkeltall, budsjettavvik og prosjektlønnsomhet.", "regnskapsloven § 6-1"],
-  ["Migrering", "SAF-T inn fra Tripletex, Fiken, Visma og Conta, også en fil per regnskapsår. SAF-T ut når som helst.", "SAF-T Financial 1.30 og 1.40"],
-];
+  ["faktura", "salg", "Faktura", "Tilbud, ordre, faktura og kreditnota. Faste fakturaer og purringer kan gå av seg selv."],
+  ["bilag", "kjop", "Bilag og utlegg", "Ta bilde av kvitteringen eller send den på e-post. regnmed leser den og foreslår bokføringen."],
+  ["bank", "bank", "Bank", "Last opp kontoutskriften, så kobles den mot regnskapet. Lag betalingsfil til nettbanken."],
+  ["lonn", "lonn", "Lønn", "Fastlønn og timelønn med skattetrekk, feriepenger, arbeidsgiveravgift og lønnsslipp."],
+  ["mva", "mva", "Mva", "Riktig sats etter bilagets dato, oversikt per termin og varsel om neste frist."],
+  ["rapporter", "regnskap", "Rapporter og årsslutt", "Resultat, balanse og nøkkeltall gjennom året. Årsregnskap med noter når året er omme."],
+  ["timer", "timer", "Timer og prosjekter", "Før timer i et ukeskjema, fakturer dem, og se om prosjektet lønner seg."],
+  ["meldinger", "samarbeid", "Meldinger", "Skriv til regnskapsføreren i regnmed, også rett på bilaget det gjelder."],
+] as const;
 ---
-<Base title="regnmed" jsonld={[product]} description="Regnskapssystem for det norske markedet med en hovedbok som ikke kan endres i det stille. Du, regnskapsføreren og revisoren kan hver for seg bevise det.">
+<Base title="regnmed" jsonld={[product]} description="Regnskap, faktura og lønn på ett sted, for norske bedrifter og regnskapsførerne deres. Prøv gratis i 30 dager.">
   <section class="hero">
-    <div class="wrap">
-      <p class="eyebrow">Regnskapssystem for Norge · åpen kildekode</p>
-      <h1 style="margin-top:1.25rem;max-width:15ch">Regnskap du kan <em>etterprøve</em>.</h1>
-      <p class="lede">I regnmed er hovedboken en journal som bare kan føres videre. Hvert bilag bærer en hash av alt som kom før. Du, regnskapsføreren din og revisoren kan hver for seg bevise at ingenting er endret. Du trenger ikke stole på oss.</p>
-      <div class="btn-row">
-        <a class="btn primary" href={APP}>Prøv gratis i 30 dager</a>
-        <a class="btn" href="/sikkerhet/">Slik etterprøver du selv</a>
+    <div class="wrap hero-text">
+      <h1>Regnskap, faktura og lønn på ett sted</h1>
+      <div>
+        <p class="lede">For norske bedrifter og regnskapsførerne deres. Dere jobber i det samme regnskapet, og ingen kan endre det som er bokført uten at det synes.</p>
+        <div class="btn-row">
+          <a class="btn primary" href={APP}>Prøv gratis i 30 dager</a>
+          <a class="btn" href="/funksjoner/">Se funksjonene</a>
+        </div>
+        <p class="quiet">{from != null && `Deretter fra ${fmtKr(from)} kr i måneden uten mva. `}Du betaler ikke per bruker.</p>
       </div>
-      <small>{from != null ? `Fra ${fmtKr(from)} kr i måneden for hele systemet, etter 30 dagers prøveperiode.` : "30 dagers prøveperiode."}</small>
     </div>
+    <div class="hero-shot"><div class="wrap">
+      <Shot slug="oversikt" alt="Oversikten i regnmed med det som må følges opp, utestående beløp og resultat per måned" eager />
+    </div></div>
   </section>
 
-  <div class="wrap" style="padding-bottom:clamp(2.5rem,5vw,4rem)">
-    <Shot slug="oversikt" alt="Oversikten i regnmed: nøkkeltall, likviditet og kommende frister" eager />
-  </div>
-
-  <div class="wrap">
-    <div class="facts">
-      <div><b>3 lag</b><span>som hindrer endring: domene, database og kryptografi</span></div>
-      <div><b>SHA-256</b><span>over hvert bilag og kjeden før det, verifisert fra første bilag</span></div>
-      <div><b>0 hull</b><span>i bilagsnummerserien, også når en postering feiler</span></div>
-      <div><b>AGPL-3.0</b><span>hele kildekoden er åpen, du kan lese hvordan hovedboken føres</span></div>
+  <section class="section tint" id="funksjoner">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Alt du trenger for å føre regnskapet</h2>
+        <p class="lede">Alle funksjonene er med i alle pakkene.</p>
+      </div>
+      <ul class="areas" role="list">
+        {areas.map(([icon, id, title, text]) => <li><Icon name={icon} /><h3><a href={`/funksjoner/#${id}`}>{title}</a></h3><p>{text}</p></li>)}
+      </ul>
     </div>
-  </div>
+  </section>
 
   <section class="section">
-    <div class="wrap split">
-      <div class="stack" style="--s:1.25rem">
-        <p class="eyebrow">Prøv selv</p>
-        <h2>Endre et beløp. Se hva som skjer.</h2>
-        <p class="lede">Dette er en liten, ekte hash-kjede som regnes ut i nettleseren din. Endrer du ett tall, stemmer ikke hash-en lenger, og alle bilag etter det følger med.</p>
-        <p>I regnmed finnes det ingen knapp for å endre eller slette et bokført bilag. Databasen avviser det, og selv med full tilgang til databasen kan en omskriving ikke skjules: kjeden verifiseres fra første bilag, og toppen av den publiseres hver natt på et åpent endepunkt, og kan i tillegg tidsstemples av en uavhengig tjeneste.</p>
-        <a href="/sikkerhet/">Les hvordan de tre lagene virker →</a>
+    <div class="wrap">
+      <div class="pair">
+        <div>
+          <h2>Fra kvittering til ferdig bilag</h2>
+          <p class="lede">Dokumentet ligger ved siden av skjemaet, og skjemaet er fylt ut på forhånd. Du kontrollerer tallene og bokfører.</p>
+          <ul class="ticks" role="list">
+            <li>Fungerer med bilde, PDF, e-post og e-faktura</li>
+            <li>Hvert forslag viser hvor tallet er hentet fra</li>
+            <li>regnmed bokfører aldri et forslag av seg selv</li>
+          </ul>
+        </div>
+        <Shot slug="bilag" alt="En leverandørfaktura vist ved siden av et ferdig utfylt bokføringsskjema" zoom={1.42} x={0.145} y={0.1} ratio="4 / 3" phoneX={0.49} />
       </div>
-      <div><LedgerDemo /><p class="quiet" style="margin-top:.8rem">Forenklet illustrasjon. Det ekte formatet er en kanonisk serialisering som er festet av en gyllen test.</p></div>
+      <div class="pair flip">
+        <div>
+          <h2>Se hvem som har betalt</h2>
+          <p class="lede">Fakturalisten viser hva som er betalt, hva som er forfalt, og hva du bør gjøre nå.</p>
+          <ul class="ticks" role="list">
+            <li>Innbetalinger med KID finner riktig faktura</li>
+            <li>Purregebyr og rente regnes ut etter gjeldende satser</li>
+            <li>Du velger selv om purringer skal sendes automatisk</li>
+          </ul>
+        </div>
+        <Shot slug="faktura" alt="Fakturalisten i regnmed med betalte, åpne og forfalte fakturaer" zoom={1.42} x={0.145} y={0.12} ratio="4 / 3" />
+      </div>
     </div>
   </section>
 
-  <section class="section" id="funksjoner">
-    <div class="wrap stack" style="--s:2.5rem">
-      <div class="stack narrow">
-        <p class="eyebrow">Alt det loven krever, og litt til</p>
-        <h2>Bokføring uten omveier</h2>
-        <p class="lede">Hver del er bygget mot lovteksten den svarer til, og dokumentert slik at en revisor kan følge den.</p>
+  <section class="section deep">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Prøv å endre et beløp som er bokført</h2>
+        <p class="lede">I regnmed bygger hvert bilag på bilaget før. Endres et tall i ettertid, stemmer verken det bilaget eller de neste. Slik kan du, regnskapsføreren og revisoren kontrollere regnskapet hver for dere.</p>
       </div>
-      <table class="register">
-        <thead><tr><th>Område</th><th>Hva det gjør</th><th>Hjemmel</th></tr></thead>
-        <tbody>{areas.map(([a, d, h]) => <tr><td>{a}</td><td>{d}</td><td>{h}</td></tr>)}</tbody>
-      </table>
-      <p><a href="/funksjoner/">Se alle funksjoner →</a></p>
+      <LedgerDemo />
+      <p class="quiet" style="margin-top:1rem">Eksemplet er forenklet og regnes ut i nettleseren din. <a href="/sikkerhet/">Les hvordan regnskapet er sikret</a></p>
     </div>
   </section>
 
   <section class="section" id="bedrift">
-    <div class="wrap stack" style="--s:2.5rem">
-      <div class="stack narrow">
-        <p class="eyebrow">Én hovedbok, tre roller</p>
-        <h2>Alle jobber i den samme, levende hovedboken</h2>
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Ett regnskap for alle som jobber med det</h2>
+        <p class="lede">Ingen filer sendes fram og tilbake. Alle ser de samme tallene, med den tilgangen de trenger.</p>
       </div>
       <div class="cols">
         <article>
-          <h3>Bedriften</h3>
-          <p>Fakturer, ta bilde av kvitteringer og se likviditeten din. Godkjenn det regnskapsføreren foreslår.</p>
-          <ul><li>Egen bedrift registreres fra Enhetsregisteret</li><li>Ingen pris per bruker</li><li>Eksport til SAF-T når du vil</li></ul>
-          <a class="more" href={APP}>Kom i gang →</a>
+          <h3>Du driver bedriften</h3>
+          <p>Send fakturaer, lever kvitteringer fra mobilen og se hvor mye du har å rutte med. Før regnskapet selv, eller la en regnskapsfører gjøre det.</p>
+          <a class="more" href="/priser/">Finn pakken som passer</a>
         </article>
         <article>
-          <h3>Regnskapsføreren</h3>
-          <p>Ha alle klientene dine på ett sted, med tilgang som følger oppdraget og stopper samme dag det avsluttes.</p>
-          <ul><li>Verifisert autorisasjon mot Finanstilsynet</li><li>Gratis for byrået</li><li>Medlemmer og roller per byrå</li></ul>
-          <a class="more" href="/regnskapsforere/">For regnskapsførere →</a>
+          <h3>Du er regnskapsfører</h3>
+          <p>Samle klientene på ett sted og se hva som venter hos hver av dem. Tilgangen følger oppdraget og stopper når det avsluttes. Gratis for byrået.</p>
+          <a class="more" href="/regnskapsforere/">regnmed for regnskapsførere</a>
         </article>
         <article>
-          <h3>Revisoren</h3>
-          <p>Skrivebeskyttet tilgang og en rapport som kontrollerer kjeden, vedleggene og forankringen med ett klikk.</p>
-          <ul><li>Etterprøv uten å stole på oss</li><li>Deterministisk tekstrapport</li><li>Prosedyre for uavhengig gjennomgang</li></ul>
-          <a class="more" href="/revisorer/">For revisorer →</a>
+          <h3>Du er revisor</h3>
+          <p>Få lesetilgang til hele regnskapet, og en rapport som kontrollerer bilag, vedlegg, reskontro og balanse med ett klikk.</p>
+          <a class="more" href="/revisorer/">regnmed for revisorer</a>
         </article>
       </div>
     </div>
   </section>
 
+  <section class="section tint">
+    <div class="wrap pair">
+      <div>
+        <h2>Regnskapsføreren er bare en melding unna</h2>
+        <p class="lede">Spør om et bilag der bilaget ligger. Samtalen blir i regnskapet, så dere slipper å lete i e-posten.</p>
+        <ul class="ticks" role="list">
+          <li>Samtaler med regnskapsføreren og kollegene</li>
+          <li>Kommentarer på bilag, fakturaer og utlegg</li>
+          <li>Varsel på e-post når noen venter på svar</li>
+        </ul>
+      </div>
+      <Shot slug="meldinger" alt="En samtale mellom bedriften og regnskapsføreren i regnmed" ratio="16 / 9" phoneX={0.285} />
+    </div>
+  </section>
+
   <section class="section">
-    <div class="wrap stack" style="--s:3rem">
-      <div class="split">
-        <div class="stack" style="--s:1.25rem">
-          <p class="eyebrow">Rapporten revisoren åpner først</p>
-          <h2>Verifikasjonsrapporten viser avvik, aldri en pen forside</h2>
-          <p class="lede">Over ti kontroller kjører mot ekte data: kjeden regnes om, vedleggenes hash sjekkes, forankringene sammenlignes, reskontro stemmes av mot hovedbok og balansen må gå opp. Feil blir avviksfunn, de skjules ikke.</p>
-          <a href="/revisorer/">Slik bruker revisoren den →</a>
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Pris etter størrelsen på regnskapet</h2>
+        <p class="lede">Alle funksjonene er med i alle pakkene, og du kan ha så mange brukere du vil.</p>
+      </div>
+      <Plans plans={plans} />
+      <p class="quiet" style="margin-top:1.25rem">Prisene er per selskap og uten mva. <a href="/priser/">Se hva som er med i pakkene</a></p>
+    </div>
+  </section>
+
+  <section class="section tint">
+    <div class="wrap">
+      <div class="topic">
+        <h2>Hva er klart i dag?</h2>
+        <div>
+          <p>Fakturering, bokføring, bank, lønn og rapporter er i bruk. Innsending rett til Skatteetaten og Altinn er bygget og godkjent i testmiljøene deres, men ikke åpnet for kunder ennå. Fram til det skjer, leverer du mva-melding, a-melding og skattemelding utenfor regnmed.</p>
+          <p><a href="/status/">Se hva som er klart, og hva som gjenstår</a></p>
         </div>
-        <Shot slug="revisjon" alt="Revisorens verifikasjonsrapport med kontroller og resultater" url="regnmed.no/rapporter/revisjon" />
+      </div>
+      <div class="topic">
+        <h2>Kommer du fra et annet system?</h2>
+        <div>
+          <p>Ta med regnskapet fra blant annet Tripletex, Fiken, Visma, Conta og PowerOffice. Du henter ut en SAF-T-fil der, laster den opp i regnmed og får med historikken. Kunder, produkter og åpne poster kan du hente inn fra regneark.</p>
+          <p><a href={`${DOCS}/brukerveiledning/migrering/`}>Slik flytter du regnskapet</a></p>
+        </div>
       </div>
     </div>
   </section>
 
-  <section class="section dark">
-    <div class="wrap split">
-      <div class="stack" style="--s:1.25rem">
-        <p class="eyebrow" style="color:#a9bdc6">Ta med din egen agent</p>
-        <h2>En AI-agent er en bruker som alle andre</h2>
-        <p class="lede" style="color:#a9bdc6">Bruk din egen modell som regnskapsfører eller ansatt. Vi hoster ingen modell og selger ingen tokens. Agenten får en rolle i selskapet og de samme vaktene som et menneske, med ett tak til: den kan foreslå, men et menneske godkjenner.</p>
-        <p><a href="/agenter/">Slik virker det →</a></p>
-      </div>
-      <div class="stack" style="--s:1rem">
-        <ol style="margin:0;padding-left:1.2rem;display:grid;gap:.8rem;color:#e9efe9">
-          <li><b>Agenten foreslår.</b> Bilagsforslag med begrunnelse per felt.</li>
-          <li><b>Et menneske attesterer.</b> Alt en maskin bokfører krever godkjenning, uansett beløp.</li>
-          <li><b>Sporet står igjen.</b> Hvem ba om hva, og hva agenten svarte, er innsettings-bart og leses av revisor.</li>
-        </ol>
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="wrap split">
-      <div class="stack" style="--s:1.25rem">
-        <p class="eyebrow">Pris</p>
-        <h2>Alt inkludert. Brukere koster aldri.</h2>
-        <p class="lede">Velg pakken som passer størrelsen på regnskapet. En pakkegrense stopper aldri bokføringen, og du stenges aldri ute av dataene dine.</p>
-        {anyUpcoming ? <p class="quiet">Nye planer er ikke innført ennå. Priser er per selskap, uten mva.</p> : <p class="quiet">Priser er per selskap, uten mva.</p>}
-        <p><a href="/priser/">Se priser og vilkår →</a></p>
-      </div>
-      <div class="plans three" style="grid-template-columns:1fr">
-        {plans.map((p) => { const l = priceLabel(p); return (
-          <div class={p.featured ? "plan feature" : "plan"}><h3>{p.name}</h3><div class="price num">{l.main}<small>{l.unit ? " kr/mnd" : ""}</small></div>{p.voucher_limit && <p class="cap">opptil {fmtN(p.voucher_limit)} bilag i året</p>}</div>
-        ); })}
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="wrap stack" style="--s:2rem">
-      <div class="stack narrow">
-        <p class="eyebrow">Ærlig om status</p>
-        <h2>Det som virker, og det som ikke gjør det ennå</h2>
-        <p class="lede">Vi skriver heller hva som mangler enn å late som. Mva-melding, a-melding, aksjonærregisteroppgave, skattemelding og årsregnskap er bygget, og testinnsendinger er godtatt i myndighetenes testmiljø. Innsending i produksjon følger når tilgangen er gitt.</p>
-      </div>
-      <p><a href="/status/">Se hele statuslisten →</a></p>
-    </div>
-  </section>
-
-  <section class="section dark">
-    <div class="wrap cta-band">
-      <h2>Prøv regnmed i 30 dager. Bokfør noe, og prøv å endre det.</h2>
-      <div class="btn-row">
-        <a class="btn primary" href={APP}>Opprett konto</a>
-        <a class="btn" href={DOCS}>Les dokumentasjonen</a>
+  <section class="section deep">
+    <div class="wrap">
+      <h2>Prøv regnmed med ditt eget selskap</h2>
+      <p class="lede" style="margin-top:.9rem">Oppgi organisasjonsnummeret, så hentes navn og adresse fra Enhetsregisteret. Prøveperioden varer i 30 dager.</p>
+      <div class="btn-row" style="margin-top:1.75rem">
+        <a class="btn primary" href={APP}>Prøv gratis i 30 dager</a>
+        <a class="btn" href={DOCS}>Les brukerveiledningen</a>
       </div>
     </div>
   </section>

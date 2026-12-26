@@ -10,17 +10,18 @@ Filene heter `<slug>-light.png` og `<slug>-dark.png` (tema `steelzombie`), 1440�
 | `faktura` (+ mobil) | Fakturaliste med forfalt/betalt og filtre |
 | `hovedbok` | Konto 1920 med postering og løpende saldo (drill-down fra kontoplanen) |
 | `bilag` | Innboks: PDF ved siden av bokføringsskjema fylt ut av bilagstolkningen («Forslag») |
-| `mva` | Mva-spesifikasjon for 5. termin med frist, grunnlag og å betale |
+| `mva` | Mva-spesifikasjon for 6. termin med frist, grunnlag og å betale |
 | `bank` | Bankavstemming: poster i banken uten match |
 | `revisjon` | Verifikasjonsrapporten: hash-kjede fra genesis, vedlegg, forankring, reskontro mot hovedbok |
 | `lonn` | Kjør lønn + lønnskjøringer og a-melding |
 | `timer` | Ukegrid for timeføring |
-| `byra` | Byråvisning: klienter og medlemmer |
+| `meldinger` | Samtale mellom bedriften og regnskapsføreren (1120 px bred, så teksten kan leses) |
+| `byra` | Byråvisning: klientene og det som venter hos hver av dem |
 | `integrasjoner` | Agenter og integrasjoner (bring-your-own-agent) |
 
 ## Lyst og mørkt
 
-Begge nettstedene viser bildet som passer temaet leseren ser. `site/www` bruker `Shot.astro` (bare `slug`). I `site/docs` skrives bildet som et par, lyst først, og `docs.css` skjuler det som ikke passer:
+Begge nettstedene viser bildet som passer temaet leseren ser. `site/www` bruker `Shot.astro`, som også kan beskjære bildet (`zoom`, `x`, `y`, `ratio`, og `phoneX` på mobil). I `site/docs` skrives bildet som et par, lyst først, og `docs.css` skjuler det som ikke passer:
 
 ```html
 <img src="/screens/mva-light.png" alt="…" width="1440" height="900" loading="lazy" />
@@ -33,7 +34,7 @@ Ikke tatt: ferdig rendret faktura-PDF som eget bilde (PDF-en vises i `bilag` i s
 
 ## Lage dem på nytt
 
-Krever Docker, Rust, Node og Google Chrome. `puppeteer-core` installeres utenfor repoet (ingen nedlasting av nettleser, Chrome brukes som den er):
+Krever macOS (`qlmanage` tegner PDF-en i `bilag`), Docker, Rust, Node og Google Chrome. Demodataene ligger i desember 2026: flytt datoene i `seed-demo.mjs` når du tar bildene i en annen måned. `puppeteer-core` installeres utenfor repoet (ingen nedlasting av nettleser, Chrome brukes som den er):
 
 ```sh
 mkdir -p /tmp/pptr && (cd /tmp/pptr && npm init -y && npm i puppeteer-core)

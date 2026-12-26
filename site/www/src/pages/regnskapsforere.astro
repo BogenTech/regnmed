@@ -6,35 +6,63 @@ import { loadPricing, fromPrice, fmtKr } from "../data/pricing.js";
 const { plans } = await loadPricing();
 const from = fromPrice(plans);
 ---
-<Base title="For regnskapsførere" description="Samle klientporteføljen på ett sted, med tilgang som følger oppdraget. Gratis for byrået, og hver klient får sin egen hovedbok du kan etterprøve.">
+<Base title="For regnskapsførere" description="Samle klientene på ett sted og se hva som haster hos hver av dem. Tilgangen følger oppdraget, og regnmed er gratis for byrået.">
   <section class="pagehead"><div class="wrap">
-    <p class="eyebrow">For regnskapsførere og byråer</p>
-    <h1 style="margin-top:1rem;max-width:17ch">Klientene dine i samme hovedbok som dem selv.</h1>
-    <p class="lede">Ingen overføring av filer frem og tilbake. Klienten laster opp et bilde, du ser det med en gang, og dere jobber i den samme, levende hovedboken.</p>
-    <div class="btn-row" style="margin-top:2rem"><a class="btn primary" href={APP}>Registrer byrå</a><a class="btn" href={`${DOCS}/brukerveiledning/`}>Les veiledningen</a></div>
+    <h1>Alle klientene dine på ett sted</h1>
+    <p class="lede">Se hvilke frister som nærmer seg, hvilke bilag som venter, og hvem som trenger svar. Du og klienten jobber i det samme regnskapet.</p>
+    <div class="btn-row"><a class="btn primary" href={APP}>Registrer byrået</a><a class="btn" href={`${DOCS}/brukerveiledning/for-regnskapsforere/`}>Les veiledningen</a></div>
   </div></section>
 
-  <div class="wrap"><Shot slug="byra" alt="Byråvisningen med klientliste og forespørsler" url="regnmed.no/byra" eager /></div>
+  <div class="wrap"><Shot slug="byra" alt="Byråvisningen med klientene og det som venter hos hver av dem" zoom={1.66} x={0.199} y={0.1} ratio="16 / 9" phoneX={0.2} eager /></div>
 
-  <section class="section"><div class="wrap cols">
-    <article><h3>Verifisert autorisasjon</h3><p>Et byrå kan bare tilby tjenester i katalogen når autorisasjonen er sjekket mot Finanstilsynets register. Kundene finner byråer de kan stole på, og du slipper å bevise det hver gang.</p></article>
-    <article><h3>Tilgang som følger oppdraget</h3><p>Et oppdrag har omfang og gyldighet. Avsluttes det, stopper tilgangen samme dag, uten at noen må huske å fjerne den. Klienten ser hvem som har tilgang, og hvorfor.</p></article>
-    <article><h3>Byrået styrer sine egne folk</h3><p>Inviter medarbeidere på e-postadresse. Administratorer styrer medlemmer og avgjør oppdragsforespørsler, ansatte ser porteføljen. Siste administrator kan aldri fjerne seg selv.</p></article>
+  <section class="section"><div class="wrap">
+    <div class="section-head">
+      <h2>En vanlig arbeidsdag</h2>
+      <p class="lede">Det du gjør oftest, tar færrest trykk.</p>
+    </div>
+    <dl class="defs">
+      <div><dt>Arbeidslisten</dt><dd>Klientlisten viser neste mva-frist, bilag som ikke er bokført, bankposter uten kobling og forfalte fakturaer. Det som haster, står øverst.</dd></div>
+      <div><dt>Bilag</dt><dd>Klienten tar bilde eller sender på e-post. Du får et ferdig utfylt forslag, kontrollerer det og bokfører.</dd></div>
+      <div><dt>Spørsmål til klienten</dt><dd>Skriv rett på bilaget det gjelder. Byråvisningen viser hvilke klienter som venter på svar fra deg.</dd></div>
+      <div><dt>Bank og mva</dt><dd>Avstem banken, se mva-beløpet for terminen og gå fra tallet til bilagene bak.</dd></div>
+      <div><dt>Lønn</dt><dd>Kjør lønn for klienten, også med tabelltrekk og sluttoppgjør. Se posteringene før du bekrefter.</dd></div>
+      <div><dt>Årsavslutning</dt><dd>Dokumenter balansen, lukk året og lag årsregnskapet med utkast til noter.</dd></div>
+    </dl>
   </div></section>
 
-  <section class="section"><div class="wrap split">
-    <div class="stack" style="--s:1.25rem"><p class="eyebrow">Hver dag i praksis</p><h2>Det du gjør oftest, gjort kort</h2></div>
-    <ul class="prose" style="margin:0;padding-left:1.2rem">
-      <li><b>Bilagsinnboksen.</b> Klienten tar bilde eller sender på e-post. Du får et forslag lest ut av dokumentet, med begrunnelse per felt, og bokfører med ett trykk.</li>
-      <li><b>Attestering.</b> Sett en policy med beløpsgrense og utpekt attestant. Håndhevingen ligger i transaksjonen, ikke i skjermbildet.</li>
-      <li><b>Mva og lønn.</b> Spesifikasjon per termin etter klientens terminordning, og lønnskjøring som ett bilag.</li>
-      <li><b>Bytte av system.</b> SAF-T-import fra Tripletex, Fiken, Visma og Conta, med kontoplanveiviser og avstemming av åpningsbalansen.</li>
-      <li><b>Egen agent.</b> Bruk din egen AI-modell som medarbeider. <a href="/agenter/">Les om agenter</a>.</li>
-    </ul>
+  <section class="section tint"><div class="wrap">
+    <div class="topic">
+      <h2>Slik får du inn klientene</h2>
+      <div>
+        <p>Inviter klienten med organisasjonsnummer og e-post. Når klienten godtar, opprettes selskapet, og oppdraget starter.</p>
+        <p>Regnskapet flytter du med SAF-T, også når historikken ligger i flere årsfiler. regnmed kontrollerer at tallene i den nye filen fortsetter der den forrige sluttet. <a href={`${DOCS}/brukerveiledning/migrering/`}>Slik flytter du et regnskap</a></p>
+      </div>
+    </div>
+    <div class="topic">
+      <h2>Tilgangen følger oppdraget</h2>
+      <div><p>Du får tilgang når oppdraget starter, og mister den samme dag som det avsluttes. Klienten ser alltid hvem som har tilgang.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Medarbeiderne i byrået</h2>
+      <div><p>Inviter kollegene på e-post. Administratorene styrer medlemmer og oppdrag, og de andre jobber med klientene.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Bare autoriserte byråer</h2>
+      <div><p>Autorisasjonen kontrolleres mot Finanstilsynets register før byrået vises i katalogen. Der kan bedrifter finne deg og sende en forespørsel.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Intern kontroll</h2>
+      <div><p>Krev at to personer er med på bilag over et beløp og på alle betalinger. Den som godkjenner, kan ikke være den som bokfører.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Pris</h2>
+      <div><p>regnmed er gratis for byrået. Hver klient har et eget abonnement{from != null && ` fra ${fmtKr(from)} kr i måneden uten mva`}. Byrået kan også betale for klientene og få alt på én faktura. <a href="/priser/">Se prisene</a></p></div>
+    </div>
   </div></section>
 
-  <section class="section"><div class="wrap split">
-    <div class="stack" style="--s:1.25rem"><p class="eyebrow">Pris</p><h2>Gratis for byrået</h2></div>
-    <div class="prose"><p style="margin-top:0">All fakturering er per selskap, og byrået har ingen egen abonnementspris. Klientene betaler for sin egen hovedbok etter størrelse{from != null && `, fra ${fmtKr(from)} kroner i måneden`}, og brukere koster aldri ekstra. <a href="/priser/">Se priser</a>.</p></div>
+  <section class="section deep"><div class="wrap">
+    <h2>Prøv med én klient først</h2>
+    <p class="lede" style="margin-top:.9rem">Registrer byrået og inviter en klient. Klienten får 30 dager gratis.</p>
+    <div class="btn-row" style="margin-top:1.75rem"><a class="btn primary" href={APP}>Registrer byrået</a></div>
   </div></section>
 </Base>

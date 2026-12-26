@@ -5,14 +5,14 @@ import "../styles/global.css";
 import { APP, DOCS, REPO } from "../data/links.js";
 interface Props { title: string; description: string; path?: string; noindex?: boolean; jsonld?: object[] }
 const { title, description, path = Astro.url.pathname, noindex = false, jsonld = [] } = Astro.props;
-const full = title === "regnmed" ? "regnmed – regnskap du kan etterprøve" : `${title} – regnmed`;
+const full = title === "regnmed" ? "regnmed – regnskap, faktura og lønn" : `${title} – regnmed`;
 const url = new URL(path, "https://www.regnmed.no").href;
 const nav = [
   ["/funksjoner/", "Funksjoner"],
-  ["/sikkerhet/", "Etterprøvbarhet"],
-  ["/regnskapsforere/", "Regnskapsførere"],
-  ["/revisorer/", "Revisorer"],
   ["/priser/", "Priser"],
+  ["/regnskapsforere/", "For regnskapsførere"],
+  ["/revisorer/", "For revisorer"],
+  ["/sikkerhet/", "Sikkerhet"],
 ];
 const here = Astro.url.pathname;
 // The publisher, referenced by @id from the product node; same @id as on www.bogentech.no.
@@ -29,8 +29,8 @@ const ld = JSON.stringify({ "@context": "https://schema.org", "@graph": [ORG, ..
     {noindex && <meta name="robots" content="noindex" />}
     <link rel="canonical" href={url} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" data-scheme="light" />
-    <meta name="theme-color" content="#0d1b23" media="(prefers-color-scheme: dark)" data-scheme="dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" data-scheme="light" />
+    <meta name="theme-color" content="#0c1a24" media="(prefers-color-scheme: dark)" data-scheme="dark" />
     <script is:inline>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}</script>
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="nb_NO" />
@@ -41,7 +41,7 @@ const ld = JSON.stringify({ "@context": "https://schema.org", "@graph": [ORG, ..
     <meta property="og:image" content="https://www.regnmed.no/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="regnmed – regnskap du kan etterprøve" />
+    <meta property="og:image:alt" content="regnmed – regnskap, faktura og lønn" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={full} />
     <meta name="twitter:description" content={description} />
@@ -51,18 +51,20 @@ const ld = JSON.stringify({ "@context": "https://schema.org", "@graph": [ORG, ..
     <a href="#main" class="skip">Hopp til innhold</a>
     <header class="site-header">
       <div class="wrap">
-        <a class="brand" href="/"><img src="/brand/regnmed-merke.svg" alt="" width="28" height="28" />regnmed</a>
+        <a class="brand" href="/"><img src="/brand/regnmed-merke.svg" alt="" width="30" height="30" />regnmed</a>
         <nav class="nav" aria-label="Hovedmeny">
           {nav.map(([h, l]) => <a href={h} aria-current={here.startsWith(h) ? "page" : undefined}>{l}</a>)}
-          <a href={DOCS}>Dokumentasjon</a>
-          <a class="btn primary" href={APP}>Logg inn</a>
+          <a href={DOCS}>Hjelp</a>
+          <a class="login" href={APP}>Logg inn</a>
+          <a class="btn primary" href={APP}>Prøv gratis</a>
         </nav>
         <details class="menu">
           <summary>Meny</summary>
           <nav aria-label="Mobilmeny">
-            {nav.map(([h, l]) => <a href={h}>{l}</a>)}
-            <a href={DOCS}>Dokumentasjon</a>
+            {nav.map(([h, l]) => <a href={h} aria-current={here.startsWith(h) ? "page" : undefined}>{l}</a>)}
+            <a href={DOCS}>Hjelp</a>
             <a href={APP}>Logg inn</a>
+            <a class="btn primary" href={APP}>Prøv gratis i 30 dager</a>
           </nav>
         </details>
         <button type="button" id="theme-toggle" class="theme-toggle" hidden>
@@ -75,21 +77,21 @@ const ld = JSON.stringify({ "@context": "https://schema.org", "@graph": [ORG, ..
       <div class="wrap">
         <div class="footer-grid">
           <div class="stack">
-            <a class="brand" href="/"><img src="/brand/regnmed-merke.svg" alt="" width="28" height="28" />regnmed</a>
-            <p class="quiet" style="max-width:22rem">Regnskapssystem for det norske markedet. Hovedboken kan ikke endres i det stille, og du kan bevise det selv.</p>
+            <a class="brand" href="/"><img src="/brand/regnmed-merke.svg" alt="" width="30" height="30" />regnmed</a>
+            <p class="quiet" style="max-width:21rem">Regnskapssystem for norske bedrifter, regnskapsførere og revisorer.</p>
           </div>
           <div>
-            <h3>Produkt</h3>
+            <h2>Produkt</h2>
             <ul>
               <li><a href="/funksjoner/">Funksjoner</a></li>
-              <li><a href="/sikkerhet/">Etterprøvbarhet</a></li>
-              <li><a href="/agenter/">AI-agenter</a></li>
               <li><a href="/priser/">Priser</a></li>
-              <li><a href="/status/">Status og veikart</a></li>
+              <li><a href="/sikkerhet/">Sikkerhet</a></li>
+              <li><a href="/agenter/">AI-agenter</a></li>
+              <li><a href="/status/">Hva som er klart</a></li>
             </ul>
           </div>
           <div>
-            <h3>For deg som er</h3>
+            <h2>For deg som er</h2>
             <ul>
               <li><a href="/#bedrift">Bedrift</a></li>
               <li><a href="/regnskapsforere/">Regnskapsfører</a></li>
@@ -98,7 +100,7 @@ const ld = JSON.stringify({ "@context": "https://schema.org", "@graph": [ORG, ..
             </ul>
           </div>
           <div>
-            <h3>Ressurser</h3>
+            <h2>Hjelp</h2>
             <ul>
               <li><a href={DOCS}>Brukerveiledning</a></li>
               <li><a href={`${DOCS}/developers/`}>API og integrasjon</a></li>
@@ -109,9 +111,9 @@ const ld = JSON.stringify({ "@context": "https://schema.org", "@graph": [ORG, ..
           </div>
         </div>
         <div class="legal">
-          <span>© {new Date().getFullYear()} BogenTech AS</span>
+          <span>© {new Date().getFullYear()} BogenTech AS, org.nr. 935 115 086</span>
           <span>Åpen kildekode under AGPL-3.0</span>
-          <span>Nettstedet bruker ingen sporing og ingen informasjonskapsler.</span>
+          <span>Ingen sporing og ingen informasjonskapsler på dette nettstedet</span>
         </div>
       </div>
     </footer>

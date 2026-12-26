@@ -1,0 +1,23 @@
+---
+// The price cards, shared by the front page and /priser/. Data comes from GET /pricing (data/pricing.js).
+import { APP } from "../data/links.js";
+import { priceLabel, fmtN } from "../data/pricing.js";
+const { plans, heading: Heading = "h3" } = Astro.props;
+---
+<div class="plans">
+  {plans.map((p) => { const l = priceLabel(p); return (
+    <article class={p.featured ? "plan feature" : "plan"}>
+      <Heading>{p.name}</Heading>
+      <p class="price">{l.main}{l.unit && <small> kr per måned</small>}</p>
+      {l.note && <p class="cap">{l.note}</p>}
+      {p.audience && <p class="for">{p.audience}</p>}
+      <ul class="ticks" role="list">
+        {p.voucher_limit && <li>Opptil {fmtN(p.voucher_limit)} bilag i året</li>}
+        {p.employee_limit != null && <li>Lønn for {p.employee_limit === 1 ? "1 ansatt" : `opptil ${fmtN(p.employee_limit)} ansatte`}</li>}
+        <li>{p.integration_limit === 0 ? "Uten integrasjoner og AI-agenter" : p.integration_limit == null ? "Så mange integrasjoner og AI-agenter du vil" : `Opptil ${fmtN(p.integration_limit)} integrasjoner og AI-agenter`}</li>
+        {p.features.map((f) => <li>{f}</li>)}
+      </ul>
+      <a class={p.featured ? "btn primary" : "btn"} href={APP} aria-label={`Prøv ${p.name} gratis i 30 dager`}>Prøv gratis i 30 dager</a>
+    </article>
+  ); })}
+</div>

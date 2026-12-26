@@ -21,7 +21,7 @@ regnmed har ikke direkte forbindelse til banken. Du laster ned kontoutskriften f
 
 Trykk «Last opp kontoutskrift» eller dra filen inn. Hver kontoutskrift lagres uforanderlig, og samme utskrift importeres bare én gang. Bankkontoen velger du øverst («Bankkonto»), og selskapet må ha en bankkonto (19xx) i kontoplanen. Mangler den, legger du den til under Hovedbok.
 
-Direkte kontofeed fra banken (PSD2) og filutveksling med bank er ikke bygget.
+Automatisk henting fra banken (PSD2) er bygget, men ikke åpnet for kunder ennå. Den blir et tillegg til abonnementet. Filutveksling direkte med banken er ikke bygget.
 
 ## Avstemming
 

@@ -14,6 +14,7 @@ Regnmed skiller mellom hvem du er og hva du får gjøre. Innloggingen beviser hv
 | `ansatt` | Selvbetjening: egne timer, eget utlegg, egen lønnsslipp og kvitteringsfoto. Ikke tilgang til hovedboken. |
 | `les` | Lese regnskapet. Ikke lønn. |
 | `revisor` | Som `les`, pluss lønnsopplysningene revisjonen krever. Følger av et revisjonsoppdrag og kan ikke gis direkte. |
+| `lonn` | `les`, pluss å kjøre lønn og styre ansattregisteret. Kan ikke bokføre andre bilag, fakturere eller betale. |
 | `bokforing` | `les` og alt som endrer hovedboken, pluss lønn. |
 | `admin` | `bokforing`, pluss å styre selskapet og hvem som slipper inn. |
 
