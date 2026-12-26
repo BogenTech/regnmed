@@ -111,8 +111,9 @@ skjemas egen rettighet (`LONN_LES`, `LONN_SYKEPENGER_LES`, `AKSJEBOK_LES`).
 
 ## Støttetilgangen (§4.4)
 
-Åpnes først når selskapet har godtatt versjonen datert 2027-02-15, eller
-den er trådt i kraft (`terms::support_access_allowed`). Den skriftlige
+Åpnes bare for et selskap som har godtatt versjonen datert 2027-02-15
+eller en nyere (`terms::support_access_allowed`). At versjonen er trådt i
+kraft, er ikke nok: et selskap som ikke har svart, åpnes aldri. Den skriftlige
 begrunnelsen, grensen på 24 timer og hvem hos kunden som ba om endringer
 eller lønn, og når, er krav i selve databasen (`check` i migrasjon 0156).
 Resten av regelen står i docs/auth.md §8.

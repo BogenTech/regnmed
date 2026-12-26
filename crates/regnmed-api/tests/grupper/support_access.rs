@@ -2,9 +2,9 @@
 //! accounts, with a reason, for at most a day.
 //!
 //! What must not break, in order: (1) it opens for no company that has not
-//! accepted the terms allowing it, until they bind everyone; (2) it is one
-//! company, a day at most, reading without payroll until the customer asked
-//! for more; (3) approvals,
+//! accepted the terms allowing it, whatever the date; (2) it is one company,
+//! a day at most, reading without payroll until the customer asked for more;
+//! (3) approvals,
 //! filings, sick leave and who has access stay the customer's; (4) nothing
 //! is done with it unlogged, and vouchers say BogenTech; (5) the customer is
 //! told and can end it.
@@ -180,9 +180,10 @@ impl Fixture {
     }
 }
 
-/// Terms §4.4 opens for support access from its date. Before that, only for
-/// a company that has accepted the new text -- the earlier one said nobody
-/// here gets in.
+/// Terms §4.4 opens for support access, but only for a company that has
+/// accepted that text: not one that never accepted any, nor one that
+/// accepted the earlier text saying nobody here gets in, and never answered.
+/// The gate reads no date (`support_access_waits_for_the_company_to_accept`).
 #[tokio::test]
 async fn support_access_opens_when_the_company_accepts_the_terms() {
     let Some(f) = setup("systemadmin").await else {
@@ -195,12 +196,12 @@ async fn support_access_opens_when_the_company_accepts_the_terms() {
         .into_iter()
         .find(|(date, _, _)| *date < regnmed_db::terms::SUPPORT_ACCESS_SINCE)
         .unwrap();
-    regnmed_db::terms::accept(&f.state.pool, f.company, f.admin_id, earlier, "Kari Kunde")
-        .await
-        .unwrap();
-    // Once the date has passed it binds everyone and this half is history;
-    // `support_access_waits_for_terms_that_allow_it` pins the date itself.
-    if Utc::now().date_naive().to_string().as_str() < regnmed_db::terms::SUPPORT_ACCESS_SINCE {
+    for accepted in [None, Some(earlier)] {
+        if let Some(sha) = accepted {
+            regnmed_db::terms::accept(&f.state.pool, f.company, f.admin_id, sha, "Kari Kunde")
+                .await
+                .unwrap();
+        }
         let (code, list) = call(&f.state, "GET", &uri, &f.staff, None).await;
         assert_eq!(code, StatusCode::OK);
         assert_eq!(list["allowed"], false);

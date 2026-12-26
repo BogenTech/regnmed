@@ -48,7 +48,7 @@ Regnmed lager EHF-faktura (PEPPOL BIS Billing 3.0) av hver faktura og leser mott
 Du har ikke tilgang. Regnmed svarer som om selskapet ikke fantes, så ingen skal kunne lære hvilke selskaper som finnes. Be en administrator om en invitasjon. Se [Tilgang og roller](/brukerveiledning/tilgang-og-roller/).
 
 **Kan regnmed selv se regnskapet mitt?**
-Bare for å hjelpe deg eller rette feil, og aldri uten at du får vite det. BogenTech må skrive en begrunnelse, og tilgangen varer i høyst 24 timer. Den gir lesing uten lønn til dere ber om mer, og en administrator kan avslutte den når som helst. Dette gjelder når selskapet har godtatt kundevilkårene som gjelder fra 15. februar 2027, og for alle fra den datoen. Se [Støttetilgang](/brukerveiledning/tilgang-og-roller/#støttetilgang).
+Bare når en administrator hos dere har godtatt kundevilkårene som åpner for det (punkt 4.4), eller dere selv inviterer en av oss. Med støttetilgang må BogenTech skrive en begrunnelse, dere får e-post, og tilgangen varer i høyst 24 timer. Den gir lesing uten lønn til dere ber om mer, og en administrator kan avslutte den når som helst. Se [Støttetilgang](/brukerveiledning/tilgang-og-roller/#støttetilgang).
 
 **Hva er forskjellen på en invitasjon og et oppdrag?**
 En invitasjon gir en person tilgang til selskapet ditt. Et oppdrag gir et byrå tilgang, følger avtalen og kan avsluttes samme dag.

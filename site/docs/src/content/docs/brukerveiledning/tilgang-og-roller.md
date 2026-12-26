@@ -58,7 +58,7 @@ Plattformrollene `support` og `systemadmin` gir ikke i seg selv innsyn i noen ho
 
 ## Støttetilgang
 
-Står du fast, kan BogenTech åpne regnskapet ditt for å hjelpe. Det gjelder når selskapet har godtatt kundevilkårene som gjelder fra 15. februar 2027, og for alle selskaper fra den datoen.
+Står du fast, kan BogenTech åpne regnskapet ditt for å hjelpe. Det gjelder bare når en administrator hos dere har godtatt kundevilkårene som åpner for det (punkt 4.4). Har dere ikke svart på dem, kan vi ikke åpne regnskapet.
 
 - Vi må skrive hvorfor, og tilgangen varer i høyst 24 timer.
 - Vi kan først bare lese, og vi ser ikke lønn. Skal vi endre noe eller se lønn, må noen hos dere be om det. Vi registrerer hvem og når.
@@ -67,5 +67,7 @@ Står du fast, kan BogenTech åpne regnskapet ditt for å hjelpe. Det gjelder n�
 - Det vi gjør, står som utført av BogenTech.
 
 En administrator avslutter tilgangen og ser alt som er gjort under **Administrasjon → Brukere og roller**, i kortet «Støttetilgang».
+
+Inviterer dere selv en av oss, gjelder tilgangen dere gir, til dere fjerner den.
 
 Se også [Teknisk dokumentasjon: Tilgang](/teknisk/auth/).

@@ -11,8 +11,8 @@
   // `hvor`: "selskapet" or "byrået" — the same log exists for both.
   // `stotte`: { allowed, entries }, only for a company.
   let { innsyn, hvor = "selskapet", stotte = null, onEnd } = $props();
-  // The promise below holds until the customer's terms open for support
-  // access, or one has been open.
+  // The promise below holds until the company accepts terms that open for
+  // support access, or one has been open.
   let kanApnes = $derived(!!stotte && (stotte.allowed || stotte.entries.length > 0));
   let hvorsin = $derived(hvor === "byrået" ? "byråets" : "selskapets");
 </script>
@@ -37,7 +37,8 @@
     {#if hvor === "byrået"}
       Støttetilgang til en klients regnskap vises hos klienten, ikke her.
     {:else if !kanApnes}
-      Ingen hos regnmed kan lese regnskapet til selskapet.
+      Selskapet har ikke åpnet for støttetilgang, så ingen hos regnmed kan lese regnskapet uten at
+      dere inviterer dem.
     {/if}
   </p>
   {#if innsyn.length === 0}

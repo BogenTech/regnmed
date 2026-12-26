@@ -80,36 +80,33 @@ pub fn may_file(history: &[Acceptance]) -> bool {
 
 /// Effective date of the first terms version whose §4.4 lets our own staff
 /// open support access (docs/auth.md §8). It must name that version's
-/// archive file: re-date the file and this together.
+/// archive file: re-date the file and this together. It picks the version,
+/// not a day the access opens: that takes the company's own acceptance.
 pub const SUPPORT_ACCESS_SINCE: &str = "2027-02-15";
 
-/// Whether the terms allow support access to a company that has accepted
-/// these versions: one from `since` or later, or that version is in force.
+/// Whether the company has accepted a version from `since` or later. The
+/// calendar has no say: a company that never answers never opens.
 fn covers_support_access(
     versions: &[(&str, &str, &str)],
     accepted: &[String],
     since: &str,
-    today: &str,
 ) -> bool {
-    since <= today
-        || versions
-            .iter()
-            .any(|(date, sha, _)| *date >= since && accepted.iter().any(|a| a == sha))
+    versions
+        .iter()
+        .any(|(date, sha, _)| *date >= since && accepted.iter().any(|a| a == sha))
 }
 
-/// Whether BogenTech may open support access to the company today.
+/// Whether BogenTech may open support access to the company.
 pub async fn support_access_allowed(pool: &PgPool, company_id: Uuid) -> Result<bool> {
     let accepted: Vec<String> = acceptances(pool, company_id)
         .await?
         .into_iter()
         .map(|a| a.terms_sha256)
         .collect();
-    let today = Utc::now().date_naive().to_string();
     Ok(covers_support_access(
         &versions(),
         &accepted,
         SUPPORT_ACCESS_SINCE,
-        &today,
     ))
 }
 
@@ -419,7 +416,7 @@ mod tests {
             "d9a890536ea971eb960c7071f73a254e6aeaa149df14c13af6087a04c63a6f3e",
             "655edc54c9ccf5eeb84b619a7f1357a835722e839cb68c672220a728763d68d5",
             "2c166873d746687e3a4f48c545f2ffb0effe5136512ecc0e77ed865b54630590",
-            "2ab8be9b9fdce04d6a414a45df6a08ad4f1abf68b8ae4283a21b841c596ab2e0",
+            "48299acf6e694268b966d96918f9447c66451ef3606ef79f2c460a5b9234e351",
         ];
         for known in KNOWN {
             assert!(
@@ -471,20 +468,19 @@ mod tests {
     }
 
     #[test]
-    fn support_access_waits_for_terms_that_allow_it() {
-        let versions = [("2026-01-01", "old", ""), ("2027-03-01", "new", "")];
-        let covers = |shas: &[&str], since, today| {
+    fn support_access_waits_for_the_company_to_accept() {
+        let covers = |since: &str, shas: &[&str]| {
+            let versions = [("2020-01-01", "old", ""), (since, "new", "")];
             let accepted: Vec<_> = shas.iter().map(|s| s.to_string()).collect();
-            covers_support_access(&versions, &accepted, since, today)
+            covers_support_access(&versions, &accepted, since)
         };
-        // Announced: only for those who accepted it early.
-        let since = "2027-03-01";
-        assert!(!covers(&["old"], since, "2027-02-28"));
-        assert!(!covers(&[], since, "2027-02-28"));
-        assert!(covers(&["new"], since, "2027-02-28"));
-        // In force: everyone.
-        assert!(covers(&["old"], since, "2027-03-01"));
-        assert!(covers(&[], since, "2027-03-01"));
+        // Whether the version is still announced or has long been in force.
+        for since in ["2099-01-01", "2021-01-01"] {
+            assert!(!covers(since, &[]), "{since}: never accepted anything");
+            assert!(!covers(since, &["old"]), "{since}: never answered");
+            assert!(covers(since, &["new"]), "{since}");
+            assert!(covers(since, &["old", "new"]), "{since}");
+        }
         // The constant names a version that exists, and it is the first one
         // whose text describes support access: nobody is bound by less.
         let all = super::versions();
