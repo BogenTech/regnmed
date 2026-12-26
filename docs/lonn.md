@@ -631,9 +631,12 @@ a-melding.
 egen ID for en utenlandsk) med første og siste dag. Hver a-melding, også
 månedens egen uten lønnskjøring, navngir alle innretningene som hadde
 avtale en eller annen dag i måneden (`pensjonsinnretning`). Byttes
-innretningen midt i en måned, står begge der. En feilregistrert avtale kan
-fjernes. Det som ble rapportert, ligger i den innsendte meldingen, og
-Skatteetaten lar en feil rettes i neste melding uten å endre de gamle.
+innretningen midt i en måned, står begge der. Betales en premie etter at
+den siste avtalen er slutt, navngis innretningen i den avtalen, for en premie
+uten innretning gir avvik (F507). En feilregistrert avtale kan fjernes, men
+ikke så lenge den er den eneste en registrert premie kan vise til. Det som
+ble rapportert, ligger i den innsendte meldingen, og Skatteetaten lar en feil
+rettes i neste melding uten å endre de gamle.
 
 **Avgiften av premien** (folketrygdloven § 23-2 fjerde ledd,
 [Skattedirektoratets melding for 2026](https://www.skatteetaten.no/rettskilder/type/skattedirektoratets-meldinger/arbeidsgiveravgift-til-folketrygden-for-2026/)
@@ -656,7 +659,12 @@ kredit 2770) i samme transaksjon.
 - Registreres en premie etter at a-meldingen er levert, står måneden i
   varselet `avgift_ikke_meldt` til en erstatning er levert, som ved refusjon.
 - Registreringen er innsettings-bar. En feil annulleres med en egen rad, og
-  avgiften føres tilbake med et nytt bilag.
+  avgiften føres tilbake med et nytt bilag. Var premien alt en levert
+  a-melding inneholdt, fordi alle hadde sluttet, blir erstatningen en melding
+  uten innhold og med null i avgift. Uten en levert melding å erstatte lages
+  ingen slik melding.
+- Er en refusjon fra Nav ikke bokført i måneden, stoppes a-meldingen også når
+  en premie er det: fradraget den bærer, må være det rapportene fra Nav sier.
 - Den nektes uten en pensjonsavtale (F507), for en dato fram i tid, og for
   en måned før selskapets første lønnskjøring i regnmed, der sonen er
   ukjent og a-meldingen hører til det gamle systemet.
@@ -1667,7 +1675,9 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
   a-meldingen enten premien eller kjøringen kommer først, også sammen med en
   refusjon fra Nav; at en annullering fører den tilbake én gang; at en levert
   måned varsles til en erstatning bærer endringen; at begge innretningene
-  navngis i måneden avtalen byttes; hva som nektes; og at raden ikke kan
+  navngis i måneden avtalen byttes, og den siste når premien kommer etter at
+  avtalen er slutt; at en annullert premie etter at alle har sluttet, rettes
+  med en erstatning uten innhold; hva som nektes; og at raden ikke kan
   endres (`a_pension_premium_raises_the_contribution_of_the_month_it_is_paid`).
   Plikten mot Skatteetatens egne eksempler
   (`the_three_conditions_of_the_otp_act`) og mot aksjeeierboken, XML og JSON
@@ -1679,7 +1689,9 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
   `skatteetaten_receives_a_pension_premium_without_deviations`, kjøres for
   hånd). Fire meldinger ble alle `mottatt` uten avvik: premie og innretning
   ved siden av lønn (`sumArbeidsgiveravgift` 5 781), innretningen uten premie
-  (5 640), premie uten ansatte (141) og innretningen alene (0).
+  (5 640), premie uten ansatte (141) og innretningen alene (0). Dagen etter
+  ble også erstatningen uten innhold `mottatt` uten avvik (0), med og uten
+  innretning.
 - Refusjon fra Nav (`a_refund_from_nav_lowers_the_contribution_of_the_month_it_is_paid`,
   ekte Postgres): rapport før og etter kjøringen, en måned uten kjøring,
   to kjøringer utbetalt i samme måned, og en rapport etter at meldingen

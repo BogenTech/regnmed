@@ -61,13 +61,26 @@ pub async fn agreements(pool: &PgPool, company_id: Uuid) -> Result<Vec<Agreement
 }
 
 /// Every provider the company had an agreement with in `month`, both of them
-/// in the month it changed.
+/// in the month it changed. A premium paid after the last agreement ended
+/// still has to name somebody (F507): the provider of that agreement.
 pub async fn providers(pool: &PgPool, company_id: Uuid, month: NaiveDate) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar(
+    let covering: Vec<String> = sqlx::query_scalar(
         "select distinct provider_id from pension_agreement
           where company_id = $1 and valid_from < $2 + interval '1 month'
             and (valid_to is null or valid_to >= $2)
           order by provider_id",
+    )
+    .bind(company_id)
+    .bind(month)
+    .fetch_all(pool)
+    .await?;
+    if !covering.is_empty() || paid_in(&mut *pool.acquire().await?, company_id, month).await? == 0 {
+        return Ok(covering);
+    }
+    Ok(sqlx::query_scalar(
+        "select provider_id from pension_agreement
+          where company_id = $1 and valid_to < $2
+          order by valid_to desc, created_at desc limit 1",
     )
     .bind(company_id)
     .bind(month)
@@ -150,8 +163,29 @@ pub async fn end_agreement(
 }
 
 /// For an agreement entered by mistake. What a melding already reported is
-/// kept in the submitted melding.
+/// kept in the submitted melding. Refused while it is the only one a
+/// registered premium can name.
 pub async fn remove_agreement(pool: &PgPool, company_id: Uuid, id: Uuid) -> Result<()> {
+    let premium: Option<NaiveDate> = sqlx::query_scalar(
+        "select p.paid_on from pension_premium p
+          where p.company_id = $1 and p.cancels_id is null
+            and not exists (select 1 from pension_premium c where c.cancels_id = p.id)
+            and exists (select 1 from pension_agreement a
+                         where a.company_id = $1 and a.id = $2 and a.valid_from <= p.paid_on)
+            and not exists (select 1 from pension_agreement a
+                             where a.company_id = $1 and a.id <> $2 and a.valid_from <= p.paid_on)
+          order by p.paid_on limit 1",
+    )
+    .bind(company_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    if let Some(paid_on) = premium {
+        bail!(
+            "premien betalt {paid_on} trenger avtalen: a-meldingen må si hvem den er betalt til. \
+             Registrer riktig avtale først, eller annuller premien."
+        );
+    }
     let removed = sqlx::query("delete from pension_agreement where company_id = $1 and id = $2")
         .bind(company_id)
         .bind(id)

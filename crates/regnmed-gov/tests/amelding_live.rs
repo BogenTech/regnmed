@@ -201,7 +201,8 @@ async fn skatteetaten_receives_a_refund_deduction_without_deviations() {
 }
 
 /// The pension provider and the premium (#46): both named and paid, the
-/// provider alone, and the premium after everyone has left. The provider is
+/// provider alone, the premium after everyone has left, and that premium
+/// cancelled, which leaves a replacement with nothing in it. The provider is
 /// Skatteetaten's own number: any valid organisasjonsnummer is accepted.
 #[tokio::test]
 async fn skatteetaten_receives_a_pension_premium_without_deviations() {
@@ -216,18 +217,23 @@ async fn skatteetaten_receives_a_pension_premium_without_deviations() {
     let client = AmeldingClient::from_env();
 
     let mut replaces = None;
-    // (pay, employed, premium, avgift): (40 000 + 1 005,50) × 14,1 % =
-    // 5 781,78; 1 005,50 × 14,1 % = 141,78.
-    for (pay, employed, premium, contribution) in [
-        (true, true, 100_550, 5_781),
-        (true, true, 0, 5_640),
-        (false, false, 100_550, 141),
-        (false, true, 0, 0),
+    // (pay, employed, provider named, premium, avgift): (40 000 + 1 005,50) ×
+    // 14,1 % = 5 781,78; 1 005,50 × 14,1 % = 141,78.
+    for (pay, employed, named, premium, contribution) in [
+        (true, true, true, 100_550, 5_781),
+        (true, true, true, 0, 5_640),
+        (false, false, true, 100_550, 141),
+        (false, false, true, 0, 0),
+        (false, false, true, 100_550, 141),
+        (false, false, false, 0, 0),
+        (false, true, true, 0, 0),
     ] {
         let mut m = melding();
         m.replaces_message_id = replaces.take();
         m.pension_premium_ore = premium;
-        m.pension_providers = vec!["974761076".into()];
+        if named {
+            m.pension_providers = vec!["974761076".into()];
+        }
         m.employer_contribution_ore = contribution * 100;
         if !pay {
             m.payment_date = None;

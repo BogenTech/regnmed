@@ -3285,14 +3285,20 @@ pub async fn amelding_for_month(
         &mut hindrances,
     )
     .await?;
-    let (refund, deduction) = {
+    let (refund, deduction, standing) = {
         let mut conn = pool.acquire().await?;
         (
             crate::nav_refund_contribution::booked(&mut conn, company_id, month_start).await?,
             crate::nav_refund_contribution::deduction(&mut conn, company_id, month_start).await?,
+            crate::amelding_submission::standing(
+                &mut conn,
+                company_id,
+                crate::amelding_submission::Source::Month(month_start),
+            )
+            .await?,
         )
     };
-    if refund.is_none() && deduction != 0 {
+    if refund.as_ref().map_or(0, |r| r.deduction_ore) != deduction {
         let ran_before: bool = sqlx::query_scalar(
             "select exists (select 1 from payroll_run
                              where company_id = $1 and utbetalt_dato < $2)",
@@ -3316,11 +3322,11 @@ pub async fn amelding_for_month(
     } else if recipients.is_empty()
         && refund
             .as_ref()
-            .is_some_and(|r| r.deduction_ore != 0 || r.pension_ore != 0)
+            .is_some_and(|r| r.deduction_ore != 0 || r.pension_ore != 0 || standing.is_some())
     {
         // Everyone has left, and this is all there is to report: from
         // the virksomhet the last run paid, which is also where the zone is
-        // from.
+        // from. Back at zero, it takes back what Skatteetaten already holds.
         business_units.extend(
             sqlx::query_scalar::<_, String>(
                 "select distinct e.business_unit_orgnumber
@@ -3347,9 +3353,9 @@ pub async fn amelding_for_month(
 
     Ok(AmeldingDraft {
         melding: Melding {
-            // Replaced by the submission's own id before anything is sent.
+            // Both are set again by the submission before anything is sent.
             message_id: Uuid::new_v4().to_string(),
-            replaces_message_id: None,
+            replaces_message_id: standing,
             delivered_at,
             source_system: "regnmed".into(),
             orgnumber: company_orgnumber(pool, company_id).await?,

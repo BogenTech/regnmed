@@ -613,8 +613,13 @@ fn build(m: &Melding) -> Result<Node, AmeldingError> {
         "virksomhet (underenhet)",
     )?;
     // A refund from Nav or the last pension premium can come after the last
-    // employee has left; the XSD allows a virksomhet with only its avgift.
-    if m.recipients.is_empty() && m.refund_deduction_ore == 0 && m.pension_premium_ore == 0 {
+    // employee has left; the XSD allows a virksomhet with only its avgift. If
+    // that was a mistake, only a replacement with nothing in it takes it back.
+    if m.recipients.is_empty()
+        && m.refund_deduction_ore == 0
+        && m.pension_premium_ore == 0
+        && m.replaces_message_id.is_none()
+    {
         return Err(AmeldingError::NoRecipients);
     }
     identifier("meldingsId", &m.message_id)?;
@@ -988,6 +993,12 @@ mod tests {
         validate(&render(&m).unwrap(), "refusjon-uten-ansatte");
         m.refund_deduction_ore = 0;
         assert!(matches!(render(&m), Err(AmeldingError::NoRecipients)));
+        // Unless it takes back what the melding before it said.
+        m.replaces_message_id = Some("forrige".into());
+        m.employer_contribution_ore = 0;
+        let xml = render(&m).unwrap();
+        validate(&xml, "erstatning-uten-innhold");
+        assert!(xml.contains("<sumArbeidsgiveravgift>0</sumArbeidsgiveravgift>"));
     }
 
     /// The premium is a grunnlag of its own in the same product, and every

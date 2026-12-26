@@ -5368,7 +5368,7 @@ async fn a_pension_premium_raises_the_contribution_of_the_month_it_is_paid() {
     pension::end_agreement(&pool, company, old, Some(date(2026, 5, 10)))
         .await
         .unwrap();
-    agree("974760673", "Pensjon 2", date(2026, 5, 11))
+    let new = agree("974760673", "Pensjon 2", date(2026, 5, 11))
         .await
         .unwrap();
     // The premium is paid before the May run, together with a refund from
@@ -5393,6 +5393,47 @@ async fn a_pension_premium_raises_the_contribution_of_the_month_it_is_paid() {
         reported(sub::Source::Month(date(2026, 6, 1))).await,
         (28_200, 200_000, providers(&["974760673"]))
     );
+
+    // Everyone and both agreements are gone when the last invoice is paid:
+    // the melding still says to whom (F507).
+    sqlx::query(
+        "update employee set ansatt_til = '2026-06-30',
+                end_reason = 'arbeidstakerHarSagtOppSelv' where id = $1",
+    )
+    .bind(kari)
+    .execute(&pool)
+    .await
+    .unwrap();
+    pension::end_agreement(&pool, company, new, Some(date(2026, 6, 30)))
+        .await
+        .unwrap();
+    let july = sub::Source::Month(date(2026, 7, 1));
+    let (last, _) = pay(date(2026, 7, 10), 100_550).await.unwrap();
+    assert_eq!(
+        reported(july).await,
+        (14_100, 100_550, providers(&["974760673"]))
+    );
+    // The first agreement is the only one May's premium can name.
+    let err = pension::remove_agreement(&pool, company, old)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("2026-05-05"), "{err}");
+
+    // That premium was a mistake, and July's melding is already in: only a
+    // replacement with nothing in it takes the avgift back.
+    let july_missing = async || {
+        let all = unreported(&pool, company).await.unwrap();
+        all.into_iter().find(|u| u.period == "2026-07")
+    };
+    deliver(july, false).await;
+    assert_eq!(july_missing().await, None);
+    pension::cancel_premium(&pool, company, last, "Test")
+        .await
+        .unwrap();
+    assert!(july_missing().await.unwrap().delivered);
+    assert_eq!(reported(july).await, (0, 0, providers(&[])));
+    deliver(july, true).await;
+    assert_eq!(july_missing().await, None);
 
     // Each voucher balances and says what changed.
     let vouchers: Vec<(Uuid, String, String)> = sqlx::query_as(
@@ -5435,6 +5476,14 @@ async fn a_pension_premium_raises_the_contribution_of_the_month_it_is_paid() {
             (
                 format!("{premium} 06/2026").as_str(),
                 "Pensjonspremie 2000,00 kr, sats 14,10 %"
+            ),
+            (
+                format!("{premium} 07/2026").as_str(),
+                "Pensjonspremie 1005,50 kr, sats 14,10 %"
+            ),
+            (
+                format!("{premium} 07/2026").as_str(),
+                "Pensjonspremie 0,00 kr, sats 14,10 %"
             ),
         ]
     );
@@ -5674,4 +5723,35 @@ async fn a_refund_from_nav_is_never_lost_or_deducted_twice() {
             .iter()
             .any(|h| h.contains("skal det ikke leveres"))
     );
+
+    // A premium already booked for the month does not hide that Nav's
+    // refund is not.
+    use regnmed_db::pension;
+    pension::add_agreement(
+        &pool,
+        company,
+        "953748886",
+        "Pensjon 1",
+        false,
+        month(1),
+        "Test",
+    )
+    .await
+    .unwrap();
+    pension::register_premium(&pool, company, date(2026, 7, 5), 100_000, None, "Test")
+        .await
+        .unwrap();
+    assert!(hindrances(7).await.is_empty());
+    active(false).await;
+    let failed = nav_pays(&pool, company, 6, date(2026, 7, 28), 250_000).await;
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        hindrances(7)
+            .await
+            .iter()
+            .any(|h| h.contains("Hent fra Nav nå"))
+    );
+    active(true).await;
+    assert!(settle().await.unwrap().is_empty());
+    assert!(hindrances(7).await.is_empty());
 }
