@@ -5,6 +5,7 @@
 //! - POST   /companies/{id}/integrations              grant access (admin)
 //! - POST   /companies/{id}/integrations/{iid}/revoke revoke (admin)
 //! - GET    /companies/{id}/integrations/log          changing calls
+//! - PUT    /companies/{id}/integrations/personal-agents  allow them or not (admin)
 //!
 //! Granting and revoking require admin — that is letting a robot into the
 //! company's books. Reading the list and the log requires only access: a
@@ -33,7 +34,24 @@ pub async fn list(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::IntegrationRead).await?;
     let rows = regnmed_db::list_integrations(&state.pool, company_id).await?;
+    let personal = regnmed_db::list_personal_agents(&state.pool, company_id).await?;
     Ok(Json(json!({
+        // The programs the company's people have signed in themselves
+        // (docs/agent.md «Koble til agenten din»). They hold no grant.
+        "personal_agents": {
+            // Where one connects. Null = this installation has no such door.
+            "url": state.verifier.mcp_resource(),
+            "allowed": regnmed_db::personal_agents_allowed(&state.pool, company_id).await?,
+            "agents": personal.iter().map(|a| json!({
+                "integration_id": a.integration_id,
+                "name": a.name,
+                "client_id": a.client_id,
+                "owner": a.owner,
+                "first_used": a.first_used.to_string(),
+                "last_used": a.last_used.to_string(),
+                "calls_today": a.calls_today,
+            })).collect::<Vec<_>>(),
+        },
         "integrasjoner": rows.iter().map(|g| json!({
             "grant_id": g.grant_id,
             "integration_id": g.integration_id,
@@ -72,6 +90,36 @@ pub async fn list(
             .map(|(name, url)| json!({ "navn": name, "base_url": url }))
             .collect::<Vec<_>>(),
     })))
+}
+
+#[derive(Deserialize)]
+pub struct PersonalAgentsRequest {
+    allowed: bool,
+}
+
+/// Turns personal agents on or off for the whole company. Off takes effect
+/// on the next call: the company is then unknown to every one of them.
+pub async fn set_personal_agents(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    Json(request): Json<PersonalAgentsRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(
+        &state,
+        person.person_id,
+        company_id,
+        Right::IntegrationAdmin,
+    )
+    .await?;
+    regnmed_db::set_personal_agents_allowed(
+        &state.pool,
+        company_id,
+        request.allowed,
+        person.display(),
+    )
+    .await?;
+    Ok(Json(json!({ "allowed": request.allowed })))
 }
 
 #[derive(Deserialize)]

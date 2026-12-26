@@ -17,6 +17,7 @@
   import Tilgang from "../oppdrag/Tilgang.svelte";
   import Roller from "../oppdrag/Roller.svelte";
   import Integrasjoner from "../oppdrag/Integrasjoner.svelte";
+  import PersonalAgents from "./PersonalAgents.svelte";
   import PlattformInnsyn from "./PlattformInnsyn.svelte";
 
   let { companyId } = $props();
@@ -92,6 +93,14 @@
       kanOpprette={!!data.integrasjoner.kan_opprette}
       onDone={load}
     />
+    {#if data.integrasjoner.personal_agents.url}
+      <PersonalAgents
+        {companyId}
+        personal={data.integrasjoner.personal_agents}
+        canChange={harRett(companyId, "INTEGRASJON_ADMIN")}
+        onDone={load}
+      />
+    {/if}
   {/if}
 
   {#if data.roller}

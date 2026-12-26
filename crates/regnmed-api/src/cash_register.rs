@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 
 #[derive(Deserialize)]
@@ -92,6 +93,7 @@ pub async fn daily_settlement(
     Json(request): Json<DailySettlementRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::cash_register::post_daily_settlement(
         &state.pool,
@@ -122,6 +124,7 @@ pub async fn daily_settlement_with_report(
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     // The settlement itself travels as a JSON header field so the body
     // can stay the raw report — same shape as the other upload routes.
     let meta = headers

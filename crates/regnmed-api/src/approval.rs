@@ -144,3 +144,25 @@ pub async fn trail(
         })).collect::<Vec<_>>(),
     })))
 }
+
+/// The other half of `krev_for_maskin` (migration 0063). Where a company has
+/// said that a person attests what a machine posts, a voucher WITHOUT a
+/// document has nothing to attest, so it is refused at any amount. The
+/// innboks holds its own check, inside the posting transaction.
+pub async fn refuse_machine_posting(
+    state: &AppState,
+    person: &AuthPerson,
+    company_id: Uuid,
+) -> Result<(), ApiError> {
+    if person.integration.is_none() {
+        return Ok(());
+    }
+    match regnmed_db::current_policy(&state.pool, company_id).await? {
+        Some(p) if p.active && p.require_for_machine == Some(true) => Err(ApiError::BadRequest(
+            "selskapet krever at et menneske attesterer det en maskin bokfører — \
+             last dokumentet opp i innboksen, så kan det bokføres derfra"
+                .into(),
+        )),
+        _ => Ok(()),
+    }
+}

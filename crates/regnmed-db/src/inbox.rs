@@ -256,6 +256,7 @@ pub async fn bokfor_inbox_document(
                 .fetch_one(&mut *tx)
                 .await?;
         let maskinkrav = machine_posts && policy.require_for_machine == Some(true);
+        let principal = crate::integration::principal_of(&mut *tx, decided_by_person).await?;
         if maskinkrav
             || policy
                 .amount_limit_ore
@@ -275,7 +276,7 @@ pub async fn bokfor_inbox_document(
                     a.decided_by,
                     a.note.as_deref().unwrap_or("")
                 ),
-                Some(a) if a.decided_by_person == decided_by_person => bail!(
+                Some(a) if a.decided_by_person == principal => bail!(
                     "attestert og bokført av samme person — bokføringen må gjøres av en annen (fire øyne)"
                 ),
                 // Two agents are not two pairs of eyes: the point of the

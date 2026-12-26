@@ -15,7 +15,15 @@ async fn main() -> Result<()> {
     // Fails here on a half-configured object store, not on the first upload.
     println!("{}", regnmed_db::blob::blobs().describe());
 
-    let verifier = Arc::new(Verifier::from_env().await?);
+    // The hosted MCP server (docs/agent.md «Koble til agenten din»). Unset
+    // = there is none.
+    let mcp_resource = std::env::var("MCP_RESOURCE_URL")
+        .ok()
+        .filter(|v| !v.is_empty());
+    let verifier = Arc::new(Verifier::from_env().await?.with_mcp(mcp_resource)?);
+    if let Some(resource) = verifier.mcp_resource() {
+        println!("MCP server at {resource}");
+    }
     let mailq = regnmed_api::mailq::connect_from_env()
         .await
         .context("connecting to the mail queue")?;

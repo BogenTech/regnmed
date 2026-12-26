@@ -28,6 +28,9 @@ pub struct TokenClaims {
     pub name: Option<String>,
     #[serde(default)]
     pub email: Option<String>,
+    /// The program the token was issued to (RFC 9068).
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +42,9 @@ struct DiscoveryDoc {
 pub struct Verifier {
     issuer: String,
     audience: Option<String>,
+    /// The address of `/mcp`, and the audience of the tokens issued for it.
+    /// None = this installation has no hosted MCP server.
+    mcp_resource: Option<String>,
     jwks: RwLock<JwkSet>,
     /// None when the JWKS was loaded statically (dev/tests) — no refresh.
     jwks_uri: Option<String>,
@@ -115,6 +121,7 @@ impl Verifier {
             // that is the string the IdP puts in the `iss` claim.
             issuer: doc.issuer,
             audience,
+            mcp_resource: None,
             jwks: RwLock::new(jwks),
             jwks_uri: Some(doc.jwks_uri),
             http,
@@ -140,13 +147,49 @@ impl Verifier {
         Self {
             issuer: issuer.to_string(),
             audience,
+            mcp_resource: None,
             jwks: RwLock::new(jwks),
             jwks_uri: None,
             http: reqwest::Client::new(),
         }
     }
 
+    /// Turns `/mcp` on at `resource`. The two audiences must differ and both
+    /// be required: what holds a personal agent to its ceiling is that its
+    /// token is worth nothing outside `/mcp`.
+    pub fn with_mcp(mut self, resource: Option<String>) -> Result<Self> {
+        if let Some(resource) = &resource {
+            match &self.audience {
+                None => bail!("MCP_RESOURCE_URL needs OIDC_AUDIENCE to be set"),
+                Some(a) if a == resource => {
+                    bail!("MCP_RESOURCE_URL and OIDC_AUDIENCE must be different")
+                }
+                Some(_) => {}
+            }
+            let url = reqwest::Url::parse(resource).context("MCP_RESOURCE_URL is not a URL")?;
+            if url.path() != "/mcp" || url.query().is_some() || url.fragment().is_some() {
+                bail!("MCP_RESOURCE_URL must be the public address of /mcp");
+            }
+        }
+        self.mcp_resource = resource;
+        Ok(self)
+    }
+
+    pub fn mcp_resource(&self) -> Option<&str> {
+        self.mcp_resource.as_deref()
+    }
+
     pub async fn verify(&self, token: &str) -> Result<TokenClaims> {
+        self.verify_for(token, self.audience.as_deref()).await
+    }
+
+    /// A token issued for `/mcp`, and only that.
+    pub async fn verify_mcp(&self, token: &str) -> Result<TokenClaims> {
+        let resource = self.mcp_resource().context("no hosted MCP server here")?;
+        self.verify_for(token, Some(resource)).await
+    }
+
+    async fn verify_for(&self, token: &str, audience: Option<&str>) -> Result<TokenClaims> {
         let header = decode_header(token).context("malformed token header")?;
         // Asymmetric signatures only: an IdP never signs access tokens with
         // a shared secret its relying parties also hold, and accepting HS*
@@ -180,7 +223,7 @@ impl Verifier {
         // Required, not only compared: the library lets a token through when a
         // claim it should check is missing or of the wrong type
         // (GHSA-h395-gr6q-cpjc).
-        match &self.audience {
+        match audience {
             Some(aud) => {
                 validation.set_audience(&[aud]);
                 validation.set_required_spec_claims(&["exp", "iss", "aud"]);
@@ -241,9 +284,36 @@ pub struct AuthPerson {
 pub struct IntegrationCaller {
     pub id: Uuid,
     pub name: String,
+    /// The person a personal agent acts for (docs/agent.md).
+    pub acts_for: Option<Uuid>,
+}
+
+/// Put on a request by the `/mcp` handler and by nothing else: an extension
+/// is set in code and cannot be sent over the wire. It says the token was
+/// issued for `/mcp`, so the caller is the program and not the person.
+#[derive(Clone, Copy)]
+pub(crate) struct ThroughMcp;
+
+/// How a program is named in the audit trail: the host that publishes its
+/// description, or the id it is registered with.
+fn program_name(client_id: &str) -> &str {
+    client_id
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or(client_id)
 }
 
 impl AuthPerson {
+    /// Whose hours, claims and payslips are "my own": for a personal agent
+    /// the person it acts for. Never for deciding access or authorship —
+    /// those are `person_id`, the caller itself.
+    pub fn own_id(&self) -> Uuid {
+        self.integration
+            .as_ref()
+            .and_then(|i| i.acts_for)
+            .unwrap_or(self.person_id)
+    }
+
     /// What `created_by` should say. For a robot the audit trail names
     /// the robot — that is the whole point of giving it an identity.
     pub fn display(&self) -> &str {
@@ -270,17 +340,23 @@ impl FromRequestParts<AppState> for AuthPerson {
             .strip_prefix("Bearer ")
             .ok_or(ApiError::Unauthorized("expected a Bearer token"))?;
 
-        let claims = state
-            .verifier
-            .verify(token)
-            .await
-            .map_err(|_| ApiError::Unauthorized("invalid token"))?;
+        let through_mcp = parts.extensions.get::<ThroughMcp>().is_some();
+        let claims = if through_mcp {
+            state.verifier.verify_mcp(token).await
+        } else {
+            state.verifier.verify(token).await
+        }
+        .map_err(|_| ApiError::Unauthorized("invalid token"))?;
 
         // A registered machine client never gets its name and e-mail
         // from the token: those belong to the registration an admin
         // made, and a token must not be able to rename the robot.
-        let integration = regnmed_db::integration_by_sub(&state.pool, &claims.sub).await?;
-        let person_id = match &integration {
+        let mut integration = regnmed_db::integration_by_sub(&state.pool, &claims.sub).await?;
+        // A personal agent's row is reached through its owner's token only.
+        if integration.as_ref().is_some_and(|i| i.acts_for.is_some()) {
+            return Err(ApiError::Unauthorized("invalid token"));
+        }
+        let mut person_id = match &integration {
             Some(i) => i.person_id,
             None => {
                 regnmed_db::ensure_person(
@@ -292,6 +368,24 @@ impl FromRequestParts<AppState> for AuthPerson {
                 .await?
             }
         };
+        // A person's own token through /mcp was given to a program: the
+        // caller is that program, acting for them.
+        if through_mcp && integration.is_none() {
+            let client_id = claims
+                .client_id
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .ok_or(ApiError::Unauthorized("the token names no client"))?;
+            let agent = regnmed_db::ensure_personal_agent(
+                &state.pool,
+                person_id,
+                client_id,
+                program_name(client_id),
+            )
+            .await?;
+            person_id = agent.person_id;
+            integration = Some(agent);
+        }
 
         if let Some(i) = &integration {
             // Frugality is a product principle, so a runaway integration
@@ -305,9 +399,19 @@ impl FromRequestParts<AppState> for AuthPerson {
             let company_id = company_id_from_path(&parts.uri.path());
             let pool = state.pool.clone();
             let (id, method, path) = (i.id, parts.method.to_string(), parts.uri.path().to_string());
+            let personal = i.acts_for.is_some();
             // Logged as accepted; a handler that rejects the call later
             // still leaves the attempt visible, which is the point.
             tokio::spawn(async move {
+                // The company is shown who used it. A personal agent that
+                // only named it, and was refused, is none of its business.
+                let company_id = match company_id {
+                    Some(c) if personal => regnmed_db::company_roles(&pool, person_id, c)
+                        .await
+                        .is_ok_and(|roles| !roles.is_empty())
+                        .then_some(c),
+                    other => other,
+                };
                 if let Err(e) =
                     regnmed_db::log_integration_call(&pool, id, company_id, &method, &path, 200)
                         .await
@@ -321,10 +425,12 @@ impl FromRequestParts<AppState> for AuthPerson {
             person_id,
             sub: claims.sub,
             name: integration.as_ref().map(|i| i.name.clone()).or(claims.name),
-            email: claims.email,
+            // An address on the caller would redeem the person's invitations.
+            email: claims.email.filter(|_| integration.is_none()),
             integration: integration.map(|i| IntegrationCaller {
                 id: i.id,
                 name: i.name,
+                acts_for: i.acts_for,
             }),
         })
     }

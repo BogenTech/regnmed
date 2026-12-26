@@ -22,6 +22,10 @@ baker aldri inn detaljer om én bestemt IdP; enhver spec-følgende issuer
 virker. Konfig: `OIDC_ISSUER`, valgfri `OIDC_AUDIENCE`, `OIDC_JWKS_FILE`
 (utvikling/test: statisk JWKS, signaturen valideres like fullt).
 
+`/mcp` har sin egen mottaker (`MCP_RESOURCE_URL`), og de to utelukker
+hverandre: et token for den ene avvises av den andre
+([agent.md](agent.md), «Koble til agenten din»).
+
 Avvist med 401, dekket av tester: manglende og oppdiktede tokens, tokens
 signert med feil nøkkel, utløpte tokens, feil audience.
 
@@ -41,6 +45,10 @@ person ──── company_member ───────────────
    │
    └─────── integration_grant ──────────────────────► selskap   («integrasjon»)
 ```
+
+En **personlig agent** (migrasjon 0155) har ingen fjerde vei. Den følger alle
+veiene til personen den handler for, under navnet «agent», minus selskapene
+som har slått personlige agenter av.
 
 - Et **oppdrag** er den kontraktsfestede relasjonen mellom et
   regnskaps-/revisjonsbyrå og en klient, med omfang og gyldighet.
@@ -717,7 +725,8 @@ kommer til senere og for rader som ble skrevet før den fantes.
 knapper som kommer til å feile.
 
 `machine` er sann når minst én av veiene inn til selskapet er et
-`integration_grant` (`via = 'integrasjon'` fra
+`integration_grant` eller en personlig agent (`via = 'integrasjon'` eller
+`'agent'` fra
 `company_access_for_person` — samme spørring, ingen ekstra kostnad på
 forespørselsveien).
 
@@ -725,6 +734,10 @@ forespørselsveien).
 `INTEGRASJON_ADMIN`, `SELSKAP_ADMIN`, `MVA_SEND`, `ARSREGNSKAP_SEND` og
 `SKATTEMELDING_SEND`. Taket er ingen egen
 rettighet, det ligger oppå dem som finnes.
+
+En personlig agent mangler i tillegg `BETALING_GODKJENN`, `UTLEGG_GODKJENN`,
+`ATTESTERING_UTFOR` og `ATTESTERING_ADMIN` (`Access::withheld`). Den har personens roller, også
+når personen er administrator, og en godkjenning skal være et menneskes.
 
 Festet i `tests/grupper/integrasjon.rs`
 (`an_agent_with_admin_may_migrate_but_never_widen_access`), **sett

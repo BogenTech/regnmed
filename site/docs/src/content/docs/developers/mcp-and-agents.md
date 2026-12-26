@@ -13,7 +13,19 @@ Det finnes ingen egen agent-tilgangsmodell. En agent er en person med `kind = 'i
 
 Standarden er **forslagsrett, ikke bokføringsrett**. Gi agenten rollen `les` for å lese, eller `bokforing` når eieren vil la den føre. Slå på `krev_for_maskin` i attesteringspolicyen for at alt roboten fører skal ses av et menneske.
 
-## MCP-serveren
+## Koble til ved innlogging
+
+`POST /mcp` på API-et er den samme serveren over Streamable HTTP. Brukeren logger inn i nettleseren, og agenten handler for den personen. Er den slått på, står adressen i portalen under Administrasjon → Brukere og roller, og i `personal_agents.url` i svaret fra `GET /companies/{id}/integrations`.
+
+- **Innlogging:** OAuth 2.1 med PKCE. Et kall uten token gir `401` med `resource_metadata` i `WWW-Authenticate`. Klienten sender `resource` = adressen til `/mcp`, og identifiserer seg med en Client ID Metadata Document-adresse. Dynamisk registrering finnes ikke.
+- **Tokenet gjelder bare `/mcp`.** Det vanlige API-et avviser det.
+- **Protokoll:** `2026-07-28`, `2025-11-25` og `2025-06-18`. Ingen økter, og svaret er alltid JSON.
+- **Verktøyene** er de samme, minus dem som tar en fil og dem som hører til oppgavekøen. `selskap` er påkrevd i hvert kall.
+- **Tilgangen** er personens, under [maskintaket](/developers/access-and-roles/) og uten rettighetene til å godkjenne. En administrator kan slå av personlige agenter for selskapet; da svarer det `404`.
+
+Bakgrunn: [Koble til agenten din](/teknisk/agent/#koble-til-agenten-din).
+
+## MCP-serveren på egen maskin
 
 `regnmed-mcp` er en tynn adapter foran API-et. Den har **ingen databasetilgang**, ingen egne nøkler og ingen egen tilgangsmodell. Den henter token med kundens `client_credentials` og glemmer det. Protokollen er JSON-RPC 2.0 over stdio (versjon `2025-06-18`) med `initialize`, `ping`, `tools/list`, `tools/call`, `prompts/list` og `prompts/get`.
 

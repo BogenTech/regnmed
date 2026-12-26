@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 use crate::herding::{Vis, file_response};
 
@@ -404,6 +405,7 @@ pub async fn register_payment(
     if !access.has(Right::VoucherPost) {
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
+    refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::register_invoice_payment(
         &state.pool,
@@ -455,6 +457,7 @@ pub async fn write_off(
             Ground::ALL.map(Ground::as_str).join(", ")
         ))
     })?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::write_off_invoice(
         &state.pool,
@@ -485,6 +488,7 @@ pub async fn recover(
     if !access.has(Right::VoucherPost) {
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
+    refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::recover_written_off(
         &state.pool,

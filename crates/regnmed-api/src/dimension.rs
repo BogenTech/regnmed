@@ -24,7 +24,7 @@ pub async fn list(
     Path(company_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::DimensionRead).await?;
-    let rows = regnmed_db::list_dimensions(&state.pool, company_id, person.person_id).await?;
+    let rows = regnmed_db::list_dimensions(&state.pool, company_id, person.own_id()).await?;
     Ok(Json(json!({
         "dimensions": rows.iter().map(|d| json!({
             "kind": d.kind,

@@ -41,6 +41,15 @@ innehaverens fødselsnummer fra ID-porten-innloggingen. Det ligger bare
 kryptert, og bare til innsendingen er opprettet i Altinn
 ([skattemelding.md](skattemelding.md), «Enkeltpersonforetak»).
 
+**Når noen kobler til sin egen agent** (Claude, ChatGPT og lignende,
+[agent.md](agent.md)), sendes det agenten henter, til leverandøren av den.
+Det kan være alt personen selv har tilgang til, også lønn og kundenes navn.
+Leverandøren er selskapets valg og selskapets databehandler, ikke vår
+underdatabehandler (kundevilkårene punkt 2.6 og databehandleravtalen
+punkt 8). Selskapet kan slå det av for alle. Vi lagrer hvem som koblet til
+hvilket program, antall kall per dag og hvilke endringer det gjorde
+(`integration`, `integration_usage`, `integration_call`), aldri samtalen.
+
 Alt lagres i EØS. Underdatabehandlerne står i databehandleravtalen punkt 8,
 blant dem Recommand, aksesspunktet for e-faktura; deres egne
 underleverandører kan behandle begrensede opplysninger utenfor EØS

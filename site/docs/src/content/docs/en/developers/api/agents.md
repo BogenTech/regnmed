@@ -44,6 +44,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/integrations` | `INTEGRASJON_LES` |
 | POST | `/companies/{company_id}/integrations` | `INTEGRASJON_ADMIN` |
 | GET | `/companies/{company_id}/integrations/log` | `INTEGRASJON_LES` |
+| PUT | `/companies/{company_id}/integrations/personal-agents` | `INTEGRASJON_ADMIN` |
 | PUT | `/companies/{company_id}/integrations/{integration_id}` | `INTEGRASJON_ADMIN` |
 | DELETE | `/companies/{company_id}/integrations/{integration_id}/llm` | `INTEGRASJON_ADMIN` |
 | GET | `/companies/{company_id}/integrations/{integration_id}/llm` | `INTEGRASJON_LES` |

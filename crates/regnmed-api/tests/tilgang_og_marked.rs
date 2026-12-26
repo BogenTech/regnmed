@@ -20,6 +20,8 @@ mod client_invitation;
 mod engagement;
 #[path = "grupper/firm_billing.rs"]
 mod firm_billing;
+#[path = "grupper/hosted_mcp.rs"]
+mod hosted_mcp;
 #[path = "grupper/integrasjon.rs"]
 mod integrasjon;
 #[path = "grupper/marketplace.rs"]

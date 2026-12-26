@@ -32,6 +32,8 @@ pub struct Integration {
     /// Extra instructions for THIS agent, appended to the role prompt
     /// (docs/agent.md §8.6). Text for a model, never authorization.
     pub system_prompt: Option<String>,
+    /// Set on a personal agent: the person it acts for (migration 0155).
+    pub acts_for: Option<Uuid>,
 }
 
 fn from_row(r: &sqlx::postgres::PgRow) -> Integration {
@@ -47,12 +49,14 @@ fn from_row(r: &sqlx::postgres::PgRow) -> Integration {
         avatar_color: r.get("avatar_farge"),
         avatar_icon: r.get("avatar_ikon"),
         system_prompt: r.get("systemprompt"),
+        acts_for: r.get("acts_for_person_id"),
     }
 }
 
 const SELECT: &str = "select i.id, i.person_id, p.oidc_sub as client_id, i.navn, i.kontakt,
                              i.rate_limit_min, i.registrert_av, i.created_at,
-                             i.avatar_farge, i.avatar_ikon, i.systemprompt
+                             i.avatar_farge, i.avatar_ikon, i.systemprompt,
+                             i.acts_for_person_id
                       from integration i join person p on p.id = i.person_id";
 
 /// The integration behind a token subject, if that subject is one.
@@ -65,6 +69,175 @@ pub async fn integration_by_sub(pool: &PgPool, sub: &str) -> Result<Option<Integ
     .fetch_optional(pool)
     .await?;
     Ok(row.as_ref().map(from_row))
+}
+
+/// The personal agent `client_id` is for `owner`, made on first sight.
+///
+/// It is a principal of its own, so the audit trail names it, and it holds
+/// no grant: [`crate::company_access_for_person`] gives it the owner's access.
+/// Its name is the owner's and the program's («Kari Nordmann via
+/// claude.ai»), and follows the owner's when that changes.
+pub async fn ensure_personal_agent(
+    pool: &PgPool,
+    owner: Uuid,
+    client_id: &str,
+    program: &str,
+) -> Result<Integration> {
+    let owner_name: String =
+        sqlx::query_scalar("select coalesce(name, email, oidc_sub) from person where id = $1")
+            .bind(owner)
+            .fetch_one(pool)
+            .await?;
+    let name = format!("{owner_name} via {program}");
+    let find = || async {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{SELECT} where i.acts_for_person_id = $1 and i.oauth_client_id = $2"
+        )))
+        .bind(owner)
+        .bind(client_id)
+        .fetch_optional(pool)
+        .await?;
+        anyhow::Ok(row.as_ref().map(from_row))
+    };
+    if let Some(agent) = find().await? {
+        if agent.name != name {
+            sqlx::query(
+                "with renamed as (update integration set navn = $2 where id = $1
+                                  returning person_id)
+                 update person set name = $2 where id = (select person_id from renamed)",
+            )
+            .bind(agent.id)
+            .bind(&name)
+            .execute(pool)
+            .await?;
+        }
+        return Ok(Integration { name, ..agent });
+    }
+    // Not a subject any login service issues, so no token reaches this row
+    // except through its owner's.
+    let subject = format!("agent:{owner}:{client_id}");
+    let mut tx = pool.begin().await?;
+    // Two first calls at once: the second waits here and then finds the row.
+    let person_id: Uuid = sqlx::query_scalar(
+        "insert into person (id, oidc_sub, name, kind) values ($1, $2, $3, 'integrasjon')
+         on conflict (oidc_sub) do update set name = excluded.name
+         returning id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(&subject)
+    .bind(&name)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "insert into integration (id, person_id, navn, registrert_av, acts_for_person_id,
+                                  oauth_client_id)
+         values ($1, $2, $3, $3, $4, $5) on conflict do nothing",
+    )
+    .bind(Uuid::now_v7())
+    .bind(person_id)
+    .bind(&name)
+    .bind(owner)
+    .bind(client_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    find()
+        .await?
+        .context("the personal agent was not registered")
+}
+
+/// Who answers for what `person_id` does: the owner of a personal agent,
+/// otherwise the person or integration itself. Every four-eyes rule compares
+/// principals, or someone could approve what their own agent did.
+pub async fn principal_of<'e, E>(executor: E, person_id: Uuid) -> Result<Uuid>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let owner: Option<Option<Uuid>> =
+        sqlx::query_scalar("select acts_for_person_id from integration where person_id = $1")
+            .bind(person_id)
+            .fetch_optional(executor)
+            .await?;
+    Ok(owner.flatten().unwrap_or(person_id))
+}
+
+/// Whether the company lets its people use personal agents. Allowed until
+/// an administrator turns it off.
+pub async fn personal_agents_allowed(pool: &PgPool, company_id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "select allowed from personal_agent_policy where company_id = $1
+         order by created_at desc, id desc limit 1",
+    )
+    .bind(company_id)
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or(true))
+}
+
+pub async fn set_personal_agents_allowed(
+    pool: &PgPool,
+    company_id: Uuid,
+    allowed: bool,
+    created_by: &str,
+) -> Result<()> {
+    sqlx::query(
+        "insert into personal_agent_policy (id, company_id, allowed, created_by)
+         values ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_id)
+    .bind(allowed)
+    .bind(created_by)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug)]
+pub struct PersonalAgentRow {
+    pub integration_id: Uuid,
+    pub name: String,
+    /// The address of the program's own description, or its id.
+    pub client_id: String,
+    pub owner: String,
+    pub first_used: NaiveDate,
+    pub last_used: NaiveDate,
+    pub calls_today: i64,
+}
+
+/// The personal agents that have used this company. Read from the usage
+/// counter, so one that has only signed in and never touched the company is
+/// not listed.
+pub async fn list_personal_agents(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<PersonalAgentRow>> {
+    let rows = sqlx::query(
+        "select i.id, i.navn, i.oauth_client_id, coalesce(p.name, p.email, p.oidc_sub) as owner,
+                min(u.dag) as first_used, max(u.dag) as last_used,
+                coalesce(sum(u.kall) filter (where u.dag = current_date), 0)::bigint as calls_today
+         from integration_usage u
+         join integration i on i.id = u.integration_id
+         join person p on p.id = i.acts_for_person_id
+         where u.company_id = $1
+         group by i.id, p.id
+         order by last_used desc, i.navn, i.id",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PersonalAgentRow {
+            integration_id: r.get("id"),
+            name: r.get("navn"),
+            client_id: r.get("oauth_client_id"),
+            owner: r.get("owner"),
+            first_used: r.get("first_used"),
+            last_used: r.get("last_used"),
+            calls_today: r.get("calls_today"),
+        })
+        .collect())
 }
 
 /// Registers a machine client and grants it access to one company.

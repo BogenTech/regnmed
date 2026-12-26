@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 
 #[derive(Deserialize)]
@@ -137,6 +138,7 @@ pub async fn register_advance(
     if !access.has(Right::VoucherPost) {
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
+    refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::register_advance(
         &state.pool,
@@ -314,6 +316,7 @@ pub async fn create_match(
         return Ok(Json(json!({ "matched": true, "agio_ore": agio_ore })));
     }
     if let Some(account) = &request.difference_account {
+        refuse_machine_posting(&state, &person, company_id).await?;
         let done = regnmed_db::match_with_difference(
             &state.pool,
             company_id,

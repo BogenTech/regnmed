@@ -49,7 +49,7 @@ async fn readable(
     for s in y.statements {
         let owner =
             regnmed_db::payroll::employee_person(&state.pool, company_id, s.employee_id).await?;
-        if owner == Some(person.person_id) {
+        if owner == Some(person.own_id()) {
             own.push(s);
         }
     }

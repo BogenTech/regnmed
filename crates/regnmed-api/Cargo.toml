@@ -11,6 +11,8 @@ regnmed-core.workspace = true
 regnmed-db.workspace = true
 regnmed-mail.workspace = true
 regnmed-gov = { path = "../regnmed-gov" }
+# Serves /mcp. It has no database access: its tools call this API's own router.
+regnmed-mcp = { path = "../regnmed-mcp" }
 
 anyhow.workspace = true
 async-nats.workspace = true
@@ -28,6 +30,7 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
+tower.workspace = true
 tower-http.workspace = true
 uuid.workspace = true
 
@@ -38,6 +41,4 @@ regnmed-agent = { path = "../regnmed-agent" }
 chrono.workspace = true
 futures-util.workspace = true
 rand.workspace = true
-regnmed-mcp = { path = "../regnmed-mcp" }
 rsa.workspace = true
-tower.workspace = true

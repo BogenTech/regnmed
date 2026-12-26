@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 
 #[derive(Deserialize)]
@@ -53,6 +54,7 @@ pub async fn create(
     Json(request): Json<OwnerTransactionRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     let kind = Kind::parse(&request.kind).ok_or_else(|| {
         ApiError::BadRequest(format!(
             "ukjent type «{}»; gyldige er {}",

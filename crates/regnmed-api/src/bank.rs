@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 
 #[derive(Deserialize)]
@@ -201,6 +202,7 @@ pub async fn post_line(
     if !access.has(Right::VoucherPost) {
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
+    refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::post_from_bank_line(
         &state.pool,
@@ -236,6 +238,7 @@ pub async fn settle_invoice(
     if !access.has(Right::VoucherPost) {
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
+    refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.name.as_deref().unwrap_or(&person.sub);
     let posted = regnmed_db::settle_invoice_from_bank_line(
         &state.pool,

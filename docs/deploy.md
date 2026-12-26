@@ -533,6 +533,21 @@ den veien forutsetter at utgående e-post faktisk leveres i miljøet
 (`MAIL_BACKEND=nats` + en mail-worker med transport-legitimasjon) — er
 den ikke oppe, er `add-user` eneste vei inn.
 
+### 2b. Innlogging for agenter (`/mcp`), valgfritt
+
+To verdier som må være **samme adresse**, ellers utsteder regnid ikke noe
+token ([agent.md](agent.md), «Koble til agenten din»):
+
+| Hvor | Variabel | Verdi i test |
+| --- | --- | --- |
+| regnmed-api | `MCP_RESOURCE_URL` | `https://api.test.regnmed.no/mcp` |
+| regnid | `RESOURCES` | `https://api.test.regnmed.no/mcp=regnmed (test)` |
+
+Det registreres ingen klient. API-et nekter å starte hvis adressen er noe
+annet enn `/mcp`, eller hvis `OIDC_AUDIENCE` mangler. **Prod har dem ikke**:
+der er `/mcp` av til de settes i `deploy/prod/patches/`. En regnid som ikke
+kjenner `RESOURCES`, må oppgraderes først.
+
 ### 3. Selskapsadministrator lages ikke her
 
 Den kommer av seg selv: den som onboarder et selskap fra

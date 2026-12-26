@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 
 pub async fn list_accounts(
@@ -177,6 +178,7 @@ pub async fn post_manual_voucher(
     Json(request): Json<ManualVoucherRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     let draft = VoucherDraft {
         journal_code: request.journal_code,
         voucher_date: request.date,

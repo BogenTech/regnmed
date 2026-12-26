@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 
 #[derive(Deserialize)]
@@ -77,6 +78,7 @@ pub async fn create(
     Json(request): Json<AccrualRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     let id = regnmed_db::accrual::create_accrual(
         &state.pool,
         company_id,
@@ -123,6 +125,7 @@ pub async fn run(
     Path((company_id, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     let today: chrono::NaiveDate = sqlx::query_scalar("select current_date")
         .fetch_one(&state.pool)
         .await
