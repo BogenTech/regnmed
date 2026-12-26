@@ -138,6 +138,8 @@ Kravet er et anslag: virkedagene etter arbeidsgiverperioden, med refusjonsbeløp
 
 Når Nav betaler, henter regnmed Navs oppgjørsrapport sammen med forespørslene og bokfører innbetalingen: debet 1920 Bankinnskudd, kredit 1576 for sykepengene og kredit 5800 for resten, som feriepenger og foreldrepenger. Bokfører du først ved utbetaling, går alt til 5800. Bilaget viser beløpene per ytelse uten navn, siden hvem som har vært syk ikke skal kunne leses av alle som ser regnskapet. Kortet viser hver utbetaling under **Utbetalt av Nav**, og rapportnummeret laster ned Navs rapport med navn og fødselsnummer. Det krever tilgang til sykepenger, og nedlastingen logges. Innbetalingen avstemmes mot banken som andre innbetalinger. Bruker selskapet en annen bankkonto enn 1920, flytter du beløpet med et vanlig bilag.
 
+Under **Krav og utbetaling per ansatt** ser du hva som er krevd, hva Nav har betalt og hva som gjenstår for hver ansatt. Bruk den når det står en rest på konto 1576 og du vil vite hvem den gjelder. Et beløp under null betyr at Nav har betalt mer enn kravet. Når du har funnet årsaken, fører du differansen med et vanlig bilag. Kortet viser da at saldoen på 1576 er en annen enn summen av restene.
+
 Noen rapporter lagres uten å bokføres, og kortet sier hvorfor:
 
 - **Utbetalt før selskapet tok i bruk regnmed.** Den er bokført i det gamle systemet.

@@ -54,6 +54,10 @@
   let refusjonBelop = $state("");
   let refusjonSlutt = $state("");
 
+  const restSum = $derived(
+    (data?.refusjon?.per_ansatt ?? []).reduce((s, p) => s + p.krav_ore - p.betalt_ore, 0),
+  );
+
   async function last() {
     feil = null;
     try {
@@ -529,6 +533,39 @@
         </div>
       {:else}
         <p class="text-sm opacity-70">Ingen oppgjørsrapporter fra Nav ennå.</p>
+      {/if}
+      {#if data.refusjon.per_ansatt.length}
+        <h3 class="font-semibold text-sm mt-4 mb-1">Krav og utbetaling per ansatt</h3>
+        <p class="text-sm opacity-70 mb-1">
+          Sykepenger krevd og utbetalt til nå. En rest under null betyr at Nav har betalt mer enn kravet.
+        </p>
+        <div class="overflow-x-auto">
+          <table class="table table-sm [&_td]:px-1 [&_th]:px-1 sm:[&_td]:px-3 sm:[&_th]:px-3">
+            <thead><tr><th>Ansatt</th><th class="text-right">Krav</th><th class="text-right">Betalt</th><th class="text-right">Rest</th></tr></thead>
+            <tbody>
+              {#each data.refusjon.per_ansatt as p, i (i)}
+                <tr>
+                  <td>{p.ikke_fordelt ? "Ikke fordelt per ansatt" : (p.ansatt ?? "Ikke registrert som ansatt")}</td>
+                  <td class="text-right tabular-nums whitespace-nowrap">{kr(p.krav_ore)}</td>
+                  <td class="text-right tabular-nums whitespace-nowrap">{kr(p.betalt_ore)}</td>
+                  <td class="text-right tabular-nums whitespace-nowrap">{kr(p.krav_ore - p.betalt_ore)}</td>
+                </tr>
+              {/each}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="3">Sum rest</td>
+                <td class="text-right tabular-nums whitespace-nowrap">{kr(restSum)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {#if data.refusjon.saldo_ore !== restSum}
+          <p class="text-sm mt-1">
+            Saldoen på 1576 er <span class="whitespace-nowrap">{kr(data.refusjon.saldo_ore)}</span>. Forskjellen på
+            <span class="whitespace-nowrap">{kr(data.refusjon.saldo_ore - restSum)}</span> er ført på kontoen med andre bilag.
+          </p>
+        {/if}
       {/if}
     </Card>
   {/if}

@@ -613,6 +613,15 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     );
     let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
     assert_eq!(body["refusjon"]["oppgjor_satt_opp"], true);
+    // Claimed against paid for the person it is about: the rest is what
+    // stands on 1576. The report from before the start does not count.
+    assert_eq!(
+        body["refusjon"]["per_ansatt"],
+        json!([{"ansatt": "Stor Dregg", "ikke_fordelt": false,
+                "krav_ore": 2_769_231, "betalt_ore": 2_000_000}])
+    );
+    assert_eq!(body["refusjon"]["saldo_ore"], 769_231);
+    assert!(!body["refusjon"].to_string().contains(SICK), "{body}");
     let reports = &body["refusjon"]["oppgjor"];
     assert_eq!(
         reports[0],
@@ -735,6 +744,43 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     assert_eq!(balance("5800").await, refund_before - (1_000_000 - 769_231));
     assert_eq!(balance("1920").await, 3_050_000);
 
+    // Back on the claim basis, Nav pays for someone regnmed has no claim
+    // for. The balance is a sum; the comparison says who it belongs to, and
+    // that the transition payment only lowered 1576 as a whole.
+    let (code, body) = call(&state, payroll, "PUT", &basis, json!({"grunnlag": "claim"})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let other = "17912099997";
+    nav.lock().unwrap().reports.push((
+        json!({"id": 80, "orgnr": orgnumber, "type": "ref-arbg", "datoValutert": "2027-02-15",
+               "belop": "1000.00", "opprettet": "2027-02-16T06:30:00Z", "arkivert": false}),
+        latin1(format!(
+            "{}\r\n",
+            line("4", "0000100000 ").replace(SICK, other)
+        )),
+    ));
+    let (code, body) = call(&state, payroll, "POST", &fetch, Value::Null).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let (_, body) = call(&state, payroll, "GET", &list, Value::Null).await;
+    let refund = &body["refusjon"];
+    assert_eq!(
+        refund["per_ansatt"],
+        json!([
+            {"ansatt": null, "ikke_fordelt": false, "krav_ore": 0, "betalt_ore": 100_000},
+            {"ansatt": "Stor Dregg", "ikke_fordelt": false,
+             "krav_ore": 2_769_231, "betalt_ore": 2_000_000},
+            {"ansatt": null, "ikke_fordelt": true, "krav_ore": 0, "betalt_ore": 769_231},
+        ])
+    );
+    let left: i64 = refund["per_ansatt"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["krav_ore"].as_i64().unwrap() - e["betalt_ore"].as_i64().unwrap())
+        .sum();
+    assert_eq!(left, balance("1576").await);
+    assert_eq!(refund["saldo_ore"], left);
+    assert!(!refund.to_string().contains(other), "{refund}");
+
     // Nav takes it but the answer cannot be read: «ukjent», not «ikke
     // sendt», since Nav may have it.
     nav.lock().unwrap().garbled = true;
@@ -785,11 +831,11 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
     assert_eq!(text.matches("\"inntektsmelding\"").count(), 5, "{text}");
     assert_eq!(
         text.matches("\"sykepenger-foresporsler\"").count(),
-        8,
+        9,
         "{text}"
     );
     // Each fetch after the settlement API was turned on asked Nav for reports.
-    assert_eq!(text.matches("\"oppgjorsrapport\"").count(), 4, "{text}");
+    assert_eq!(text.matches("\"oppgjorsrapport\"").count(), 5, "{text}");
     // Two drafts asked for Nav's income; four statuses were asked for,
     // one by the fetch that found the Endring still MOTTATT.
     assert_eq!(text.matches("\"sykepenger-oppslag\"").count(), 6, "{text}");
@@ -806,7 +852,7 @@ async fn a_forespoersel_is_fetched_answered_and_corrected() {
             .await
             .unwrap();
     assert_eq!(
-        reads, 11,
-        "eight lists, two drafts and one settlement report"
+        reads, 12,
+        "nine lists, two drafts and one settlement report"
     );
 }

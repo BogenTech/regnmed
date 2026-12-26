@@ -25,7 +25,7 @@ use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use regnmed_core::money::Ore;
 use regnmed_core::nav_settlement::{
-    Line, contribution_basis, kroner_to_ore, parse, split, summary,
+    Line, SICK_PAY, contribution_basis, kroner_to_ore, parse, split, summary,
 };
 use regnmed_core::voucher::{EntryDraft, VoucherDraft};
 use regnmed_gov::nav_settlement::{REFUND_REPORT, Report};
@@ -352,4 +352,100 @@ pub async fn reports(pool: &PgPool, company_id: Uuid) -> Result<Vec<ReportView>>
         refused_reason: r.get("refused_reason"),
     })
     .collect())
+}
+
+/// What was claimed for one employee and what Nav has paid against it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EmployeeComparison {
+    /// The fødselsnummer both sides are matched on, or None for a payment
+    /// that only lowered 1576 as a whole (the company had switched to the
+    /// payment basis with claims still open). Never leaves the server.
+    #[serde(skip)]
+    pub nin: Option<String>,
+    /// None when no employee in regnmed has the fødselsnummer.
+    pub name: Option<String>,
+    pub claimed_ore: i64,
+    pub paid_ore: i64,
+}
+
+/// Claims against payments per employee, so a difference left on 1576 can
+/// be traced to someone. Over all rows, claimed − paid is exactly what the
+/// claims and the booked reports have left on 1576.
+///
+/// shortcut: parses every booked report on each call; store the lines when
+/// a company has reports by the thousand.
+pub async fn by_employee(pool: &PgPool, company_id: Uuid) -> Result<Vec<EmployeeComparison>> {
+    let mut sums: std::collections::BTreeMap<Option<String>, (i64, i64)> = Default::default();
+    let claims = sqlx::query(
+        "select q.nin, sum(c.amount_ore)::bigint as claimed
+           from sick_pay_refund_claim c
+           join lateral (select nin from sick_pay_request
+                          where company_id = c.company_id
+                            and nav_reference_id = c.nav_reference_id
+                          order by created_at desc, id desc limit 1) q on true
+          where c.company_id = $1 group by q.nin",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    for r in claims {
+        sums.entry(Some(r.get("nin"))).or_default().0 += r.get::<i64, _>("claimed");
+    }
+    let booked = sqlx::query(
+        "select csv, claim_ore from nav_settlement_report
+          where company_id = $1 and not_booked is null",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    for r in booked {
+        let csv: Vec<u8> = r.get("csv");
+        let claim: i64 = r.get("claim_ore");
+        let text: String = csv.iter().map(|&b| b as char).collect();
+        let lines = parse(&text).map_err(anyhow::Error::msg)?;
+        if split(&lines).0 == claim {
+            for l in lines.into_iter().filter(|l| l.code == SICK_PAY) {
+                sums.entry(Some(l.nin)).or_default().1 += l.amount_ore;
+            }
+        } else {
+            sums.entry(None).or_default().1 += claim;
+        }
+    }
+    let nins: Vec<String> = sums.keys().flatten().cloned().collect();
+    let names: std::collections::HashMap<String, String> = sqlx::query(
+        "select fodselsnummer, navn from employee
+          where company_id = $1 and fodselsnummer = any($2)",
+    )
+    .bind(company_id)
+    .bind(&nins)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|r| (r.get("fodselsnummer"), r.get("navn")))
+    .collect();
+    let mut rows: Vec<_> = sums
+        .into_iter()
+        .filter(|(_, sums)| *sums != (0, 0))
+        .map(|(nin, (claimed_ore, paid_ore))| EmployeeComparison {
+            name: nin.as_ref().and_then(|n| names.get(n).cloned()),
+            nin,
+            claimed_ore,
+            paid_ore,
+        })
+        .collect();
+    rows.sort_by(|a, b| (a.nin.is_none(), &a.name).cmp(&(b.nin.is_none(), &b.name)));
+    Ok(rows)
+}
+
+/// What stands on 1576 now, corrections booked by hand included.
+pub async fn receivable_balance(pool: &PgPool, company_id: Uuid) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "select coalesce(sum(e.amount_ore), 0)::bigint from entry e
+           join account a on a.id = e.account_id
+          where a.company_id = $1 and a.number = $2",
+    )
+    .bind(company_id)
+    .bind(ACCOUNT_RECEIVABLE)
+    .fetch_one(pool)
+    .await?)
 }
