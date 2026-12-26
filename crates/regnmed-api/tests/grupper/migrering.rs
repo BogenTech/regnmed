@@ -316,3 +316,78 @@ async fn contacts_and_open_items_from_an_old_system() {
     let error = body["error"].as_str().unwrap_or_default();
     assert!(error.contains("kolonne a"), "viser hva vi leste: {error}");
 }
+
+#[tokio::test]
+async fn a_product_register_from_an_old_system() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Varer AS")
+        .await
+        .unwrap();
+    let mut tokens = Vec::new();
+    for access in ["admin", "bokforing"] {
+        let sub = format!("test|{}", Uuid::new_v4());
+        let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Vera Vare"), None)
+            .await
+            .unwrap();
+        regnmed_db::ensure_company_member(&state.pool, company, person, access)
+            .await
+            .unwrap();
+        tokens.push(idp.token(&sub, "Vera Vare"));
+    }
+    let (admin, bookkeeper) = (&tokens[0], &tokens[1]);
+    let uri = format!("/companies/{company}/import/products");
+    let products = format!("/companies/{company}/products");
+
+    let file = "Varenr;Varenavn;Pris eks. mva;Pris inkl. mva;Mva-kode;Konto;Lagervare\n\
+                10;Kaffe;100,00;115,00;31;3010;ja\n\
+                11;Kurs;500,00;500,00;;;\n\
+                12;Feil konto;10,00;12,50;3;4000;\n\
+                13;Uten pris;;;3;;\n";
+    let (status, _) = post_csv(&state, &uri, bookkeeper, file).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "migration is for an admin");
+
+    let (status, body) = post_csv(&state, &uri, admin, file).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["opprettet"], 2, "{body}");
+    let warnings = body["warnings"].to_string();
+    assert!(warnings.contains("linje 5: 13 Uten pris"), "{warnings}");
+    assert!(
+        warnings.contains("linje 4: 12 Feil konto ble ikke lagret"),
+        "{warnings}"
+    );
+    assert!(
+        warnings.contains("1 nye produkter har ingen mva-kode"),
+        "{warnings}"
+    );
+
+    // A new price list: known numbers are updated, and what the file does
+    // not say (VAT code, account, stocked) stays as it was.
+    let (_, body) = post_csv(
+        &state,
+        &uri,
+        admin,
+        "Varenr;Varenavn;Pris\n10;Kaffe, mørk;110,00\n",
+    )
+    .await;
+    assert_eq!(
+        (&body["opprettet"], &body["oppdatert"]),
+        (&0.into(), &1.into())
+    );
+    assert_eq!(body["warnings"], serde_json::json!([]));
+    let (_, list) = get_json(&state, &products, admin).await;
+    assert_eq!(
+        list["products"][0],
+        serde_json::json!({
+            "nummer": "10", "navn": "Kaffe, mørk", "salgspris_ore": 110_00,
+            "vat_code": "31", "konto": "3010", "aktiv": true, "lagerfort": true,
+        })
+    );
+    assert_eq!(list["products"].as_array().unwrap().len(), 2);
+
+    let (status, body) = post_csv(&state, &uri, admin, "Kolonne A;Kolonne B\n1;2\n").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body["error"].as_str().unwrap().contains("kolonne a"));
+}

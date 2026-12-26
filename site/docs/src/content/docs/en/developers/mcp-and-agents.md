@@ -71,7 +71,7 @@ The tool names are Norwegian wire names and are kept as they are (for example `s
 | Reading the general ledger | `bilag_liste`, `saldobalanse`, `kontospesifikasjon`, `resultat`, `balanse`, `mva_rapport`, `nokkeltall`, `kundespesifikasjon`, `leverandorspesifikasjon`, `revisjonsrapport` |
 | Voucher flow | `innboks`, `innboks_forslag`, `bilag_last_opp`, `bilag_bokfor`, `bilag_for`, `bilag_avvis` |
 | Sales | `kunder`, `fakturaer`, `forfalte_fakturaer`, `faktura_opprett` |
-| Migration | `saft_analyser`, `saft_importer`, `saft_logg`, `kontakter_importer`, `apne_poster_importer` |
+| Migration | `saft_analyser`, `saft_importer`, `saft_logg`, `kontakter_importer`, `produkter_importer`, `apne_poster_importer` |
 | Expenses | `utlegg_mottakere`, `utlegg_fra_innboks`, `utlegg_registrer`, `utlegg_liste`, `utlegg_kvittering`, `utlegg_forslag`, `utlegg_oppdater`, `utlegg_send_inn` |
 | Tasks | `oppgaver`, `oppgave`, `oppgave_svar` |
 

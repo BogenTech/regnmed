@@ -486,6 +486,7 @@ async fn every_tool_in_the_table_still_matches_the_api() {
         "saft_analyser",
         "saft_importer",
         "kontakter_importer",
+        "produkter_importer",
         "apne_poster_importer",
         "timer_fakturer",
         "oppgave_svar",
@@ -623,6 +624,7 @@ async fn every_tool_in_the_table_still_matches_the_api() {
             "kontakter_importer",
             json!({"fil": tomcsv, "kind": "kunde"}),
         ),
+        ("produkter_importer", json!({"fil": tomcsv})),
         (
             "apne_poster_importer",
             json!({"fil": tomcsv, "kind": "kunde", "preview": true}),

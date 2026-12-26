@@ -1,7 +1,7 @@
 //! Migration import, file tier (docs/migration.md, #19) — what SAF-T does
-//! not carry: contact details and open reskontro items.
+//! not carry: contact details, products and open reskontro items.
 //!
-//! Contacts are plain register data and are imported idempotently (run
+//! Contacts and products are plain register data and are imported idempotently (run
 //! the file twice, get the same register). Open items are something else
 //! entirely: they become BILAG, and so the hovedbok's rules apply.
 //!
@@ -22,16 +22,17 @@
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use regnmed_core::Ore;
-use regnmed_core::migration_csv::{ContactRow, OpenItemRow, PartyKind};
+use regnmed_core::migration_csv::{ContactRow, ImportedProduct, OpenItemRow, PartyKind};
 use regnmed_core::voucher::{EntryDraft, VoucherDraft};
 use sqlx::{PgPool, Row};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::ledger::{PostedVoucher, post_voucher_in};
+use crate::product::{ProductDraft, create_product, list_products, update_product};
 
 #[derive(Debug, Default)]
-pub struct ContactsReport {
+pub struct RegisterImportReport {
     pub created: usize,
     pub oppdatert: usize,
     pub warnings: Vec<String>,
@@ -46,8 +47,8 @@ pub async fn import_contacts(
     pool: &PgPool,
     company_id: Uuid,
     rader: &[ContactRow],
-) -> Result<ContactsReport> {
-    let mut report = ContactsReport::default();
+) -> Result<RegisterImportReport> {
+    let mut report = RegisterImportReport::default();
     let mut indexes: HashMap<&str, PartyIndex> = HashMap::new();
     for rad in rader {
         let kind = rad.kind.as_str();
@@ -122,6 +123,74 @@ pub async fn import_contacts(
             )
             .await;
         }
+    }
+    Ok(report)
+}
+
+/// Creates or updates products from an imported list, matched on the
+/// product number (which is permanent). What the file does not say keeps
+/// the register's value. A row the register refuses is warned about and
+/// skipped, like a contact.
+pub async fn import_products(
+    pool: &PgPool,
+    company_id: Uuid,
+    rows: &[ImportedProduct],
+) -> Result<RegisterImportReport> {
+    let mut report = RegisterImportReport::default();
+    let known: HashSet<String> = list_products(pool, company_id)
+        .await?
+        .into_iter()
+        .map(|p| p.number)
+        .collect();
+    let mut without_vat_code = 0;
+    for row in rows {
+        let update = known.contains(&row.number);
+        let saved = if update {
+            update_product(
+                pool,
+                company_id,
+                &row.number,
+                Some(&row.name),
+                Some(row.sales_price_ore),
+                row.vat_code.as_deref().map(Some),
+                row.account.as_deref(),
+                None,
+                row.stocked,
+            )
+            .await
+        } else {
+            create_product(
+                pool,
+                company_id,
+                &ProductDraft {
+                    number: row.number.clone(),
+                    name: row.name.clone(),
+                    sales_price_ore: row.sales_price_ore,
+                    vat_code: row.vat_code.clone(),
+                    account: row.account.clone().unwrap_or_else(|| "3000".into()),
+                    stocked: row.stocked.unwrap_or(false),
+                },
+            )
+            .await
+            .map(|_| ())
+        };
+        match saved {
+            Ok(()) if update => report.oppdatert += 1,
+            Ok(()) => {
+                report.created += 1;
+                without_vat_code += usize::from(row.vat_code.is_none());
+            }
+            Err(e) => report.warnings.push(format!(
+                "linje {}: {} {} ble ikke lagret ({e})",
+                row.line, row.number, row.name
+            )),
+        }
+    }
+    if without_vat_code > 0 {
+        report.warnings.push(format!(
+            "{without_vat_code} nye produkter har ingen mva-kode i filen og er lagt inn uten mva. \
+             Er selskapet mva-registrert, må koden settes før de faktureres"
+        ));
     }
     Ok(report)
 }

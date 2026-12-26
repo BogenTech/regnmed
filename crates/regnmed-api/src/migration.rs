@@ -1,9 +1,10 @@
 //! Migration import, file tier (docs/migration.md, #19):
 //!
 //! - POST /companies/{id}/import/contacts?kind=kunde|leverandor
+//! - POST /companies/{id}/import/products
 //! - POST /companies/{id}/import/open-items?kind=&konto=&motkonto=&dato=&preview=
 //!
-//! Both take the CSV raw in the body (like the bank import) — the file is
+//! All take the CSV raw in the body (like the bank import) — the file is
 //! exported from the old system and uploaded as-is. Open items support
 //! `?preview=true`: the file is read, the parties resolved and the
 //! balance checked, but nothing is posted. Import requires admin, like
@@ -11,7 +12,7 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use regnmed_core::migration_csv::{PartyKind, parse_contacts, parse_open_items};
+use regnmed_core::migration_csv::{PartyKind, parse_contacts, parse_open_items, parse_products};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -56,6 +57,26 @@ pub async fn import_contacts(
         "opprettet": report.created,
         "oppdatert": report.oppdatert,
         "warnings": report.warnings,
+    })))
+}
+
+pub async fn import_products(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+    body: String,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::MigrationAdmin).await?;
+    let (rows, mut warnings) = parse_products(&body).map_err(ApiError::domain)?;
+    if rows.is_empty() && warnings.is_empty() {
+        return Err(ApiError::BadRequest("filen inneholder ingen rader".into()));
+    }
+    let report = regnmed_db::import_products(&state.pool, company_id, &rows).await?;
+    warnings.extend(report.warnings);
+    Ok(Json(json!({
+        "opprettet": report.created,
+        "oppdatert": report.oppdatert,
+        "warnings": warnings,
     })))
 }
 

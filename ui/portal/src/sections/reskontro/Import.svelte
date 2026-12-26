@@ -7,6 +7,7 @@
   import { kr, formatDate } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft } from "../../lib/dialog.svelte.js";
+  import { readText } from "../../lib/tekstfil.js";
 
   let { companyId } = $props();
 
@@ -32,7 +33,7 @@
     busy = true;
     reset();
     try {
-      const body = await file.text();
+      const body = await readText(file);
       const r = await api(base + path, { method: "POST", headers: { "content-type": "text/csv" }, body });
       return { r, body };
     } catch (e) {

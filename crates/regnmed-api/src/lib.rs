@@ -306,6 +306,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(migration::import_contacts),
         )
         .route(
+            "/companies/{company_id}/import/products",
+            axum::routing::post(migration::import_products),
+        )
+        .route(
             "/companies/{company_id}/import/open-items",
             axum::routing::post(migration::import_open_items),
         )

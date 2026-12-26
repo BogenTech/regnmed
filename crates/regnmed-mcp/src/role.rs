@@ -316,7 +316,8 @@ REKKEFØLGEN:
 5. `saldobalanse` for siste år, og sammenlign mot det godkjente årsregnskapet
    eieren har. Stemmer det på øret, er historikken inne. Stemmer det ikke,
    rapporter differansen med konto og beløp.
-6. `kontakter_importer` for kunder og leverandører fra CSV.
+6. `kontakter_importer` for kunder og leverandører fra CSV, og
+   `produkter_importer` for produktregisteret hvis selskapet har et.
 7. `apne_poster_importer` med `preview: true` FØRST. Svaret sier om
    reskontrokontoen har en saldo i veien og hvilke kunder som opprettes. Les
    det, så importer.
@@ -567,6 +568,7 @@ mod tests {
                     "saft_importer",
                     "saldobalanse",
                     "kontakter_importer",
+                    "produkter_importer",
                     "apne_poster_importer",
                     "revisjonsrapport",
                     "oppgave_svar",

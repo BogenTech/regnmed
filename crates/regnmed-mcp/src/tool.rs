@@ -634,6 +634,22 @@ pub const TOOLS: &[Tool] = &[
             "additionalProperties":false}"#,
     },
     Tool {
+        name: "produkter_importer",
+        description: "Importerer produktregisteret fra en CSV-fil fra et annet system. Trenger \
+                      nummer, navn og salgspris eks. mva; leser også mva-kode, inntektskonto og \
+                      lagerført. Kjente numre oppdateres. Rader som ikke lot seg lese, står i \
+                      warnings med linjenummer: vis dem til et menneske. Lagerbeholdning \
+                      importeres ikke.",
+        method: "POST",
+        path: "/companies/{selskap}/import/products",
+        right: Some("MIGRERING_ADMIN"),
+        body: Body::File,
+        reply: Reply::Text,
+        schema: r#"{"type":"object","required":["fil"],"properties":{COMPANY,
+            "fil":{"type":"string","description":"Full sti til CSV-filen"}},
+            "additionalProperties":false}"#,
+    },
+    Tool {
         name: "apne_poster_importer",
         description: "Importerer åpne poster (ubetalte fakturaer) fra en CSV-fil. Kall den FØRST \
                       med preview: true — svaret sier om reskontrokontoen har en saldo som er i \

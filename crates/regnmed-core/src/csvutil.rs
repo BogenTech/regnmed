@@ -2,7 +2,7 @@
 //!
 //! Two importers read files that humans exported from someone else's
 //! system — bank statements ([`crate::bankcsv`], docs/bank.md) and
-//! migration lists ([`crate::migreringcsv`], docs/migration.md). Neither
+//! migration lists ([`crate::migration_csv`], docs/migration.md). Neither
 //! keeps per-vendor profiles: the layout is detected from the header
 //! row, because header vocabularies drift far less than product names
 //! do, and a file we cannot read fails loudly listing the headers we

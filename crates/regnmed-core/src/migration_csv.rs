@@ -22,9 +22,13 @@
 //!   exports disagree with each other about signs, but never about who
 //!   owes whom.
 
+use std::collections::HashSet;
+
 use chrono::NaiveDate;
 
-use crate::csvutil::{find_column, find_column_ranked, read_header, split_record};
+use crate::csvutil::{
+    find_column, find_column_ranked, norm, parse_amount, read_header, split_record,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum MigrationError {
@@ -33,6 +37,8 @@ pub enum MigrationError {
     UnknownLayout(String),
     BadDate(String),
     BadAmount(String),
+    /// A price list with VAT included and no price without it.
+    OnlyGrossPrice,
     /// A row without the one thing that makes it usable.
     MissingField {
         line: usize,
@@ -51,6 +57,11 @@ impl std::fmt::Display for MigrationError {
             ),
             Self::BadDate(value) => write!(f, "ugyldig dato '{value}'"),
             Self::BadAmount(value) => write!(f, "ugyldig beløp '{value}'"),
+            Self::OnlyGrossPrice => write!(
+                f,
+                "filen har bare pris inkl. mva, og produktregisteret trenger prisen eks. mva. \
+                 Eksporter listen på nytt med pris eks. mva"
+            ),
             Self::MissingField { line, field } => {
                 write!(f, "linje {line}: mangler {field}")
             }
@@ -370,6 +381,264 @@ pub fn parse_open_items(text: &str) -> Result<Vec<OpenItemRow>, MigrationError> 
     Ok(rader)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedProduct {
+    /// Line in the file, for the warnings regnmed-db adds.
+    pub line: usize,
+    pub number: String,
+    pub name: String,
+    /// Without VAT, as the register stores it.
+    pub sales_price_ore: i64,
+    /// `None` where the file says nothing: an update then keeps the
+    /// register's own value.
+    pub vat_code: Option<String>,
+    pub account: Option<String>,
+    pub stocked: Option<bool>,
+}
+
+/// The sales VAT code a cell means: a standard code, a rate or the rate's
+/// name. A zero rate is refused, not guessed: exempt (5), outside the act
+/// (6) and export (52) are all 0 % and go in different return lines.
+fn sales_vat_code(raw: &str) -> Option<&'static str> {
+    const CODES: [&str; 9] = ["3", "31", "32", "33", "5", "51", "52", "6", "7"];
+    let number: String = raw
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || matches!(c, ',' | '.'))
+        .collect();
+    let number = number.trim_end_matches(['.', ',']).replace(',', ".");
+    if !number.is_empty() {
+        if !raw.contains('%')
+            && let Some(code) = CODES.into_iter().find(|c| *c == number)
+        {
+            return Some(code);
+        }
+        return match number.trim_end_matches('0').trim_end_matches('.') {
+            "25" => Some("3"),
+            "15" => Some("31"),
+            "12" => Some("33"),
+            "11.11" => Some("32"),
+            _ => None,
+        };
+    }
+    let word = norm(raw);
+    if word.contains("inngaende") || word.contains("direct") {
+        return None;
+    }
+    [
+        ("hoy", "3"),
+        ("high", "3"),
+        ("middels", "31"),
+        ("medium", "31"),
+        ("lav", "33"),
+        ("low", "33"),
+        ("utenfor", "6"),
+        ("outside", "6"),
+    ]
+    .into_iter()
+    .find(|(w, _)| word.contains(w))
+    .map(|(_, code)| code)
+}
+
+/// Produkter (#73). Returns the usable rows and one warning per row that
+/// was left out. A price is never guessed: a blank one is not 0 kr, and a
+/// file that only has prices including VAT is refused.
+//
+// shortcut: a quoted text with a line break is split into two lines, both
+// reported as warnings; read whole records when a real export needs it.
+pub fn parse_products(text: &str) -> Result<(Vec<ImportedProduct>, Vec<String>), MigrationError> {
+    let (header, lines) = read_header(text).ok_or(MigrationError::Empty)?;
+    let h = &header.headers;
+    let unknown = || MigrationError::UnknownLayout(h.join(", "));
+
+    let number_col = find_column_ranked(
+        h,
+        &[
+            "varenr",
+            "varenummer",
+            "produktnr",
+            "produktnummer",
+            "artikkelnr",
+            "artikkelnummer",
+            "product number",
+            "productnumber",
+            "varekode",
+            "produktkode",
+            "sku",
+            "nummer",
+            "number",
+            "nr",
+        ],
+        &[
+            "ean",
+            "gtin",
+            "konto",
+            "account",
+            "leverandor",
+            "supplier",
+            "gruppe",
+            "mva",
+            "vat",
+        ],
+    )
+    .ok_or_else(unknown)?;
+    let name_col = find_column_ranked(
+        h,
+        &[
+            "varenavn",
+            "produktnavn",
+            "artikkelnavn",
+            "product name",
+            "productname",
+            "navn",
+            "name",
+            "varetekst",
+            "beskrivelse",
+            "description",
+        ],
+        &[
+            "leverandor",
+            "supplier",
+            "gruppe",
+            "group",
+            "kategori",
+            "category",
+            "enhet",
+            "unit",
+            "konto",
+            "account",
+        ],
+    )
+    .ok_or_else(unknown)?;
+    const PRICES: [&str; 11] = [
+        "pris eks",
+        "priseks",
+        "pris uten",
+        "price ex",
+        "priceex",
+        "salgspris",
+        "utsalgspris",
+        "enhetspris",
+        "unit price",
+        "pris",
+        "price",
+    ];
+    const NOT_SALES: [&str; 12] = [
+        "kost",
+        "cost",
+        "innkjop",
+        "innpris",
+        "purchase",
+        "leverandor",
+        "supplier",
+        "rabatt",
+        "discount",
+        "gruppe",
+        "liste",
+        "group",
+    ];
+    let net = [&NOT_SALES[..], &["ink", "incl", "med mva"]].concat();
+    let price_col =
+        find_column_ranked(h, &PRICES, &net).ok_or_else(|| {
+            match find_column_ranked(h, &PRICES, &NOT_SALES) {
+                Some(_) => MigrationError::OnlyGrossPrice,
+                None => unknown(),
+            }
+        })?;
+    let vat_col = find_column_ranked(
+        h,
+        &["mvakode", "mva kode", "vat code", "mva", "vat", "avgift"],
+        &[
+            "pris",
+            "price",
+            "belop",
+            "amount",
+            "kost",
+            "innkjop",
+            "inngaende",
+            "purchase",
+        ],
+    );
+    let account_col = find_column_ranked(
+        h,
+        &[
+            "inntektskonto",
+            "salgskonto",
+            "income account",
+            "konto",
+            "account",
+        ],
+        &[
+            "kost", "cost", "innkjop", "purchase", "lager", "navn", "name",
+        ],
+    );
+    let stocked_col = find_column_ranked(
+        h,
+        &["lagerfort", "lagervare", "stock item", "stockitem"],
+        &[],
+    );
+
+    let mut rows = Vec::new();
+    let mut warnings = Vec::new();
+    let mut seen = HashSet::new();
+    for (i, line) in lines.enumerate() {
+        let fields = split_record(line, header.delimiter);
+        if fields.iter().all(|f| f.trim().is_empty()) {
+            continue;
+        }
+        let line = i + 2;
+        let mut skip = |why: String| warnings.push(format!("linje {line}: {why}, hoppet over"));
+        let number = cell(&fields, Some(number_col));
+        let name = cell(&fields, Some(name_col));
+        if number.is_empty() || name.is_empty() {
+            let field = if number.is_empty() { "nummer" } else { "navn" };
+            skip(format!("mangler {field}"));
+            continue;
+        }
+        let price = cell(&fields, Some(price_col));
+        let sales_price_ore = match parse_amount(&price) {
+            Ok(_) if price.is_empty() => {
+                skip(format!("{number} {name} mangler salgspris"));
+                continue;
+            }
+            Ok(ore) => ore,
+            Err(_) => {
+                skip(format!("{number} {name} har ugyldig pris «{price}»"));
+                continue;
+            }
+        };
+        let vat = cell(&fields, vat_col);
+        let vat_code = sales_vat_code(&vat);
+        if vat_code.is_none() && !vat.is_empty() {
+            skip(format!(
+                "{number} {name} har mva «{vat}», som ikke er en utgående mva-kode \
+                 (3 = 25 %, 31 = 15 %, 33 = 12 %, 5 = fritatt, 6 = utenfor, 52 = utførsel)"
+            ));
+            continue;
+        }
+        if !seen.insert(number.clone()) {
+            skip(format!("nummeret {number} står flere ganger i filen"));
+            continue;
+        }
+        rows.push(ImportedProduct {
+            line,
+            number,
+            name,
+            sales_price_ore,
+            vat_code: vat_code.map(str::to_string),
+            // "3000 Salgsinntekt" is the account and its name.
+            account: some_nonempty(cell(&fields, account_col))
+                .and_then(|a| a.split_whitespace().next().map(str::to_string)),
+            stocked: some_nonempty(cell(&fields, stocked_col)).map(|s| {
+                matches!(
+                    s.to_lowercase().as_str(),
+                    "ja" | "j" | "x" | "1" | "true" | "yes" | "sann"
+                )
+            }),
+        });
+    }
+    Ok((rows, warnings))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,5 +788,96 @@ mod tests {
             rader[0].due_date,
             Some(NaiveDate::from_ymd_opt(2026, 1, 29).unwrap())
         );
+    }
+
+    #[test]
+    fn a_product_list_takes_the_sales_price_without_vat() {
+        // Both traps at once: the cost price and the price with VAT.
+        let csv = "Varenr.;EAN-nummer;Varenavn;Kostpris eks. mva;Pris inkl. mva;Pris eks. mva;Mva-kode;Inntektskonto;Lagerført\n\
+                   10;7038010000000;\"Kaffe; mørk\";60,00;115,00;100,00;31;3010 Salg mat;Ja\n\
+                   T-1;;Konsulenttime;;1 875,00;1 500,00;25 %;;Nei\n\
+                   ;;;;;;;;\n";
+        let (rows, warnings) = parse_products(csv).unwrap();
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(
+            rows,
+            [
+                ImportedProduct {
+                    line: 2,
+                    number: "10".into(),
+                    name: "Kaffe; mørk".into(),
+                    sales_price_ore: 100_00,
+                    vat_code: Some("31".into()),
+                    account: Some("3010".into()),
+                    stocked: Some(true),
+                },
+                ImportedProduct {
+                    line: 3,
+                    number: "T-1".into(),
+                    name: "Konsulenttime".into(),
+                    sales_price_ore: 1_500_00,
+                    vat_code: Some("3".into()),
+                    account: None,
+                    stocked: Some(false),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_product_row_we_cannot_read_is_named_and_left_out() {
+        let csv = "Number,Name,Unit price,VAT\n\
+                   1,Uten pris,,HIGH\n\
+                   2,Rar pris,ti kroner,HIGH\n\
+                   3,Nullsats,10.00,0\n\
+                   ,Uten nummer,10.00,HIGH\n\
+                   4,God,10.00,LOW\n\
+                   4,Dublett,20.00,LOW\n\
+                   5,Uten mva,10.00,\n";
+        let (rows, warnings) = parse_products(csv).unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.name.as_str(), r.vat_code.as_deref()))
+                .collect::<Vec<_>>(),
+            [("God", Some("33")), ("Uten mva", None)]
+        );
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
+        assert!(warnings[0].starts_with("linje 2: 1 Uten pris mangler salgspris"));
+        assert!(warnings[2].contains("«0»"), "a zero rate is never guessed");
+    }
+
+    #[test]
+    fn sales_vat_codes_from_codes_rates_and_names() {
+        for (raw, code) in [
+            ("3", Some("3")),
+            ("3: Utgående avgift, høy sats", Some("3")),
+            ("25,00", Some("3")),
+            ("15.0 %", Some("31")),
+            ("12%", Some("33")),
+            ("11,11 %", Some("32")),
+            ("52", Some("52")),
+            ("Middels sats", Some("31")),
+            ("OUTSIDE", Some("6")),
+            // Not a sales code, or not one meaning.
+            ("1", None),
+            ("6 %", None),
+            ("0 %", None),
+            ("Fritatt", None),
+            ("Inngående avgift, høy sats", None),
+        ] {
+            assert_eq!(sales_vat_code(raw), code, "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_product_list_without_a_net_price_is_refused() {
+        assert_eq!(
+            parse_products("Varenr;Navn;Pris inkl. mva\n1;Kaffe;125,00\n"),
+            Err(MigrationError::OnlyGrossPrice)
+        );
+        assert!(matches!(
+            parse_products("Varenr;Navn;Kostpris\n1;Kaffe;60,00\n"),
+            Err(MigrationError::UnknownLayout(_))
+        ));
     }
 }

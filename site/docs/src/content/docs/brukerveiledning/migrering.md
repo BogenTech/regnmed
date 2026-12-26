@@ -1,6 +1,6 @@
 ---
 title: Migrering fra et annet system
-description: Flytt regnskapet fra Tripletex, Fiken, Visma, Conta og andre med SAF-T, kontakter og åpne poster.
+description: Flytt regnskapet fra Tripletex, Fiken, Visma, Conta og andre med SAF-T, kontakter, produkter og åpne poster.
 sidebar:
   order: 42
 ---
@@ -43,12 +43,13 @@ Bruker det gamle systemet en annen kontoplan enn standard (NS 4102), for eksempe
 
 Kan ikke det gamle systemet eksportere SAF-T, kan en administrator bokføre en manuell **åpningsbalanse** på et tomt regnskap. Linjene må summere til null.
 
-## Kontakter og åpne poster fra CSV
+## Kontakter, produkter og åpne poster fra CSV
 
-SAF-T flytter hovedboken, men ikke alt. Kontaktinformasjon (adresse, e-post, kontonummer) og åpne poster flyttes med CSV. Du finner dette i Reskontro: «Importer fra et annet system».
+SAF-T flytter hovedboken, men ikke alt. Kontaktinformasjon (adresse, e-post, kontonummer), produkter og åpne poster flyttes med CSV. Kontakter og åpne poster finner du i Reskontro: «Importer fra et annet system». Produkter finner du i Produkter: «Importer produkter fra et annet system».
 
 - Regnmed leser kolonnene fra **overskriftene**, ikke fra en profil per leverandør. En fil den ikke forstår feiler med kolonnene den faktisk så.
 - **Kontakter** importeres idempotent: samme kunde blir ikke to. Et numerisk kundenummer blir partsnummeret.
+- **Produkter** trenger nummer, navn og salgspris eks. mva. Mva-kode, inntektskonto og lagerført leses også. Et nummer som finnes fra før, får navn og pris fra filen. Rader regnmed ikke kan lese, for eksempel uten pris eller med 0 % mva, blir hoppet over og listet med linjenummer: rett filen og send den på nytt. Lagerbeholdningen følger ikke med, så ta en varetelling etterpå.
 - **Åpne poster** har en forhåndsvisning som sjekker alt uten å bokføre. Der **vinner restbeløp over fakturabeløp**, og retningen bestemmes av om parten er kunde eller leverandør, ikke av fortegnet i filen.
 - Postene bokføres som ett bilag mot en motkonto. Reskontrokontoen må stå på null først, og regnmed sier fra med den faktiske saldoen hvis den ikke gjør det.
 
@@ -56,6 +57,6 @@ Anbefalt rekkefølge: kontakter først, så åpningsbalanse uten kundefordringer
 
 ## Ikke bygget
 
-Direkte kobling til de andre systemenes API-er er ikke bygget. Den krever avtale og nøkler per leverandør, og er en mulig videreutvikling.
+Direkte kobling til de andre systemenes API-er er ikke bygget. Vilkårene til Tripletex og Fiken tillater ikke at regnmed henter dataene med din nøkkel. Filene over gir de samme dataene.
 
 Se også [Teknisk dokumentasjon: Migrering](/teknisk/migration/).

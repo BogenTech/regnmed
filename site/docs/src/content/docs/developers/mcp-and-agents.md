@@ -69,7 +69,7 @@ Listen er **kuratert** (39 verktøy), ikke generert fra rutetabellen. En verktø
 | Lese hovedboken | `bilag_liste`, `saldobalanse`, `kontospesifikasjon`, `resultat`, `balanse`, `mva_rapport`, `nokkeltall`, `kundespesifikasjon`, `leverandorspesifikasjon`, `revisjonsrapport` |
 | Bilagsflyten | `innboks`, `innboks_forslag`, `bilag_last_opp`, `bilag_bokfor`, `bilag_for`, `bilag_avvis` |
 | Salg | `kunder`, `fakturaer`, `forfalte_fakturaer`, `faktura_opprett` |
-| Migrering | `saft_analyser`, `saft_importer`, `saft_logg`, `kontakter_importer`, `apne_poster_importer` |
+| Migrering | `saft_analyser`, `saft_importer`, `saft_logg`, `kontakter_importer`, `produkter_importer`, `apne_poster_importer` |
 | Utlegg | `utlegg_mottakere`, `utlegg_fra_innboks`, `utlegg_registrer`, `utlegg_liste`, `utlegg_kvittering`, `utlegg_forslag`, `utlegg_oppdater`, `utlegg_send_inn` |
 | Oppgaver | `oppgaver`, `oppgave`, `oppgave_svar` |
 

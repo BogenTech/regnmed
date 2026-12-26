@@ -13,6 +13,8 @@ Under **Produkter** ligger **Produktregisteret**. Et produkt har nummer, navn, s
 - Produkter slettes aldri, bare deaktiveres. Et deaktivert produkt nektes på nye dokumenter, men beholder historikken.
 - Inntektskontoen må være en konto i klasse 3 (3000–3999). Regnmed sier fra ved registreringen og ikke først på fakturaen.
 
+Har du et produktregister i et annet system, kan en administrator hente det inn som CSV: se [Migrering](/brukerveiledning/migrering/).
+
 ### Kopieres ved utstedelse
 
 Når du bruker et produkt på en faktura, et tilbud eller en mal, kopieres beskrivelse, pris, konto og mva-kode inn på linjen. Å endre produktet etterpå rører aldri et dokument som allerede er utstedt. Du kan overstyre hver verdi på linjen, for eksempel en forhandlet pris. Det du lar stå tomt kommer fra registeret.
