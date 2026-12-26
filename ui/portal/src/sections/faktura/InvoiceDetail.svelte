@@ -169,7 +169,7 @@
         const ok = await bekreft(
           kr(cent) + " " + code + " ble til " + kr(ore) + " kr, kurs " +
             (ore / cent).toFixed(4).replace(".", ",") + ". " + difference + " " + rest,
-          { tittel: "Bokføre innbetalingen?", ok: "Registrer innbetaling", avbryt: "Endre" },
+          { tittel: "Bokføre innbetalingen på faktura " + invoice.invoice_no + "?", ok: "Registrer innbetaling", avbryt: "Endre" },
         );
         problem = null;
         if (!ok) continue;
