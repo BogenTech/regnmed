@@ -12,7 +12,7 @@ Pakkene og prisene redigeres i plattformkonsollen, og den gjeldende prislisten s
 Pakkene skiller på størrelse:
 
 - **Bilag i året.** En pakkegrense stopper aldri bokføringen. Går du over grensen, får du beskjed i portalen og forslag om en pakke som passer. Bilag regnmed fører selv (avskrivninger, periodiseringer, lønnskjøringer, purregebyr og årsavslutning) telles ikke.
-- **Ansatte i lønn** og **integrasjoner og agenter.** Disse har en fast grense. Når pakken er full, avvises en ny ansatt eller en ny agent med en melding som sier hvilken pakke du er på. Agenter dine egne folk kobler til ved å logge inn (kommer), teller ikke med.
+- **Ansatte i lønn** og **integrasjoner og agenter.** Disse har en fast grense. Når pakken er full, avvises en ny ansatt eller en ny agent med en melding som sier hvilken pakke du er på. Agenter dine egne folk kobler til ved å logge inn, teller ikke med.
 
 Under **Administrasjon → Abonnement** ser du pakken du er på og hvor mye du bruker av grensene. Betaler du med faktura, bytter du pakke selv der: en større pakke gjelder med en gang, og prisforskjellen for inneværende måned faktureres; en mindre pakke gjelder fra den 1. i neste måned. Du kan ikke bytte til en pakke med færre plasser for ansatte eller integrasjoner enn du bruker. Betaler du med kort, tar du kontakt med oss for å bytte. Prøveperioden har ingen grenser.
 

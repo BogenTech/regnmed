@@ -16,12 +16,8 @@ Teknisk oppsett står i [dokumentasjon for utviklere](/developers/). Her er det 
 
 ## Koble til din egen agent
 
-:::note
-Dette er ikke slått på ennå. Når det er det, står adressen i portalen under Administrasjon → Brukere og roller, i kortet **Personlige agenter**.
-:::
-
-1. Kopier adressen fra kortet **Personlige agenter**. Den ender på `/mcp`.
-2. Legg den til i agenten din som en egen tilkobling. I Claude og ChatGPT heter det «connector».
+1. Kopier adressen: `https://api.regnmed.no/mcp`. Den står også i portalen under Administrasjon → Brukere og roller, i kortet **Personlige agenter**.
+2. Legg den til i agenten din som en egen tilkobling. I Claude og ChatGPT heter det «connector». Vi har prøvd det med Claude. ChatGPT bruker samme standard, men er ikke prøvd ennå.
 3. Nettleseren åpner innloggingen til regnmed. Logg inn som vanlig, og les siden som spør om du vil gi programmet tilgang. Den sier hvilket program det er. Godkjenn bare hvis det er du som startet dette.
 4. Gå tilbake til agenten og spør om noe, for eksempel «Hvilke fakturaer er forfalt?»
 
@@ -74,7 +70,7 @@ Under **Siste endringer fra agenter og integrasjoner** ser du hva agentene har g
 
 - Agenten kan ikke få tilgang til å styre medlemmer, oppdrag, integrasjoner eller selskapsinnstillinger.
 - En agent som er usikker, har en konkret handling: den stiller et spørsmål i stedet for å gjette.
-- Vil du bruke en agent på din egen maskin, må du bygge MCP-serveren fra kildekoden. Ferdige programfiler er ikke på plass ennå.
+- Vil du kjøre MCP-serveren på din egen maskin, for eksempel for å la agenten lese filer der, må du bygge den fra kildekoden. Ferdige programfiler er ikke på plass ennå.
 
 Se også [Teknisk dokumentasjon: Agent](/teknisk/agent/) og [Integrasjoner](/teknisk/integrations/).
 
