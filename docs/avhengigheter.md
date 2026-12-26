@@ -22,8 +22,9 @@ rullet ut, endres ikke før neste slipp.
 
 Når et bibliotek under et annet har en rettelse som biblioteket over ikke
 har tatt inn ennå, tvinges den rettede versjonen inn med `overrides` i
-`package.json`. Det gjelder `css-what` 8.1.0 i begge nettsidene (Astro →
-`svgo` krever fortsatt 7). Fjern linjen når `svgo` selv krever 8.
+`package.json`. Det gjelder `css-what` 8 og `css-select` 7 i begge nettsidene
+(Astro → `svgo` krever fortsatt 7 og 6). `css-select` 7 er det som henter inn
+rettet `domutils`. Fjern linjene når `svgo` selv krever disse versjonene.
 
 Holdt tilbake med vilje: `reqwest` 0.13. Den bytter krypto til `aws-lc-rs`
 (C og assembler i musl-bygget) og leser rotsertifikatene fra systemet, og
