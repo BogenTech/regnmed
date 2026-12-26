@@ -5,13 +5,12 @@
 //! (2) it is one company, a day at most, reading without payroll until the
 //! customer asked for more; (3) approvals, filings, sick leave and who has
 //! access stay the customer's; (4) nothing is done with it unlogged, and
-//! vouchers say BogenTech; (5) the customer is told and can end it.
+//! vouchers say BogenTech; (5) the customer can read it all and end it.
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
-use sqlx::Row;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -151,18 +150,6 @@ impl Fixture {
         )
         .await
     }
-    async fn notices(&self) -> Vec<(String, String)> {
-        sqlx::query(
-            "select subject, body from access_notice where company_id = $1 order by created_at, id",
-        )
-        .bind(self.company)
-        .fetch_all(&self.state.pool)
-        .await
-        .unwrap()
-        .iter()
-        .map(|r| (r.get("subject"), r.get("body")))
-        .collect()
-    }
 }
 
 /// It opens for every company, also one that has accepted no terms: a
@@ -178,7 +165,6 @@ async fn support_access_opens_for_any_company() {
     let (code, body) = call(&f.state, "POST", &uri, &f.staff, reason).await;
     assert!(code.is_success(), "{code} {body}");
     assert_eq!(f.staff_get("vouchers").await, StatusCode::OK);
-    assert_eq!(f.notices().await.len(), 1);
 }
 
 /// Opening needs a platform role and a reason, and gives reading in that one
@@ -314,10 +300,24 @@ async fn changes_and_payroll_come_on_the_customers_word_and_are_marked() {
         "{body}"
     );
 
-    let notices = f.notices().await;
-    assert_eq!(notices.len(), 3, "opened, changes, payroll");
-    assert!(notices[0].1.contains("Sak 12: banken stemmer ikke"));
-    assert!(notices[1].1.contains("Kari Kunde, telefon"));
+    // The customer reads why, and who asked, in the log. No e-mail is queued.
+    let (_, list) = call(&f.state, "GET", &f.uri("support-access"), &f.admin, None).await;
+    let entry = &list["entries"][0];
+    assert_eq!(entry["reason"], "Sak 12: banken stemmer ikke");
+    for (event, kind) in ["changes", "payroll"].iter().enumerate() {
+        assert_eq!(entry["events"][event]["kind"], *kind);
+        assert_eq!(
+            entry["events"][event]["customer_contact"],
+            "Kari Kunde, telefon"
+        );
+    }
+    let notices: i64 =
+        sqlx::query_scalar("select count(*) from access_notice where company_id = $1")
+            .bind(f.company)
+            .fetch_one(&f.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(notices, 0);
 }
 
 /// Expiry, the customer ending it and a revoked platform role each stop the

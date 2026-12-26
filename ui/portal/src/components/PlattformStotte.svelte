@@ -46,7 +46,7 @@
       [{ navn: "reason", etikett: "Hvorfor trenger du den?", type: "textarea", hjelp: "Kunden leser dette." }],
       {
         ok: "Åpne tilgang",
-        melding: "Du kan lese regnskapet, uten lønn, i 24 timer. Kunden får e-post med en gang.",
+        melding: "Du kan lese regnskapet, uten lønn, i 24 timer. Alt du gjør, blir logget og vist til kunden.",
       },
     );
     if (svar) await gjor("", { reason: svar.reason }, "Tilgangen er åpen i 24 timer");
@@ -67,7 +67,7 @@
       ],
       {
         ok: lonn ? "Slå på lønn" : "Slå på endringer",
-        melding: "Kunden får e-post om det, og ser hvem du oppgir.",
+        melding: "Det blir logget, og kunden ser hvem du oppgir.",
       },
     );
     if (!svar) return;

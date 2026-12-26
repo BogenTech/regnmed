@@ -147,9 +147,9 @@ tidsplanene spørres bare av arbeiderens feiebrett.
 
 ## Varsler om tilgang
 
-Når plattformen gir noen tilgang til et selskap eller et byrå, eller
-støttetilgang åpnes eller utvides (docs/auth.md §8), skrives e-posten som en
-rad i `access_notice` i samme transaksjon som tilgangen. API-et sender den med
+Når plattformen gir noen et medlemskap i et selskap eller et byrå
+(docs/auth.md §8), skrives e-posten som en rad i `access_notice` i samme
+transaksjon som medlemskapet. Støttetilgang sender ingen e-post. API-et sender den med
 en gang. Hver replika av `regnmed work` prøver usendte på nytt hvert minutt, og
 en som stadig feiler, venter halve sin egen alder mellom forsøkene, høyst en
 time. Samme varsel til samme adresse har alltid samme meldings-id, så køen

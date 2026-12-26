@@ -63,7 +63,7 @@ Står du fast, kan BogenTech åpne regnskapet ditt for å hjelpe.
 - Vi må skrive hvorfor, og tilgangen varer i høyst 24 timer.
 - Vi kan først bare lese, og vi ser ikke lønn. Skal vi endre noe eller se lønn, må noen hos dere be om det. Vi registrerer hvem og når.
 - Vi kan ikke godkjenne betalinger, sende inn til myndighetene, se sykefravær eller styre hvem som har tilgang.
-- Selskapets administratorer får e-post når tilgangen åpnes eller utvides, og ser det øverst i regnmed så lenge den varer.
+- Alt logges. Selskapets administratorer ser øverst i regnmed at tilgangen er åpen, så lenge den varer.
 - Det vi gjør, står som utført av BogenTech.
 
 En administrator avslutter tilgangen og ser alt som er gjort under **Administrasjon → Brukere og roller**, i kortet «Støttetilgang».

@@ -139,12 +139,12 @@ maskinidentitet, og registreres som seg selv.
 feil. Det skjer gjennom en støttetilgang som krever en skriftlig
 begrunnelse, varer i høyst 24 timer og i utgangspunktet bare gir lesing,
 uten lønn. Skal vi endre noe eller se lønn, registrerer vi hvem hos
-kunden som ba om det, og når. Vi varsler kunden på e-post og i regnmed
-når tilgangen åpnes eller utvides, og kunden kan avslutte den når som
-helst. Alt vi gjør, logges som utført av BogenTech og er synlig for
-kunden. Plattformtilgang til kundens administrative data logges også og
-er synlig for kunden (docs/auth.md §8). Inviterer kunden selv en av oss,
-gjelder tilgangen kunden gir.
+kunden som ba om det, og når. Tilgangen vises i regnmed så lenge den er
+åpen, og kunden kan avslutte den når som helst. Alt vi gjør, logges som
+utført av BogenTech og er synlig for kunden. Plattformtilgang til
+kundens administrative data logges også og er synlig for kunden
+(docs/auth.md §8). Inviterer kunden selv en av oss, gjelder tilgangen
+kunden gir.
 
 ## 5. Personvern
 

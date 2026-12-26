@@ -16,7 +16,8 @@ use crate::access::{Right, require};
 use crate::auth::{ApiError, AuthPerson};
 use crate::platform::PlatformContext;
 
-/// Sends the notices just written, without holding the answer back. What
+/// Sends the notices a new membership wrote, without holding the answer back.
+/// Support access writes none: the customer reads its log instead. What
 /// fails is retried by `regnmed work`.
 pub(crate) fn send_notices(state: &AppState) {
     let (pool, js) = (state.pool.clone(), state.mailq.clone());
@@ -70,7 +71,6 @@ pub async fn open(
     let id = db::open(&state.pool, company_id, ctx.person_id, &body.reason)
         .await
         .map_err(ApiError::domain)?;
-    send_notices(&state);
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }
 
@@ -100,7 +100,6 @@ pub async fn extend(
     )
     .await
     .map_err(ApiError::domain)?;
-    send_notices(&state);
     Ok(StatusCode::NO_CONTENT)
 }
 

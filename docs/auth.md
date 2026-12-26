@@ -487,8 +487,8 @@ enhver leverandørrolle.
 **Revidert 2026-12-26 (brukerbeslutning).** Fram til da var regelen at
 det ikke skulle finnes noen leverandørvei inn i et regnskap i det hele
 tatt. Den er endret: BogenTechs egne folk skal kunne åpne **støttetilgang**
-til ett selskap, med begrunnelse, i høyst et døgn, og kunden får alltid
-vite det. Kunder som står fast, klarer ikke alltid å invitere noen selv.
+til ett selskap, med begrunnelse, i høyst et døgn, og alt logges og kan
+leses av kunden. Kunder som står fast, klarer ikke alltid å invitere noen selv.
 Se «Støttetilgang» nedenfor.
 
 Det ble besluttet i #57, og begrunnelsen er produktets egen
@@ -602,7 +602,6 @@ vilkårsversjon selskapet har godtatt. Kundevilkårene §4.4 beskriver den.
 | Kunden kan avslutte når som helst, og det virker på neste kall. Det gjør også en tilbakekalt plattformrolle | `support_access::end`; `active_for` spørres på hver forespørsel |
 | Ingen bruk uten logg: raden skrives før forespørselen behandles, og feiler den, feiler forespørselen | `AuthPerson` i `auth.rs`. Vakten ser bare tilgangen `AuthPerson` la fram etter loggingen, så et endepunkt kan ikke glemme den |
 | Det som blir gjort, står som «BogenTech støtte (navn)» på bilag og i sporene | `AuthPerson::display` |
-| Kunden får e-post om åpning og hver utvidelse | raden i `access_notice` skrives i samme transaksjon som tilgangen |
 
 Alt dette er **alltid kundens eget**, også med endringer og lønn slått på:
 medlemmer, roller, oppdrag, integrasjoner, firmaopplysninger, avslutning av
@@ -614,11 +613,9 @@ aksjeeierbok følger med fordi de samme rettighetene også sender inn.
 Attesteringsregler, periodelås og den uforanderlige hovedboken gjelder for
 støtte som for alle andre.
 
-**E-posten** går til selskapets administratorer (ikke den varselet handler
-om), ellers til selskapets egen adresse. API-et sender med en gang, og
-`regnmed work` prøver igjen til den er sendt (docs/jobs.md). Det som ikke er
-sendt, står med årsaken i plattformkonsollens oversikt, også når ingen har
-en adresse.
+**Ingen e-post** sendes når støttetilgang åpnes eller utvides
+(brukerbeslutning 2026-12-26): støtte skal kunne hjelpe uten et varsel for
+hver gang, og sporet er loggen kunden leser i regnmed.
 
 **Selskapets administratorer ser** hvem som er inne nå øverst på hver side, og under
 Administrasjon → Brukere og roller hver tilgang med begrunnelse,
@@ -651,7 +648,12 @@ tildelte dem det.
 Tildeling kan heller ikke gjøre den siste administratoren til noe annet.
 
 Tildeling til alle andre varsles på e-post til administratorene i selskapet
-eller byrået, på samme måte som støttetilgang.
+eller byrået (ikke den varselet handler om), ellers til selskapets eller
+byråets egen adresse. Det er et varig medlemskap, ikke støttetilgang. Raden i
+`access_notice` skrives i samme transaksjon som medlemskapet. API-et sender med
+en gang, og `regnmed work` prøver igjen til den er sendt (docs/jobs.md). Det
+som ikke er sendt, står med årsaken i plattformkonsollens oversikt, også når
+ingen har en adresse.
 
 **Det sperren ikke dekker:** mottakeren godkjennes ikke av selskapet eller
 byrået først, men de får e-posten, ser det i sin egen endringslogg
@@ -929,7 +931,7 @@ annet som fanger.
 | `tests/grupper/access.rs` | Tilgangsmatrisen mot en ekte server: at `les` ikke får endre noe, at `bokforing` ikke får administrere, at en ansatt ikke kommer til hovedboken, at lønn ikke er allmenn lesning, at en egendefinert rolle gir akkurat det den sier, at en utenforstående får 404 og ikke 403 — og at admin i ett selskap er en fullstendig fremmed i et annet (§8), inkludert at nødprosedyren krever referanse og navngir seg selv i sporet |
 | `tests/grupper/medlemmer.rs` | Hele livsløpet: invitasjon → innlogging → medlemskap, at svaret ikke røper om brukeren finnes, at siste admin ikke kan fjerne seg selv, at oppdragstilgang ikke kan endres herfra, og at sporet navngir hvem som ga hvem tilgang |
 | `tests/grupper/plattform.rs` | Plattformgrensen (§8) begge veier: en selskapsadmin er fremmed for `/platform`, en plattform-systemadmin får 404 på hovedbok/stamdata/administrasjon i ethvert selskap; hvert kall logges (også avviste) og loggen leses av selskapets admin men ikke av `les`; support får ikke kunderegistre, medlemsendringer eller plattformadministrasjon; tilbakekalling virker på neste forespørsel; tildelinger står med `kilde='plattform'` i selskapets egen logg; ingen plattformrolle kan gi seg selv medlemskap, ny rolle, gjenopprettet tilgang eller forlenget plattformrolle; ingen med plattformrolle kan bli tildelt et medlemskap av en annen, tildelinger varsles, og siste administrator kan ikke tildeles bort |
-| `tests/grupper/support_access.rs` | Støttetilgang (§8): åpner for ethvert selskap, også uten godtatte vilkår; ett selskap, lesing uten lønn, én om gangen; endringer og lønn krever hvem og når; bilaget sier BogenTech; tilgangsstyring og innsending forblir stengt; utløp, kundens avslutning og tilbakekalt rolle virker på neste kall; en forespørsel som ikke kan logges, avvises |
+| `tests/grupper/support_access.rs` | Støttetilgang (§8): åpner for ethvert selskap, også uten godtatte vilkår; ett selskap, lesing uten lønn, én om gangen; endringer og lønn krever hvem og når; bilaget sier BogenTech; tilgangsstyring og innsending forblir stengt; utløp, kundens avslutning og tilbakekalt rolle virker på neste kall; en forespørsel som ikke kan logges, avvises; kunden leser begrunnelsen og hvem som ba om utvidelser, og ingen e-post legges i kø |
 | `tests/grupper/matrix.rs` | At tabellen i §5 stemmer med koden, og at den dekker hele vokabularet |
 | `regnmed_api::access` sine enhetstester | At buntene ikke overlapper, at slug-ene er unike og går rundtur, at `_ALLE` medfører `_EGNE`, at hver rettighet har forklaring og gruppe, og at en ukjent rolleverdi gir **ingen** rettigheter |
 

@@ -18,7 +18,7 @@
   <Card title="Støttetilgang">
     <p class="text-sm opacity-70 mb-2">
       BogenTech kan åpne regnskapet for å hjelpe dere: bare med en begrunnelse, i høyst 24 timer,
-      og dere får alltid e-post om det. De kan lese, uten lønn, til dere ber om mer.
+      og alt de gjør, blir logget og vist her. De kan lese, uten lønn, til dere ber om mer.
     </p>
     {#if stotte.entries.length}
       <SupportAccessList entries={stotte.entries} {onEnd} />

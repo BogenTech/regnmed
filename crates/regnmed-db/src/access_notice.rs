@@ -1,7 +1,7 @@
-//! E-mail to a company or firm when the platform gives anyone access to it
-//! (docs/auth.md §8). The row is written in the access's own transaction, so
-//! access without a notice cannot exist; `regnmed-mail::access_notice` sends
-//! it and records why when it could not.
+//! E-mail to a company or firm when the platform gives anyone a membership in
+//! it (docs/auth.md §8). The row is written in the membership's own
+//! transaction, so one without a notice cannot exist;
+//! `regnmed-mail::access_notice` sends it and records why when it could not.
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
