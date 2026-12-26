@@ -2,7 +2,8 @@
   // Tjenestepensjon, OTP (docs/lonn.md, #46): the agreements the a-melding
   // names each month, and the premiums that were paid, which regnmed books
   // arbeidsgiveravgift on. The premium itself is booked from its invoice.
-  import { api, post, send } from "../../lib/api.js";
+  import { onDestroy } from "svelte";
+  import { api, post, refused, send } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft, skjema, sporsmal } from "../../lib/dialog.svelte.js";
   import { kr, formatDate, today } from "../../lib/format.js";
@@ -14,6 +15,8 @@
 
   let data = $state(null);
   let busy = $state(false);
+  let gone = false;
+  onDestroy(() => (gone = true));
 
   let base = $derived("/companies/" + companyId + "/payroll/pension");
   let canEdit = $derived(harRett(companyId, "LONN_SKRIV"));
@@ -48,39 +51,59 @@
   }
 
   async function addAgreement() {
-    const v = await skjema(
-      "Registrer pensjonsavtale",
-      [
-        { navn: "nummer", etikett: "Pensjonsinnretningens organisasjonsnummer" },
-        {
-          navn: "navn",
-          etikett: "Navn",
-          valgfri: true,
-          hjelp: "Hentes fra Enhetsregisteret når feltet er tomt.",
-        },
-        { navn: "utenlandsk", etikett: "Utenlandsk pensjonsinnretning (oppgi dens egen ID)", type: "checkbox" },
-        { navn: "fra", etikett: "Avtalen gjelder fra", type: "date", standard: today() },
-      ],
-      { ok: "Registrer", melding: "Oppgi selskapet avtalen er med, ikke en agent eller megler." },
-    );
-    if (!v) return;
+    // The user can switch company while the name is looked up.
+    const id = companyId;
+    const url = base + "/agreements";
+    let v = { fra: today() };
+    let melding = "Oppgi selskapet avtalen er med, ikke en agent eller megler.";
+    // A refused number opens the form again with what was typed.
+    while (true) {
+      v = await skjema(
+        "Registrer pensjonsavtale",
+        [
+          { navn: "nummer", etikett: "Pensjonsinnretningens organisasjonsnummer", standard: v.nummer },
+          {
+            navn: "navn",
+            etikett: "Navn",
+            valgfri: true,
+            hjelp: "Hentes fra Enhetsregisteret når feltet er tomt.",
+          },
+          {
+            navn: "utenlandsk",
+            etikett: "Utenlandsk pensjonsinnretning (oppgi dens egen ID)",
+            type: "checkbox",
+            standard: v.utenlandsk,
+          },
+          { navn: "fra", etikett: "Avtalen gjelder fra", type: "date", standard: v.fra },
+        ],
+        { ok: "Registrer", melding },
+      );
+      if (!v) return;
+      if (v.navn || v.utenlandsk) break;
+      busy = true;
+      try {
+        const nummer = encodeURIComponent(v.nummer.replace(/\s/g, ""));
+        v.navn = (await api("/registry/enheter/" + nummer + "?authorisations=false")).navn;
+        break;
+      } catch (error) {
+        if (!refused(error) || gone || id !== companyId) {
+          toast("Pensjonsavtalen ble ikke registrert: " + error.message, false);
+          return;
+        }
+        melding = "Fikk ikke hentet navnet: " + error.message + ". Rett nummeret, eller skriv navnet selv.";
+      } finally {
+        busy = false;
+      }
+    }
     await run(
-      async () => {
-        const nummer = v.utenlandsk ? v.nummer : v.nummer.replace(/\s/g, "");
-        const navn =
-          v.navn ||
-          (!v.utenlandsk &&
-            (await api("/registry/enheter/" + encodeURIComponent(nummer) + "?authorisations=false")).navn) ||
-          "";
-        await post(base + "/agreements", {
-          leverandor_id: nummer,
-          leverandor: navn,
+      () =>
+        post(url, {
+          leverandor_id: v.nummer,
+          leverandor: v.navn,
           utenlandsk: v.utenlandsk,
           fra: v.fra,
-        });
-        return navn;
-      },
-      (navn) => "Avtalen med " + navn + " er registrert og blir med i a-meldingen",
+        }),
+      () => "Avtalen med " + v.navn + " er registrert og blir med i a-meldingen",
     );
   }
 

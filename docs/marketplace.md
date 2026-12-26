@@ -81,7 +81,8 @@ Aksjekapitalen kommer som et JSON-**tall** og parses desimalt til øre
 annen valuta enn NOK lagres ikke i stedet for å regnes om.
 
 `GET /registry/enheter/{orgnr}` previews the facts (incl. autorisasjon
-flags) before anything is created.
+flags) before anything is created. Et gyldig nummer registeret ikke kjenner,
+gir 400 med forklaringen på norsk, ikke en naken 404: portalen viser den.
 
 ## Firm verification (Finanstilsynets register)
 
