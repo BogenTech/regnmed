@@ -2,7 +2,8 @@
   // Tjenestepensjon, OTP (docs/lonn.md, #46): the agreements the a-melding
   // names each month, and the premiums that were paid, which regnmed books
   // arbeidsgiveravgift on. The premium itself is booked from its invoice.
-  import { api, post, send } from "../../lib/api.js";
+  import { onDestroy } from "svelte";
+  import { api, post, refused, send } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { bekreft, skjema, sporsmal } from "../../lib/dialog.svelte.js";
   import { kr, formatDate, today } from "../../lib/format.js";
@@ -14,6 +15,8 @@
 
   let data = $state(null);
   let busy = $state(false);
+  let gone = false;
+  onDestroy(() => (gone = true));
 
   let base = $derived("/companies/" + companyId + "/payroll/pension");
   let canEdit = $derived(harRett(companyId, "LONN_SKRIV"));
@@ -48,9 +51,12 @@
   }
 
   async function addAgreement() {
+    // The user can switch company while the name is looked up.
+    const id = companyId;
+    const url = base + "/agreements";
     let v = { fra: today() };
     let melding = "Oppgi selskapet avtalen er med, ikke en agent eller megler.";
-    // A failed name lookup opens the form again with what was typed.
+    // A refused number opens the form again with what was typed.
     while (true) {
       v = await skjema(
         "Registrer pensjonsavtale",
@@ -80,6 +86,10 @@
         v.navn = (await api("/registry/enheter/" + nummer + "?authorisations=false")).navn;
         break;
       } catch (error) {
+        if (!refused(error) || gone || id !== companyId) {
+          toast("Pensjonsavtalen ble ikke registrert: " + error.message, false);
+          return;
+        }
         melding = "Fikk ikke hentet navnet: " + error.message + ". Rett nummeret, eller skriv navnet selv.";
       } finally {
         busy = false;
@@ -87,7 +97,7 @@
     }
     await run(
       () =>
-        post(base + "/agreements", {
+        post(url, {
           leverandor_id: v.nummer,
           leverandor: v.navn,
           utenlandsk: v.utenlandsk,
