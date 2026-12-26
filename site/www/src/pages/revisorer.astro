@@ -39,12 +39,16 @@ import { DOCS } from "../data/links.js";
       <div><p>Tilgangen omfatter hovedbok, bilag, rapporter og lønn. Du kan ikke bokføre eller endre noe. Tilgangen stopper når oppdraget avsluttes.</p></div>
     </div>
     <div class="topic">
+      <h2>Er det brukt AI?</h2>
+      <div><p>Bilag som en AI-agent har bokført, står med navnet på agenten. Agenten følger de samme reglene som alle andre, og kan ikke endre det som er bokført.</p></div>
+    </div>
+    <div class="topic">
       <h2>Ta med tallene</h2>
       <div><p>Last ned regnskapet som SAF-T, og posteringene per konto eller i bokført rekkefølge til regneark.</p></div>
     </div>
     <div class="topic">
       <h2>Hvordan er regnskapet sikret?</h2>
-      <div><p>Hvert bilag er låst til det forrige, så en endring i ettertid blir synlig. <a href="/sikkerhet/">Se hvordan det virker</a></p></div>
+      <div><p>Hvert bilag er låst til det forrige med SHA-256, så en endring i ettertid blir synlig. Hver natt publiseres et samlet fingeravtrykk med et uavhengig tidsstempel. <a href="/sikkerhet/">Se hvordan det virker</a></p></div>
     </div>
   </div></section>
 </Base>

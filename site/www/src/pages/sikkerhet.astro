@@ -30,6 +30,19 @@ import { DOCS } from "../data/links.js";
     </ol>
   </div></section>
 
+  <section class="section"><div class="wrap">
+    <div class="section-head">
+      <h2>Bygget på teknikker du allerede stoler på</h2>
+      <p class="lede">Vi har ikke funnet opp vår egen kryptografi. regnmed bruker åpne standarder som har vært i bruk i mange år.</p>
+    </div>
+    <dl class="defs">
+      <div><dt>Kjede av kontrollsummer</dt><dd>Hvert bilag bygger på det forrige. Det samme prinsippet beskytter historikken i Git, som de fleste utviklere bruker, og i Bitcoin.</dd></div>
+      <div><dt>Merkle-tre</dt><dd>Samler alle regnskapene i ett fingeravtrykk, uten å røpe noe om dem. Teknikken brukes også til å føre åpen kontroll med sertifikatene bak sikre nettsider.</dd></div>
+      <div><dt>Uavhengig tidsstempel</dt><dd>En ekstern tjeneste bekrefter når fingeravtrykket ble laget. Det følger standarden RFC 3161, som også brukes når programvare signeres.</dd></div>
+    </dl>
+    <p class="quiet" style="margin-top:1.75rem">regnmed er ikke en blokkjede og bruker ikke kryptovaluta. Regnskapet ditt ligger i en vanlig database, og bare fingeravtrykket er offentlig. <a href={`${DOCS}/teknisk/ledger/`}>Les den tekniske beskrivelsen</a></p>
+  </div></section>
+
   <section class="section tint"><div class="wrap">
     <div class="topic">
       <h2>Også vi kan kontrolleres</h2>
@@ -44,6 +57,13 @@ import { DOCS } from "../data/links.js";
         <p>Bare de du har gitt tilgang, og bare det rollen deres åpner for. Regnskapsføreren kommer inn gjennom et oppdrag, og tilgangen stopper når oppdraget avsluttes.</p>
         <p>Supportrollen gir ikke tilgang til bilag eller hovedbok. Den kan se opplysninger om selskapet og gi brukere tilgang. Alt som gjøres med rollen, står i en logg du kan lese, og rollen er tidsbegrenset.</p>
         <p><a href={`${DOCS}/brukerveiledning/tilgang-og-roller/`}>Les om tilgang og roller</a></p>
+      </div>
+    </div>
+    <div class="topic">
+      <h2>Hva med AI?</h2>
+      <div>
+        <p>En AI-agent får en rolle og følger de samme reglene som alle andre. Den kan ikke endre eller slette det som er bokført, og den kan ikke gi noen tilgang. Det den bokfører, står med navnet dens.</p>
+        <p>Det agenten leser, sendes til AI-leverandøren du har valgt. Bruker du ikke AI, sendes ingenting. <a href="/agenter/">Les om AI i regnmed</a></p>
       </div>
     </div>
     <div class="topic">
