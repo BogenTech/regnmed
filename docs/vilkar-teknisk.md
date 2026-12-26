@@ -25,7 +25,9 @@ eller gjennomgangen av den i selve vilkårene.
 ## Varsling av nye vilkår (§14.1)
 
 En versjon gjelder fra datoen i arkivfilnavnet, ikke fra den dagen den
-rulles ut. Vilkårene lover minst 30 dagers varsel, så en ny tekst
+rulles ut. Så lenge regnmed ikke har kunder, er det ingen å varsle, og en
+ny tekst dateres den dagen den rulles ut. Når den første kunden har godtatt
+vilkårene, gjelder løftet om minst 30 dagers varsel, og en ny tekst
 arkiveres med en dato minst 30 dager fram i tid. Fram til den datoen:
 
 - gjelder versjonen før, og et selskap som har godtatt den, kan sende
