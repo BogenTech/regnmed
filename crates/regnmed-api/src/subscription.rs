@@ -296,7 +296,7 @@ pub async fn start_subscription(
                 "abonnementet er allerede aktivt".into(),
             ));
         }
-        let name = person.name.as_deref().unwrap_or(&person.sub);
+        let name = person.display();
         regnmed_db::subscription::open_coverage(
             &state.pool,
             company_id,
@@ -791,7 +791,7 @@ pub async fn change_plan(
     {
         return Err(ApiError::BadRequest(why));
     }
-    let name = person.name.as_deref().unwrap_or(&person.sub);
+    let name = person.display();
     // The ops company is only needed when an upgrade lands in a month that is
     // already invoiced; the db function says so if it is missing then.
     let drift = drift_company(&state).await.ok();
@@ -840,7 +840,7 @@ pub async fn take_payment_back(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CompanyAdmin).await?;
     let today = chrono::Utc::now().date_naive();
-    let name = person.name.as_deref().unwrap_or(&person.sub);
+    let name = person.display();
     let Some(from) = regnmed_db::firm_billing::release(
         &state.pool,
         company_id,
@@ -978,7 +978,7 @@ pub async fn take_over(
             return Err(ApiError::BadRequest(why));
         }
     }
-    let name = person.name.as_deref().unwrap_or(&person.sub);
+    let name = person.display();
     let from = regnmed_db::firm_billing::take_over(
         &state.pool,
         firm_id,
@@ -1002,7 +1002,7 @@ pub async fn let_go(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     crate::firm_members::require_firm_admin(&state, person.person_id, firm_id).await?;
     let today = chrono::Utc::now().date_naive();
-    let name = person.name.as_deref().unwrap_or(&person.sub);
+    let name = person.display();
     let Some(to) = regnmed_db::firm_billing::release(
         &state.pool,
         company_id,

@@ -81,6 +81,8 @@ kommer til etter hvert.
 | `/companies/{company_id}/roles/{role_id}/deactivate` | POST |
 | `/companies/{company_id}/roles/{role_id}/restore` | POST |
 | `/companies/{company_id}/platform-access` | GET |
+| `/companies/{company_id}/support-access` | GET |
+| `/companies/{company_id}/support-access/{access_id}/end` | POST |
 | `/firms/{firm_id}/platform-access` | GET |
 | `/me` | GET |
 | `/notifications` | GET |
@@ -94,7 +96,8 @@ kommer til etter hvert.
 
 Krever aktiv plattformrolle (`systemadmin`/`support`); hvert kall
 logges og loggen er synlig for selskapet/byrået det gjaldt. Ingen av
-endepunktene når noe selskaps hovedbok.
+endepunktene leser noe selskaps hovedbok. `support-access` åpner
+støttetilgang (docs/auth.md §8).
 
 | Endepunkt | Metoder |
 | --- | --- |
@@ -114,6 +117,10 @@ endepunktene når noe selskaps hovedbok.
 | `/platform/companies/{company_id}/settings` | PUT |
 | `/platform/companies/{company_id}/members/{person_id}` | DELETE |
 | `/platform/companies/{company_id}/members/{person_id}/restore` | POST |
+| `/platform/companies/{company_id}/support-access` | GET POST |
+| `/platform/companies/{company_id}/support-access/{access_id}/extend` | POST |
+| `/platform/companies/{company_id}/support-access/{access_id}/end` | POST |
+| `/platform/notices` | GET |
 | `/platform/companies/{company_id}/subscription` | POST |
 | `/platform/companies/{company_id}/subscription/end` | POST |
 | `/platform/firms` | GET |

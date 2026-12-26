@@ -8,6 +8,7 @@
   import { bekreft, skjema as spor } from "../lib/dialog.svelte.js";
   import { formatDate, formatTime } from "../lib/format.js";
   import Card from "./Card.svelte";
+  import PlattformStotte from "./PlattformStotte.svelte";
 
   let { companyId, systemadmin, onClose } = $props();
 
@@ -192,6 +193,8 @@
       {data.abonnement.status}{data.abonnement.dato ? " · " + data.abonnement.dato : ""}
     </span>
   </div>
+
+  <PlattformStotte {companyId} navn={data.settings.name} />
 
   <Card title="Firmaopplysninger">
     <form class="grid gap-2 max-w-md" onsubmit={lagreSettings}>

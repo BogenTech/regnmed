@@ -154,7 +154,7 @@ pub async fn import_open_items(
             .await
             .map_err(anyhow::Error::from)?,
     };
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let report = regnmed_db::import_open_items(
         &state.pool,
         company_id,

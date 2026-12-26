@@ -770,7 +770,7 @@ pub async fn audit(
     Query(query): Query<AuditQuery>,
 ) -> Result<Response, ApiError> {
     require(&state, person.person_id, company_id, Right::ReportRead).await?;
-    let generated_by = person.name.as_deref().unwrap_or(&person.sub);
+    let generated_by = person.display();
     let report = regnmed_db::build_audit_report(
         &state.pool,
         company_id,
@@ -875,7 +875,7 @@ pub async fn set_period_scheme(
     let scheme = regnmed_core::vat::PeriodScheme::parse(&request.scheme).ok_or_else(|| {
         ApiError::BadRequest("ordning must be to-maneder, arlig or primaernaering".into())
     })?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     regnmed_db::set_period_scheme(
         &state.pool,
         company_id,

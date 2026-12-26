@@ -1122,3 +1122,227 @@ async fn systemadmin_terminates_a_company_with_a_reason_and_can_take_it_back() {
     );
     assert!(listed("closed").await.is_none());
 }
+
+/// A platform role never widens its holder's own access. Each path that
+/// could hand a person access — new membership in a company or a firm,
+/// role change, restore, platform role — refuses the caller as target,
+/// leaves no row behind, and the ledger stays a 404.
+#[tokio::test]
+async fn a_platform_role_cannot_grant_its_holder_access() {
+    let Some((state, idp, company)) = setup().await else {
+        return;
+    };
+    let firm = regnmed_db::ensure_firm(&state.pool, &unique_orgnumber(), "Byrå AS", "regnskap")
+        .await
+        .unwrap();
+
+    async fn refused(state: &AppState, uri: &str, token: &str, body: &str) {
+        let (code, response) = json_call(state, "POST", uri, token, body).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{uri}: {response}");
+        assert!(
+            response["error"].as_str().unwrap().contains("deg selv"),
+            "{uri} must be refused for the right reason: {response}"
+        );
+    }
+
+    for role in ["support", "systemadmin"] {
+        let (id, token) = platform_person(&state, &idp, role).await;
+        refused(
+            &state,
+            &format!("/platform/users/{id}/companies/{company}"),
+            &token,
+            r#"{"rolle":"admin"}"#,
+        )
+        .await;
+        refused(
+            &state,
+            &format!("/platform/users/{id}/firms/{firm}"),
+            &token,
+            r#"{"rolle":"ansatt"}"#,
+        )
+        .await;
+        let rows: i64 = sqlx::query_scalar(
+            "select (select count(*) from company_member where person_id = $1)
+                  + (select count(*) from firm_member where person_id = $1)
+                  + (select count(*) from company_member_change where person_id = $1)
+                  + (select count(*) from firm_member_change where person_id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(rows, 0, "a refused {role} must leave no membership");
+        assert_eq!(
+            status(
+                &state,
+                "GET",
+                &format!("/companies/{company}/vouchers"),
+                &token,
+                ""
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    // Systemadmin may change and restore memberships — but not their own.
+    let sub = format!("plattform|{}", Uuid::new_v4());
+    let email = format!("{}@test.invalid", sub.replace('|', "."));
+    let id = regnmed_db::ensure_person(&state.pool, &sub, Some("Sys"), Some(&email))
+        .await
+        .unwrap();
+    let token = idp.token(&sub, "Sys");
+    let to = (Utc::now() + Duration::days(30)).date_naive();
+    regnmed_db::grant_platform_role(&state.pool, id, "systemadmin", to, "test", None)
+        .await
+        .unwrap();
+    let (admin_id, _, _) = person(&state, &idp, "Admin").await;
+    regnmed_db::ensure_company_member(&state.pool, company, admin_id, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, company, id, "ansatt")
+        .await
+        .unwrap();
+    refused(
+        &state,
+        &format!("/platform/users/{id}/companies/{company}"),
+        &token,
+        r#"{"rolle":"admin"}"#,
+    )
+    .await;
+    // Dropping one's own access is fine; taking it back is not.
+    assert_eq!(
+        status(
+            &state,
+            "DELETE",
+            &format!("/platform/companies/{company}/members/{id}"),
+            &token,
+            ""
+        )
+        .await,
+        StatusCode::OK
+    );
+    refused(
+        &state,
+        &format!("/platform/companies/{company}/members/{id}/restore"),
+        &token,
+        "",
+    )
+    .await;
+
+    // Nor can a systemadmin prolong their own time-limited role.
+    let later = (Utc::now() + Duration::days(3650)).date_naive();
+    refused(
+        &state,
+        "/platform/members",
+        &token,
+        &format!(r#"{{"epost":"{email}","rolle":"systemadmin","valid_to":"{later}","notat":"n"}}"#),
+    )
+    .await;
+}
+
+/// Nor a colleague's: an ordinary membership has no reason, no expiry and no
+/// notice, so staff get in by support access or an invitation. Everyone else
+/// can be assigned, and the customer is told.
+#[tokio::test]
+async fn the_platform_assigns_customers_never_its_own_staff_and_says_so() {
+    let Some((state, idp, company)) = setup().await else {
+        return;
+    };
+    let firm = regnmed_db::ensure_firm(&state.pool, &unique_orgnumber(), "Byrå AS", "regnskap")
+        .await
+        .unwrap();
+    let (_, sysadmin) = platform_person(&state, &idp, "systemadmin").await;
+    let (colleague, _) = platform_person(&state, &idp, "support").await;
+    // A former member with a platform role cannot be restored either.
+    regnmed_db::ensure_company_member(&state.pool, company, colleague, "les")
+        .await
+        .unwrap();
+    sqlx::query("update company_member set active = false where person_id = $1")
+        .bind(colleague)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    for (uri, body) in [
+        (
+            format!("/platform/users/{colleague}/companies/{company}"),
+            r#"{"rolle":"les"}"#,
+        ),
+        (
+            format!("/platform/users/{colleague}/firms/{firm}"),
+            r#"{"rolle":"ansatt"}"#,
+        ),
+        (
+            format!("/platform/companies/{company}/members/{colleague}/restore"),
+            "",
+        ),
+    ] {
+        let (code, response) = json_call(&state, "POST", &uri, &sysadmin, body).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{uri}: {response}");
+        assert!(
+            response["error"]
+                .as_str()
+                .unwrap()
+                .contains("plattformrolle"),
+            "{uri}: {response}"
+        );
+    }
+
+    let (customer, _, _) = person(&state, &idp, "Nora Ny").await;
+    for (uri, body) in [
+        (
+            format!("/platform/users/{customer}/companies/{company}"),
+            r#"{"rolle":"les"}"#,
+        ),
+        (
+            format!("/platform/users/{customer}/firms/{firm}"),
+            r#"{"rolle":"ansatt"}"#,
+        ),
+    ] {
+        let (code, response) = json_call(&state, "POST", &uri, &sysadmin, body).await;
+        assert_eq!(code, StatusCode::OK, "{uri}: {response}");
+    }
+    let told: Vec<String> = sqlx::query_scalar(
+        "select body from access_notice where company_id = $1 or firm_id = $2 order by firm_id",
+    )
+    .bind(company)
+    .bind(firm)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(told.len(), 2, "one each, and none for what was refused");
+    assert!(told.iter().all(|b| b.contains("Nora Ny")), "{told:?}");
+}
+
+/// Assigning a lower role to the only admin would leave nobody who can
+/// administer the company or firm. Repairing one that has none still works.
+#[tokio::test]
+async fn an_assignment_cannot_demote_the_last_admin() {
+    let Some((state, idp, company)) = setup().await else {
+        return;
+    };
+    let firm = regnmed_db::ensure_firm(&state.pool, &unique_orgnumber(), "Byrå AS", "regnskap")
+        .await
+        .unwrap();
+    let (_, sysadmin) = platform_person(&state, &idp, "systemadmin").await;
+    let (first, _, _) = person(&state, &idp, "Første").await;
+    let (second, _, _) = person(&state, &idp, "Andre").await;
+    for (place, lower) in [
+        (format!("companies/{company}"), "les"),
+        (format!("firms/{firm}"), "ansatt"),
+    ] {
+        let assign = |who: Uuid, role: &str| {
+            let (state, sysadmin) = (&state, &sysadmin);
+            let uri = format!("/platform/users/{who}/{place}");
+            let body = format!(r#"{{"rolle":"{role}"}}"#);
+            async move { json_call(state, "POST", &uri, sysadmin, &body).await }
+        };
+        // Nobody there yet: a lower role is fine, and so is making an admin.
+        assert_eq!(assign(first, lower).await.0, StatusCode::OK, "{place}");
+        assert_eq!(assign(first, "admin").await.0, StatusCode::OK, "{place}");
+        let (code, body) = assign(first, lower).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{place}: {body}");
+        assert_eq!(assign(second, "admin").await.0, StatusCode::OK, "{place}");
+        assert_eq!(assign(first, lower).await.0, StatusCode::OK, "{place}");
+    }
+}

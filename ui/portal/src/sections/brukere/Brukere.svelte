@@ -11,8 +11,10 @@
   //
   // Only what /me says the viewer may read is fetched, so a refusal never
   // looks like an outage and an outage never looks like a refusal.
-  import { api } from "../../lib/api.js";
-  import { harRett } from "../../lib/me.svelte.js";
+  import { api, post } from "../../lib/api.js";
+  import { harRett, loadMe } from "../../lib/me.svelte.js";
+  import { toast } from "../../lib/toast.svelte.js";
+  import { bekreft } from "../../lib/dialog.svelte.js";
   import LoadError from "../../components/LoadError.svelte";
   import Tilgang from "../oppdrag/Tilgang.svelte";
   import Roller from "../oppdrag/Roller.svelte";
@@ -31,11 +33,12 @@
     const integ = harRett(id, "INTEGRASJON_LES");
     const hent = (ok, sti) => (ok ? api("/companies/" + id + sti) : Promise.resolve(null));
     try {
-      const [tilgang, invitasjoner, roller, innsyn, integrasjoner, log] = await Promise.all([
+      const [tilgang, invitasjoner, roller, innsyn, stotte, integrasjoner, log] = await Promise.all([
         hent(admin, "/access"),
         hent(admin, "/invitations"),
         hent(admin, "/roles"),
         hent(admin, "/platform-access"),
+        hent(admin, "/support-access"),
         hent(integ, "/integrations"),
         hent(integ, "/integrations/log"),
       ]);
@@ -46,11 +49,29 @@
         invitasjoner: invitasjoner?.invitasjoner || [],
         roller,
         innsyn,
+        stotte,
         integrasjoner,
         integrasjonskall: log?.kall || [],
       };
     } catch (error) {
       if (id === companyId) feil = error.message;
+    }
+  }
+
+  async function avsluttStotte(e) {
+    const ja = await bekreft(e.person + " i BogenTech mister tilgangen med en gang.", {
+      tittel: "Avslutt støttetilgangen?",
+      ok: "Avslutt",
+      farlig: true,
+    });
+    if (!ja) return;
+    try {
+      await post("/companies/" + companyId + "/support-access/" + e.id + "/end", {});
+      toast("Støttetilgangen er avsluttet", true);
+      // The banner follows /me.
+      await Promise.all([load(), loadMe(true)]);
+    } catch (error) {
+      toast(error.message, false);
     }
   }
 
@@ -108,6 +129,6 @@
   {/if}
 
   {#if data.innsyn}
-    <PlattformInnsyn innsyn={data.innsyn.innsyn} />
+    <PlattformInnsyn innsyn={data.innsyn.innsyn} stotte={data.stotte} onEnd={avsluttStotte} />
   {/if}
 {/if}

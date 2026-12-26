@@ -80,6 +80,8 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/settings/logo` | `SELSKAP_LES` |
 | PUT | `/companies/{company_id}/settings/logo` | `SELSKAP_ADMIN` |
 | POST | `/companies/{company_id}/settings/registrering` | `SELSKAP_ADMIN` |
+| GET | `/companies/{company_id}/support-access` | `MEDLEM_ADMIN` |
+| POST | `/companies/{company_id}/support-access/{access_id}/end` | `MEDLEM_ADMIN` |
 | GET | `/companies/{company_id}/tax-return-filings` | `RAPPORT_LES` |
 | POST | `/companies/{company_id}/tax-return-filings` | `SKATTEMELDING_SEND` |
 | GET | `/companies/{company_id}/tax-return-filings/{filing_id}` | `RAPPORT_LES` |

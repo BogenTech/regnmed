@@ -49,7 +49,7 @@ pub async fn create(
     Json(request): Json<CreateAssetRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::AssetWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let (id, warning) = regnmed_db::create_asset(
         &state.pool,
         company_id,
@@ -120,7 +120,7 @@ pub async fn depreciate(
             .await
             .map_err(anyhow::Error::from)?,
     };
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let outcomes = regnmed_db::depreciate_due(&state.pool, company_id, through, created_by)
         .await
         .map_err(ApiError::domain)?;
@@ -170,7 +170,7 @@ pub async fn dispose(
     Json(request): Json<DisposeRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::AssetWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let disposal = regnmed_db::dispose_asset(
         &state.pool,
         company_id,
@@ -291,7 +291,7 @@ pub async fn register_capital_good(
     let kind = regnmed_core::capital_goods::Kind::from_slug(&request.kind).ok_or_else(|| {
         ApiError::BadRequest("Type må være «driftsmiddel» eller «fast_eiendom»".into())
     })?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let id = regnmed_db::register_capital_good(
         &state.pool,
         company_id,
@@ -368,7 +368,7 @@ pub async fn record_capital_good_use(
     Json(request): Json<CapitalGoodUseRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::AssetWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     regnmed_db::record_use(
         &state.pool,
         company_id,
@@ -409,7 +409,7 @@ pub async fn adjust_capital_goods(
     Json(request): Json<AdjustYearRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::AssetWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let outcomes = regnmed_db::adjust_year(
         &state.pool,
         company_id,
@@ -453,7 +453,7 @@ pub async fn capital_good_lump_sum(
     let event = regnmed_db::CapitalGoodEvent::from_slug(&request.event).ok_or_else(|| {
         ApiError::BadRequest("Hendelsen må være «salg», «overdragelse» eller «opphor»".into())
     })?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let outcome = regnmed_db::lump_sum(
         &state.pool,
         company_id,

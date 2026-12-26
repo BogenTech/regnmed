@@ -162,7 +162,7 @@ pub async fn set_sats(
     let valid_from = request
         .valid_from
         .unwrap_or_else(|| chrono::Utc::now().date_naive());
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     regnmed_db::set_project_rate(
         &state.pool,
         company_id,

@@ -78,7 +78,7 @@ pub async fn create_budget(
     Json(request): Json<CreateBudgetRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::BudgetWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let name = request
         .name
         .filter(|n| !n.trim().is_empty())
@@ -161,7 +161,7 @@ pub async fn fastsett(
     Path((company_id, budget_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::BudgetWrite).await?;
-    let by = person.name.as_deref().unwrap_or(&person.sub);
+    let by = person.display();
     regnmed_db::fastsett_budget(&state.pool, company_id, budget_id, by)
         .await
         .map_err(ApiError::domain)?;

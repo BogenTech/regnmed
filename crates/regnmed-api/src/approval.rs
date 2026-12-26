@@ -65,7 +65,7 @@ pub async fn set_policy(
     Json(request): Json<PolicyRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::ApprovalAdmin).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     regnmed_db::set_policy(
         &state.pool,
         company_id,
@@ -109,7 +109,7 @@ pub async fn attester(
     Json(request): Json<AttesterRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::ApprovalPerform).await?;
-    let display = person.name.as_deref().unwrap_or(&person.sub);
+    let display = person.display();
     regnmed_db::attester_inbox_document(
         &state.pool,
         company_id,

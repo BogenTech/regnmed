@@ -57,7 +57,7 @@ pub async fn set_period_lock(
     // Locking requires bokføring; REOPENING requires admin, and that is
     // decided inside set_period_lock — hence the role comes along.
     let role = require(&state, person.person_id, company_id, Right::PeriodLock).await?;
-    let set_by = person.name.as_deref().unwrap_or(&person.sub);
+    let set_by = person.display();
     regnmed_db::set_period_lock(
         &state.pool,
         company_id,
@@ -163,7 +163,7 @@ pub async fn upload_attachment(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let uploaded_by = person.name.as_deref().unwrap_or(&person.sub);
+    let uploaded_by = person.display();
     let meta = regnmed_db::add_attachment(
         &state.pool,
         company_id,
@@ -286,7 +286,7 @@ pub async fn reverse_voucher(
             .await
             .map_err(anyhow::Error::from)?,
     };
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let reversal =
         regnmed_db::reverse_voucher(&state.pool, company_id, voucher_id, date, created_by)
             .await

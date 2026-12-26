@@ -54,6 +54,20 @@ Et sperret abonnement stopper endringer, aldri lesing, eksport eller styring av 
 
 ## Plattformrolle
 
-Regnmed selv har ingen vei inn i noen hovedbok. Plattformrollene `support` og `systemadmin` kan bare se administrative stamdata (brukere, medlemskap, kunderegistre), er tidsbegrenset og logges, og loggen er synlig for selskapet det gjaldt. Du finner den under Administrasjon → Brukere og roller, i kortet «Leverandørtilgang».
+Plattformrollene `support` og `systemadmin` gir ikke i seg selv innsyn i noen hovedbok. De ser administrative stamdata (brukere, medlemskap, kunderegistre) og kan gi andre tilgang til et selskap, men aldri seg selv eller en kollega i BogenTech. Rollene er tidsbegrenset, alt logges, og loggen er synlig for selskapet eller byrået det gjaldt. Du finner den under Administrasjon → Brukere og roller, i kortet «Leverandørtilgang».
+
+## Støttetilgang
+
+Står du fast, kan BogenTech åpne regnskapet ditt for å hjelpe.
+
+- Vi må skrive hvorfor, og tilgangen varer i høyst 24 timer.
+- Vi kan først bare lese, og vi ser ikke lønn. Skal vi endre noe eller se lønn, må noen hos dere be om det. Vi registrerer hvem og når.
+- Vi kan ikke godkjenne betalinger, sende inn til myndighetene, se sykefravær eller styre hvem som har tilgang.
+- Selskapets administratorer får e-post når tilgangen åpnes eller utvides, og ser det øverst i regnmed så lenge den varer.
+- Det vi gjør, står som utført av BogenTech.
+
+En administrator avslutter tilgangen og ser alt som er gjort under **Administrasjon → Brukere og roller**, i kortet «Støttetilgang».
+
+Inviterer dere selv en av oss, gjelder tilgangen dere gir, til dere fjerner den.
 
 Se også [Teknisk dokumentasjon: Tilgang](/teknisk/auth/).

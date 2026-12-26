@@ -123,7 +123,8 @@ kundens tilgang til innsending dersom kundens bruk bryter med dette, se
 ## 4. Brukere og tilgangsstyring
 
 4.1 Kunden bestemmer hvem som har tilgang til kundens selskap i regnmed
-og med hvilke roller. Vi håndhever tilgangene i systemet.
+og med hvilke roller, med unntak av støttetilgangen i 4.4. Vi håndhever
+tilgangene i systemet.
 
 4.2 Kunden skal gi hver bruker bare den tilgangen brukeren trenger, og
 fjerne tilgang som ikke lenger trengs. Kunden skal gå gjennom brukere,
@@ -134,10 +135,16 @@ innlogging. Kunden er ansvarlig for alt som gjøres med kundens brukere,
 integrasjoner og nøkler. Integrasjoner og agenter får egen
 maskinidentitet, og registreres som seg selv.
 
-4.4 Vi har ingen leverandørvei inn i kundens hovedbok. Brukerstøtte får
-bare tilgang dersom kunden selv inviterer eller gir oppdrag, og
-plattformtilgang til kundens administrative data logges og er synlig for
-kunden (docs/auth.md §8).
+4.4 Vi går bare inn i kundens regnskap for å hjelpe kunden eller rette
+feil. Det skjer gjennom en støttetilgang som krever en skriftlig
+begrunnelse, varer i høyst 24 timer og i utgangspunktet bare gir lesing,
+uten lønn. Skal vi endre noe eller se lønn, registrerer vi hvem hos
+kunden som ba om det, og når. Vi varsler kunden på e-post og i regnmed
+når tilgangen åpnes eller utvides, og kunden kan avslutte den når som
+helst. Alt vi gjør, logges som utført av BogenTech og er synlig for
+kunden. Plattformtilgang til kundens administrative data logges også og
+er synlig for kunden (docs/auth.md §8). Inviterer kunden selv en av oss,
+gjelder tilgangen kunden gir.
 
 ## 5. Personvern
 
@@ -205,8 +212,8 @@ tilfeller gjøre det på kort varsel. Vi tilpasser regnmed, men kan ikke
 love at en innsending virker i perioden før tilpasningen er på plass.
 
 9.3 Brukerstøtte gis i det omfanget kundens abonnement omfatter
-(prislisten). Vi gir brukerstøtte om bruken av regnmed, ikke om kundens
-regnskap. Vi lover ingen bestemt svartid.
+(prislisten). Vi gir brukerstøtte om bruken av regnmed, ikke råd om
+kundens regnskap. Vi lover ingen bestemt svartid.
 
 9.4 Vi tar sikkerhetskopi av kundens opplysninger og prøver
 gjenopprettingen jevnlig (bilag 1 punkt 6). Kunden kan når som helst
@@ -355,7 +362,8 @@ databehandler.
 
 **2. Formål og art.** Å levere regnmed til kunden: bokføring,
 fakturering, lønn, rapporter, lagring av bilag og innsending til
-offentlige myndigheter på kundens vegne.
+offentlige myndigheter på kundens vegne, og brukerstøtte og feilretting
+etter vilkårene §4.4.
 
 **3. Varighet.** Så lenge kunden bruker regnmed, og deretter til
 opplysningene er slettet etter vilkårene §14.6.

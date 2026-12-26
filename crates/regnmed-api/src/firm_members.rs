@@ -223,7 +223,7 @@ async fn try_send_firm_invitation(
     publish(js, &OutboundMail::from_payload(id, &payload))
         .await
         .map_err(|e| format!("kunne ikke legge i utsendelseskøen: {e:#}"))?;
-    let sent_by = person.name.as_deref().unwrap_or(&person.sub);
+    let sent_by = person.display();
     regnmed_db::firm_members::log_firm_dispatch(
         &state.pool,
         id,

@@ -70,7 +70,7 @@ pub async fn create_expense(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let id = regnmed_db::create_expense(
         &state.pool,
         company_id,
@@ -140,7 +140,7 @@ pub async fn create_expense_run(
     Json(request): Json<RunRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::ExpenseWriteOwn).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let (id, amount_ore, trekkpliktig_ore) = regnmed_db::create_expense_run(
         &state.pool,
         company_id,
@@ -569,7 +569,7 @@ pub async fn approve(
         Some("kjoring") => "7100",
         _ => "7790",
     };
-    let decided_by = person.name.as_deref().unwrap_or(&person.sub);
+    let decided_by = person.display();
     let approved = regnmed_db::approve_expense(
         &state.pool,
         company_id,
@@ -608,7 +608,7 @@ pub async fn reject(
              men ikke avvise",
         ));
     }
-    let decided_by = person.name.as_deref().unwrap_or(&person.sub);
+    let decided_by = person.display();
     regnmed_db::reject_expense(
         &state.pool,
         company_id,
@@ -650,7 +650,7 @@ pub async fn pay(
             .await
             .map_err(anyhow::Error::from)?,
     };
-    let paid_by = person.name.as_deref().unwrap_or(&person.sub);
+    let paid_by = person.display();
     let paid = regnmed_db::pay_expense(
         &state.pool,
         company_id,
@@ -867,7 +867,7 @@ pub async fn create_receipt_draft(
     if let Some(trip) = query.trip_expense_id {
         may_write(&state, &person, company_id, trip).await?;
     }
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let id = regnmed_db::create_draft(
         &state.pool,
         company_id,
@@ -920,7 +920,7 @@ pub async fn create_draft(
         request.bank_transaction_id,
     )
     .await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let id = regnmed_db::create_draft(
         &state.pool,
         company_id,
@@ -1206,7 +1206,7 @@ pub async fn from_inbox(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
     let claimant = claimant(&state, &person, company_id, Some(request.person_id)).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let id = regnmed_db::expense_from_inbox(
         &state.pool,
         company_id,

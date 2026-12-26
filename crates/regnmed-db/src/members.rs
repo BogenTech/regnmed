@@ -140,7 +140,7 @@ async fn log(
 /// member rows first. Without the lock two concurrent demotions could
 /// both see "there is another admin" and leave the company with none —
 /// and a company without an admin is not recoverable without DB access.
-async fn require_remaining_admin(
+pub(crate) async fn require_remaining_admin(
     tx: &mut Transaction<'_, Postgres>,
     company_id: Uuid,
 ) -> Result<()> {
@@ -159,7 +159,10 @@ async fn require_remaining_admin(
 }
 
 /// Locks the company's member rows for the rest of the transaction.
-async fn lock_members(tx: &mut Transaction<'_, Postgres>, company_id: Uuid) -> Result<()> {
+pub(crate) async fn lock_members(
+    tx: &mut Transaction<'_, Postgres>,
+    company_id: Uuid,
+) -> Result<()> {
     sqlx::query("select 1 from company_member where company_id = $1 for update")
         .bind(company_id)
         .fetch_all(&mut **tx)
@@ -230,6 +233,9 @@ pub async fn set_active(
     // must name the source truthfully.
     source: &str,
 ) -> Result<()> {
+    if active && source == "plattform" {
+        crate::platform::refuse_staff(pool, person_id, performed_by).await?;
+    }
     let mut tx = pool.begin().await?;
     lock_members(&mut tx, company_id).await?;
 
@@ -268,6 +274,10 @@ pub async fn set_active(
         source,
     )
     .await?;
+    if active && source == "plattform" {
+        let target = crate::access_notice::Target::Company(company_id);
+        crate::platform::notify_assignment(&mut tx, target, person_id, &role).await?;
+    }
     tx.commit().await?;
     Ok(())
 }

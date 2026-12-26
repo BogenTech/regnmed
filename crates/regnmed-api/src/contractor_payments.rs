@@ -189,6 +189,7 @@ pub async fn submit(
     Query(q): Query<YearQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::SubledgerWrite).await?;
+    person.refuse_support()?;
     let rail = rail(&state)?;
     crate::terms::require_accepted(&state, company_id).await?;
     let s = db::submit(

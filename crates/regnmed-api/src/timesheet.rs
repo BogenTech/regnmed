@@ -73,7 +73,7 @@ pub async fn create(
     Json(request): Json<EntryRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let access = require_write(&state, person.person_id, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let id = regnmed_db::create_time_entry(
         &state.pool,
         company_id,
@@ -273,7 +273,7 @@ pub async fn bill(
     let due_date = request
         .due_date
         .unwrap_or(invoice_date + chrono::Days::new(14));
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let issued = regnmed_db::bill_hours(
         &state.pool,
         company_id,
@@ -328,7 +328,7 @@ pub async fn set_lock(
     Json(request): Json<LockRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::TimesheetLock).await?;
-    let locked_by = person.name.as_deref().unwrap_or(&person.sub);
+    let locked_by = person.display();
     regnmed_db::set_timesheet_lock(
         &state.pool,
         company_id,

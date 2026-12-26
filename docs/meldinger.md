@@ -37,8 +37,8 @@ radene som avgjør tilgang til regnskapet:
   (404, som et selskap man har mistet tilgangen til). Radene står —
   meldinger er en del av sporet — men tilgangen gjør det ikke.
 - Ingen nye rettigheter: rekkevidden følger medlemskap, oppdrag og
-  agentens tilgang. Plattformrollene (docs/auth.md §8) gir ingen
-  rekkevidde.
+  agentens tilgang. Plattformrollene gir ingen rekkevidde, og det gjør
+  heller ikke støttetilgang (docs/auth.md §8).
 
 ## 2. Modellen
 

@@ -50,7 +50,7 @@ pub(crate) fn random() -> String {
 }
 
 pub(crate) fn name(person: &AuthPerson) -> &str {
-    person.name.as_deref().unwrap_or(&person.sub)
+    person.display()
 }
 
 async fn view(state: &AppState, filing: &Filing, events: &[Event]) -> Result<Value, ApiError> {

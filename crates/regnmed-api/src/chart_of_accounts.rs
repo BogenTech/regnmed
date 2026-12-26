@@ -199,7 +199,7 @@ pub async fn post_manual_voucher(
             })
             .collect(),
     };
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     // {e:#} keeps the whole error chain — "bokføringen feilet" alone
     // hides the actual refusal (locked period, unknown account, …).
     let posted = regnmed_db::post_manual_voucher(&state.pool, company_id, &draft, created_by)

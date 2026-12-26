@@ -73,7 +73,7 @@ pub async fn create_saft_import(
         company_id,
         Kind::SaftImport,
         Some((body.as_bytes(), content_type)),
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
         Some(person.person_id),
     )
     .await?;
@@ -101,7 +101,7 @@ pub async fn create_audit_report(
         company_id,
         Kind::AuditReport,
         None,
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
         Some(person.person_id),
     )
     .await?;

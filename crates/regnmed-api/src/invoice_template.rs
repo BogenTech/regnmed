@@ -61,7 +61,7 @@ pub async fn create(
         Right::InvoiceTemplateWrite,
     )
     .await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let result = match request.from_invoice_id {
         Some(invoice_id) => {
             regnmed_db::create_template_from_invoice(

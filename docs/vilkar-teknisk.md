@@ -109,6 +109,14 @@ Skatteetatens svar og kan bære lønns- eller aksjonæropplysninger, mens
 registeret kan leses med `SELSKAP_LES` alene. Teksten står bak hvert
 skjemas egen rettighet (`LONN_LES`, `LONN_SYKEPENGER_LES`, `AKSJEBOK_LES`).
 
+## Støttetilgangen (§4.4)
+
+Den skriftlige begrunnelsen, grensen på 24 timer og hvem hos kunden som ba
+om endringer eller lønn, og når, er krav i selve databasen (`check` i
+migrasjon 0156). Støttetilgang kan åpnes for alle selskaper og er ikke
+knyttet til hvilken vilkårsversjon selskapet har godtatt.
+Resten av regelen står i docs/auth.md §8.
+
 ## Tilgangsgjennomgangen (§4.2)
 
 Kundens plikt; regnmed håndhever tilgangene (§4.1), men gjennomfører

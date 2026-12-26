@@ -94,7 +94,7 @@ pub async fn daily_settlement(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
     refuse_machine_posting(&state, &person, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let posted = regnmed_db::cash_register::post_daily_settlement(
         &state.pool,
         company_id,
@@ -138,7 +138,7 @@ pub async fn daily_settlement_with_report(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let posted = regnmed_db::cash_register::post_daily_settlement(
         &state.pool,
         company_id,

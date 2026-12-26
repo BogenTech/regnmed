@@ -74,7 +74,7 @@ pub async fn create(
             vat_code: given(&request.vat_code).as_deref(),
             description: request.description.as_deref().unwrap_or_default(),
         },
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
         query.preview,
     )
     .await

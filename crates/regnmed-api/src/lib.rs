@@ -68,6 +68,7 @@ pub mod share_register;
 pub mod sick_pay;
 pub mod subledger;
 pub mod subscription;
+pub mod support_access;
 pub mod tax_card;
 pub mod tax_return;
 pub mod terms;
@@ -1739,9 +1740,18 @@ pub fn router(state: AppState) -> Router {
             "/companies/{company_id}/platform-access",
             get(platform::company_platform_access),
         )
+        .route(
+            "/companies/{company_id}/support-access",
+            get(support_access::company_list),
+        )
+        .route(
+            "/companies/{company_id}/support-access/{access_id}/end",
+            axum::routing::post(support_access::company_end),
+        )
         // The /platform sub-router (docs/auth.md §8) — its own guard + log
         // middleware; nothing here reaches any company's ledger.
         .merge(platform::platform_router(state.clone()))
+        .layer(axum::middleware::from_fn(access::support_scope))
         // Attachments and statement uploads need more than axum's 2 MB default.
         .layer(axum::extract::DefaultBodyLimit::max(20 * 1024 * 1024))
         // Hardening on EVERY response (#64): nosniff and Referrer-Policy
@@ -1862,6 +1872,22 @@ async fn job_health(State(state): State<AppState>) -> Result<Json<serde_json::Va
     Ok(Json(json!({ "ok": ok })))
 }
 
+/// A company's subscription status as `/me` shows it.
+async fn subscription_json(
+    state: &AppState,
+    company_id: uuid::Uuid,
+) -> Result<serde_json::Value, ApiError> {
+    use regnmed_core::subscription::Status;
+    let status = regnmed_db::subscription::status_for(&state.pool, company_id).await?;
+    let date = match status {
+        Status::Active => None,
+        Status::Trial { to } => Some(to),
+        Status::Grace { blocked_from } => Some(blocked_from),
+        Status::Blocked { since } => Some(since),
+    };
+    Ok(json!({ "status": status.slug(), "dato": date.map(|d| d.to_string()) }))
+}
+
 /// Who am I, and which companies may I act for — the resolution every
 /// other endpoint will build on.
 async fn me(
@@ -1912,15 +1938,7 @@ async fn me(
     let mut subscription = std::collections::HashMap::new();
     for a in &access {
         if let std::collections::hash_map::Entry::Vacant(e) = subscription.entry(a.company_id) {
-            let status = regnmed_db::subscription::status_for(&state.pool, a.company_id).await?;
-            use regnmed_core::subscription::Status;
-            let date = match status {
-                Status::Active => None,
-                Status::Trial { to } => Some(to),
-                Status::Grace { blocked_from } => Some(blocked_from),
-                Status::Blocked { since } => Some(since),
-            };
-            e.insert(json!({ "status": status.slug(), "dato": date.map(|d| d.to_string()) }));
+            e.insert(subscription_json(&state, a.company_id).await?);
         }
     }
     let ids: Vec<uuid::Uuid> = subscription.keys().copied().collect();
@@ -1940,7 +1958,50 @@ async fn me(
         }
     }
 
+    // Support access (docs/auth.md §8). `support_access` is what the caller,
+    // as BogenTech staff, has open: beside `companies`, not in it, since it
+    // is no membership. On a company it is who from support is in there now,
+    // for those who can end it.
+    let mut own_support = Vec::new();
+    if plattform.is_some() {
+        for a in regnmed_db::support_access::active_for(&state.pool, person.person_id).await? {
+            let closed = regnmed_db::company_closure::closed(&state.pool, a.company_id).await?;
+            own_support.push(json!({
+                "id": a.id,
+                "company_id": a.company_id,
+                "orgnr": a.orgnumber,
+                "name": a.company_name,
+                "orgform": a.org_form,
+                "abonnement": subscription_json(&state, a.company_id).await?,
+                "closed": closed,
+                "expires_at": a.expires_at.to_rfc3339(),
+                "changes": a.changes,
+                "payroll": a.payroll,
+                "rettigheter": access::support_rights(a.changes, a.payroll)
+                    .iter().map(|r| r.slug()).collect::<Vec<_>>(),
+            }));
+        }
+    }
+    let administers: Vec<uuid::Uuid> = rights
+        .iter()
+        .filter(|(_, slugs)| slugs.contains(&access::Right::MemberAdmin.slug()))
+        .map(|(id, _)| *id)
+        .collect();
+    let mut visitors = std::collections::HashMap::<uuid::Uuid, Vec<serde_json::Value>>::new();
+    if !administers.is_empty() {
+        for a in regnmed_db::support_access::active_in(&state.pool, &administers).await? {
+            visitors.entry(a.company_id).or_default().push(json!({
+                "id": a.id,
+                "person": a.person_name,
+                "expires_at": a.expires_at.to_rfc3339(),
+                "changes": a.changes,
+                "payroll": a.payroll,
+            }));
+        }
+    }
+
     Ok(Json(json!({
+        "support_access": own_support,
         "person_id": person.own_id(),
         "nye_tilganger": nye,
         "klientinvitasjoner": client_invitations.iter().map(|i| json!({
@@ -1975,6 +2036,7 @@ async fn me(
                 // When its data goes (docs/personvern.md §6).
                 "deletes_on": closed.get(&a.company_id),
                 "rettigheter": rights.get(&a.company_id),
+                "support": visitors.get(&a.company_id),
             }))
             .collect::<Vec<_>>(),
     })))

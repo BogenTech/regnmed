@@ -2,9 +2,10 @@
 //!
 //! The deliberately bounded exception to "no access path crosses a
 //! company boundary". Everything a platform role can do lives under
-//! `/platform/*` on its own sub-router; the company-scoped guard
-//! (`access::krev`) is untouched, and there is NO route from a platform
-//! role into any company's ledger — no vouchers, no balances, no reports.
+//! `/platform/*` on its own sub-router, and nothing here reads a ledger.
+//! The one way from a platform role into a company's accounts is support
+//! access (`support_access`): opened per company with a reason, at most 24
+//! hours, resolved by `access::require` like every other access.
 //!
 //! The #57 safeguards are enforced structurally, not by convention:
 //!
@@ -34,6 +35,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::access::{Right, require};
 use crate::auth::{ApiError, AuthPerson};
+use crate::support_access;
 
 /// What the middleware resolved: who is calling, and as what. Handlers
 /// receive it as an `Extension` — its presence proves the call went
@@ -105,6 +107,19 @@ pub fn platform_router(state: AppState) -> Router<AppState> {
             "/platform/companies/{company_id}/closure",
             post(set_company_closure),
         )
+        .route(
+            "/platform/companies/{company_id}/support-access",
+            get(support_access::platform_list).post(support_access::open),
+        )
+        .route(
+            "/platform/companies/{company_id}/support-access/{access_id}/extend",
+            post(support_access::extend),
+        )
+        .route(
+            "/platform/companies/{company_id}/support-access/{access_id}/end",
+            post(support_access::platform_end),
+        )
+        .route("/platform/notices", get(support_access::unsent_notices))
         .route("/platform/terminations", get(terminations))
         .route("/platform/firms", get(list_firms))
         .route("/platform/users", get(list_users))
@@ -629,6 +644,7 @@ async fn restore_member(
     )
     .await
     .map_err(ApiError::domain)?;
+    support_access::send_notices(&state);
     Ok(Json(json!({ "reaktivert": true })))
 }
 
@@ -709,6 +725,7 @@ async fn assign_company(
     )
     .await
     .map_err(ApiError::domain)?;
+    support_access::send_notices(&state);
     Ok(Json(json!({ "tildelt": true })))
 }
 
@@ -728,6 +745,7 @@ async fn assign_firm(
     )
     .await
     .map_err(ApiError::domain)?;
+    support_access::send_notices(&state);
     Ok(Json(json!({ "tildelt": true })))
 }
 

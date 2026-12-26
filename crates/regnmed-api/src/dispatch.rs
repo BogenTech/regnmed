@@ -52,7 +52,7 @@ async fn send_payload(
     publish(js, &mail)
         .await
         .map_err(|e| ApiError::BadRequest(format!("kunne ikke legge i utsendelseskøen: {e:#}")))?;
-    let sent_by = person.name.as_deref().unwrap_or(&person.sub);
+    let sent_by = person.display();
     regnmed_db::log_dispatch(
         &state.pool,
         id,
@@ -103,7 +103,7 @@ pub async fn send_invoice(
             "email": request.email,
             "resend_unresolved": request.resend_unresolved,
         }),
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
         Some(person.person_id),
     )
     .await?;
@@ -137,7 +137,7 @@ pub async fn delivery_check(
         Kind::PeppolLookup,
         &invoice_id.to_string(),
         &json!({ "invoice_id": invoice_id }),
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
         Some(person.person_id),
     )
     .await?;
@@ -229,7 +229,7 @@ pub async fn try_send_invitation(
     publish(js, &OutboundMail::from_payload(id, &payload))
         .await
         .map_err(|e| format!("kunne ikke legge i utsendelseskøen: {e:#}"))?;
-    let sent_by = person.name.as_deref().unwrap_or(&person.sub);
+    let sent_by = person.display();
     regnmed_db::log_dispatch(
         &state.pool,
         id,

@@ -4,6 +4,7 @@
   import { route } from "../lib/router.svelte.js";
   import UserMenu from "./UserMenu.svelte";
   import AbonnementBanner from "./AbonnementBanner.svelte";
+  import SupportBanner from "./SupportBanner.svelte";
 
   import { SEKSJONER, ANSATT_MENY, FLYTTET_TIL_ADMIN } from "../lib/meny.js";
   import Ikon from "./Ikon.svelte";
@@ -15,7 +16,9 @@
   let items = $derived(
     selskap?.access === "ansatt"
       ? SEKSJONER.filter(([slug]) => ANSATT_MENY.includes(slug))
-      : SEKSJONER,
+      : selskap?.access === "support" && !selskap.payroll
+        ? SEKSJONER.filter(([slug]) => slug !== "lonn")
+        : SEKSJONER,
   );
   // Old bookmarks to the sections that moved into Administrasjon should
   // still light up the Administrasjon entry.
@@ -130,6 +133,7 @@
       </ul>
     </div>
     {#if selskap}
+      <SupportBanner company={selskap} />
       <AbonnementBanner company={selskap} />
       {@render children?.()}
     {:else}

@@ -145,7 +145,7 @@ async fn try_send(
     publish(js, &OutboundMail::from_payload(id, &payload))
         .await
         .map_err(|e| format!("kunne ikke legge i utsendelseskøen: {e:#}"))?;
-    let sent_by = person.name.as_deref().unwrap_or(&person.sub);
+    let sent_by = person.display();
     db::log_dispatch(
         &state.pool,
         id,
