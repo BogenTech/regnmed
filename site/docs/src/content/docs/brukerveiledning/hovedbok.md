@@ -7,7 +7,7 @@ sidebar:
 
 Hovedbok-seksjonen er der regnskapet kan sees og føres direkte. Det meste i regnmed bokføres som en følge av et dokument: faktura, innboks, lønn, utlegg. Hovedbok er den frie veien, med de samme vaktene.
 
-Seksjonen har fanene **Bilag**, **Nytt bilag**, **Kontoplan**, **Periodisering** og **Kassaoppgjør**.
+Seksjonen har fanene **Bilag**, **Kjøp og salg**, **Nytt bilag**, **Kontoplan**, **Periodisering**, **Kassaoppgjør** og **Periodelås**.
 
 <img src="/screens/hovedbok-light.png" alt="Hovedboken med kontoer og posteringer" width="1440" height="900" loading="lazy" />
 <img src="/screens/hovedbok-dark.png" alt="Hovedboken med kontoer og posteringer" width="1440" height="900" loading="lazy" />
@@ -17,6 +17,20 @@ Seksjonen har fanene **Bilag**, **Nytt bilag**, **Kontoplan**, **Periodisering**
 Fanen Bilag viser alle bilag med debet- og kreditlinjene, nyeste øverst. Du kan velge år, søke i fritekst og filtrere på bilag uten vedlegg. Søk og år står i adressen, så du kan bokmerke eller dele et utsnitt.
 
 Et bilag har en egen side med linjene, vedleggene (last ned, eller «Legg ved dokument» hvis noe mangler) og tilbakeføring.
+
+## Kjøp og salg: bokfør uten å kunne kontoplanen
+
+Fanen **Kjøp og salg** er for deg som vet hva du kjøpte, men ikke hvilken konto det skal på.
+
+1. Velg **Kjøp** eller **Inntekt**.
+2. Velg hva det gjelder, for eksempel kontorrekvisita, husleie eller reise.
+3. Velg hvordan det ble betalt. Er det en faktura som skal betales senere, velger du leverandøren.
+4. Skriv dato, beløp med mva og en tekst.
+5. Se over linjene under **Dette bokføres**, og trykk **Bokfør**.
+
+regnmed foreslår konto og mva, og du kan endre begge. Har du brukt leverandøren før, foreslås kontoen fra sist. Koster noe så mye at det kan være et driftsmiddel, spør regnmed om du skal bruke det i tre år eller mer. Svarer du ja, føres det som en eiendel, og du registrerer det under Anlegg etterpå.
+
+Legg kvitteringen ved bilaget når det er bokført. Har du kvitteringen som fil, går det raskere å laste den opp under [Bilag](/brukerveiledning/bilag-og-innboks/). Skal kunden ha en faktura, lager du den under Faktura.
 
 ## Kontoplan
 

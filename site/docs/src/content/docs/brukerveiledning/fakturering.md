@@ -1,17 +1,17 @@
 ---
 title: Fakturering
-description: Kundereskontro, kreditnota, repeterende faktura, tilbud og ordre, PDF og EHF, e-postutsendelse, KID og faktura i valuta.
+description: Kreditnota, repeterende faktura, samlefakturering, rabatt, forskudd, tap på krav, logo, engelske fakturaer, tilbud og ordre, PDF og EHF, KID og valuta.
 sidebar:
   order: 3
 ---
 
 Her er alt rundt fakturaen. Fremgangsmåten for selve utstedelsen står i [Første faktura](/brukerveiledning/forste-faktura/).
 
-Faktura-seksjonen har fire faner: **Fakturaer**, **Tilbud og ordre**, **Repeterende** og **Timer**.
+Faktura-seksjonen har fanene **Fakturaer**, **Tilbud og ordre**, **Repeterende**, **Til en gruppe**, **Timer** og **Purring**.
 
 ## Fakturalisten og kundereskontroen
 
-Fakturaer-fanen viser nyeste først, med filtrene Alle, Ubetalt, Forfalt, Betalt og Kreditnota. Du kan søke på fakturanummer eller kundenavn. Å velge en rad åpner fakturaen, der alle handlingene finnes, og knappen som er det naturlige neste steget er fremhevet: send en usendt faktura, purr en forfalt.
+Fakturaer-fanen viser nyeste først, med filtre for blant annet Ubetalt, Forfalt, Betalt, Kreditnota og Tapsført. Du kan søke på fakturanummer eller kundenavn. Å velge en rad åpner fakturaen, der alle handlingene finnes, og knappen som er det naturlige neste steget er fremhevet: send en usendt faktura, purr en forfalt.
 
 Kundereskontroen er det som ligger bak statusen. Hver faktura er en åpen post på kunden i hovedboken. Posten lukkes av innbetalinger, kreditnotaer eller manuell kobling, og det som gjenstår beregnes alltid fra postene, aldri lagres som et tall. Under **Kunder** ser du per kunde hva som står ubetalt og hva som er forfalt, og under **Reskontro** finner du parter, import av kontakter og åpne poster, og hvilke kontoer som er reskontrokontoer.
 
@@ -41,6 +41,63 @@ Fanen **Repeterende** er for abonnement, husleie og annet som faktureres likt hv
 
 «Gjenta» på en faktura lager en mal fra den, med samme kunde og linjer.
 
+## Samme faktura til mange kunder
+
+Fanen **Til en gruppe** er for kontingent, årsavgift og annet der mange kunder skal ha den samme fakturaen.
+
+1. Velg kundene. Søk på navn eller nummer, og bruk «Velg alle viste» for å ta med alle som passer søket. En kjøring kan ha opptil 500 kunder.
+2. Sett fakturadato og forfall, og skriv linjene. De er like for alle.
+3. Trykk **Forhåndsvis**. Du ser hvem som får hva, og hvem som mangler adresse. Ingenting er utstedt ennå.
+4. Trykk **Utsted**. Hver kunde får sin egen faktura med eget nummer.
+5. Send fakturaene fra fakturalisten, én for én. De sendes ikke av seg selv.
+
+En kunde uten adresse får ingen faktura. Fyll ut adressen, åpne kjøringen igjen under «Tidligere kjøringer», og utsted på nytt. Da faktureres bare de som mangler, og ingen får to fakturaer fra samme kjøring.
+
+Kundegrupper kan ikke lagres, og skjemaet har ikke rabatt eller produktvalg.
+
+## Rabatt
+
+Hver linje på en faktura eller et tilbud har feltet **Rabatt %**. Skriv for eksempel 10 eller 12,5. Mva regnes av beløpet etter rabatt, og kunden ser både pris og rabatt på fakturaen.
+
+Får en kunde alltid rabatt, skriver du den i **Standardrabatt (%)** i kundens kontaktinfo. Da fylles den inn på nye linjer når du velger kunden, og du kan endre den på hver linje. Fakturaer som er utstedt, endres ikke.
+
+Rabatten er alltid i prosent. En rabatt i kroner kan du føre som en egen linje med negativt beløp.
+
+## Forskudd fra kunden
+
+Et forskudd er penger kunden betaler før du har levert. Det er ikke inntekt ennå, og det skal ikke ha mva før leveringen.
+
+1. Åpne kunden under **Kunder**, og trykk **Registrer forskudd**. Skriv dato, beløp og hvilken konto pengene kom inn på.
+2. Når du har levert, lager du en faktura på hele leveransen.
+3. Kryss av for **Trekk fra innbetalt forskudd** nederst i fakturaskjemaet.
+
+Fakturaen viser summen, forskuddet og det kunden har igjen å betale. Mva regnes av hele leveransen. Krediterer du fakturaen, blir forskuddet stående på kunden og kan brukes på en ny faktura.
+
+:::caution
+A-konto for arbeid du allerede har utført, er ikke forskudd. Da sender du en vanlig faktura med mva. Er du i tvil, spør regnskapsføreren.
+:::
+
+Forskudd kan ikke trekkes fra på en faktura i utenlandsk valuta. Skal kunden ha forskuddet tilbake, føres det som et manuelt bilag.
+
+## Når kunden ikke betaler: tap på krav
+
+Er det klart at du aldri får pengene, kan du føre kravet som tap og få tilbake mva-en du har betalt.
+
+1. Åpne fakturaen, og trykk **Tapsfør**.
+2. Velg datoen da tapet var endelig, og hvorfor det er endelig.
+3. Skriv hva som dokumenterer det, for eksempel et brev fra inkassobyrået eller bostyreren.
+
+Du må velge ett av disse grunnlagene:
+
+- Inkasso eller tvangsinndrivelse har ikke ført fram.
+- Kravet er ikke betalt seks måneder etter forfall, tross minst tre purringer. regnmed kontrollerer datoen og antallet purringer.
+- Konkurs, gjeldsmegling eller avvikling gir ikke dekning.
+- Det er ellers helt klart at kravet ikke kan bli betalt.
+
+Hele det utestående beløpet føres som tap, og mva-en kommer med som fradrag på mva-meldingen. Kravet mot kunden faller ikke bort. Betaler kunden likevel, trykker du **Registrer innbetaling** på fakturaen. Da tas tapet og mva-fradraget tilbake for det beløpet du fikk.
+
+Er en faktura feil, bruker du kreditnota i stedet. Fakturaer i utenlandsk valuta kan ikke tapsføres herfra.
+
 ## Tilbud, ordre og faktura
 
 Fanen **Tilbud og ordre** følger den kommersielle kjeden før fakturaen. Den ligger utenfor hovedboken: ingenting bokføres.
@@ -64,6 +121,23 @@ EHF-filen kontrolleres mot det offisielle UBL-skjemaet, men regnmed sender den i
 
 «Send til kunde» sender PDF-en som vedlegg. Mottaker er kundens lagrede e-post, og du kan overstyre den per utsendelse. Svar går til selskapets egen adresse. Hver utsendelse logges med hvem som sendte hva til hvem og når, og loggen kan ikke endres. Er e-post ikke satt opp i miljøet, sier portalen fra i stedet for å late som.
 
+## Logo og faste tekster
+
+Under Administrasjon → Firmaopplysninger ligger kortet **Logo og dokumenttekster**. En administrator kan endre det.
+
+- **Logo.** Last opp en PNG eller JPEG på høyst 2 MB. Den står øverst på fakturaer, tilbud og ordrebekreftelser. Er bildet for stort for PDF-en, får du beskjed med en gang.
+- **Forfall på nye fakturaer.** Antall dager som foreslås. Standard er 14.
+- **Tekst på faktura og tilbud.** Fylles inn når du lager et nytt dokument, og kan endres der.
+- **Tekst i e-posten med fakturaen.** Kommer over hilsenen.
+
+En faktura som er utstedt, beholder logoen og teksten den hadde.
+
+## Faktura på engelsk
+
+Åpne kunden og sett **Dokumentspråk** til Engelsk i kontaktinfoen. Da blir fakturaer, purringer, tilbud og e-poster til kunden på engelsk. Gjelder det bare én faktura, velger du **Språk på fakturaen** i fakturaskjemaet.
+
+En kreditnota følger språket på fakturaen den krediterer. Linjene og de faste tekstene dine oversettes ikke, så dem skriver du på engelsk selv. Den lovpålagte teksten i et inkassovarsel står på norsk.
+
 ## KID
 
 KID er en betalingsreferanse som banken kan bruke til å merke innbetalingen. regnmed lager den fra fakturanummeret, med kontrollsiffer.
@@ -72,7 +146,7 @@ KID krever en OCR-/KID-avtale med banken din. Nye selskaper har sjelden en fra d
 
 ## Faktura i valuta
 
-Velg en annen **Valuta** enn NOK i fakturaskjemaet. Linjebeløpene er da i valutaens minste enhet, og hver linje regnes om til kroner med dagens kurs fra Norges Bank. Kursene hentes under Bank → Valutakurser. Fakturaen viser motverdien i NOK, og kundefordringen bokføres i kroner. En kreditnota reverserer til den opprinnelige kursen. Når innbetalingen kommer, bokføres kursforskjellen (agio) i samme operasjon som koblingen, slik at både kroner og valuta går i null. Oppgjøret gjøres fra Bank. Se [Bank](/brukerveiledning/bank/) og [Valuta](/brukerveiledning/valuta/).
+Velg en annen **Valuta** enn NOK i fakturaskjemaet. Prisene skriver du da i valutaen, og hver linje regnes om til kroner med dagens kurs fra Norges Bank. Kursene hentes under Bank → Valutakurser. Fakturaen viser motverdien i NOK, og kundefordringen bokføres i kroner. En kreditnota reverserer til den opprinnelige kursen. Oppgjøret av en faktura i valuta, med kursforskjellen, kan foreløpig ikke gjøres i portalen. Se [Valuta](/brukerveiledning/valuta/).
 
 ## Kontantsalg
 
