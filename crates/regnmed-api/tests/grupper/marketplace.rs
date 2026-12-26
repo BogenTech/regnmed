@@ -195,6 +195,10 @@ async fn onboarding_from_registries_end_to_end() {
     // Invalid checksum is rejected before any lookup.
     let (status, _) = request(&state, "GET", "/registry/enheter/923609017", &token, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    // A valid number nobody has says so in words: the portal shows them.
+    let (status, body) = request(&state, "GET", "/registry/enheter/953748886", &token, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "orgnr finnes ikke i Enhetsregisteret");
 
     // Onboard: company created with registry name, creator is admin,
     // kontoplan seeded with reskontro flags.

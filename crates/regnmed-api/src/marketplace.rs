@@ -44,7 +44,7 @@ pub async fn registry_preview(
         .entity(&orgnumber)
         .await
         .map_err(ApiError::domain)?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(|| ApiError::BadRequest("orgnr finnes ikke i Enhetsregisteret".into()))?;
 
     let authorisation = if query.authorisations.unwrap_or(true) {
         let finanstilsynet = regnmed_gov::finanstilsynet::FinanstilsynetClient::from_env();

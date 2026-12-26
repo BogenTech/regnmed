@@ -47,7 +47,9 @@
 
   function onclose() {
     const d = dialog.aktiv;
-    if (!d) return;
+    // The event comes a frame late: open again means it is about the
+    // dialog before this one.
+    if (!d || el.open) return;
     dialog.aktiv = null;
     tilbakeFokus();
     d.resolve(d.type === "bekreft" ? false : null);

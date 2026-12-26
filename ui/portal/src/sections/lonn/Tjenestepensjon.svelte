@@ -48,39 +48,52 @@
   }
 
   async function addAgreement() {
-    const v = await skjema(
-      "Registrer pensjonsavtale",
-      [
-        { navn: "nummer", etikett: "Pensjonsinnretningens organisasjonsnummer" },
-        {
-          navn: "navn",
-          etikett: "Navn",
-          valgfri: true,
-          hjelp: "Hentes fra Enhetsregisteret når feltet er tomt.",
-        },
-        { navn: "utenlandsk", etikett: "Utenlandsk pensjonsinnretning (oppgi dens egen ID)", type: "checkbox" },
-        { navn: "fra", etikett: "Avtalen gjelder fra", type: "date", standard: today() },
-      ],
-      { ok: "Registrer", melding: "Oppgi selskapet avtalen er med, ikke en agent eller megler." },
-    );
-    if (!v) return;
+    let v = { fra: today() };
+    let melding = "Oppgi selskapet avtalen er med, ikke en agent eller megler.";
+    // A failed name lookup opens the form again with what was typed.
+    while (true) {
+      v = await skjema(
+        "Registrer pensjonsavtale",
+        [
+          { navn: "nummer", etikett: "Pensjonsinnretningens organisasjonsnummer", standard: v.nummer },
+          {
+            navn: "navn",
+            etikett: "Navn",
+            valgfri: true,
+            hjelp: "Hentes fra Enhetsregisteret når feltet er tomt.",
+          },
+          {
+            navn: "utenlandsk",
+            etikett: "Utenlandsk pensjonsinnretning (oppgi dens egen ID)",
+            type: "checkbox",
+            standard: v.utenlandsk,
+          },
+          { navn: "fra", etikett: "Avtalen gjelder fra", type: "date", standard: v.fra },
+        ],
+        { ok: "Registrer", melding },
+      );
+      if (!v) return;
+      if (v.navn || v.utenlandsk) break;
+      busy = true;
+      try {
+        const nummer = encodeURIComponent(v.nummer.replace(/\s/g, ""));
+        v.navn = (await api("/registry/enheter/" + nummer + "?authorisations=false")).navn;
+        break;
+      } catch (error) {
+        melding = "Fikk ikke hentet navnet: " + error.message + ". Rett nummeret, eller skriv navnet selv.";
+      } finally {
+        busy = false;
+      }
+    }
     await run(
-      async () => {
-        const nummer = v.utenlandsk ? v.nummer : v.nummer.replace(/\s/g, "");
-        const navn =
-          v.navn ||
-          (!v.utenlandsk &&
-            (await api("/registry/enheter/" + encodeURIComponent(nummer) + "?authorisations=false")).navn) ||
-          "";
-        await post(base + "/agreements", {
-          leverandor_id: nummer,
-          leverandor: navn,
+      () =>
+        post(base + "/agreements", {
+          leverandor_id: v.nummer,
+          leverandor: v.navn,
           utenlandsk: v.utenlandsk,
           fra: v.fra,
-        });
-        return navn;
-      },
-      (navn) => "Avtalen med " + navn + " er registrert og blir med i a-meldingen",
+        }),
+      () => "Avtalen med " + v.navn + " er registrert og blir med i a-meldingen",
     );
   }
 
