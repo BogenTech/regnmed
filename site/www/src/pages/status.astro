@@ -1,35 +1,45 @@
 ---
 import Base from "../layouts/Base.astro";
-const rows = [
-  ["live", "Hovedbok, bilag og rapporter", "Hash-kjedet hovedbok, forankring, periodelåsing, saldobalanse, resultat og balanse, verifikasjonsrapport."],
-  ["live", "Faktura, purring og tilbud", "Kreditnota, repeterende faktura, KID, PDF, EHF-dokument ut og inn, e-postutsendelse, purregebyr og rente."],
-  ["live", "MVA", "Koder, terminordninger, spesifikasjon og mva-melding som skjema-validert XML."],
-  ["live", "Bank og betaling", "Import av camt.053 og bank-CSV, avstemming, betalingsliste som pain.001."],
-  ["live", "Lønn", "Fastlønn og timelønn, tabelltrekk fra Skatteetatens rutine, arbeidsgiveravgift, feriepenger og lønnsslipp."],
-  ["live", "Timer, utlegg, anlegg, valuta, lager, budsjett", "Alt med innsettings-bare spor og de samme vaktene som hovedboken."],
-  ["live", "Migrering", "SAF-T inn (også flere årsfiler), kontakter og åpne poster som CSV, SAF-T ut."],
-  ["live", "Byrå, oppdrag og roller", "Verifisert autorisasjon, oppdrag, medlemmer, egne roller og attestering."],
-  ["live", "AI-agenter", "MCP-server, roller, oppgavekø. MCP-serveren kjører på din egen maskin og bygges foreløpig fra kildekoden."],
-  ["test", "Innsending til Skatteetaten og Altinn", "Mva-melding, a-melding og aksjonærregisteroppgave er bygget, og testinnsendinger er godtatt i Skatteetatens testmiljø. Innsending i produksjon følger når tilgangen er gitt."],
-  ["test", "Skattemelding og næringsspesifikasjon", "Bygget for aksjeselskap og enkeltpersonforetak, og testinnsendinger er godtatt i Skatteetatens testmiljø. En person godkjenner med ID-porten. Ikke åpnet i produksjon ennå."],
-  ["test", "Årsregnskap til Regnskapsregisteret", "Bygget for små aksjeselskap, og signert og arkivert i Altinns testmiljø. Tallene kan lastes ned og sendes inn selv i Altinn i dag."],
-  ["test", "E-faktura over Peppol", "Sending er bygget og prøvd på Peppols testnett. Ikke slått på i produksjon ennå. Fram til da laster du ned EHF-filen."],
-  ["test", "Bankkobling (PSD2)", "Bygget og prøvd mot vår egen bankkonto. Den åpnes for kunder som et valgfritt tillegg når avtalen med leverandøren er på plass. Filimport er med i alle planer."],
-  ["test", "Kortbetaling av abonnement", "Bygget og testet mot ekte Stripe-trafikk i testmiljøet. Er ikke slått på i produksjon ennå, så abonnementet faktureres med KID."],
-  ["no", "Aksjonærregisteroppgaven, alle transaksjonstyper", "Vi leverer de kodene Skatteetaten har publisert, og nekter høylytt for resten i stedet for å gjette en feil transaksjonstype."],
-  ["no", "MCP med innlogging i nettleseren", "Planlagt. Da kobler du til en AI-agent ved å logge inn, uten å bygge eller kjøre noe selv."],
-  ["no", "Avvikende regnskapsår", "Bevisst ikke bygget. Målgruppen er kalenderår, og antakelsen er gjort eksplisitt i koden."],
+const groups = [
+  { id: "klart", kind: "", title: "I bruk", lede: "Dette kan du bruke i dag.", rows: [
+    ["Faktura og salg", "Tilbud, ordre, faktura, kreditnota, faste fakturaer, samlefakturering, purring, produkter og lager."],
+    ["Bilag og utlegg", "Bilde, e-post og fil inn, forslag til bokføring, godkjenning, utlegg, diett og kjøring."],
+    ["Bank og betaling", "Opplasting av kontoutskrift, avstemming og betalingsfil til nettbanken."],
+    ["Lønn", "Fastlønn, timelønn, prosent- og tabelltrekk, feriepenger, arbeidsgiveravgift, pensjon, sluttoppgjør og lønnsslipp."],
+    ["Timer og prosjekter", "Ukeskjema, fakturering av timer og resultat per prosjekt."],
+    ["Mva", "Mva-koder, terminer, frister og mva-melding som fil."],
+    ["Regnskap og årsslutt", "Hovedbok, rapporter, budsjett, driftsmidler, periodelåsing, årsavslutning og årsregnskap med noter."],
+    ["Samarbeid", "Regnskapsbyråer, revisorer, roller, meldinger og invitasjoner."],
+    ["Inn og ut av regnmed", "SAF-T, kunder, produkter og åpne poster inn. Alle dataene ut i én fil."],
+    ["AI-agenter", "Lag en agent med din egen modell og API-nøkkel, gi den en rolle, og la den løse oppgaver."],
+  ] },
+  { id: "test", kind: "test", title: "Bygget, men ikke åpnet ennå", lede: "Dette er prøvd i testmiljøene. Vi åpner det når tilganger og avtaler er på plass.", rows: [
+    ["Mva-melding og a-melding", "Sendes rett til Skatteetaten. Fram til det åpnes, laster du ned mva-meldingen og leverer den selv, og a-meldingen leveres utenfor regnmed."],
+    ["Skattemelding", "For aksjeselskap og enkeltpersonforetak. En person godkjenner med ID-porten."],
+    ["Årsregnskap til Regnskapsregisteret", "For små aksjeselskap. I dag laster du ned tallene og sender dem inn i Altinn."],
+    ["Aksjonærregisteroppgaven", "Skatteetaten har ikke publisert kodene for alle typer aksjehandler. regnmed stopper og sier fra når en kode mangler."],
+    ["E-faktura", "Sending og mottak over Peppol. I dag kan du laste ned fakturaen som EHF-fil og laste opp e-fakturaer du får."],
+    ["Skattekort", "Hentes rett fra Skatteetaten. I dag legger du inn skattekortet selv."],
+    ["Bankkobling", "Kontobevegelsene hentes automatisk. Dette blir et tillegg til pakken."],
+    ["Kortbetaling av abonnementet", "I dag betaler du med faktura og KID."],
+  ] },
+  { id: "senere", kind: "no", title: "Ikke bygget", lede: "Dette finnes ikke i regnmed i dag.", rows: [
+    ["Koble til en AI du bruker utenfor regnmed", "Innlogging i nettleseren er planlagt. I dag må du bygge tilkoblingen fra kildekoden og kjøre den på egen maskin."],
+    ["Avvikende regnskapsår", "regnmed følger kalenderåret."],
+    ["Arbeidsgiveravgift i sone Ia", "Fribeløpet i sone Ia støttes ikke, så lønn kan ikke kjøres for selskaper der."],
+  ] },
 ];
-const label = { live: "Virker", test: "Under utprøving", no: "Ikke ennå" };
 ---
-<Base title="Status og veikart" description="Hva regnmed gjør i dag, hva som testes, og hva som ikke er bygget ennå.">
+<Base title="Hva som er klart" description="Se hva du kan bruke i regnmed i dag, hva som er bygget men ikke åpnet, og hva som ikke finnes ennå.">
   <section class="pagehead"><div class="wrap">
-    <p class="eyebrow">Status og veikart</p>
-    <h1 style="margin-top:1rem;max-width:18ch">Det som virker, og det som ikke gjør det.</h1>
-    <p class="lede">Et regnskapssystem som overdriver, taper tilliten sin første gang noen sjekker. Her står det ærlig.</p>
+    <h1>Hva som er klart, og hva som gjenstår</h1>
+    <p class="lede">Sjekk at regnmed har det du trenger før du bytter system.</p>
+    <nav aria-label="Innhold på siden" style="margin-top:2rem"><ul class="jump" role="list">{groups.map((g) => <li><a href={`#${g.id}`}>{g.title}</a></li>)}</ul></nav>
   </div></section>
-  <section class="section"><div class="wrap">
-    <ul class="status">{rows.map(([k, t, d]) => <li><span class={`tag ${k}`}>{label[k]}</span><div><b>{t}</b><span class="d">{d}</span></div></li>)}</ul>
-    <p class="quiet" style="margin-top:2rem">Den detaljerte planen med milepæler ligger i <a href="https://github.com/BogenTech/regnmed/blob/main/ROADMAP.md">ROADMAP.md</a>.</p>
-  </div></section>
+  {groups.map((g, i) => (
+    <section class={i % 2 ? "section" : "section tint"} id={g.id}><div class="wrap">
+      <div class="section-head"><h2>{g.title}</h2><p class="lede">{g.lede}</p></div>
+      <ul class="status" role="list">{g.rows.map(([t, d]) => <li><span class={`dot ${g.kind}`} aria-hidden="true"></span><b>{t}</b><span>{d}</span></li>)}</ul>
+    </div></section>
+  ))}
 </Base>

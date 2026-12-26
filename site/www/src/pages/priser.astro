@@ -1,64 +1,67 @@
 ---
 import Base from "../layouts/Base.astro";
-import { APP } from "../data/links.js";
-import { loadPricing, priceLabel, fmtN } from "../data/pricing.js";
+import Plans from "../components/Plans.astro";
+import { DOCS } from "../data/links.js";
+import { loadPricing, priceLabel } from "../data/pricing.js";
 const { plans, addons } = await loadPricing();
 const anyUpcoming = plans.some((p) => !p.in_force);
 const sized = plans.some((p) => p.voucher_limit);
 ---
-<Base title="Priser" description="Tre planer etter hvor mange bilag du har. Ingen funksjoner er låst bak en plan, og brukere koster aldri ekstra.">
+<Base title="Priser" description="Pris per selskap etter hvor mange bilag du har. Alle regnskapsfunksjonene er med i alle pakkene, og brukere koster aldri ekstra.">
   <section class="pagehead"><div class="wrap">
-    <p class="eyebrow">Priser</p>
-    <h1 style="margin-top:1rem;max-width:16ch">Du betaler etter størrelse, ikke etter funksjoner.</h1>
-    <p class="lede">Brukere koster aldri ekstra, og en pakkegrense stopper aldri bokføringen.{sized && " Pakkene skiller på størrelse: bilag i året, ansatte i lønn og integrasjoner."}</p>
+    <h1>Pris etter størrelsen på regnskapet</h1>
+    <p class="lede">Alle regnskapsfunksjonene er med i alle pakkene, og du kan ha så mange brukere du vil. Prøv gratis i 30 dager først.</p>
   </div></section>
-  <section class="section"><div class="wrap stack" style="--s:2.5rem">
+  <section class="section tight"><div class="wrap stack" style="--s:1.5rem">
     {anyUpcoming && (
-      <div class="notice">
-        <b>Nye planer er ikke innført ennå.</b> Til de gjelder, er det gjeldende abonnement som gjelder. Hva som skjer med eksisterende abonnement avgjøres før innføringen. Vi varsler før noe endres, og ingen får høyere pris uten at du har fått beskjed.
+      <div class="notice"><b>Nye pakker er ikke innført ennå.</b> Til da beholder du abonnementet du har. Vi varsler før noe endres, og ingen får høyere pris uten å ha fått beskjed.</div>
+    )}
+    <Plans plans={plans} heading="h2" />
+    <p class="quiet">Prisene er per selskap og uten mva.{sized && " Har du flere bilag enn den største pakken dekker, gir vi deg et tilbud."}</p>
+  </div></section>
+
+  <section class="section tint"><div class="wrap">
+    {sized && (
+      <div class="topic">
+        <h2>Hva skjer hvis jeg går over grensen?</h2>
+        <div>
+          <p><b>En pakkegrense stopper aldri bokføringen.</b> Går du over antallet bilag, får du beskjed i regnmed og forslag om en større pakke. Bilag regnmed fører selv, som avskrivninger, periodiseringer, lønnskjøringer og purregebyr, telles ikke med.</p>
+          <p>Ansatte i lønn og integrasjoner har en fast grense. Når pakken er full, må du bytte pakke for å legge til flere.</p>
+          <p>Du bytter pakke selv under Abonnement. En større pakke gjelder med en gang, og prisforskjellen for måneden faktureres. En mindre pakke gjelder fra neste måned.</p>
+        </div>
       </div>
     )}
-    <div class={plans.length === 2 ? "plans" : "plans three"}>
-      {plans.map((p) => { const l = priceLabel(p); return (
-        <div class={p.featured ? "plan feature" : "plan"}>
-          <h3>{p.name}</h3><div class="price num">{l.main}<small>{l.unit}</small></div>
-          {l.note && <p class="cap">{l.note}</p>}
-          {p.voucher_limit && <p class="cap">opptil {fmtN(p.voucher_limit)} bilag i året</p>}
-          <ul>{p.audience && <li>{p.audience}</li>}{p.employee_limit != null && <li>Lønn for {p.employee_limit === 1 ? "1 ansatt" : `opptil ${fmtN(p.employee_limit)} ansatte`}</li>}{p.integration_limit != null && <li>{p.integration_limit === 0 ? "Ingen integrasjoner eller agenter" : `Opptil ${fmtN(p.integration_limit)} integrasjoner og agenter`}</li>}{p.features.map((f) => <li>{f}</li>)}</ul>
-          <p style="margin-top:1.5rem"><a class={p.featured ? "btn" : "btn primary"} style={p.featured ? "border-color:var(--paper);color:var(--paper)" : undefined} href={APP}>Prøv i 30 dager</a></p>
-        </div>
-      ); })}
+    <div class="topic">
+      <h2>Hva skjer når prøveperioden er over?</h2>
+      <div>
+        <p>Etter 30 dager har du 14 dager på deg til å velge en pakke. Gjør du ikke det, stopper bokføringen og andre endringer.</p>
+        <p>Du kan alltid lese regnskapet, laste ned alt og styre hvem som har tilgang, også når abonnementet er utløpt.</p>
+      </div>
     </div>
-    <p class="quiet">Priser er per selskap per måned, uten mva.{sized && " Over den største planen gir vi tilbud."}</p>
-
-    <div class="prose narrow">
-      {addons.length > 0 && <h2>Tilleggstjenester</h2>}
-      {addons.map((a) => { const l = priceLabel(a); return (
-        <div class="stack">
-          <h3>{a.name} {!a.available && <span class="quiet">(kommer)</span>}</h3>
-          <p>{a.audience}.{a.price_ore_per_month != null || a.upcoming ? <> <b>{l.main} kr/mnd</b> per selskap, uten mva.</> : null}{!a.available && <> <b>Den er ikke åpnet for kunder ennå</b>, og kan ikke bestilles før den er det.</>}</p>
-          {a.features.length > 0 && <ul>{a.features.map((f) => <li>{f}</li>)}</ul>}
+    <div class="topic">
+      <h2>Hvordan betaler jeg?</h2>
+      <div><p>Du får en faktura med KID på e-post hver måned. Kortbetaling er bygget, men ikke åpnet ennå.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Hva koster det for et regnskapsbyrå?</h2>
+      <div><p>regnmed er gratis for byrået. Hver klient har sitt eget abonnement etter størrelsen på regnskapet. Byrået kan velge å betale for klientene og få alt på én faktura. <a href="/regnskapsforere/">Les mer om regnmed for regnskapsførere</a>.</p></div>
+    </div>
+    {addons.map((a) => { const l = priceLabel(a); return (
+      <div class="topic">
+        <h2>{a.name}{!a.available && " (kommer)"}</h2>
+        <div>
+          <p>{a.audience}.{(a.price_ore_per_month != null || a.upcoming) && ` Tillegget koster ${l.main} kr i måneden per selskap, uten mva.`}{!a.available && " Tillegget kan ikke bestilles ennå. Fram til det åpnes, laster du opp kontoutskriften som fil, og det er med i alle pakkene."}</p>
+          {a.features.length > 0 && <ul class="ticks" role="list">{a.features.map((f) => <li>{f}</li>)}</ul>}
         </div>
-      ); })}
-      <p>Tilleggstjenester kjøpes på toppen av en plan. I dag importerer du kontoutskrift som fil, og det er med i alle planer.</p>
-
-      {sized && (<>
-      <h2>Hva grensene betyr</h2>
-      <p><b>En pakkegrense stopper aldri bokføringen.</b> Går du over antallet bilag i pakken, får du beskjed i portalen og forslag om en større pakke. Lønn og integrasjoner har en fast grense: når pakken er full, må du bytte pakke for å legge til flere ansatte eller agenter. Lesing og eksport er alltid åpent, og du kan bytte pakke selv under Abonnement. En større pakke gjelder med en gang, og prisforskjellen for måneden faktureres; en mindre pakke gjelder fra neste måned. Bilag regnmed fører selv, som avskrivninger, periodiseringer, lønnskjøringer og purregebyr, telles ikke med.</p>
-      </>)}
-
-      <h2>Hva som skjer når prøveperioden går ut</h2>
-      <p>Prøveperioden er 30 dager fra selskapet opprettes. Etter det følger en frist på 14 dager før tilgangen til å endre stanses.</p>
-      <p><b>Vi tar aldri hovedboken som gissel.</b> Et utløpt abonnement stopper nye bokføringer og andre endringer. Det stopper aldri lesing, eksport eller styring av selskapet, slik at du alltid får ut dataene dine, i SAF-T, og kan rydde opp i tilgangene.</p>
-
-      <h2>Regnskapsførere og byråer</h2>
-      <p>Å registrere et byrå er gratis. Fakturering skjer per selskap, så klientene dine betaler for sin egen hovedbok etter størrelse, og byrået har ingen pris per klient å forholde seg til.</p>
-
-      <h2>Betaling</h2>
-      <p>Du får faktura med KID fra regnmed, bokført i vår egen hovedbok med samme motor som kundene våre bruker. Kortbetaling med automatisk fornying er bygget og slås på i produksjon når den er ferdig utprøvd.</p>
-
-      <h2>Selvhosting</h2>
-      <p>Koden er åpen under AGPL-3.0, og du kan kjøre regnmed selv. Da trenger du ingen lisens fra oss, men må tilby din egen kildekode videre til brukerne dine. <a href="/apen-kildekode/">Les mer</a>.</p>
+      </div>
+    ); })}
+    <div class="topic">
+      <h2>Hva om jeg vil slutte?</h2>
+      <div><p>Last ned alt i én fil: regnskapet som SAF-T, alle bilagene og resten som regneark. Deretter avslutter du selskapet selv. Dataene slettes 90 dager etter at den betalte perioden er over, og du får beskjed på e-post først. <a href={`${DOCS}/brukerveiledning/ta-med-data-og-avslutte/`}>Slik tar du med deg dataene</a>.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Kan jeg kjøre regnmed selv?</h2>
+      <div><p>Ja. Kildekoden er åpen under AGPL-3.0, og du trenger ingen lisens fra oss. <a href="/apen-kildekode/">Les om åpen kildekode</a>.</p></div>
     </div>
   </div></section>
 </Base>

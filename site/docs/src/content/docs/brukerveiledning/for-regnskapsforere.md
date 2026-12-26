@@ -17,13 +17,19 @@ Ved første innlogging velger du «Regnskapsfører eller revisor». Du oppgir or
 - Tidspunktet og kilden til verifiseringen lagres på byrået.
 - Er organisasjonsnummeret allerede registrert som byrå, nektes registreringen. Den første registrerte blir admin, og alle andre kommer inn ved invitasjon.
 
-Byrået er **gratis**. All fakturering er per selskap, og byrået har ingen abonnement. Hver klient har sin egen prøvetid og sitt eget abonnement, se [Abonnement og priser](/brukerveiledning/abonnement-og-priser/).
+Byrået er **gratis**. All fakturering er per selskap, og byrået har ingen abonnement. Hver klient har sin egen prøvetid og sitt eget abonnement. Byrået kan velge å betale for klientene og få alt på én faktura, se [Abonnement og priser](/brukerveiledning/abonnement-og-priser/).
 
 Et verifisert byrå kan også føre sitt eget regnskap som selskap i regnmed. Det er to ulike registreringer.
 
 ## Oppdrag
 
 Et oppdrag er avtalen som gir byrået tilgang til en klient.
+
+Du kan invitere klienten selv, eller klienten kan finne byrået i katalogen.
+
+**Byrået inviterer.** En admin i byrået oppgir klientens organisasjonsnummer og e-postadresse under **Inviter klienter**. Klienten logger inn med den adressen og godtar eller avslår. Når klienten godtar, opprettes selskapet hvis det ikke finnes, klienten blir admin, og oppdraget starter.
+
+**Klienten spør.**
 
 1. **Klienten finner byrået.** Under Administrasjon → Oppdrag og integrasjoner søker klientens admin i katalogen med «Finn et byrå»: på navn eller organisasjonsnummer og type. Bare byråer med verifisert autorisasjon vises, med antall aktive klienter som størrelsessignal.
 2. **Klienten sender en forespørsel.** Det kan bare én ventende forespørsel være per byrå og selskap. Klienten kan trekke den tilbake så lenge byrået ikke har svart.
@@ -34,7 +40,7 @@ Tilgangen følger oppdragets type. Et regnskapsføreroppdrag gir byrået rollen 
 
 ## Klienter
 
-Byråvisningen har **Klienter**: aktive klienter, og avsluttede oppdrag. Det er porteføljen din. Du bytter mellom klienter uten å logge inn på nytt.
+Byråvisningen har **Klienter**: aktive klienter, og avsluttede oppdrag. For hver klient ser du neste mva-frist, bilag i innboksen, bankposter å avstemme og forfalte fakturaer. Sorter etter hva som haster eller etter navn, og klikk på en linje for å gå rett til arbeidet. Du bytter mellom klienter uten å logge inn på nytt.
 
 ## Medarbeidere
 
