@@ -51,7 +51,7 @@ for (const [code, name, kunde, rate] of [["P100", "Nettbutikk Nordlys", parties[
   });
 }
 const days = [];
-for (let d = new Date("2026-10-19"); d <= new Date("2026-11-18"); d.setUTCDate(d.getUTCDate() + 1)) if (![0, 6].includes(d.getUTCDay())) days.push(d.toISOString().slice(0, 10));
+for (let d = new Date("2026-11-23"); d <= new Date("2026-12-23"); d.setUTCDate(d.getUTCDate() + 1)) if (![0, 6].includes(d.getUTCDay())) days.push(d.toISOString().slice(0, 10));
 for (const [i, date] of days.entries()) {
   const heavy = i % 3 !== 2;
   const plan = heavy ? [["P100", 270, "Produktsider og checkout"], ["P200", 180, "Likviditetsanalyse"]] : [["P200", 300, "Styrearbeid og rapportering"], ["P100", 150, "Feilretting og testing"]];
@@ -71,10 +71,14 @@ const invoices = [
   [2, 9_600, "2026-08-12", "2026-08-26", "2026-08-25", "Månedlig regnskapsstøtte"],
   [4, 33_400, "2026-09-09", "2026-09-23", "2026-09-22", "Systemintegrasjon"],
   [0, 58_000, "2026-09-30", "2026-10-14", "2026-10-13", "Utvikling – fase 3"],
-  [1, 44_500, "2026-10-12", "2026-10-26", null, "Rådgivning september"],
-  [3, 85_000, "2026-10-29", "2026-11-12", null, "Konsulentbistand oktober"],
+  [1, 44_500, "2026-10-12", "2026-10-26", "2026-10-26", "Rådgivning september"],
+  [3, 85_000, "2026-10-29", "2026-11-12", "2026-11-11", "Konsulentbistand oktober"],
   [2, 9_600, "2026-11-10", "2026-11-24", null, "Månedlig regnskapsstøtte"],
-  [4, 21_000, "2026-11-16", "2026-11-30", null, "Støtte og vedlikehold"],
+  [4, 21_000, "2026-11-16", "2026-11-30", "2026-11-27", "Støtte og vedlikehold"],
+  [0, 62_000, "2026-11-27", "2026-12-11", "2026-12-10", "Utvikling – fase 4"],
+  [1, 46_500, "2026-12-04", "2026-12-18", null, "Rådgivning november"],
+  [3, 78_000, "2026-12-15", "2026-12-29", null, "Konsulentbistand november"],
+  [2, 9_600, "2026-12-18", "2027-01-08", null, "Månedlig regnskapsstøtte"],
 ];
 const created = [];
 for (const [c, net, invoice_date, due_date, paid, description] of invoices) {
@@ -97,7 +101,7 @@ await tolerate("reminder", async () => {
 
 // --- costs paid from the bank ------------------------------------------------
 const cost = (date, description, account, gross) => call("POST", "/vouchers", { journal_code: "GL", date, description, lines: [{ account, amount_ore: gross * 100, vat_code: account === "7770" ? undefined : "1", description }, { account: "1920", amount_ore: -gross * 100 }] });
-for (let m = 1; m <= 11; m++) {
+for (let m = 1; m <= 12; m++) {
   const mm = String(m).padStart(2, "0");
   await cost(`2026-${mm}-01`, "Husleie kontor", "6300", 18_750);
   if (m % 2 === 1) await cost(`2026-${mm}-15`, "Programvarelisenser", "6860", 3_900);
@@ -105,27 +109,36 @@ for (let m = 1; m <= 11; m++) {
   await cost(`2026-${mm}-25`, "Mobilabonnement", "6900", 899);
 }
 await cost("2026-10-22", "Reise til kundemøte Tromsø", "7140", 6_480);
-await call("POST", "/vouchers", { journal_code: "GL", date: "2026-11-05", description: "Bankgebyr oktober", lines: [{ account: "7770", amount_ore: 12_500 }, { account: "1920", amount_ore: -12_500 }] });
+await call("POST", "/vouchers", { journal_code: "GL", date: "2026-12-04", description: "Bankgebyr november", lines: [{ account: "7770", amount_ore: 12_500 }, { account: "1920", amount_ore: -12_500 }] });
 
 // --- bank statement (camt.053): some entries match posted vouchers, some do not
 const entries = [
   ["CRDT", 48_000 * 125, "2026-02-18", "Betaling faktura"], ["CRDT", 36_500 * 125, "2026-03-04", "Betaling faktura"], ["CRDT", 64_000 * 125, "2026-04-09", "Betaling faktura"],
   ["CRDT", 58_000 * 125, "2026-10-13", "Betaling faktura"], ["CRDT", 33_400 * 125, "2026-09-22", "Betaling faktura"],
   ["DBIT", 18_750 * 100, "2026-10-01", "Husleie kontor"], ["DBIT", 18_750 * 100, "2026-11-01", "Husleie kontor"], ["DBIT", 899 * 100, "2026-10-25", "Mobilabonnement"],
-  ["DBIT", 2_150_00, "2026-11-03", "Kortkjøp Elkjøp"], ["CRDT", 3_000_00, "2026-11-09", "Innbetaling uten KID"], ["DBIT", 640_00, "2026-11-12", "Parkering Aker Brygge"],
+  ["DBIT", 2_150_00, "2026-12-03", "Kortkjøp kontorutstyr"], ["CRDT", 3_000_00, "2026-12-09", "Innbetaling uten KID"], ["DBIT", 640_00, "2026-12-11", "Parkering kundemøte"],
 ];
 const camt = `<?xml version="1.0" encoding="UTF-8"?>
-<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Id>DEMO-2026-11</Id><Acct><Id><IBAN>NO9386011117947</IBAN></Id></Acct>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Id>DEMO-2026-12</Id><Acct><Id><IBAN>NO9386011117947</IBAN></Id></Acct>
 ${entries.map(([k, o, d, t]) => `<Ntry><Amt Ccy="NOK">${Math.floor(o / 100)}.${String(o % 100).padStart(2, "0")}</Amt><CdtDbtInd>${k}</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>${d}</Dt></BookgDt><AddtlNtryInf>${t}</AddtlNtryInf></Ntry>`).join("\n")}
 </Stmt></BkToCstmrStmt></Document>`;
 await tolerate("bank", () => call("POST", "/bank/statements?account=1920", camt, { "content-type": "application/xml" }));
 
 // --- inbox: a supplier invoice with a text layer (bilagstolkning fills the form)
 await tolerate("supplier", () => call("POST", "/parties", { kind: "leverandor", name: "Skyhost Nordic AS", orgnr: "923609016", address: "Datavegen 2, 0484 Oslo", email: "faktura@skyhost.example" }));
-const lines = ["Faktura 4711", "Skyhost Nordic AS", "Org.nr 923 609 016 MVA", "Fakturadato 12.11.2026", "Forfallsdato 26.11.2026", "Kontonummer 1234.56.78903", "Serverdrift november", "Sum eks. mva 3 200,00", "Mva 25 % 800,00", "A betale 4 000,00"];
+const lines = ["Faktura 4711", "Skyhost Nordic AS", "Org.nr 923 609 016 MVA", "Fakturadato 14.12.2026", "Forfallsdato 28.12.2026", "Kontonummer 1234.56.78903", "Serverdrift desember", "Sum eks. mva 3 200,00", "Mva 25 % 800,00", "\\305 betale 4 000,00"];
 // A tiny single-page PDF with a real text layer (what bilagstolkning reads); no compression.
-const content = "BT /F1 14 Tf 60 780 Td 18 TL " + lines.map((l) => `(${l}) Tj T*`).join(" ") + " ET";
-const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"];
+// Laid out like an invoice: seller, dates to the right, one line item, totals.
+const at = (font, size, x, y, t) => `BT /${font} ${size} Tf ${x} ${y} Td (${t}) Tj ET`;
+const [title, seller, orgnr, issued, due, account, item, net, vat, total] = lines;
+const rule = (y) => `0.8 w 0.75 G 50 ${y} m 545 ${y} l S`;
+const content = [
+  at("F2", 22, 50, 770, seller), at("F1", 12, 50, 750, orgnr),
+  at("F2", 16, 50, 690, title), at("F1", 12, 50, 668, issued), at("F1", 12, 50, 650, due), at("F1", 12, 50, 632, account),
+  rule(600), at("F1", 12, 50, 578, item), rule(562),
+  at("F1", 12, 380, 538, net), at("F1", 12, 380, 520, vat), at("F2", 14, 380, 496, total),
+].join("\n");
+const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>", `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"];
 let pdf = "%PDF-1.4\n"; const offs = [];
 objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
 const xref = pdf.length;
@@ -137,7 +150,7 @@ await tolerate("integration", async () => {
   await call("POST", "/integrations", { client_id: "bokforingsagent", navn: "Bokføringsagent", kontakt: "agent@fjordvik.example", access: "bokforing" });
   const list = await call("GET", "/integrations");
   const agent = (Array.isArray(list) ? list : list.integrations ?? []).find((i) => i.client_id === "bokforingsagent");
-  for (const [melding, frist] of [["Foreslå kontering for alle dokumenter i innboksen som venter, og legg forslagene i notatet. Ikke bokfør noe.", "2026-11-25"], ["Sjekk at alle leverandørfakturaer i oktober har vedlegg, og lag en liste over dem som mangler.", "2026-11-30"]])
+  for (const [melding, frist] of [["Foreslå kontering for alle dokumenter i innboksen som venter, og legg forslagene i notatet. Ikke bokfør noe.", "2027-01-08"], ["Sjekk at alle leverandørfakturaer i november har vedlegg, og lag en liste over dem som mangler.", "2026-12-31"]])
     await call("POST", "/agent/oppgaver", { integration_id: agent?.id ?? agent?.integration_id, melding, frist });
 });
 
@@ -154,5 +167,34 @@ insert into firm_member(firm_id, person_id, role) select (select id from firm wh
 const clients = [["Bakeri Hansen AS", "914200117"], ["Trollfjord Turistservice AS", "915300228"], ["Kvalvik Maskin AS", "916400339"], ["Hamar Fysioterapi AS", "917500441"], ["Lofoten Fisk & Ferie AS", "918600552"], ["Sørlandet Rørlegger AS", "919700663"]];
 for (const [name, orgnr] of clients)
   sql(`with c as (insert into company(id, orgnr, name) values (gen_random_uuid(), '${orgnr}', '${name}') returning id)
-       insert into engagement(id, firm_id, company_id, kind, valid_from) select gen_random_uuid(), (select id from firm where orgnr='913400215'), c.id, 'regnskap', date '2026-01-01' from c;`);
+       insert into engagement(id, firm_id, company_id, kind, role, valid_from) select gen_random_uuid(), (select id from firm where orgnr='913400215'), c.id, 'regnskap', 'bokforing', date '2026-01-01' from c;`);
+// Work waiting at some of the clients: [orgnr, documents in the inbox, bank lines without a match]. Two have nothing.
+for (const [orgnr, documents, bankLines] of [["914200117", 7, 12], ["915300228", 2, 0], ["917500441", 0, 5], ["918600552", 4, 3]]) {
+  const id = sql(`select id from company where orgnr = '${orgnr}'`);
+  sql(`insert into company_registrering(id, company_id, valid_from, mva_registrert, foretaksregistrert, kilde, recorded_by) values (gen_random_uuid(), '${id}', date '2026-01-01', true, true, 'manuell', 'demo');
+       insert into inbox_document(id, company_id, filename, content_type, byte_size, sha256, content, uploaded_by)
+         select gen_random_uuid(), '${id}', 'kvittering-' || n || '.txt', 'text/plain', 1, sha256(n::text::bytea), n::text::bytea, 'demo' from generate_series(1, ${documents}) n;`);
+  if (bankLines)
+    sql(`with a as (insert into account(id, company_id, number, name) values (gen_random_uuid(), '${id}', '1920', 'Bank') returning id),
+           s as (insert into bank_statement(id, company_id, account_id, statement_ref, imported_by) select gen_random_uuid(), '${id}', a.id, 'demo', 'demo' from a returning id)
+         insert into bank_transaction(id, statement_id, booking_date, amount_ore) select gen_random_uuid(), s.id, date '2026-12-01' + n, -10000 * n from s, generate_series(1, ${bankLines}) n;`);
+}
+
+// --- a conversation with the accountant (SQL for her side: there is no token for her) ---
+sql(`insert into engagement(id, firm_id, company_id, kind, role, valid_from) select gen_random_uuid(), id, '${company}', 'regnskap', 'bokforing', date '2026-01-01' from firm where orgnr = '913400215'`);
+await tolerate("chat", async () => {
+  const marte = sql("select id from person where name = 'Marte Lund'");
+  const opened = await call("POST", `${base}/chat/conversations`, { person_id: marte });
+  const conversation = opened.id ?? opened.conversation_id ?? opened.conversation?.id;
+  const me = sql(`select person_id from company_member where company_id = '${company}' and role = 'admin' limit 1`);
+  const talk = [
+    [marte, "Marte Lund", "Hei! Jeg har sett over november. Alt er bokført, bortsett fra kortkjøpet på 2 150 kr 3. desember. Har du kvitteringen?", 95],
+    [me, "Demo Bruker", "Ja, det var en skjerm til kontoret. Jeg tar bilde av kvitteringen nå.", 70],
+    [marte, "Marte Lund", "Fint. Da bokfører jeg den og avstemmer banken til og med i går.", 62],
+    [me, "Demo Bruker", "Skyhost-fakturaen ligger også i innboksen. Den forfaller 28. desember.", 41],
+    [marte, "Marte Lund", "Den er sett. Jeg legger den på betalingslisten, så kan du godkjenne den i ettermiddag.", 25],
+  ];
+  for (const [who, name, body, ago] of talk)
+    sql(`insert into chat_message(id, conversation_id, author_person_id, author_name, body, created_at) values (gen_random_uuid(), '${conversation}', '${who}', '${name}', '${body}', now() - interval '${ago} minutes')`);
+});
 console.log("seeded");

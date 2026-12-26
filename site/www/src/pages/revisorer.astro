@@ -3,30 +3,48 @@ import Base from "../layouts/Base.astro";
 import Shot from "../components/Shot.astro";
 import { DOCS } from "../data/links.js";
 ---
-<Base title="For revisorer" description="Skrivebeskyttet tilgang og en verifikasjonsrapport som kontrollerer hash-kjeden, vedlegg, forankring og reskontro, med en prosedyre for å etterprøve uavhengig.">
+<Base title="For revisorer" description="Lesetilgang til hele regnskapet, og en rapport som kontrollerer bilag, vedlegg, reskontro og balanse. Du kan kontrollere rapporten med egne verktøy.">
   <section class="pagehead"><div class="wrap">
-    <p class="eyebrow">For revisorer</p>
-    <h1 style="margin-top:1rem;max-width:17ch">Kontrollér regnskapet uten å spørre noen.</h1>
-    <p class="lede">Revisoren får skrivebeskyttet tilgang og én rapport som kjører alt systemet kan kontrollere om seg selv. Rapporten slutter med en prosedyre du kan følge helt uavhengig av regnmed.</p>
+    <h1>Hele regnskapet, og en rapport som kontrollerer det</h1>
+    <p class="lede">Du får lesetilgang når klienten gir deg oppdraget. Rapporten viser om noe er endret, mangler eller ikke stemmer.</p>
+    <div class="btn-row"><a class="btn primary" href={`${DOCS}/brukerveiledning/for-revisorer/`}>Les veiledningen</a><a class="btn" href={`${DOCS}/teknisk/revisjon/`}>Teknisk beskrivelse</a></div>
   </div></section>
 
-  <div class="wrap"><Shot slug="revisjon" alt="Verifikasjonsrapporten" url="regnmed.no/rapporter/revisjon" eager /></div>
+  <div class="wrap"><Shot slug="revisjon" alt="Revisjonsrapporten med resultatet av hver kontroll" eager /></div>
 
-  <section class="section"><div class="wrap split">
-    <div class="stack" style="--s:1.25rem"><p class="eyebrow">Hva rapporten kontrollerer</p><h2>Kontroller som viser avvik, ikke pen forside</h2></div>
-    <ul class="prose" style="margin:0;padding-left:1.2rem">
-      <li><b>Hash-kjede fra første bilag.</b> Hvert bilag regnes om fra lagret innhold, og kjedens topp må stemme.</li>
-      <li><b>Rapportgrunnlag.</b> Månedssummene rapportene leser er lik summen av posteringene, konto for konto.</li>
-      <li><b>Vedlegg.</b> Bytene regnes om mot lagret SHA-256.</li>
-      <li><b>Ekstern forankring.</b> Forankrede kjedetopper ligger fortsatt på den levende kjeden, og rotverdiene regnes om fra bladene.</li>
-      <li><b>Reskontro mot hovedbok</b> og <b>balansekontroll</b>, til øre.</li>
-      <li><b>Importert historikk.</b> Hvilke eksterne SAF-T-filer hovedboken er bygget av, med fulle innholdshasher så du kan sammenligne mot kildesystemets eksport.</li>
-      <li><b>Balansedokumentasjon og dokumentasjon</b> som opplysninger om det som mangler, uten å gi falsk alarm.</li>
-    </ul>
+  <section class="section"><div class="wrap">
+    <div class="section-head">
+      <h2>Dette kontrollerer rapporten</h2>
+      <p class="lede">Alle kontrollene kjøres på nytt hver gang du åpner rapporten. Det som ikke stemmer, vises som et avvik.</p>
+    </div>
+    <dl class="defs">
+      <div><dt>Bokførte bilag</dt><dd>Kontrollsummen regnes ut på nytt for hvert bilag, fra det første til det siste.</dd></div>
+      <div><dt>Vedlegg</dt><dd>Hver fil sammenlignes med kontrollsummen som ble lagret da den kom inn.</dd></div>
+      <div><dt>Publiserte fingeravtrykk</dt><dd>Regnskapet sammenlignes med fingeravtrykkene som er publisert tidligere.</dd></div>
+      <div><dt>Reskontro og hovedbok</dt><dd>Kunder og leverandører avstemmes mot hovedboken, konto for konto og på øret.</dd></div>
+      <div><dt>Balanse og rapporter</dt><dd>Posteringene skal gå i null, og summene i rapportene skal være lik posteringene.</dd></div>
+      <div><dt>Dokumentasjon</dt><dd>Rapporten viser balansekontoer uten dokumentasjon og bilag uten vedlegg.</dd></div>
+      <div><dt>Importert historikk</dt><dd>Se hvilke SAF-T-filer regnskapet er hentet fra, med kontrollsum for hver fil.</dd></div>
+      <div><dt>Låste perioder</dt><dd>Se hva som er låst, og hvor mange ganger låsen er endret.</dd></div>
+    </dl>
   </div></section>
 
-  <section class="section"><div class="wrap split">
-    <div class="stack" style="--s:1.25rem"><p class="eyebrow">Uavhengig gjennomgang</p><h2>Tekstrapport du kan regne på</h2></div>
-    <div class="prose"><p style="margin-top:0">Rapporten kan lastes ned som en deterministisk tekstfil som slutter med en steg-for-steg-prosedyre for å verifisere funnene med egne verktøy. Samme data gir alltid samme tekst, så rapporten kan arkiveres og sammenlignes.</p><p>Tilgangen er skrivebeskyttet. En revisor kan lese hovedbok, rapporter og lønn og følger revisjonsoppdraget, men aldri bokføre eller endre. <a href={`${DOCS}/teknisk/revisjon/`}>Les den tekniske beskrivelsen</a>.</p></div>
+  <section class="section tint"><div class="wrap">
+    <div class="topic">
+      <h2>Kontroller med egne verktøy</h2>
+      <div><p>Last ned rapporten som tekst. Den slutter med en framgangsmåte for å gjøre kontrollene selv, uten å bruke regnmed.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Du kan lese, men ikke endre</h2>
+      <div><p>Tilgangen omfatter hovedbok, bilag, rapporter og lønn. Du kan ikke bokføre eller endre noe. Tilgangen stopper når oppdraget avsluttes.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Ta med tallene</h2>
+      <div><p>Last ned regnskapet som SAF-T, og posteringene per konto eller i bokført rekkefølge til regneark.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Hvordan er regnskapet sikret?</h2>
+      <div><p>Hvert bilag er låst til det forrige, så en endring i ettertid blir synlig. <a href="/sikkerhet/">Se hvordan det virker</a></p></div>
+    </div>
   </div></section>
 </Base>

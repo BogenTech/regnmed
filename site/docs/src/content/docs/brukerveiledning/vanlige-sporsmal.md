@@ -40,7 +40,7 @@ Delvis. Regnmed leverer bare transaksjonstypene det er sikre koder for, og nekte
 For aksjeselskap og enkeltpersonforetak, under Rapporter → Skattemelding. Du godkjenner med ID-porten. For et enkeltpersonforetak sender regnmed næringsspesifikasjonen med innehaverens skattemelding som et utkast, og innehaveren leverer selv på skatteetaten.no. Se [Rapporter og årsavslutning](/brukerveiledning/rapporter-og-arsavslutning/).
 
 **Hva med e-faktura?**
-Regnmed lager EHF-faktura (PEPPOL BIS Billing 3.0) av hver faktura og leser mottatt EHF inn i innboksen som et bokføringsforslag. Selve transporten via et aksesspunkt er ikke på plass ennå.
+Regnmed lager EHF-faktura (PEPPOL BIS Billing 3.0) av hver faktura og leser mottatt EHF inn i innboksen som et bokføringsforslag. Sending og mottak gjennom et aksesspunkt er prøvd på testnettet, men ikke åpnet for kunder ennå.
 
 ## Tilgang
 

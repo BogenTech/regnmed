@@ -57,7 +57,7 @@ Tilbud og ordre har hver sin nummerserie uten hull. Et avslått tilbud er histor
 - **EHF-knappen** på fakturaen laster ned fakturaen som PEPPOL BIS Billing 3.0 (UBL 2.1), laget fra de låste fakturalinjene. Mva-satsen er den som gjaldt på fakturadatoen.
 
 :::caution
-EHF-filen kontrolleres mot det offisielle UBL-skjemaet, men regnmed sender den ikke selv. Transporten gjennom et PEPPOL-aksesspunkt er ikke bygget. Du kan laste ned filen og levere den gjennom en tjeneste som kan sende EHF. PEPPOLs forretningsregler (Schematron) kjøres av aksesspunktet, ikke av regnmed.
+EHF-filen kontrolleres mot det offisielle UBL-skjemaet, men regnmed sender den ikke selv ennå. Sending gjennom et PEPPOL-aksesspunkt er bygget og prøvd på testnettet, men ikke åpnet for kunder. Fram til da kan du laste ned filen og levere den gjennom en tjeneste som kan sende EHF. PEPPOLs forretningsregler (Schematron) kjøres av aksesspunktet, ikke av regnmed.
 :::
 
 ## Send på e-post
@@ -80,7 +80,6 @@ En **kontantfaktura** er for salg som er betalt ved levering. Det er et eget dok
 
 ## Hva som ikke er bygget
 
-- Sending av EHF gjennom et aksesspunkt (se over).
 - Delfakturering: én ordre gir én faktura.
 - Proratering og abonnement per bruker i repeterende maler. Malene har faste linjer.
 

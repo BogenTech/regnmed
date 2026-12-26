@@ -1,0 +1,6 @@
+---
+// The portal's own menu icons, so the site and the app show the same picture for the same thing.
+import { IKONER } from "../../../../ui/portal/src/lib/ikoner.js";
+interface Props { name: keyof typeof IKONER }
+---
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={IKONER[Astro.props.name].d} />

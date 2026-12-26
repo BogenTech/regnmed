@@ -1,14 +1,15 @@
 ---
-// A real portal screenshot in a minimal frame; picks the dark variant under prefers-color-scheme.
+// A real portal screenshot; picks the dark variant under prefers-color-scheme.
 // data-scheme lets the theme toggle (Base.astro) rewrite the media query when the visitor forces a theme.
-// sync-screens.mjs produces the 720w/1440w WebP files from the PNG sources at build time.
-interface Props { slug: string; alt: string; url?: string; eager?: boolean }
-const { slug, alt, url = "regnmed.no", eager = false } = Astro.props;
-const set = (t: string) => `/screens/${slug}-${t}-720.webp 720w, /screens/${slug}-${t}-1440.webp 1440w`;
-const sizes = "(min-width: 76rem) 72rem, 100vw";
+// sync-screens.mjs produces the 720w/1440w/2160w WebP files from the PNG sources at build time.
+// zoom, x and y crop to the part worth reading (x and y are 0 to 1 of the picture); style --phone-x to aim the phone crop.
+interface Props { slug: string; alt: string; eager?: boolean; zoom?: number; x?: number; y?: number; ratio?: string; phoneX?: number }
+const { slug, alt, eager = false, zoom = 1, x = 0, y = 0, ratio, phoneX } = Astro.props;
+const set = (t: string) => [720, 1440, 2160].map((w) => `/screens/${slug}-${t}-${w}.webp ${w}w`).join(", ");
+const sizes = `(max-width: 640px) 240vw, (min-width: 78rem) ${Math.round((zoom > 1 ? 44 : 74) * zoom)}rem, ${Math.round(100 * zoom)}vw`;
+const style = [`--zoom:${zoom}`, `--x:${x}`, `--y:${y}`, ratio && `--ratio:${ratio}`, phoneX != null && `--phone-x:${phoneX}`].filter(Boolean).join(";");
 ---
-<div class="shot">
-  <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>{url}</span></div>
+<div class="shot" style={style}>
   <picture>
     <source srcset={set("dark")} sizes={sizes} type="image/webp" media="(prefers-color-scheme: dark)" data-scheme="dark" />
     <img srcset={set("light")} sizes={sizes} src={`/screens/${slug}-light-1440.webp`} alt={alt} width="1440" height="900" loading={eager ? "eager" : "lazy"} fetchpriority={eager ? "high" : undefined} decoding="async" />
