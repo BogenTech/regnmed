@@ -563,6 +563,89 @@ async fn a_month_without_a_run_is_sent_with_the_arbeidsforhold_alone() {
 /// can put an avvik on ANOTHER month, and the delivery there still says
 /// `mottatt` with no avvik of its own. The month's standing is what counts,
 /// and the newest submission decides it however late an answer is fetched.
+/// The pension agreement and the premium through the API (#46): read with
+/// LONN_LES, written only by who may register and run payroll, and shown in
+/// the a-melding they change.
+#[tokio::test]
+async fn pension_is_registered_by_payroll_and_reaches_the_amelding() {
+    let Some(f) = setup(None).await else { return };
+    let run = f.submissions.trim_end_matches("/amelding/submissions");
+    let base = format!("{}/pension", run.rsplit_once('/').unwrap().0);
+    let agreement =
+        r#"{"leverandor_id":"953748886","leverandor":"Pensjon 1","fra":"2026-01-01"}"#.to_string();
+    let premium = r#"{"betalt":"2026-03-10","belop_ore":100000,"notat":"Faktura 7"}"#.to_string();
+    let some = Uuid::new_v4();
+    // The auditor reads payroll and changes nothing.
+    let end = r#"{"til":"2026-12-31"}"#.to_string();
+    let empty = String::new();
+    for (method, uri, body) in [
+        ("POST", format!("{base}/agreements"), &agreement),
+        ("PUT", format!("{base}/agreements/{some}"), &end),
+        ("DELETE", format!("{base}/agreements/{some}"), &empty),
+        ("POST", format!("{base}/premiums"), &premium),
+        ("POST", format!("{base}/premiums/{some}/cancel"), &empty),
+    ] {
+        let (code, _) = call(&f.state, method, &uri, &f.auditor, body).await;
+        assert_eq!(code, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    let (code, shown) = call(&f.state, "GET", &base, &f.auditor, "").await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(shown["plikt"]["ser_ut_til"], true, "{shown}");
+    assert_eq!(shown["avtaler"], serde_json::json!([]));
+
+    let post = async |path: &str, body: &str| {
+        call(&f.state, "POST", &format!("{base}{path}"), &f.admin, body).await
+    };
+    let (code, refused) = post("/premiums", &premium).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "{refused}");
+    let (code, added) = post("/agreements", &agreement).await;
+    assert_eq!(code, StatusCode::OK, "{added}");
+    let (code, paid) = post("/premiums", &premium).await;
+    assert_eq!(code, StatusCode::OK, "{paid}");
+    // 14,1 % of 1 000 kr.
+    assert_eq!(paid["arbeidsgiveravgift_ore"], 14_100);
+    let (_, draft) = call(&f.state, "GET", &format!("{run}/amelding"), &f.admin, "").await;
+    assert_eq!(draft["leverbar"], true, "{draft}");
+    assert_eq!(draft["pensjonspremie_ore"], 100_000);
+    assert_eq!(
+        draft["pensjonsinnretninger"],
+        serde_json::json!(["953748886"])
+    );
+
+    // Another company's ids are not reachable through this one.
+    let other = setup(None).await.unwrap();
+    let other_base = other
+        .submissions
+        .rsplit_once("/payroll/")
+        .map(|(company, _)| format!("{company}/payroll/pension"))
+        .unwrap();
+    let id = |v: &serde_json::Value| v["id"].as_str().unwrap().to_string();
+    for uri in [
+        format!("{other_base}/agreements/{}", id(&added)),
+        format!("{other_base}/premiums/{}/cancel", id(&paid)),
+    ] {
+        let method = if uri.ends_with("cancel") {
+            "POST"
+        } else {
+            "DELETE"
+        };
+        let (code, _) = call(&other.state, method, &uri, &other.admin, "").await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{uri}");
+    }
+
+    let (code, back) = post(&format!("/premiums/{}/cancel", id(&paid)), "").await;
+    assert_eq!(code, StatusCode::OK, "{back}");
+    assert_eq!(back["arbeidsgiveravgift_ore"], -14_100);
+    let own = format!("{base}/agreements/{}", id(&added));
+    let (code, _) = call(&f.state, "PUT", &own, &f.admin, &end).await;
+    assert_eq!(code, StatusCode::OK);
+    let (_, shown) = call(&f.state, "GET", &base, &f.admin, "").await;
+    assert_eq!(shown["avtaler"][0]["til"], "2026-12-31");
+    assert_eq!(shown["premier"][0]["annullert"], true);
+    let (code, _) = call(&f.state, "DELETE", &own, &f.admin, "").await;
+    assert_eq!(code, StatusCode::OK);
+}
+
 #[tokio::test]
 async fn an_avvik_on_another_month_is_shown_until_a_replacement_clears_it() {
     let Some(f) = setup(None).await else {
@@ -649,7 +732,7 @@ async fn an_avvik_on_another_month_is_shown_until_a_replacement_clears_it() {
         payroll["amelding_maaneder"][0]["avvik"][0]["id"],
         "MAGNET_EDAG-108"
     );
-    assert_eq!(payroll["refusjon_ikke_meldt"], serde_json::json!([]));
+    assert_eq!(payroll["avgift_ikke_meldt"], serde_json::json!([]));
 
     // April's replacement is sent first but answered last, still carrying
     // the old avvik: March's newer replacement decides.

@@ -417,6 +417,8 @@ mod tests {
             // 14,1 % of 40 000,50 + 10 = 5 641,48 -> 5 641 kr.
             employer_contribution_ore: 564_100,
             refund_deduction_ore: 0,
+            pension_premium_ore: 0,
+            pension_providers: Vec::new(),
             recipients: vec![Recipient {
                 name: "Kari Nordmann".into(),
                 nin: "26829398612".into(),

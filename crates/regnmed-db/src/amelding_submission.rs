@@ -63,6 +63,28 @@ pub(crate) fn not_rejected(alias: &str) -> String {
     )
 }
 
+/// The melding Skatteetaten holds for a source: the latest delivered one it
+/// did not reject. A replacement names it.
+pub(crate) async fn standing(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    source: Source,
+) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select s.melding_id from amelding_submission s
+          where {FOR_SOURCE} and {}
+            and exists (select 1 from amelding_submission_event e
+                         where e.submission_id = s.id and e.kind = 'receipt')
+          order by s.created_at desc limit 1",
+        not_rejected("s")
+    )))
+    .bind(company_id)
+    .bind(source.run_id())
+    .bind(source.period())
+    .fetch_optional(conn)
+    .await?)
+}
+
 #[derive(Debug, Clone)]
 pub struct Submission {
     pub id: Uuid,
@@ -195,21 +217,7 @@ pub async fn prepare_submission(
              rettes",
             row.get::<String, _>("melding_id")
         ),
-        Some(_) => {
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "select s.melding_id from amelding_submission s
-                  where {FOR_SOURCE} and {}
-                    and exists (select 1 from amelding_submission_event e
-                                 where e.submission_id = s.id and e.kind = 'receipt')
-                  order by s.created_at desc limit 1",
-                not_rejected("s")
-            )))
-            .bind(company_id)
-            .bind(source.run_id())
-            .bind(source.period())
-            .fetch_optional(&mut *tx)
-            .await?
-        }
+        Some(_) => standing(&mut tx, company_id, source).await?,
         None if replace => bail!("det finnes ingen levert a-melding å erstatte"),
         None => None,
     };

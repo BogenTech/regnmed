@@ -52,6 +52,7 @@ pub mod payroll;
 pub mod payslip;
 pub mod pdf;
 pub mod pdftext;
+pub mod pension;
 pub mod peppol;
 pub mod qr;
 pub mod rates;

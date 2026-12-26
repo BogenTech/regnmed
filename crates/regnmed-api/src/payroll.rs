@@ -516,6 +516,9 @@ fn amelding_response(
         "arbeidsgiveravgift_ore": m.employer_contribution_ore,
         // What Nav refunded in the month, already taken off the avgift.
         "refusjon_fradrag_ore": m.refund_deduction_ore,
+        // The pension premium paid in the month, on top of the pay.
+        "pensjonspremie_ore": m.pension_premium_ore,
+        "pensjonsinnretninger": m.pension_providers,
     }))
     .into_response())
 }
@@ -597,8 +600,8 @@ fn mask_national_ids(text: &str) -> String {
 }
 
 /// The months to report again, or at all (`levert` false), for what Nav has
-/// refunded, with the run whose a-melding it is (none: the month's own).
-async fn unreported_refunds(
+/// refunded or a pension premium, with the run whose a-melding it is (none: the month's own).
+async fn unreported_contributions(
     state: &AppState,
     company_id: Uuid,
 ) -> Result<Vec<serde_json::Value>, ApiError> {
@@ -690,8 +693,8 @@ async fn list_submissions(
         "innsendinger": list.iter().map(|(s, st)| submission_json(s, st)).collect::<Vec<_>>(),
         "innsending_mulig": state.amelding.is_some(),
         "amelding_maaneder": amelding_months(state, company_id).await?,
-        // Months whose a-melding lacks what Nav has refunded.
-        "refusjon_ikke_meldt": unreported_refunds(state, company_id).await?,
+        // Months whose a-melding lacks a refund from Nav or a pension premium.
+        "avgift_ikke_meldt": unreported_contributions(state, company_id).await?,
     })))
 }
 
@@ -1073,8 +1076,8 @@ pub async fn list_payroll(
     Ok(Json(json!({
         "kjoringer": runs.iter().map(run_json).collect::<Vec<_>>(),
         "amelding_maaneder": amelding_months(&state, company_id).await?,
-        // Months whose a-melding lacks what Nav has refunded.
-        "refusjon_ikke_meldt": unreported_refunds(&state, company_id).await?,
+        // Months whose a-melding lacks a refund from Nav or a pension premium.
+        "avgift_ikke_meldt": unreported_contributions(&state, company_id).await?,
     })))
 }
 

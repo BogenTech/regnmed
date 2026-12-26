@@ -215,6 +215,11 @@ endepunktene når noe selskaps hovedbok.
 | `/companies/{company_id}/employees/{employee_id}/link` | POST DELETE |
 | `/companies/{company_id}/employees/{employee_id}/link/history` | GET |
 | `/companies/{company_id}/payroll` | GET POST |
+| `/companies/{company_id}/payroll/pension` | GET |
+| `/companies/{company_id}/payroll/pension/agreements` | POST |
+| `/companies/{company_id}/payroll/pension/agreements/{agreement_id}` | PUT DELETE |
+| `/companies/{company_id}/payroll/pension/premiums` | POST |
+| `/companies/{company_id}/payroll/pension/premiums/{premium_id}/cancel` | POST |
 | `/companies/{company_id}/payroll/garnishments` | GET POST |
 | `/companies/{company_id}/payroll/garnishments/fetch` | POST |
 | `/companies/{company_id}/payroll/garnishments/letters` | POST |

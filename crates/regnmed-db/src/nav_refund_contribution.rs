@@ -1,14 +1,16 @@
-//! Arbeidsgiveravgift on lønn and feriepenger Nav has refunded
-//! (docs/lonn.md «Refusjon fra Nav», #524, migration 0151).
+//! What changes a month's arbeidsgiveravgift outside its payroll run: lønn
+//! and feriepenger Nav has refunded (docs/lonn.md «Refusjon fra Nav», #524,
+//! migration 0151), and the pension premiums paid in it («Tjenestepensjon»,
+//! #46, migration 0154, [`crate::pension`]).
 //!
 //! The avgift was paid when the pay was; folketrygdloven § 23-2 fifth ledd
 //! takes it back to the extent Nav refunds the pay. regnmed takes the
 //! deduction in the month Nav PAYS, by the amount in Nav's settlement
 //! report: no estimate, and so nothing to correct later.
 //!
-//! A month's deduction is a TARGET, like the aga-avsetning in payroll:
+//! A month's change is a TARGET, like the aga-avsetning in payroll:
 //! [`settle`] works out what the month's avgift should be with every report
-//! paid in it, and books the difference. It runs after every fetch of
+//! and premium paid in it, and books the difference. It runs after every fetch of
 //! reports ([`settle_open`]) and when a payroll run is posted, so the order
 //! they come in does not matter, and the avgift is always one basis × rate
 //! rounded once (F185).
@@ -28,7 +30,7 @@ use uuid::Uuid;
 
 use crate::payroll::{ACCOUNT_EMPLOYER_CONTRIBUTION_COST, ACCOUNT_EMPLOYER_CONTRIBUTION_PAYABLE};
 
-/// The deduction booked for one month, as its a-melding reports it.
+/// The change booked for one month, as its a-melding reports it.
 #[derive(Debug, Clone)]
 pub struct Booked {
     /// The run whose melding carries it; `None` for a month without one.
@@ -36,9 +38,11 @@ pub struct Booked {
     /// What comes off the avgiftsgrunnlag. Negative if Nav took back more
     /// than it paid that month.
     pub deduction_ore: i64,
+    /// The pension premiums, which join the avgiftsgrunnlag.
+    pub pension_ore: i64,
     pub zone: Zone,
     pub rate_bp: i64,
-    /// The change in owed avgift the ledger holds (normally negative).
+    /// The change in owed avgift the ledger holds.
     pub contribution_ore: i64,
 }
 
@@ -48,7 +52,7 @@ pub async fn booked(
     month: NaiveDate,
 ) -> Result<Option<Booked>> {
     let row = sqlx::query(
-        "select run_id, deduction_ore, zone, rate_bp,
+        "select run_id, deduction_ore, pension_basis_ore, zone, rate_bp,
                 (sum(amount_ore) over ())::bigint as contribution_ore
            from nav_refund_contribution
           where company_id = $1 and month = $2
@@ -63,6 +67,7 @@ pub async fn booked(
         Ok(Booked {
             run_id: r.get("run_id"),
             deduction_ore: r.get("deduction_ore"),
+            pension_ore: r.get("pension_basis_ore"),
             zone: Zone::from_slug(&zone).with_context(|| format!("unknown zone {zone}"))?,
             rate_bp: r.get("rate_bp"),
             contribution_ore: r.get("contribution_ore"),
@@ -87,16 +92,17 @@ pub async fn deduction(
     .await?)
 }
 
-/// Brings the month's booked deduction to what the reports paid in it and
-/// its payroll run call for. `date` is the day Nav paid, or the run's
-/// payment date. Nothing for a month before the company's first run.
+/// Brings the month's booked change to what the reports and premiums paid in
+/// it and its payroll run call for, and returns what that did to the owed
+/// avgift. `date` is the day of the payment, or the run's payment date.
+/// Nothing for a month before the company's first run.
 pub(crate) async fn settle(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     pool: &PgPool,
     company_id: Uuid,
     date: NaiveDate,
     by: &str,
-) -> Result<()> {
+) -> Result<i64> {
     let month = date.with_day(1).context("day 1 exists")?;
     // The lock every posting takes: a report and a run booked at once are
     // settled one after the other, and the second sees the first.
@@ -105,9 +111,10 @@ pub(crate) async fn settle(
         .execute(&mut **tx)
         .await?;
     let deduction = deduction(tx, company_id, month).await?;
+    let pension = crate::pension::paid_in(tx, company_id, month).await?;
     let before = booked(tx, company_id, month).await?;
-    if deduction == 0 && before.is_none() {
-        return Ok(());
+    if deduction == 0 && pension == 0 && before.is_none() {
+        return Ok(0);
     }
     // A month can hold two runs (two payroll months paid in it), each with
     // its own melding. The first one posted carries the deduction, and once
@@ -142,7 +149,7 @@ pub(crate) async fn settle(
             .bind(month)
             .fetch_optional(&mut **tx)
             .await?;
-            let Some(zone) = zone else { return Ok(()) };
+            let Some(zone) = zone else { return Ok(0) };
             (None, zone, month, 0, 0)
         }
     };
@@ -156,15 +163,15 @@ pub(crate) async fn settle(
                  satsregisteret"
             )
         })?;
-    let target = employer_contribution(basis - deduction, zone, rate_bp)
+    let target = employer_contribution(basis + pension - deduction, zone, rate_bp)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let change = target - run_contribution - before.as_ref().map_or(0, |b| b.contribution_ore);
     if change == 0
-        && before
-            .as_ref()
-            .is_some_and(|b| b.run_id == run_id && b.deduction_ore == deduction)
+        && before.as_ref().is_some_and(|b| {
+            b.run_id == run_id && b.deduction_ore == deduction && b.pension_ore == pension
+        })
     {
-        return Ok(());
+        return Ok(0);
     }
 
     let mut voucher_id = None;
@@ -188,13 +195,33 @@ pub(crate) async fn settle(
         }
         crate::ledger::ensure_journal(pool, company_id, "GL", "Hovedbok").await?;
         // The calculation is the voucher's documentation, with Nav's report
-        // on its own voucher behind it.
+        // and the premium's invoice on vouchers of their own behind it.
+        let had = |f: fn(&Booked) -> i64| before.as_ref().map_or(0, f);
+        let refunded = deduction != 0 || had(|b| b.deduction_ore) != 0;
+        let mut parts = Vec::new();
+        if refunded {
+            parts.push(format!("Fradrag i avgiftsgrunnlaget {} kr", Ore(deduction)));
+        }
+        if pension != 0 || had(|b| b.pension_ore) != 0 {
+            parts.push(format!("Pensjonspremie {} kr", Ore(pension)));
+        }
         let calculation = format!(
-            "Fradrag i avgiftsgrunnlaget {} kr, sats {},{:02} %",
-            Ore(deduction),
+            "{}, sats {},{:02} %",
+            parts.join(", "),
             rate_bp / 100,
             rate_bp % 100
         );
+        // What this voucher changes, not everything the month holds.
+        let cause = match (
+            had(|b| b.deduction_ore) != deduction,
+            had(|b| b.pension_ore) != pension,
+        ) {
+            (true, false) => "refusjon fra Nav",
+            (false, true) => "pensjonspremie",
+            _ if refunded && pension == 0 => "refusjon fra Nav",
+            _ if !refunded => "pensjonspremie",
+            _ => "refusjon fra Nav og pensjonspremie",
+        };
         let entry = |account: &str, amount: i64| EntryDraft {
             account_number: account.into(),
             amount: Ore(amount),
@@ -208,10 +235,7 @@ pub(crate) async fn settle(
         let draft = VoucherDraft {
             journal_code: "GL".into(),
             voucher_date: crate::period::open_date(tx, company_id, date).await?,
-            description: format!(
-                "Arbeidsgiveravgift av refusjon fra Nav {}",
-                month.format("%m/%Y")
-            ),
+            description: format!("Arbeidsgiveravgift av {cause} {}", month.format("%m/%Y")),
             reverses: None,
             entries: vec![
                 entry(ACCOUNT_EMPLOYER_CONTRIBUTION_PAYABLE, -change),
@@ -227,8 +251,8 @@ pub(crate) async fn settle(
     sqlx::query(
         "insert into nav_refund_contribution
              (id, company_id, month, run_id, deduction_ore, zone, rate_bp, amount_ore,
-              voucher_id, created_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+              voucher_id, created_by, pension_basis_ore)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(Uuid::now_v7())
     .bind(company_id)
@@ -240,9 +264,10 @@ pub(crate) async fn settle(
     .bind(change)
     .bind(voucher_id)
     .bind(by)
+    .bind(pension)
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    Ok(change)
 }
 
 /// Settles every month whose booked deduction is not what the reports call
@@ -288,7 +313,8 @@ pub async fn settle_open(pool: &PgPool, company_id: Uuid, by: &str) -> Result<Ve
     Ok(failed)
 }
 
-/// A month whose a-melding does not carry the deduction as it now stands.
+/// A month whose a-melding does not carry the refund or the pension premium
+/// as they now stand.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unreported {
     /// `YYYY-MM`.
@@ -301,14 +327,15 @@ pub struct Unreported {
     pub delivered: bool,
 }
 
-/// The months to report again, or at all, for what Nav has refunded. Read
+/// The months to report again, or at all, for what Nav has refunded or a
+/// pension premium paid in them. Read
 /// from the body Skatteetaten holds, not from timestamps: the newest one
 /// with a receipt that was not answered `avvist` -- a rejected replacement
 /// leaves the one before it standing.
 pub async fn unreported(pool: &PgPool, company_id: Uuid) -> Result<Vec<Unreported>> {
     Ok(sqlx::query(AssertSqlSafe(format!(
         "select to_char(l.month, 'YYYY-MM') as period, l.run_id, d.body is not null as delivered
-           from (select distinct on (month) month, run_id, deduction_ore
+           from (select distinct on (month) month, run_id, deduction_ore, pension_basis_ore
                    from nav_refund_contribution where company_id = $1
                   order by month, created_at desc) l
            left join lateral (
@@ -319,9 +346,13 @@ pub async fn unreported(pool: &PgPool, company_id: Uuid) -> Result<Vec<Unreporte
                                 where e.submission_id = s.id and e.kind = 'receipt')
                    and {}
                  order by s.created_at desc limit 1) d on true
-          where l.deduction_ore <> coalesce((
+          where (l.deduction_ore <> coalesce((
                 select -100 * sum((v #>> '{{}}')::numeric)
                   from jsonb_path_query(d.body, 'strict $.**.avgiftsfradragBeloep') v), 0)
+                 or l.pension_basis_ore <> coalesce((
+                select 100 * sum((v #>> '{{}}')::numeric)
+                  from jsonb_path_query(d.body,
+                       'strict $.**.tilskuddOgPremieTilPensjon[*].avgiftsgrunnlagBeloep') v), 0))
             and (d.body is not null
                  or (l.run_id is null and not exists (
                         select 1 from employee e
