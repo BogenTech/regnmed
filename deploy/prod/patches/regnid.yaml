@@ -19,6 +19,10 @@ spec:
                   key: regnid-url
             - name: ISSUER
               value: https://id.regnmed.no
+            # What a program may ask for a token to, and the name the
+            # consent page gives it (docs/agent.md «Koble til agenten din»).
+            - name: RESOURCES
+              value: https://api.regnmed.no/mcp=regnmed
             # The clients allowed to call POST /provision/machine-client
             # (regnid src/provision.rs). This list IS the authorization
             # rule for that endpoint, and it is empty wherever it is not

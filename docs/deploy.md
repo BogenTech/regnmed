@@ -538,15 +538,15 @@ den ikke oppe, er `add-user` eneste vei inn.
 To verdier som må være **samme adresse**, ellers utsteder regnid ikke noe
 token ([agent.md](agent.md), «Koble til agenten din»):
 
-| Hvor | Variabel | Verdi i test |
-| --- | --- | --- |
-| regnmed-api | `MCP_RESOURCE_URL` | `https://api.test.regnmed.no/mcp` |
-| regnid | `RESOURCES` | `https://api.test.regnmed.no/mcp=regnmed (test)` |
+| Hvor | Variabel | Verdi i test | Verdi i prod |
+| --- | --- | --- | --- |
+| regnmed-api | `MCP_RESOURCE_URL` | `https://api.test.regnmed.no/mcp` | `https://api.regnmed.no/mcp` |
+| regnid | `RESOURCES` | `https://api.test.regnmed.no/mcp=regnmed (test)` | `https://api.regnmed.no/mcp=regnmed` |
 
 Det registreres ingen klient. API-et nekter å starte hvis adressen er noe
-annet enn `/mcp`, eller hvis `OIDC_AUDIENCE` mangler. **Prod har dem ikke**:
-der er `/mcp` av til de settes i `deploy/prod/patches/`. En regnid som ikke
-kjenner `RESOURCES`, må oppgraderes først.
+annet enn `/mcp`, eller hvis `OIDC_AUDIENCE` mangler. Begge står
+i `deploy/test/patches/` og `deploy/prod/patches/`, og `/mcp` er av der de
+mangler. Det krever regnid v0.1.7 eller nyere.
 
 ### 3. Selskapsadministrator lages ikke her
 
