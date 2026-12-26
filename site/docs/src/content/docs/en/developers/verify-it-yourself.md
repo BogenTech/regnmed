@@ -1,6 +1,6 @@
 ---
 title: Verify it yourself
-description: Don't trust us, check. How to verify that a general ledger has not been altered, without trusting the API.
+description: How to verify that a general ledger has not been altered, without trusting the API.
 sidebar:
   order: 9
 ---

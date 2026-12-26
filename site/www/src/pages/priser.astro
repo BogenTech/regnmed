@@ -1,10 +1,12 @@
 ---
 import Base from "../layouts/Base.astro";
 import { APP } from "../data/links.js";
-import { loadPricing, priceLabel, fmtN } from "../data/pricing.js";
+import { loadPricing, priceLabel, fmtN, fmtKr, date } from "../data/pricing.js";
+import { REAI, reaiIsFresh, compareWithReai } from "../data/reai.js";
 const { plans, addons } = await loadPricing();
 const anyUpcoming = plans.some((p) => !p.in_force);
 const sized = plans.some((p) => p.voucher_limit);
+const comparison = reaiIsFresh() ? compareWithReai(plans) : [];
 ---
 <Base title="Priser" description="Tre planer etter hvor mange bilag du har. Ingen funksjoner er låst bak en plan, og brukere koster aldri ekstra.">
   <section class="pagehead"><div class="wrap">
@@ -31,12 +33,24 @@ const sized = plans.some((p) => p.voucher_limit);
     </div>
     <p class="quiet">Priser er per selskap per måned, uten mva.{sized && " Over den største planen gir vi tilbud."}</p>
 
+    {comparison.length > 0 && (
+      <div class="stack narrow" id="sammenligning">
+        <h2>Sammenlignet med ReAI</h2>
+        <p>ReAI tar også betalt etter antall bilag, så årsprisene kan stilles opp mot hverandre.</p>
+        <table class="compare">
+          <thead><tr><th scope="col">Bilag i året</th><th scope="col">regnmed</th><th scope="col">ReAI</th></tr></thead>
+          <tbody>{comparison.map((r) => <tr><th scope="row">opptil {fmtN(r.vouchers)}</th><td><b>{fmtKr(r.oursOre)} kr</b> <small>{r.plan}</small></td><td>{fmtKr(r.theirsOre)} kr</td></tr>)}</tbody>
+        </table>
+        <p class="quiet">Pris per år, uten mva. ReAIs priser er hentet fra <a href={REAI.source}>prislisten deres</a> {date(REAI.checked)}. Prisene dekker ikke det samme: hos ReAI er bankintegrasjon med betaling, kassasystem og nettbutikk med i prisen, og de har ingen grense for antall ansatte i lønn. Regnmed har ikke kassasystem eller nettbutikk, og pakkene våre har en grense for antall ansatte og integrasjoner. Innsending direkte til myndighetene er heller ikke åpnet hos oss ennå, se <a href="/status/">status</a>.</p>
+      </div>
+    )}
+
     <div class="prose narrow">
       {addons.length > 0 && <h2>Tilleggstjenester</h2>}
       {addons.map((a) => { const l = priceLabel(a); return (
         <div class="stack">
           <h3>{a.name} {!a.available && <span class="quiet">(kommer)</span>}</h3>
-          <p>{a.audience}.{a.price_ore_per_month != null || a.upcoming ? <> <b>{l.main} kr/mnd</b> per selskap, uten mva.</> : null}{!a.available && <> <b>Den er ikke bygget ennå</b>, og kan ikke bestilles før den virker.</>}</p>
+          <p>{a.audience}.{a.price_ore_per_month != null || a.upcoming ? <> <b>{l.main} kr/mnd</b> per selskap, uten mva.</> : null}{!a.available && <> <b>Den er ikke åpnet for kunder ennå</b>, og kan ikke bestilles før den er det.</>}</p>
           {a.features.length > 0 && <ul>{a.features.map((f) => <li>{f}</li>)}</ul>}
         </div>
       ); })}

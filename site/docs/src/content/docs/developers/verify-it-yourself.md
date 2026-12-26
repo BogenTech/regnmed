@@ -1,6 +1,6 @@
 ---
 title: Verifiser selv
-description: Ikke stol på oss, kontroller. Slik etterprøver du at en hovedbok ikke er endret, uten å stole på API-et.
+description: Slik etterprøver du at en hovedbok ikke er endret, uten å stole på API-et.
 sidebar:
   order: 9
 ---

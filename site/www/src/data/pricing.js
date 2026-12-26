@@ -38,4 +38,4 @@ export function priceLabel(p) {
   if (p.upcoming) return { main: kr(p.upcoming.price_ore_per_month), unit: " kr/mnd per selskap", note: p.upcoming.valid_from ? `gjelder fra ${date(p.upcoming.valid_from)}` : "innføres snart" };
   return { main: "Pris kommer", unit: "", note: null };
 }
-const date = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" }) : "");
+export const date = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" }) : "");

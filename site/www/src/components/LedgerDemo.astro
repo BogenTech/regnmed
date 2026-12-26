@@ -20,7 +20,7 @@ const sealed = rows.map((r) => {
     <div class="ledger-row" data-i={i} data-state="ok">
       <span>{r.no}</span><span>{r.date}</span><span class="desc">{r.text}</span>
       <span><input type="text" inputmode="decimal" value={r.amount} aria-label={`Beløp, bilag ${r.no}`} /></span>
-      <span class="hash"><span class="h">{r.hash.slice(0, 10)}…</span> <span class="state">✓ forsegla</span></span>
+      <span class="hash"><span class="h">{r.hash.slice(0, 10)}…</span> <span class="state">✓ forseglet</span></span>
     </div>
   ))}
   <div class="ledger-foot">
@@ -49,7 +49,7 @@ const sealed = rows.map((r) => {
       if (bad && firstBroken < 0) firstBroken = i;
       rows[i].dataset.state = bad ? "broken" : "ok";
       rows[i].querySelector(".h")!.textContent = prev.slice(0, 10) + "…";
-      rows[i].querySelector(".state")!.textContent = bad ? "✗ brudd" : "✓ forsegla";
+      rows[i].querySelector(".state")!.textContent = bad ? "✗ brudd" : "✓ forseglet";
     }
     msg.textContent = firstBroken < 0
       ? "Kjeden er intakt. Endre et beløp."
