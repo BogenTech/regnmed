@@ -49,7 +49,7 @@ pub async fn upload(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let uploaded_by = person.name.as_deref().unwrap_or(&person.sub);
+    let uploaded_by = person.display();
     let (id, existing) = regnmed_db::upload_inbox_document(
         &state.pool,
         company_id,
@@ -177,7 +177,7 @@ pub async fn bokfor(
             })
             .collect(),
     };
-    let decided_by = person.name.as_deref().unwrap_or(&person.sub);
+    let decided_by = person.display();
     let posted = regnmed_db::bokfor_inbox_document(
         &state.pool,
         company_id,
@@ -211,7 +211,7 @@ pub async fn avvis(
     Json(request): Json<AvvisRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
-    let decided_by = person.name.as_deref().unwrap_or(&person.sub);
+    let decided_by = person.display();
     regnmed_db::avvis_inbox_document(
         &state.pool,
         company_id,

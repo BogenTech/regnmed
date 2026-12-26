@@ -39,6 +39,9 @@ const PEPPOL_RETRY: Duration = Duration::from_secs(5);
 /// The person's Altinn token lived two minutes in TT02, so a minute is too coarse.
 const VAT_FEEDBACK_EVERY: Duration = Duration::from_secs(10);
 
+/// How often unsent access notices are tried again.
+const ACCESS_NOTICE_EVERY: Duration = Duration::from_secs(60);
+
 pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
     let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "regnmed-work".into());
     let slots = Arc::new(Semaphore::new(concurrency.max(1)));
@@ -144,6 +147,21 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
             }
         })
     });
+    // Tells customers that the platform gave someone access (docs/auth.md §8).
+    // Without a mail queue this only records why nothing was sent.
+    let access_notices = {
+        let (pool, js) = (pool.clone(), js.clone());
+        Some(tokio::spawn(async move {
+            let mut tick = tokio::time::interval(ACCESS_NOTICE_EVERY);
+            loop {
+                tick.tick().await;
+                if let Err(e) = regnmed_mail::access_notice::send_pending(&pool, js.as_ref()).await
+                {
+                    eprintln!("access notices failed: {e:#}");
+                }
+            }
+        }))
+    };
     let events = js.clone().map(|js| {
         let (pool, provider) = (pool.clone(), runtime.peppol.clone());
         tokio::spawn(async move {
@@ -169,9 +187,15 @@ pub async fn run(pool: PgPool, concurrency: usize, once: bool) -> Result<()> {
     if let Some(l) = listener {
         l.abort();
     }
-    for task in [reconciler, vat_feedback, tax_return_feedback, events]
-        .into_iter()
-        .flatten()
+    for task in [
+        reconciler,
+        vat_feedback,
+        tax_return_feedback,
+        access_notices,
+        events,
+    ]
+    .into_iter()
+    .flatten()
     {
         task.abort();
     }

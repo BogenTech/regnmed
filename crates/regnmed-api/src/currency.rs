@@ -61,7 +61,7 @@ pub async fn add_rate(
         regnmed_core::currency::parse_rate(&request.exchange_rate).ok_or_else(|| {
             ApiError::BadRequest(format!("uparselig kurs {:?}", request.exchange_rate))
         })?;
-    let registered_by = person.name.as_deref().unwrap_or(&person.sub);
+    let registered_by = person.display();
     regnmed_db::insert_exchange_rate(
         &state.pool,
         &request.currency.to_uppercase(),
@@ -136,7 +136,7 @@ pub async fn regulate(
     Json(request): Json<RegulateRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::CurrencyWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let result = regnmed_db::kursregulering(
         &state.pool,
         company_id,

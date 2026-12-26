@@ -52,7 +52,7 @@ async fn create_kind(
             .await
             .map_err(anyhow::Error::from)?,
     };
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let lines = resolve_lines(state, company_id, request.lines).await?;
     let (id, doc_no) = regnmed_db::create_sales_document(
         &state.pool,
@@ -229,7 +229,7 @@ pub async fn quote_to_order(
             .await
             .map_err(anyhow::Error::from)?,
     };
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let (order_id, doc_no) =
         regnmed_db::quote_to_order(&state.pool, company_id, quote_id, doc_date, created_by)
             .await
@@ -264,7 +264,7 @@ pub async fn order_to_invoice(
     let due_date = request
         .due_date
         .unwrap_or(invoice_date + chrono::Days::new(14));
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let issued = regnmed_db::order_to_invoice(
         &state.pool,
         company_id,

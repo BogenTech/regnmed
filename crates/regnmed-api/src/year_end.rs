@@ -101,7 +101,7 @@ pub async fn close(
         request.year,
         request.tax_expense_ore,
         request.proposed_dividend_ore,
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
         role.is_admin(),
         query.preview,
         request.expected_result_ore,

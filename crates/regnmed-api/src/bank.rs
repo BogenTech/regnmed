@@ -50,7 +50,7 @@ pub async fn import_statement(
         regnmed_core::bankcsv::parse(&body)
             .map_err(|e| ApiError::BadRequest(format!("CSV: {e}")))?
     };
-    let imported_by = person.name.as_deref().unwrap_or(&person.sub);
+    let imported_by = person.display();
     let summary = regnmed_db::import_statement(
         &state.pool,
         company_id,
@@ -203,7 +203,7 @@ pub async fn post_line(
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
     refuse_machine_posting(&state, &person, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let posted = regnmed_db::post_from_bank_line(
         &state.pool,
         company_id,
@@ -239,7 +239,7 @@ pub async fn settle_invoice(
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
     refuse_machine_posting(&state, &person, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let posted = regnmed_db::settle_invoice_from_bank_line(
         &state.pool,
         company_id,
@@ -268,7 +268,7 @@ pub async fn create_match(
     Json(request): Json<MatchRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::BankReconcile).await?;
-    let matched_by = person.name.as_deref().unwrap_or(&person.sub);
+    let matched_by = person.display();
     regnmed_db::manual_match(
         &state.pool,
         company_id,

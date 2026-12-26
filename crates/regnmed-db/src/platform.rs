@@ -14,8 +14,10 @@
 
 use anyhow::{Result, bail, ensure};
 use chrono::{DateTime, NaiveDate, Utc};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
+
+use crate::access_notice::{self, Target};
 
 /// Roles a platform assignment may put a person into. Built-in roles only:
 /// the platform does not know a company's custom role names, and a name
@@ -447,16 +449,64 @@ pub async fn platform_list_customers(
         .collect())
 }
 
-/// A platform role never widens its holder's own access: a membership
-/// opens the ledger, so assigning one to yourself would be the back door
-/// docs/auth.md §8 says does not exist.
-pub(crate) fn refuse_self(person_id: Uuid, performed_by: Uuid) -> Result<()> {
+/// The platform gives no membership to its own people, neither the caller
+/// nor a colleague: a membership opens the ledger with no reason, no expiry
+/// and no notice. Staff use support access (docs/auth.md §8) or are invited.
+pub(crate) async fn refuse_staff(pool: &PgPool, person_id: Uuid, performed_by: Uuid) -> Result<()> {
     ensure!(
         person_id != performed_by,
         "du kan ikke gi deg selv tilgang med en plattformrolle — \
          be selskapet eller byrået om en invitasjon"
     );
+    ensure!(
+        active_platform_role(pool, person_id).await?.is_none(),
+        "personen har en plattformrolle og kan ikke få vanlig tilgang herfra — \
+         be selskapet eller byrået om en invitasjon"
+    );
     Ok(())
+}
+
+/// Tells the company or firm that the platform gave someone access.
+pub(crate) async fn notify_assignment(
+    tx: &mut Transaction<'_, Postgres>,
+    target: Target,
+    person_id: Uuid,
+    role: &str,
+) -> Result<()> {
+    let (sql, id, place) = match target {
+        Target::Company(id) => (
+            "select c.name, coalesce(p.name, p.email, p.oidc_sub) as person
+               from company c, person p where c.id = $1 and p.id = $2",
+            id,
+            "under Administrasjon → Brukere og roller",
+        ),
+        Target::Firm(id) => (
+            "select f.name, coalesce(p.name, p.email, p.oidc_sub) as person
+               from firm f, person p where f.id = $1 and p.id = $2",
+            id,
+            "på byråets side",
+        ),
+    };
+    let r = sqlx::query(sql)
+        .bind(id)
+        .bind(person_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let (name, person): (String, String) = (r.get("name"), r.get("person"));
+    access_notice::queue_in(
+        tx,
+        target,
+        person_id,
+        &format!("BogenTech har gitt en bruker tilgang: {name}"),
+        &format!(
+            "Hei,\n\n\
+             BogenTech har gitt {person} tilgang til {name} med rollen {role}.\n\n\
+             Har dere ikke bedt om dette, kan en administrator fjerne tilgangen i regnmed \
+             {place}. Der står også loggen over det BogenTech har gjort.\n\n\
+             Hilsen\nregnmed (BogenTech AS)\n"
+        ),
+    )
+    .await
 }
 
 async fn require_human(pool: &PgPool, person_id: Uuid) -> Result<()> {
@@ -490,9 +540,10 @@ pub async fn platform_assign_company(
         SELSKAPSROLLER.contains(&role),
         "ukjent rolle «{role}» — plattformen tildeler bare de innebygde"
     );
-    refuse_self(person_id, performed_by)?;
+    refuse_staff(pool, person_id, performed_by).await?;
     require_human(pool, person_id).await?;
     let mut tx = pool.begin().await?;
+    crate::members::lock_members(&mut tx, company_id).await?;
     let existing = sqlx::query(
         "select role, active from company_member
          where company_id = $1 and person_id = $2
@@ -532,6 +583,11 @@ pub async fn platform_assign_company(
             .bind(role)
             .execute(&mut *tx)
             .await?;
+            // Only when an admin is demoted here: this call is also how one
+            // that already lacks an admin is repaired.
+            if active && from == "admin" {
+                crate::members::require_remaining_admin(&mut tx, company_id).await?;
+            }
             (
                 if active { "rolle_endret" } else { "reaktivert" },
                 Some(from),
@@ -552,6 +608,7 @@ pub async fn platform_assign_company(
     .bind(performed_by)
     .execute(&mut *tx)
     .await?;
+    notify_assignment(&mut tx, Target::Company(company_id), person_id, role).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -569,9 +626,10 @@ pub async fn platform_assign_firm(
         BYRAROLLER.contains(&role),
         "ukjent byrårolle «{role}» — gyldige er admin og ansatt"
     );
-    refuse_self(person_id, performed_by)?;
+    refuse_staff(pool, person_id, performed_by).await?;
     require_human(pool, person_id).await?;
     let mut tx = pool.begin().await?;
+    crate::firm_members::lock_members(&mut tx, firm_id).await?;
     let existing = sqlx::query(
         "select role, active from firm_member
          where firm_id = $1 and person_id = $2
@@ -611,6 +669,11 @@ pub async fn platform_assign_firm(
             .bind(role)
             .execute(&mut *tx)
             .await?;
+            // Only when an admin is demoted here: this call is also how one
+            // that already lacks an admin is repaired.
+            if active && from == "admin" {
+                crate::firm_members::require_remaining_admin(&mut tx, firm_id).await?;
+            }
             (
                 if active { "rolle_endret" } else { "reaktivert" },
                 Some(from),
@@ -631,6 +694,7 @@ pub async fn platform_assign_firm(
     .bind(performed_by)
     .execute(&mut *tx)
     .await?;
+    notify_assignment(&mut tx, Target::Firm(firm_id), person_id, role).await?;
     tx.commit().await?;
     Ok(())
 }

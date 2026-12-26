@@ -177,7 +177,7 @@ pub async fn create_invoice(
         document_text: request.document_text,
         lines: resolve_lines(&state, company_id, request.lines).await?,
     };
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
 
     // Kontantsalg takes its own route: the settlement has to be in the
     // same transaction as the issue, so it cannot be an extra step a
@@ -420,7 +420,7 @@ pub async fn register_payment(
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
     refuse_machine_posting(&state, &person, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let payment = regnmed_db::register_invoice_payment(
         &state.pool,
         company_id,
@@ -482,7 +482,7 @@ pub async fn write_off(
         ))
     })?;
     refuse_machine_posting(&state, &person, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let posted = regnmed_db::write_off_invoice(
         &state.pool,
         company_id,
@@ -513,7 +513,7 @@ pub async fn recover(
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
     refuse_machine_posting(&state, &person, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let posted = regnmed_db::recover_written_off(
         &state.pool,
         company_id,
@@ -537,7 +537,7 @@ pub async fn credit_note(
     Path((company_id, invoice_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let credit = regnmed_db::credit_invoice(&state.pool, company_id, invoice_id, created_by)
         .await
         .map_err(ApiError::domain)?;
@@ -625,7 +625,7 @@ pub async fn set_series(
     Json(request): Json<SeriesRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
-    let set_by = person.name.as_deref().unwrap_or(&person.sub);
+    let set_by = person.display();
     let series =
         regnmed_db::set_invoice_series_start(&state.pool, company_id, request.first_number, set_by)
             .await

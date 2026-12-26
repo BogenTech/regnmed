@@ -75,7 +75,7 @@ pub async fn create(
     Json(request): Json<CreateCardRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::BankReconcile).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let id = regnmed_db::company_card::create_card(
         &state.pool,
         company_id,

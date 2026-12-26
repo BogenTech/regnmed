@@ -85,7 +85,7 @@ pub async fn setup_sender(
         Kind::PeppolSenderSetup,
         &company_id.to_string(),
         &json!({}),
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
         Some(person.person_id),
     )
     .await?;
@@ -145,7 +145,7 @@ pub async fn set_receiver(
             "Selskapet må være verifisert for EHF før det kan ta imot EHF.".into(),
         ));
     }
-    let by = person.name.as_deref().unwrap_or(&person.sub);
+    let by = person.display();
     let job_id = change_receiver(&state, company_id, request.mottar, by, person.person_id).await?;
     Ok((
         StatusCode::ACCEPTED,

@@ -97,7 +97,7 @@ pub async fn create_run(
             message: i.message.filter(|m| !m.trim().is_empty()),
         })
         .collect();
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let run_id = regnmed_db::create_run(
         &state.pool,
         company_id,
@@ -139,7 +139,7 @@ pub async fn approve(
     Path((company_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::PaymentApprove).await?;
-    let approved_by = person.name.as_deref().unwrap_or(&person.sub);
+    let approved_by = person.display();
     let digest = regnmed_db::approve_run(
         &state.pool,
         company_id,
@@ -196,7 +196,7 @@ pub async fn settle(
             .await
             .map_err(anyhow::Error::from)?,
     };
-    let settled_by = person.name.as_deref().unwrap_or(&person.sub);
+    let settled_by = person.display();
     let settled = regnmed_db::settle_run(
         &state.pool,
         company_id,
@@ -218,7 +218,7 @@ pub async fn cancel(
     Path((company_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::PaymentCreate).await?;
-    let cancelled_by = person.name.as_deref().unwrap_or(&person.sub);
+    let cancelled_by = person.display();
     regnmed_db::cancel_run(&state.pool, company_id, run_id, cancelled_by)
         .await
         .map_err(ApiError::domain)?;

@@ -95,7 +95,10 @@ pub(crate) async fn log(
 /// Locks the firm's member rows, then requires at least one active admin.
 /// Same reasoning as the company version: without the lock, two
 /// concurrent demotions could each see "there is another admin".
-async fn require_remaining_admin(tx: &mut Transaction<'_, Postgres>, firm_id: Uuid) -> Result<()> {
+pub(crate) async fn require_remaining_admin(
+    tx: &mut Transaction<'_, Postgres>,
+    firm_id: Uuid,
+) -> Result<()> {
     let n: i64 = sqlx::query_scalar(
         "select count(*) from firm_member
          where firm_id = $1 and active and role = 'admin'",
@@ -110,7 +113,7 @@ async fn require_remaining_admin(tx: &mut Transaction<'_, Postgres>, firm_id: Uu
     Ok(())
 }
 
-async fn lock_members(tx: &mut Transaction<'_, Postgres>, firm_id: Uuid) -> Result<()> {
+pub(crate) async fn lock_members(tx: &mut Transaction<'_, Postgres>, firm_id: Uuid) -> Result<()> {
     sqlx::query("select 1 from firm_member where firm_id = $1 for update")
         .bind(firm_id)
         .fetch_all(&mut **tx)

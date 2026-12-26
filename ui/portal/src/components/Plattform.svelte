@@ -1,6 +1,7 @@
 <script>
   // Plattformvisningen (docs/auth.md §8) — for systemadmin/support.
-  // Stamdata på tvers av selskaper og byråer, ALDRI noen hovedbok.
+  // Stamdata på tvers av selskaper og byråer. Et regnskap nås bare med
+  // støttetilgang, som åpnes på ett selskap om gangen (PlattformStotte).
   // Serveren logger hvert kall herfra og viser loggen til den det
   // gjaldt; banneret sier det, så ingen tror de ser usporet.
   import { api, post, send } from "../lib/api.js";
@@ -52,7 +53,13 @@
     rader = null;
     const q = sok.trim() ? "?sok=" + encodeURIComponent(sok.trim()) : "";
     try {
-      if (fane === "oversikt") rader = await api("/platform/overview");
+      if (fane === "oversikt") {
+        const [oversikt, varsler] = await Promise.all([
+          api("/platform/overview"),
+          api("/platform/notices"),
+        ]);
+        rader = { ...oversikt, varsler: varsler.unsent };
+      }
       else if (fane === "selskaper") rader = (await api("/platform/companies" + q)).selskaper;
       else if (fane === "byraer") rader = (await api("/platform/firms" + q)).byraer;
       else if (fane === "brukere") rader = (await api("/platform/users" + q)).brukere;
@@ -200,7 +207,7 @@
     <div class="alert alert-info text-sm mb-4">
       <span>
         Alle kall her logges og er synlige for selskapet eller byrået de gjelder
-        (docs/auth.md §8). Ingen plattformrolle når noe selskaps regnskap.
+        (docs/auth.md §8). Rollen alene når ikke noe regnskap: det krever støttetilgang.
         Rollen din utløper {me.plattform.valid_to}.
       </span>
     </div>
@@ -257,6 +264,29 @@
            Rene aggregater fra /platform/overview — ingen hovedbok.
            Defensivt mot feilfasong (feilet kall setter rader = []):
            «–» og tom fordeling framfor et malunntak som fryser alt. -->
+      {#if rader.varsler?.length}
+        <Card title="Kunden har ikke fått beskjed">
+          <p class="text-sm mb-2">
+            Disse e-postene om tilgang er ikke sendt. Vi prøver igjen av oss selv. Står det at
+            ingen kan varsles, må du ringe kunden.
+          </p>
+          <ul class="divide-y divide-base-200 text-sm">
+            {#each rader.varsler as v, i (i)}
+              <li class="py-2">
+                {#if v.company_id}
+                  <button class="link" onclick={() => aapneSelskap(v.company_id)}>{v.name}</button>
+                {:else}
+                  {v.name}
+                {/if}
+                <div>{v.subject}</div>
+                <div class="text-xs opacity-70">
+                  {formatTime(v.created_at)}: {v.error || "ikke forsøkt ennå"}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </Card>
+      {/if}
       <div class="stats border border-base-300 bg-base-100 w-full mb-6 stats-vertical sm:stats-horizontal">
         {#each [["selskaper", "Selskaper", rader.selskaper], ["byraer", "Byråer", rader.byraer], ["brukere", "Brukere", rader.brukere], ["medlemmer", "Plattformbrukere", rader.plattformbrukere]] as [slug, tittel, verdi] (slug)}
           <button

@@ -23,11 +23,16 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | PUT | `/platform/companies/{company_id}/settings` | plattformrolle |
 | POST | `/platform/companies/{company_id}/subscription` | plattformrolle |
 | POST | `/platform/companies/{company_id}/subscription/end` | plattformrolle |
+| GET | `/platform/companies/{company_id}/support-access` | plattformrolle |
+| POST | `/platform/companies/{company_id}/support-access` | plattformrolle |
+| POST | `/platform/companies/{company_id}/support-access/{access_id}/end` | plattformrolle |
+| POST | `/platform/companies/{company_id}/support-access/{access_id}/extend` | plattformrolle |
 | GET | `/platform/customers` | plattformrolle |
 | GET | `/platform/firms` | plattformrolle |
 | GET | `/platform/members` | plattformrolle |
 | POST | `/platform/members` | plattformrolle |
 | DELETE | `/platform/members/{member_id}` | plattformrolle |
+| GET | `/platform/notices` | plattformrolle |
 | GET | `/platform/overview` | plattformrolle |
 | GET | `/platform/plans` | plattformrolle |
 | PUT | `/platform/plans/{slug}` | plattformrolle |

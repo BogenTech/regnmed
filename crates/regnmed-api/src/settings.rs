@@ -207,7 +207,7 @@ pub async fn put_logo(
             "Logoen kan være høyst 2 MB. Lagre den i en mindre størrelse.".into(),
         ));
     }
-    let updated_by = person.name.as_deref().unwrap_or(&person.sub);
+    let updated_by = person.display();
     regnmed_db::set_company_logo(&state.pool, company_id, &body, updated_by)
         .await
         .map_err(ApiError::domain)?;
@@ -278,7 +278,7 @@ pub async fn set_registrering(
         },
         "manuell",
         request.note.as_deref(),
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
     )
     .await
     .map_err(ApiError::domain)?;

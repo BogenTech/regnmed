@@ -155,7 +155,7 @@ pub async fn create_reminder(
     let result = if query.preview {
         regnmed_db::preview_reminder(&state.pool, company_id, invoice_id, &draft).await
     } else {
-        let created_by = person.name.as_deref().unwrap_or(&person.sub);
+        let created_by = person.display();
         regnmed_db::create_reminder(&state.pool, company_id, invoice_id, &draft, created_by).await
     }
     .map_err(ApiError::domain)?;

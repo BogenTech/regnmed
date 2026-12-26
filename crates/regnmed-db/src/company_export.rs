@@ -323,6 +323,18 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
     ),
     ("tilgang", "engagement_request", Company),
     ("tilgang", "platform_access_log", Company),
+    ("tilgang", "support_access", Company),
+    (
+        "tilgang",
+        "support_access_event",
+        Of("support_access_id", "support_access"),
+    ),
+    (
+        "tilgang",
+        "support_access_log",
+        Of("support_access_id", "support_access"),
+    ),
+    ("tilgang", "access_notice", Company),
     (
         "tilgang",
         "integration",
@@ -357,7 +369,10 @@ const PERSONS: &str = "t.id in (
     union select person_id from company_export where company_id = $1
     union select decided_by_person from attestation where company_id = $1
     union select holder_person_id from company_card where company_id = $1
-    union select author_person_id from anchor_message where company_id = $1)";
+    union select author_person_id from anchor_message where company_id = $1
+    union select person_id from support_access where company_id = $1
+    union select e.person_id from support_access_event e
+            join support_access a on a.id = e.support_access_id where a.company_id = $1)";
 
 /// Tables that are not in the archive, and why. The reasons are repeated
 /// in Norwegian in docs/personvern.md §4.

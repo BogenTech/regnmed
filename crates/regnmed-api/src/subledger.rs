@@ -139,7 +139,7 @@ pub async fn register_advance(
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
     refuse_machine_posting(&state, &person, company_id).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let posted = regnmed_db::register_advance(
         &state.pool,
         company_id,
@@ -191,7 +191,7 @@ pub async fn record_terms(
         due_date: request.due_date,
         kid: request.kid,
     };
-    let by = person.name.as_deref().unwrap_or(&person.sub);
+    let by = person.display();
     regnmed_db::record_payable_terms(&state.pool, company_id, entry_id, &terms, by)
         .await
         .map_err(ApiError::domain)?;
@@ -299,7 +299,7 @@ pub async fn create_match(
     Json(request): Json<MatchRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::SubledgerWrite).await?;
-    let matched_by = person.name.as_deref().unwrap_or(&person.sub);
+    let matched_by = person.display();
     if let Some(valuta_cent) = request.valuta_cent {
         let agio_ore = regnmed_db::match_valuta(
             &state.pool,

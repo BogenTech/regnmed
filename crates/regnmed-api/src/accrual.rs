@@ -94,7 +94,7 @@ pub async fn create(
             project: request.project,
             note: request.note,
         },
-        person.name.as_deref().unwrap_or(&person.sub),
+        person.display(),
     )
     .await
     .map_err(ApiError::domain)?;

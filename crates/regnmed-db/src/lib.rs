@@ -4,6 +4,7 @@
 //! live database. Once the dev database is a fixture of CI, migrate hot
 //! paths to `sqlx::query!` + `cargo sqlx prepare` for compile-time checking.
 
+pub mod access_notice;
 pub mod accrual;
 pub mod agent_task;
 pub mod agentllm;
@@ -92,6 +93,7 @@ pub mod statements;
 pub mod subledger;
 pub mod subscription;
 pub mod subscription_follow_up;
+pub mod support_access;
 pub mod tax_card;
 pub mod tax_return_filing;
 pub mod tenancy;

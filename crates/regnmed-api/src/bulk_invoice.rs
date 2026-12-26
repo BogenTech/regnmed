@@ -39,7 +39,7 @@ pub async fn create(
     Json(request): Json<CreateRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let draft = regnmed_db::BulkDraft {
         invoice_date: request.invoice_date,
         due_date: request.due_date,
@@ -88,7 +88,7 @@ pub async fn issue(
     Path((company_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
-    let issued_by = person.name.as_deref().unwrap_or(&person.sub);
+    let issued_by = person.display();
     let outcome = regnmed_db::issue_bulk_run(&state.pool, company_id, run_id, issued_by)
         .await?
         .ok_or(ApiError::NotFound)?;

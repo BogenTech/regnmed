@@ -32,7 +32,7 @@ pub async fn import_file(
 
     let file = regnmed_core::ocr::parse(&body)
         .map_err(|e| ApiError::BadRequest(format!("OCR file: {e}")))?;
-    let imported_by = person.name.as_deref().unwrap_or(&person.sub);
+    let imported_by = person.display();
     let summary =
         regnmed_db::import_ocr_file(&state.pool, company_id, &query.account, &file, imported_by)
             .await

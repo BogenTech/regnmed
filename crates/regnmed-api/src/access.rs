@@ -1075,6 +1075,76 @@ pub async fn lookup(
     }))
 }
 
+tokio::task_local! {
+    /// The support access this request came in with, put there by the
+    /// `AuthPerson` extractor AFTER it logged the request. Without the scope
+    /// (a spawned task, a path outside the company) there is none.
+    static SUPPORT: std::cell::RefCell<Option<(Uuid, regnmed_db::support_access::Active)>>;
+}
+
+/// Gives every request its own empty place for a support access.
+pub async fn support_scope(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    SUPPORT.scope(Default::default(), next.run(request)).await
+}
+
+pub(crate) fn admit_support(person_id: Uuid, active: regnmed_db::support_access::Active) {
+    let _ = SUPPORT.try_with(|s| *s.borrow_mut() = Some((person_id, active)));
+}
+
+/// What support access is allowed: reading without payroll from the start,
+/// changes and payroll each on the customer's word. What `never` lists stays
+/// the customer's own, whatever is turned on: who has access and the
+/// agreement with us, approving money out, filing to the authorities, and
+/// who is sick.
+pub fn support_rights(changes: bool, payroll: bool) -> Vec<Right> {
+    use Right::*;
+    Role::Admin
+        .rights()
+        .into_iter()
+        .filter(|r| {
+            let never = !r.can_be_delegated()
+                || matches!(
+                    r,
+                    SickPayRead
+                        | ApprovalPerform
+                        | ApprovalAdmin
+                        | PaymentApprove
+                        | ExpenseApprove
+                        // These two also file (a-melding, RF-1086).
+                        | PayrollRun
+                        | ShareRegisterWrite
+                );
+            let pay = matches!(
+                r,
+                PayrollRead | PayslipReadOwn | PayslipReadAll | PayrollWrite
+            );
+            let reads = Role::Read.has(*r) || (pay && !r.mutates());
+            !never && (payroll || !pay) && (changes || reads)
+        })
+        .collect()
+}
+
+/// The support access this very request was logged with, if any.
+fn support_access(person_id: Uuid, company_id: Uuid) -> Option<Access> {
+    SUPPORT
+        .try_with(|s| {
+            s.borrow()
+                .as_ref()
+                .filter(|(p, a)| *p == person_id && a.company_id == company_id)
+                .map(|(_, a)| Access {
+                    roles: Vec::new(),
+                    egendefinerte: support_rights(a.changes, a.payroll),
+                    machine: false,
+                    personal_agent: false,
+                })
+        })
+        .ok()
+        .flatten()
+}
+
 /// Looks up the person's access to the company and requires `rett`.
 ///
 /// **An unknown company and missing access both give 404.** Someone
@@ -1091,8 +1161,11 @@ pub async fn require(
     // database carries but the code does not know grants nothing — and a
     // rettighet that cannot be delegated stays inert even if it had
     // somehow found its way into the table.
-    let Some(access) = lookup(state, person_id, company_id).await? else {
-        return Err(ApiError::NotFound);
+    // Support access only here, never in `lookup`: chat, engagements and
+    // client invitations ask `lookup`, and are not BogenTech's to act in.
+    let access = match lookup(state, person_id, company_id).await? {
+        Some(access) => access,
+        None => support_access(person_id, company_id).ok_or(ApiError::NotFound)?,
     };
     if !access.has(right) {
         return Err(ApiError::Forbidden(manglende(right)));
@@ -1148,6 +1221,45 @@ fn manglende(right: Right) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pinned by name (docs/auth.md §8): a new right must not slip into
+    /// support access because a bundle grew.
+    #[test]
+    fn support_access_never_holds_what_is_the_customers_own() {
+        use Right::*;
+        let all = support_rights(true, true);
+        for right in [
+            MemberAdmin,
+            EngagementAdmin,
+            IntegrationAdmin,
+            CompanyAdmin,
+            ApprovalPerform,
+            ApprovalAdmin,
+            PaymentApprove,
+            ExpenseApprove,
+            VatReturnSubmit,
+            AnnualAccountsSubmit,
+            TaxReturnSubmit,
+            PayrollRun,
+            ShareRegisterWrite,
+            SickPayRead,
+            SickPaySubmit,
+        ] {
+            assert!(!all.contains(&right), "{right:?}");
+        }
+        assert!(all.contains(&VoucherPost) && all.contains(&PayrollWrite));
+
+        let pay = [PayrollRead, PayslipReadOwn, PayslipReadAll, PayrollWrite];
+        let start = support_rights(false, false);
+        assert!(start.contains(&VoucherRead));
+        assert!(start.iter().all(|r| !r.mutates() && !pay.contains(r)));
+        // Mutating is not the whole of it: some rights change without it.
+        assert!(!start.contains(&AttachmentWrite) && !start.contains(&InboundMailAdmin));
+        assert!(support_rights(true, false).iter().all(|r| !pay.contains(r)));
+        let reading_pay = support_rights(false, true);
+        assert!(reading_pay.contains(&PayrollRead));
+        assert!(reading_pay.iter().all(|r| !r.mutates()));
+    }
 
     #[test]
     fn a_personal_agent_never_approves() {

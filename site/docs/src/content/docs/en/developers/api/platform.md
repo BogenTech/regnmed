@@ -23,11 +23,16 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | PUT | `/platform/companies/{company_id}/settings` | platform role |
 | POST | `/platform/companies/{company_id}/subscription` | platform role |
 | POST | `/platform/companies/{company_id}/subscription/end` | platform role |
+| GET | `/platform/companies/{company_id}/support-access` | platform role |
+| POST | `/platform/companies/{company_id}/support-access` | platform role |
+| POST | `/platform/companies/{company_id}/support-access/{access_id}/end` | platform role |
+| POST | `/platform/companies/{company_id}/support-access/{access_id}/extend` | platform role |
 | GET | `/platform/customers` | platform role |
 | GET | `/platform/firms` | platform role |
 | GET | `/platform/members` | platform role |
 | POST | `/platform/members` | platform role |
 | DELETE | `/platform/members/{member_id}` | platform role |
+| GET | `/platform/notices` | platform role |
 | GET | `/platform/overview` | platform role |
 | GET | `/platform/plans` | platform role |
 | PUT | `/platform/plans/{slug}` | platform role |

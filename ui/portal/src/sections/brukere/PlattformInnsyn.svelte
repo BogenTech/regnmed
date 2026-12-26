@@ -3,18 +3,40 @@
   // plattformroller har gjort som angår dette selskapet, lest fra den
   // innsettings-bare loggen. Tomt kort er også et svar — det vises,
   // slik at fraværet av innsyn er synlig, ikke bare innsynet.
+  // Støttetilgang (samme §8) står øverst: den når regnskapet, resten gjør ikke.
   import { formatTime } from "../../lib/format.js";
   import Card from "../../components/Card.svelte";
+  import SupportAccessList from "../../components/SupportAccessList.svelte";
 
   // `hvor`: "selskapet" or "byrået" — the same log exists for both.
-  let { innsyn, hvor = "selskapet" } = $props();
+  // `stotte`: { allowed, entries }, only for a company.
+  let { innsyn, hvor = "selskapet", stotte = null, onEnd } = $props();
+  // The promise below holds until the customer's terms open for support
+  // access, or one has been open.
+  let kanApnes = $derived(!!stotte && (stotte.allowed || stotte.entries.length > 0));
   let hvorsin = $derived(hvor === "byrået" ? "byråets" : "selskapets");
 </script>
 
+{#if kanApnes}
+  <Card title="Støttetilgang">
+    <p class="text-sm opacity-70 mb-2">
+      BogenTech kan åpne regnskapet for å hjelpe dere: bare med en begrunnelse, i høyst 24 timer,
+      og dere får alltid e-post om det. De kan lese, uten lønn, til dere ber om mer.
+    </p>
+    {#if stotte.entries.length}
+      <SupportAccessList entries={stotte.entries} {onEnd} />
+    {:else}
+      <p class="text-sm opacity-70">Ingen har åpnet regnskapet.</p>
+    {/if}
+  </Card>
+{/if}
+
 <Card title="Leverandørtilgang">
   <p class="text-sm opacity-70 mb-2">
-    Alt regnmeds støttepersonale gjør som angår {hvor}, blir logget og vist her. Ingen hos
-    regnmed kan lese regnskapet til {hvor === "byrået" ? "byråets klienter" : "selskapet"}.
+    Alt regnmeds støttepersonale gjør som angår {hvor}, blir logget og vist her.
+    {#if !kanApnes}
+      Ingen hos regnmed kan lese regnskapet til {hvor === "byrået" ? "byråets klienter" : "selskapet"}.
+    {/if}
   </p>
   {#if innsyn.length === 0}
     <p class="text-sm opacity-70">Ingen fra regnmed har vært inne i {hvorsin} oppsett.</p>

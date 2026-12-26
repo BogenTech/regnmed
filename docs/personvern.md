@@ -216,7 +216,7 @@ Dette blir igjen:
 | Innsendinger til myndighetene, ord for ord, med svarene, og skattekortene vi har hentet | `deleted_company_record` | Vilkårene § 7.1: Digdir og Skatteetaten krever det i minst fem år |
 | Andre oppslag hos myndighetene (sykepengeforespørsler, oppgjørsrapporter, trekkpålegg, frister): hvem som ba om det, når, og om det gikk bra. Ikke det Nav og Skatteetaten sendte om de ansatte, unntatt et svar om trekkpålegg vi ikke klarte å lese | samme sted | Samme plikt. Innholdet er kundens, og noe av det er helseopplysninger |
 | Det vi har fakturert kunden | samme sted, og fakturaene i vårt eget regnskap | Vår egen bokføringsplikt |
-| Godtatte vilkår, varsler, avslutning, uttak, og vår egen tilgang til selskapet | samme sted | Dokumentasjon av avtalen |
+| Godtatte vilkår, varsler, avslutning, uttak, og vår egen tilgang til selskapet, også støttetilganger med hvert kall (docs/auth.md §8) | samme sted | Dokumentasjon av avtalen |
 | Bladene i `anchor_leaf` | uendret | Rothasher som alt er offentliggjort, kan ellers ikke etterprøves for de andre selskapene. Bare en intern id og en hash |
 | Brukerkontoene | `person` | De tilhører personene, som kan ha andre selskaper |
 

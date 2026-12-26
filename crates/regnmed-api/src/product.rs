@@ -252,7 +252,7 @@ pub async fn register_movement(
     Json(request): Json<MovementRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::InventoryWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     regnmed_db::register_movement(
         &state.pool,
         company_id,
@@ -309,7 +309,7 @@ pub async fn count(
     Json(request): Json<CountRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::InventoryWrite).await?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let accounts = regnmed_db::TellingKonti {
         journal_code: request.journal.unwrap_or_else(|| "GL".into()),
         inventory_account: request.inventory_account.unwrap_or_else(|| "1460".into()),

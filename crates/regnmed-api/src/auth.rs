@@ -278,6 +278,9 @@ pub struct AuthPerson {
     pub email: Option<String>,
     /// Set when the caller is a registered integration.
     pub integration: Option<IntegrationCaller>,
+    /// Set when the caller has support access to the company this request
+    /// is about (docs/auth.md §8): what `created_by` says instead of a name.
+    support: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -314,9 +317,24 @@ impl AuthPerson {
             .unwrap_or(self.person_id)
     }
 
+    /// Refuses BogenTech's own staff on support access, where the right is the
+    /// ordinary one but the act is the customer's: filing to an authority.
+    pub fn refuse_support(&self) -> Result<(), ApiError> {
+        match self.support {
+            Some(_) => Err(ApiError::Forbidden(
+                "støttetilgang kan ikke sende inn til myndighetene — kunden må gjøre det selv",
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// What `created_by` should say. For a robot the audit trail names
     /// the robot — that is the whole point of giving it an identity.
+    /// BogenTech's staff are marked as such, never as someone at the customer.
     pub fn display(&self) -> &str {
+        if let Some(label) = &self.support {
+            return label;
+        }
         match &self.integration {
             Some(i) => &i.name,
             None => self.name.as_deref().unwrap_or(&self.sub),
@@ -421,7 +439,30 @@ impl FromRequestParts<AppState> for AuthPerson {
             });
         }
 
+        // Support access (docs/auth.md §8) exists only on a company's own
+        // paths, and only for a request that is logged here first: the guard
+        // reads what this leaves in the request's scope, nothing else.
+        let mut support = None;
+        if integration.is_none()
+            && let Some(company_id) = company_id_from_path(parts.uri.path())
+            && let Some(active) = regnmed_db::support_access::active_for(&state.pool, person_id)
+                .await?
+                .into_iter()
+                .find(|a| a.company_id == company_id)
+        {
+            regnmed_db::support_access::log(
+                &state.pool,
+                active.id,
+                parts.method.as_str(),
+                parts.uri.path(),
+            )
+            .await?;
+            support = Some(format!("BogenTech støtte ({})", active.person_name));
+            crate::access::admit_support(person_id, active);
+        }
+
         Ok(AuthPerson {
+            support,
             person_id,
             sub: claims.sub,
             name: integration.as_ref().map(|i| i.name.clone()).or(claims.name),

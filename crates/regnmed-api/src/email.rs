@@ -75,7 +75,7 @@ pub async fn rotate_address(
     )
     .await?;
     crate::access::refuse_if_closed(&state, company_id).await?;
-    let by = person.name.as_deref().unwrap_or(&person.sub);
+    let by = person.display();
     let local = regnmed_db::rotate_mail_address(&state.pool, company_id, by)
         .await
         .map_err(ApiError::domain)?;
@@ -104,7 +104,7 @@ pub async fn add_sender(
         Right::InboundMailAdmin,
     )
     .await?;
-    let by = person.name.as_deref().unwrap_or(&person.sub);
+    let by = person.display();
     regnmed_db::allow_sender(
         &state.pool,
         company_id,
@@ -185,7 +185,7 @@ pub async fn release(
     )
     .await?;
     let request = body.map(|Json(r)| r).unwrap_or_default();
-    let by = person.name.as_deref().unwrap_or(&person.sub);
+    let by = person.display();
     let count = regnmed_db::release_mail(
         &state.pool,
         company_id,
@@ -216,7 +216,7 @@ pub async fn reject(
         Right::InboundMailAdmin,
     )
     .await?;
-    let by = person.name.as_deref().unwrap_or(&person.sub);
+    let by = person.display();
     regnmed_db::reject_mail(&state.pool, company_id, mail_id, &request.note, by)
         .await
         .map_err(ApiError::domain)?;

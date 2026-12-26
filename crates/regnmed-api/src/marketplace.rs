@@ -271,7 +271,7 @@ pub async fn import_saft(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::MigrationAdmin).await?;
     let (file, source_xml) = parse_import_body(&headers, body)?;
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let report = regnmed_db::import_saft(&state.pool, company_id, &file, &source_xml, created_by)
         .await
         .map_err(ApiError::domain)?;
@@ -374,7 +374,7 @@ pub async fn opening_balance(
         .iter()
         .map(|l| (l.account.clone(), l.amount_ore))
         .collect();
-    let created_by = person.name.as_deref().unwrap_or(&person.sub);
+    let created_by = person.display();
     let report =
         regnmed_db::post_opening_balance(&state.pool, company_id, request.date, &lines, created_by)
             .await

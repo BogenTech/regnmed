@@ -298,6 +298,18 @@ const KEPT: &[(&str, Option<(&str, &str)>, &str)] = &[
     ("company_deletion_notice", None, SENT),
     ("company_export", None, CREATED),
     ("platform_access_log", None, CREATED),
+    ("support_access", None, CREATED),
+    (
+        "support_access_event",
+        Some(("support_access_id", "support_access")),
+        CREATED,
+    ),
+    (
+        "support_access_log",
+        Some(("support_access_id", "support_access")),
+        CREATED,
+    ),
+    ("access_notice", None, CREATED),
 ];
 const CREATED: &str = "extract(year from r.created_at)::int";
 const SENT: &str = "extract(year from r.sent_at)::int";
