@@ -1,9 +1,10 @@
 //! Support access (docs/auth.md §8): BogenTech staff in one company's
 //! accounts, with a reason, for at most a day.
 //!
-//! What must not break, in order: (1) it opens for no company while no
-//! customer terms allow it; (2) it is one company, a day at most, reading
-//! without payroll until the customer asked for more; (3) approvals,
+//! What must not break, in order: (1) it opens for no company that has not
+//! accepted the terms allowing it, until they bind everyone; (2) it is one
+//! company, a day at most, reading without payroll until the customer asked
+//! for more; (3) approvals,
 //! filings, sick leave and who has access stay the customer's; (4) nothing
 //! is done with it unlogged, and vouchers say BogenTech; (5) the customer is
 //! told and can end it.
@@ -19,9 +20,6 @@ use uuid::Uuid;
 use crate::common::{TestIdp, make_invoiceable, test_state, unique_orgnumber};
 use regnmed_api::{AppState, router};
 use regnmed_db::support_access as db;
-
-/// Terms in force long ago: the gate open, as it will be one day.
-const ALLOWED: Option<&str> = Some("2020-01-01");
 
 async fn call(
     state: &AppState,
@@ -104,15 +102,27 @@ async fn setup(role: &str) -> Option<Fixture> {
 
 impl Fixture {
     async fn open(&self) -> Uuid {
-        db::open_since(
+        self.accept_terms().await;
+        db::open(
             &self.state.pool,
             self.company,
             self.staff_id,
             "Sak 12: banken stemmer ikke",
-            ALLOWED,
         )
         .await
         .unwrap()
+    }
+    /// The customer's admin accepts the terms, as in the portal.
+    async fn accept_terms(&self) {
+        let (code, body) = call(
+            &self.state,
+            "POST",
+            &self.uri("terms/accept"),
+            &self.admin,
+            Some(json!({ "versjon": *regnmed_db::terms::VERSION })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
     }
     fn uri(&self, rest: &str) -> String {
         format!("/companies/{}/{rest}", self.company)
@@ -170,33 +180,46 @@ impl Fixture {
     }
 }
 
-/// The accepted terms (§4.4) say there is no such way in. Until a version
-/// that allows it exists, the endpoint opens it for nobody.
+/// Terms §4.4 opens for support access from its date. Before that, only for
+/// a company that has accepted the new text -- the earlier one said nobody
+/// here gets in.
 #[tokio::test]
-async fn support_access_opens_for_no_company_until_the_terms_allow_it() {
+async fn support_access_opens_when_the_company_accepts_the_terms() {
     let Some(f) = setup("systemadmin").await else {
         return;
     };
-    assert_eq!(regnmed_db::terms::SUPPORT_ACCESS_SINCE, None);
     let uri = format!("/platform/companies/{}/support-access", f.company);
-    let (code, list) = call(&f.state, "GET", &uri, &f.staff, None).await;
-    assert_eq!(code, StatusCode::OK);
-    assert_eq!(list["allowed"], false);
-    let (code, body) = call(
-        &f.state,
-        "POST",
-        &uri,
-        &f.staff,
-        Some(json!({ "reason": "Hjelp" })),
-    )
-    .await;
-    assert_eq!(code, StatusCode::BAD_REQUEST, "{body}");
-    assert!(
-        body["error"].as_str().unwrap().contains("kundevilkår"),
-        "{body}"
-    );
-    assert!(f.notices().await.is_empty());
-    assert_eq!(f.staff_get("vouchers").await, StatusCode::NOT_FOUND);
+    let reason = || Some(json!({ "reason": "Hjelp" }));
+    // An earlier version, the one that promised nobody gets in.
+    let (_, earlier, _) = regnmed_db::terms::versions()
+        .into_iter()
+        .find(|(date, _, _)| *date < regnmed_db::terms::SUPPORT_ACCESS_SINCE)
+        .unwrap();
+    regnmed_db::terms::accept(&f.state.pool, f.company, f.admin_id, earlier, "Kari Kunde")
+        .await
+        .unwrap();
+    // Once the date has passed it binds everyone and this half is history;
+    // `support_access_waits_for_terms_that_allow_it` pins the date itself.
+    if Utc::now().date_naive().to_string().as_str() < regnmed_db::terms::SUPPORT_ACCESS_SINCE {
+        let (code, list) = call(&f.state, "GET", &uri, &f.staff, None).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(list["allowed"], false);
+        let (code, body) = call(&f.state, "POST", &uri, &f.staff, reason()).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("kundevilkår"),
+            "{body}"
+        );
+        assert!(f.notices().await.is_empty());
+        assert_eq!(f.staff_get("vouchers").await, StatusCode::NOT_FOUND);
+    }
+    f.accept_terms().await;
+    let (_, list) = call(&f.state, "GET", &uri, &f.staff, None).await;
+    assert_eq!(list["allowed"], true);
+    let (code, body) = call(&f.state, "POST", &uri, &f.staff, reason()).await;
+    assert!(code.is_success(), "{code} {body}");
+    assert_eq!(f.staff_get("vouchers").await, StatusCode::OK);
+    assert_eq!(f.notices().await.len(), 1);
 }
 
 /// Opening needs a platform role and a reason, and gives reading in that one
@@ -209,7 +232,8 @@ async fn it_starts_with_reading_one_company_without_payroll() {
     let other = regnmed_db::create_company(&f.state.pool, &unique_orgnumber(), "Annen kunde AS")
         .await
         .unwrap();
-    let open = |person, reason| db::open_since(&f.state.pool, f.company, person, reason, ALLOWED);
+    f.accept_terms().await;
+    let open = |person, reason| db::open(&f.state.pool, f.company, person, reason);
     assert!(
         open(f.staff_id, "  ").await.is_err(),
         "a reason is required"

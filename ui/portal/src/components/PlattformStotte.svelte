@@ -112,7 +112,8 @@
       <button class="btn btn-sm btn-primary self-start mb-2" onclick={aapne}>Åpne støttetilgang</button>
     {:else}
       <p class="text-sm">
-        Kundevilkårene til dette selskapet åpner ikke for støttetilgang. Be kunden invitere deg.
+        Selskapet har ikke godtatt kundevilkårene som åpner for støttetilgang. Be en administrator
+        hos kunden godta dem, eller invitere deg.
       </p>
     {/if}
     {#if data.entries.length}

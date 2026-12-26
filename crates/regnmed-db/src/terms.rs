@@ -78,48 +78,39 @@ pub fn may_file(history: &[Acceptance]) -> bool {
     covered(&versions(), &accepted, &today)
 }
 
-/// Effective date of the first terms version that lets our own staff open
-/// support access (docs/auth.md §8). `None`: no version does. §4.4 of the
-/// text in force promises there is no such way in, so it opens for nobody.
-/// Set it in the same change that archives a version allowing it.
-/// That change must also correct what still promises the opposite: the firm
-/// view and company text in `PlattformInnsyn.svelte`, the user guide, and
-/// `sikkerhet.astro` on the site.
-pub const SUPPORT_ACCESS_SINCE: Option<&str> = None;
+/// Effective date of the first terms version whose §4.4 lets our own staff
+/// open support access (docs/auth.md §8). It must name that version's
+/// archive file: re-date the file and this together.
+pub const SUPPORT_ACCESS_SINCE: &str = "2027-02-15";
 
 /// Whether the terms allow support access to a company that has accepted
 /// these versions: one from `since` or later, or that version is in force.
 fn covers_support_access(
     versions: &[(&str, &str, &str)],
     accepted: &[String],
-    since: Option<&str>,
+    since: &str,
     today: &str,
 ) -> bool {
-    since.is_some_and(|since| {
-        since <= today
-            || versions
-                .iter()
-                .any(|(date, sha, _)| *date >= since && accepted.iter().any(|a| a == sha))
-    })
+    since <= today
+        || versions
+            .iter()
+            .any(|(date, sha, _)| *date >= since && accepted.iter().any(|a| a == sha))
 }
 
 /// Whether BogenTech may open support access to the company today.
 pub async fn support_access_allowed(pool: &PgPool, company_id: Uuid) -> Result<bool> {
-    allows_support_access(pool, company_id, SUPPORT_ACCESS_SINCE).await
-}
-
-pub(crate) async fn allows_support_access(
-    pool: &PgPool,
-    company_id: Uuid,
-    since: Option<&str>,
-) -> Result<bool> {
     let accepted: Vec<String> = acceptances(pool, company_id)
         .await?
         .into_iter()
         .map(|a| a.terms_sha256)
         .collect();
     let today = Utc::now().date_naive().to_string();
-    Ok(covers_support_access(&versions(), &accepted, since, &today))
+    Ok(covers_support_access(
+        &versions(),
+        &accepted,
+        SUPPORT_ACCESS_SINCE,
+        &today,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -428,6 +419,7 @@ mod tests {
             "d9a890536ea971eb960c7071f73a254e6aeaa149df14c13af6087a04c63a6f3e",
             "655edc54c9ccf5eeb84b619a7f1357a835722e839cb68c672220a728763d68d5",
             "2c166873d746687e3a4f48c545f2ffb0effe5136512ecc0e77ed865b54630590",
+            "2ab8be9b9fdce04d6a414a45df6a08ad4f1abf68b8ae4283a21b841c596ab2e0",
         ];
         for known in KNOWN {
             assert!(
@@ -485,19 +477,24 @@ mod tests {
             let accepted: Vec<_> = shas.iter().map(|s| s.to_string()).collect();
             covers_support_access(&versions, &accepted, since, today)
         };
-        // No version allows it: nobody, whatever they accepted, ever.
-        assert!(!covers(&["old", "new"], None, "2099-01-01"));
         // Announced: only for those who accepted it early.
-        let since = Some("2027-03-01");
+        let since = "2027-03-01";
         assert!(!covers(&["old"], since, "2027-02-28"));
         assert!(!covers(&[], since, "2027-02-28"));
         assert!(covers(&["new"], since, "2027-02-28"));
         // In force: everyone.
         assert!(covers(&["old"], since, "2027-03-01"));
         assert!(covers(&[], since, "2027-03-01"));
-        // Whatever the constant says must be a version that exists.
-        if let Some(since) = SUPPORT_ACCESS_SINCE {
-            assert!(super::versions().iter().any(|(date, _, _)| *date == since));
+        // The constant names a version that exists, and it is the first one
+        // whose text describes support access: nobody is bound by less.
+        let all = super::versions();
+        assert!(all.iter().any(|(date, _, _)| *date == SUPPORT_ACCESS_SINCE));
+        for (date, sha, text) in all {
+            assert_eq!(
+                text.contains("støttetilgang"),
+                date >= SUPPORT_ACCESS_SINCE,
+                "{date}-{sha}"
+            );
         }
     }
 

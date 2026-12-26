@@ -34,8 +34,10 @@
 <Card title="Leverandørtilgang">
   <p class="text-sm opacity-70 mb-2">
     Alt regnmeds støttepersonale gjør som angår {hvor}, blir logget og vist her.
-    {#if !kanApnes}
-      Ingen hos regnmed kan lese regnskapet til {hvor === "byrået" ? "byråets klienter" : "selskapet"}.
+    {#if hvor === "byrået"}
+      Støttetilgang til en klients regnskap vises hos klienten, ikke her.
+    {:else if !kanApnes}
+      Ingen hos regnmed kan lese regnskapet til selskapet.
     {/if}
   </p>
   {#if innsyn.length === 0}

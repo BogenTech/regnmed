@@ -98,26 +98,6 @@ pub async fn log(pool: &PgPool, id: Uuid, method: &str, path: &str) -> Result<()
 
 /// Opens the access, or says why not.
 pub async fn open(pool: &PgPool, company_id: Uuid, person_id: Uuid, reason: &str) -> Result<Uuid> {
-    open_since(
-        pool,
-        company_id,
-        person_id,
-        reason,
-        terms::SUPPORT_ACCESS_SINCE,
-    )
-    .await
-}
-
-/// [`open`] with the terms date given, for the tests: no terms allow support
-/// access yet, and nothing outside a test may say otherwise.
-#[doc(hidden)]
-pub async fn open_since(
-    pool: &PgPool,
-    company_id: Uuid,
-    person_id: Uuid,
-    reason: &str,
-    since: Option<&str>,
-) -> Result<Uuid> {
     let reason = reason.trim();
     ensure!(
         !reason.is_empty(),
@@ -130,9 +110,9 @@ pub async fn open_since(
         "støttetilgang krever en aktiv plattformrolle"
     );
     ensure!(
-        terms::allows_support_access(pool, company_id, since).await?,
-        "selskapet har ikke godtatt kundevilkår som åpner for støttetilgang — \
-         be kunden invitere deg"
+        terms::support_access_allowed(pool, company_id).await?,
+        "selskapet har ikke godtatt kundevilkårene som åpner for støttetilgang — \
+         be en administrator hos kunden godta dem, eller invitere deg"
     );
     ensure!(
         !crate::company_access_for_person(pool, person_id)

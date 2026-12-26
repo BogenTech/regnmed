@@ -489,8 +489,8 @@ det ikke skulle finnes noen leverandørvei inn i et regnskap i det hele
 tatt. Den er endret: BogenTechs egne folk skal kunne åpne **støttetilgang**
 til ett selskap, med begrunnelse, i høyst et døgn, og kunden får alltid
 vite det. Kunder som står fast, klarer ikke alltid å invitere noen selv.
-Veien er bygget, men **stengt**: den åpner ikke for noe selskap før
-kundevilkårene tillater det. Se «Støttetilgang» nedenfor.
+Den åpner ikke for et selskap før kundevilkårene tillater det. Se
+«Støttetilgang» nedenfor.
 
 Det ble besluttet i #57, og begrunnelsen er produktets egen
 tillitshistorie: hovedboken selges som etterprøvbar («ikke stol på oss —
@@ -591,12 +591,13 @@ Det er ikke et medlemskap: tilgangsoppslaget i `tenancy.rs`, oppdrag,
 meldinger og byråenes klientliste kjenner den ikke. Bare tilgangsvakten
 `access::require` gjør det, etter at det vanlige oppslaget ikke fant noe.
 
-**Stengt til vilkårene tillater det.** Kundevilkårene § 4.4 sier at det
-ikke finnes noen leverandørvei inn. `terms::SUPPORT_ACCESS_SINCE` er datoen
-for den første vilkårsversjonen som åpner for støttetilgang, og er i dag
-ikke satt. Så lenge den ikke er det, avviser åpningen hvert eneste
-selskap, uansett rolle. Når en slik versjon finnes, gjelder den for
-selskaper som har godtatt den, og for alle fra den dagen den trer i kraft.
+**Stengt til vilkårene tillater det.** Kundevilkårene §4.4 åpner for
+støttetilgang fra versjonen datert 2027-02-15; versjonene før sa at det
+ikke fantes noen leverandørvei inn. `terms::SUPPORT_ACCESS_SINCE` er den
+datoen. Før den kan støttetilgang bare åpnes for selskaper som har godtatt
+den nye versjonen, og fra den dagen for alle. Dateres versjonen på nytt,
+må arkivfila, konstanten, denne teksten, brukerveiledningen og
+sikkerhetssiden på nettstedet endres samtidig.
 
 | Regel | Håndhevet i |
 | --- | --- |
@@ -650,8 +651,9 @@ egen tilgang. Er det bare én systemadmin, må rollen fornyes med
 
 De tre første veiene avviser også **enhver annen med en aktiv
 plattformrolle** (`platform::refuse_staff`): et vanlig medlemskap har
-verken begrunnelse, utløp eller varsel, så BogenTechs folk kommer inn med
-støttetilgang eller invitasjon, ikke fordi en kollega tildelte dem det.
+verken begrunnelse eller utløp, så BogenTechs folk kommer inn med
+støttetilgang eller kundens egen invitasjon, ikke fordi en kollega
+tildelte dem det.
 Tildeling kan heller ikke gjøre den siste administratoren til noe annet.
 
 Tildeling til alle andre varsles på e-post til administratorene i selskapet
@@ -694,9 +696,12 @@ tilknytning til sitt selskap er for øvrig **fast**: part-id-en er del av
 hasjkjeden, så det finnes bevisst ingen funksjon som flytter en kunde
 mellom selskaper.
 
-**Støtteveien via kunden består** og er fortsatt førstevalget der den
-strekker til: en **invitasjon** (§7) med den minste rollen som holder,
-eller et **oppdrag** til et byrå — synlig, logget, trekkbar samme dag.
+**Støtteveien via kunden** er den eneste til kunden har godtatt vilkårene
+som åpner for støttetilgang: en **invitasjon** (§7) med den minste rollen
+som holder, eller et **oppdrag** til et byrå — synlig, logget, trekkbar
+samme dag. Etter den nye §4.4 går BogenTechs folk inn med støttetilgang.
+Det er en regel for oss, ikke en sperre i koden: kunden bestemmer selv hvem
+den inviterer (§4.1).
 Plattformrollen finnes for det invitasjonen ikke dekker (feiladresserte
 invitasjoner, låste medlemskap, onboarding-hjelp), og prisen for den er
 betalt i punktene over: den er logget, synlig og tidsbegrenset, bygget
@@ -932,7 +937,7 @@ annet som fanger.
 | `tests/grupper/access.rs` | Tilgangsmatrisen mot en ekte server: at `les` ikke får endre noe, at `bokforing` ikke får administrere, at en ansatt ikke kommer til hovedboken, at lønn ikke er allmenn lesning, at en egendefinert rolle gir akkurat det den sier, at en utenforstående får 404 og ikke 403 — og at admin i ett selskap er en fullstendig fremmed i et annet (§8), inkludert at nødprosedyren krever referanse og navngir seg selv i sporet |
 | `tests/grupper/medlemmer.rs` | Hele livsløpet: invitasjon → innlogging → medlemskap, at svaret ikke røper om brukeren finnes, at siste admin ikke kan fjerne seg selv, at oppdragstilgang ikke kan endres herfra, og at sporet navngir hvem som ga hvem tilgang |
 | `tests/grupper/plattform.rs` | Plattformgrensen (§8) begge veier: en selskapsadmin er fremmed for `/platform`, en plattform-systemadmin får 404 på hovedbok/stamdata/administrasjon i ethvert selskap; hvert kall logges (også avviste) og loggen leses av selskapets admin men ikke av `les`; support får ikke kunderegistre, medlemsendringer eller plattformadministrasjon; tilbakekalling virker på neste forespørsel; tildelinger står med `kilde='plattform'` i selskapets egen logg; ingen plattformrolle kan gi seg selv medlemskap, ny rolle, gjenopprettet tilgang eller forlenget plattformrolle; ingen med plattformrolle kan bli tildelt et medlemskap av en annen, tildelinger varsles, og siste administrator kan ikke tildeles bort |
-| `tests/grupper/support_access.rs` | Støttetilgang (§8): åpner ikke for noe selskap så lenge vilkårene ikke tillater det; ett selskap, lesing uten lønn, én om gangen; endringer og lønn krever hvem og når; bilaget sier BogenTech; tilgangsstyring og innsending forblir stengt; utløp, kundens avslutning og tilbakekalt rolle virker på neste kall; en forespørsel som ikke kan logges, avvises |
+| `tests/grupper/support_access.rs` | Støttetilgang (§8): åpner først når selskapet har godtatt vilkårene som tillater det, eller de er trådt i kraft; ett selskap, lesing uten lønn, én om gangen; endringer og lønn krever hvem og når; bilaget sier BogenTech; tilgangsstyring og innsending forblir stengt; utløp, kundens avslutning og tilbakekalt rolle virker på neste kall; en forespørsel som ikke kan logges, avvises |
 | `tests/grupper/matrix.rs` | At tabellen i §5 stemmer med koden, og at den dekker hele vokabularet |
 | `regnmed_api::access` sine enhetstester | At buntene ikke overlapper, at slug-ene er unike og går rundtur, at `_ALLE` medfører `_EGNE`, at hver rettighet har forklaring og gruppe, og at en ukjent rolleverdi gir **ingen** rettigheter |
 
