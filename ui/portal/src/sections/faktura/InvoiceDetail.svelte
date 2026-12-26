@@ -113,11 +113,14 @@
   // the kroner that reached the bank. The server answers the exchange
   // difference (?preview=true books nothing), and only a yes posts it.
   async function recordCurrencyPayment() {
-    const code = inv.valuta;
+    // Held from the start: Back while a dialog is open changes `inv` and `base`.
+    const invoice = inv;
+    const url = base + "/payments";
+    const code = invoice.valuta;
     const choices = await moneyAccounts();
     let answer = {
       dato: today(),
-      valutabelop: kr(inv.remaining_valuta_cent),
+      valutabelop: kr(invoice.remaining_valuta_cent),
       belop: "",
       konto: defaultAccount(choices),
     };
@@ -125,20 +128,20 @@
     // Back to the form, with what was typed, until it is booked or dropped.
     for (;;) {
       answer = await skjema(
-        "Registrer innbetaling på faktura " + inv.invoice_no,
+        "Registrer innbetaling på faktura " + invoice.invoice_no,
         [
           { navn: "dato", etikett: "Betalt dato", type: "date", standard: answer.dato },
           {
             navn: "valutabelop",
             etikett: "Beløp kunden betalte (" + code + ")",
             standard: answer.valutabelop,
-            hjelp: "Utestående er " + kr(inv.remaining_valuta_cent) + " " + code + ". Et mindre beløp er en delbetaling.",
+            hjelp: "Utestående er " + kr(invoice.remaining_valuta_cent) + " " + code + ". Et mindre beløp er en delbetaling.",
           },
           {
             navn: "belop",
             etikett: "Beløp inn på konto (kr)",
             standard: answer.belop,
-            hjelp: "Kronebeløpet på kontoutskriften. Det utestående er bokført til " + kr(inv.remaining_ore) + " kr.",
+            hjelp: "Kronebeløpet på kontoutskriften. Det utestående er bokført til " + kr(invoice.remaining_ore) + " kr.",
           },
           { navn: "konto", etikett: "Pengene kom inn på", type: "select", standard: answer.konto, valg: choices },
         ],
@@ -153,7 +156,7 @@
       }
       const body = { dato: answer.dato, valuta_cent: cent, belop_ore: ore, konto: answer.konto };
       try {
-        const p = await post(base + "/payments?preview=true", body);
+        const p = await post(url + "?preview=true", body);
         const difference =
           p.agio_ore > 0
             ? "Kursgevinsten på " + kr(p.agio_ore) + " kr føres på konto 8060."
@@ -170,7 +173,7 @@
         );
         problem = null;
         if (!ok) continue;
-        const posted = await post(base + "/payments", body);
+        const posted = await post(url, body);
         toast("Innbetalingen er registrert (bilag " + posted.voucher + ")", true);
         load();
         return;
