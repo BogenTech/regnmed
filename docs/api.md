@@ -97,8 +97,7 @@ kommer til etter hvert.
 Krever aktiv plattformrolle (`systemadmin`/`support`); hvert kall
 logges og loggen er synlig for selskapet/byrået det gjaldt. Ingen av
 endepunktene leser noe selskaps hovedbok. `support-access` åpner
-støttetilgang, bare for selskaper som har godtatt kundevilkårene som
-tillater det (docs/auth.md §8).
+støttetilgang (docs/auth.md §8).
 
 | Endepunkt | Metoder |
 | --- | --- |

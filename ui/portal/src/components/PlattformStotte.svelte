@@ -108,13 +108,8 @@
         Du kan ikke godkjenne betalinger, sende inn til myndighetene, se sykefravær eller styre hvem
         som har tilgang. Det må kunden gjøre selv.
       </p>
-    {:else if data.allowed}
-      <button class="btn btn-sm btn-primary self-start mb-2" onclick={aapne}>Åpne støttetilgang</button>
     {:else}
-      <p class="text-sm">
-        Selskapet har ikke godtatt kundevilkårene som åpner for støttetilgang. Be en administrator
-        hos kunden godta dem, eller invitere deg.
-      </p>
+      <button class="btn btn-sm btn-primary self-start mb-2" onclick={aapne}>Åpne støttetilgang</button>
     {/if}
     {#if data.entries.length}
       <SupportAccessList entries={data.entries} onEnd={avslutt} />

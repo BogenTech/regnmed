@@ -9,15 +9,12 @@
   import SupportAccessList from "../../components/SupportAccessList.svelte";
 
   // `hvor`: "selskapet" or "byrået" — the same log exists for both.
-  // `stotte`: { allowed, entries }, only for a company.
+  // `stotte`: { entries }, only for a company.
   let { innsyn, hvor = "selskapet", stotte = null, onEnd } = $props();
-  // The promise below holds until the company accepts terms that open for
-  // support access, or one has been open.
-  let kanApnes = $derived(!!stotte && (stotte.allowed || stotte.entries.length > 0));
   let hvorsin = $derived(hvor === "byrået" ? "byråets" : "selskapets");
 </script>
 
-{#if kanApnes}
+{#if stotte}
   <Card title="Støttetilgang">
     <p class="text-sm opacity-70 mb-2">
       BogenTech kan åpne regnskapet for å hjelpe dere: bare med en begrunnelse, i høyst 24 timer,
@@ -36,9 +33,6 @@
     Alt regnmeds støttepersonale gjør som angår {hvor}, blir logget og vist her.
     {#if hvor === "byrået"}
       Støttetilgang til en klients regnskap vises hos klienten, ikke her.
-    {:else if !kanApnes}
-      Selskapet har ikke åpnet for støttetilgang, så ingen hos regnmed kan lese regnskapet uten at
-      dere inviterer dem.
     {/if}
   </p>
   {#if innsyn.length === 0}

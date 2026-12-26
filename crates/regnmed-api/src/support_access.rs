@@ -51,8 +51,6 @@ pub async fn platform_list(
         .iter()
         .find(|e| e.active && e.person_id == ctx.person_id);
     Ok(Json(json!({
-        // False until the customer's terms allow it.
-        "allowed": regnmed_db::terms::support_access_allowed(&state.pool, company_id).await?,
         "mine": mine.map(|e| e.id),
         "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
     })))
@@ -143,7 +141,6 @@ pub async fn company_list(
     require(&state, person.person_id, company_id, Right::MemberAdmin).await?;
     let entries = db::list(&state.pool, company_id).await?;
     Ok(Json(json!({
-        "allowed": regnmed_db::terms::support_access_allowed(&state.pool, company_id).await?,
         "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
     })))
 }

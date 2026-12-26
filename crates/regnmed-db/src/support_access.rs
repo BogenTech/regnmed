@@ -11,7 +11,6 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::access_notice::{self, Target};
-use crate::terms;
 
 /// An access that works right now.
 #[derive(Debug, Clone)]
@@ -108,11 +107,6 @@ pub async fn open(pool: &PgPool, company_id: Uuid, person_id: Uuid, reason: &str
             .await?
             .is_some(),
         "støttetilgang krever en aktiv plattformrolle"
-    );
-    ensure!(
-        terms::support_access_allowed(pool, company_id).await?,
-        "selskapet har ikke godtatt kundevilkårene som åpner for støttetilgang — \
-         be en administrator hos kunden godta dem, eller invitere deg"
     );
     ensure!(
         !crate::company_access_for_person(pool, person_id)

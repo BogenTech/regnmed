@@ -78,38 +78,6 @@ pub fn may_file(history: &[Acceptance]) -> bool {
     covered(&versions(), &accepted, &today)
 }
 
-/// Effective date of the first terms version whose §4.4 lets our own staff
-/// open support access (docs/auth.md §8). It must name that version's
-/// archive file: re-date the file and this together. It picks the version,
-/// not a day the access opens: that takes the company's own acceptance.
-pub const SUPPORT_ACCESS_SINCE: &str = "2027-02-15";
-
-/// Whether the company has accepted a version from `since` or later. The
-/// calendar has no say: a company that never answers never opens.
-fn covers_support_access(
-    versions: &[(&str, &str, &str)],
-    accepted: &[String],
-    since: &str,
-) -> bool {
-    versions
-        .iter()
-        .any(|(date, sha, _)| *date >= since && accepted.iter().any(|a| a == sha))
-}
-
-/// Whether BogenTech may open support access to the company.
-pub async fn support_access_allowed(pool: &PgPool, company_id: Uuid) -> Result<bool> {
-    let accepted: Vec<String> = acceptances(pool, company_id)
-        .await?
-        .into_iter()
-        .map(|a| a.terms_sha256)
-        .collect();
-    Ok(covers_support_access(
-        &versions(),
-        &accepted,
-        SUPPORT_ACCESS_SINCE,
-    ))
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Acceptance {
     pub terms_sha256: String,
@@ -463,33 +431,6 @@ mod tests {
             assert_eq!(
                 &actual, sha,
                 "an archived version was edited after the fact"
-            );
-        }
-    }
-
-    #[test]
-    fn support_access_waits_for_the_company_to_accept() {
-        let covers = |since: &str, shas: &[&str]| {
-            let versions = [("2020-01-01", "old", ""), (since, "new", "")];
-            let accepted: Vec<_> = shas.iter().map(|s| s.to_string()).collect();
-            covers_support_access(&versions, &accepted, since)
-        };
-        // Whether the version is still announced or has long been in force.
-        for since in ["2099-01-01", "2021-01-01"] {
-            assert!(!covers(since, &[]), "{since}: never accepted anything");
-            assert!(!covers(since, &["old"]), "{since}: never answered");
-            assert!(covers(since, &["new"]), "{since}");
-            assert!(covers(since, &["old", "new"]), "{since}");
-        }
-        // The constant names a version that exists, and it is the first one
-        // whose text describes support access: nobody is bound by less.
-        let all = super::versions();
-        assert!(all.iter().any(|(date, _, _)| *date == SUPPORT_ACCESS_SINCE));
-        for (date, sha, text) in all {
-            assert_eq!(
-                text.contains("støttetilgang"),
-                date >= SUPPORT_ACCESS_SINCE,
-                "{date}-{sha}"
             );
         }
     }
