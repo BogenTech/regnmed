@@ -5,7 +5,7 @@ sidebar:
   order: 41
 ---
 
-Løftet til revisorer er produktets kjerne: **ikke stol på oss, verifiser.** Denne siden beskriver hva revisorrollen kan, og hvordan du kontrollerer regnskapet selv.
+Som revisor kan du kontrollere selv at hovedboken ikke er endret. Denne siden beskriver hva revisorrollen kan, og hvordan du gjør kontrollen.
 
 ## Tilgangen
 

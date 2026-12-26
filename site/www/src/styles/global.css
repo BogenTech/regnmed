@@ -211,6 +211,14 @@ figcaption { margin-top: 1rem; color: var(--ink-2); font-size: 0.95rem; max-widt
 @media (max-width: 860px) { .plans.three { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .plans { grid-template-columns: 1fr; } }
 
+/* price comparison: three short columns, so it stays a table on a phone */
+.compare { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.compare th, .compare td { padding: 0.7rem 0 0.7rem 1rem; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.compare tr > :first-child { padding-left: 0; text-align: left; font-weight: 500; }
+.compare thead th { border-bottom: 1.5px solid var(--ink); font-weight: 650; }
+.compare small { color: var(--ink-2); }
+@media (max-width: 760px) { .compare small { display: block; } }
+
 /* status list */
 .status { list-style: none; margin: 0; padding: 0; border-top: 1.5px solid var(--ink); }
 .status li { display: grid; grid-template-columns: 11rem 1fr; gap: 1.5rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }

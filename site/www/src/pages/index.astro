@@ -29,8 +29,8 @@ const areas = [
   ["Bank", "Import av camt.053 og bank-CSV, avstemming der uavgjort aldri gjettes, og betalingsliste som pain.001.", "bokføringsforskriften § 3-1"],
   ["Lønn", "Fastlønn og timelønn, tabelltrekk, arbeidsgiveravgift per sone, feriepenger, lønnsslipp og a-melding.", "ferieloven § 10"],
   ["Bilagsinnboks", "Last opp et kvitteringsfoto eller send på e-post. Forslag til bokføring leses fra dokumentet, og et menneske godkjenner.", "bokføringsloven § 11"],
-  ["Rapporter", "Saldobalanse, resultat og balanse per NS 4102, kontospesifikasjon, nøkkelstall, budsjettavvik og prosjektlønnsomhet.", "regnskapsloven § 6-1"],
-  ["Migrering", "SAF-T inn fra Tripletex, Fiken, Visma og Conta, også en fil per regnskapsår. SAF-T ut når som helst.", "SAF-T Financial 1.30"],
+  ["Rapporter", "Saldobalanse, resultat og balanse per NS 4102, kontospesifikasjon, nøkkeltall, budsjettavvik og prosjektlønnsomhet.", "regnskapsloven § 6-1"],
+  ["Migrering", "SAF-T inn fra Tripletex, Fiken, Visma og Conta, også en fil per regnskapsår. SAF-T ut når som helst.", "SAF-T Financial 1.30 og 1.40"],
 ];
 ---
 <Base title="regnmed" jsonld={[product]} description="Regnskapssystem for det norske markedet med en hovedbok som ikke kan endres i det stille. Du, regnskapsføreren og revisoren kan hver for seg bevise det.">
@@ -48,7 +48,7 @@ const areas = [
   </section>
 
   <div class="wrap" style="padding-bottom:clamp(2.5rem,5vw,4rem)">
-    <Shot slug="oversikt" alt="Oversikten i regnmed: nøkkelstall, likviditet og kommende frister" eager />
+    <Shot slug="oversikt" alt="Oversikten i regnmed: nøkkeltall, likviditet og kommende frister" eager />
   </div>
 
   <div class="wrap">
@@ -66,7 +66,7 @@ const areas = [
         <p class="eyebrow">Prøv selv</p>
         <h2>Endre et beløp. Se hva som skjer.</h2>
         <p class="lede">Dette er en liten, ekte hash-kjede som regnes ut i nettleseren din. Endrer du ett tall, stemmer ikke hash-en lenger, og alle bilag etter det følger med.</p>
-        <p>I regnmed finnes det ingen knapp for å endre et bokført bilag. Databasen avviser det, og selv med full tilgang til databasen kan en omskriving ikke skjules: kjeden verifiseres fra første bilag, og toppen av den publiseres hver natt på et åpent endepunkt, og kan i tillegg tidsstemples av en uavhengig tjeneste.</p>
+        <p>I regnmed finnes det ingen knapp for å endre eller slette et bokført bilag. Databasen avviser det, og selv med full tilgang til databasen kan en omskriving ikke skjules: kjeden verifiseres fra første bilag, og toppen av den publiseres hver natt på et åpent endepunkt, og kan i tillegg tidsstemples av en uavhengig tjeneste.</p>
         <a href="/sikkerhet/">Les hvordan de tre lagene virker →</a>
       </div>
       <div><LedgerDemo /><p class="quiet" style="margin-top:.8rem">Forenklet illustrasjon. Det ekte formatet er en kanonisk serialisering som er festet av en gyllen test.</p></div>
@@ -171,7 +171,7 @@ const areas = [
       <div class="stack narrow">
         <p class="eyebrow">Ærlig om status</p>
         <h2>Det som virker, og det som ikke gjør det ennå</h2>
-        <p class="lede">Vi skriver heller hva som mangler enn å late som. Mva-melding, a-melding og aksjonærregisteroppgave er bygget og validert mot Skatteetatens skjema, og testes mot deres testmiljø. Produksjonsinnsending følger når tilgangen er gitt.</p>
+        <p class="lede">Vi skriver heller hva som mangler enn å late som. Mva-melding, a-melding, aksjonærregisteroppgave, skattemelding og årsregnskap er bygget, og testinnsendinger er godtatt i myndighetenes testmiljø. Innsending i produksjon følger når tilgangen er gitt.</p>
       </div>
       <p><a href="/status/">Se hele statuslisten →</a></p>
     </div>
