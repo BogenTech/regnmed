@@ -26,7 +26,11 @@ Regnmed sjekker at kroneverdien stemmer med beløp ganger kurs innenfor 1 kr. St
 
 ## Kursforskjeller ved betaling
 
-Når en betaling avstemmes mot en faktura i valuta, bokfører regnmed realisert kursgevinst eller kurstap (agio) og en overføringspostering på kunden i **samme transaksjon** som avstemmingen. Begge kronerestene går til null.
+Når en betaling avstemmes mot en faktura i valuta, skal kursgevinsten eller kurstapet (agio) bokføres samtidig, så både kroner og valuta går i null.
+
+:::caution
+Portalen kan ikke gjøre dette ennå. Det kan bare gjøres gjennom API-et, med `valuta_cent` på [`POST /companies/{company_id}/reskontro/matches`](/developers/api/sales/).
+:::
 
 ## Urealisert kursregulering
 

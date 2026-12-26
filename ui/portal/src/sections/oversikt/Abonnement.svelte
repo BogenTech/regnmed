@@ -240,7 +240,7 @@
   {/if}
 
   <p class="text-sm opacity-70 mb-3">
-    Alle funksjoner er med i alle pakker; pakkene skiller på størrelse. Selv om abonnementet sperres,
+    Alle regnskapsfunksjonene er med i alle pakkene. Pakkene skiller på størrelse og på hvor mange integrasjoner og AI-agenter du kan ha. Selv om abonnementet sperres,
     kan du alltid lese, eksportere og styre selskapet: hovedboken tas aldri som gissel.
   </p>
 
