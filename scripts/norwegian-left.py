@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How much of the workspace still carries Norwegian identifiers.
 
-CLAUDE.md records this number after every rename batch, so it has to be
+The number is compared between rename batches, so it has to be
 REPRODUCIBLE. The first instrument was not: it counted occurrences of a
 hand-kept list of Norwegian words, which meant it only ever measured the
 words already identified -- so it fell towards zero as that list was

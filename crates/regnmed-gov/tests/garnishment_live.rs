@@ -8,7 +8,7 @@
 //!     TREKKPALEGG_LIVE=1 cargo nextest run -p regnmed-gov --test garnishment_live --no-capture
 //!
 //! Lists the test orders Skatteetaten created for the synthetic Tenor
-//! company 311032240 (SSV-6690, 2026-12-10) and checks that every one is
+//! company 311032240 (2026-12-10) and checks that every one is
 //! read. Listing changes nothing at Skatteetaten. The answer captured on
 //! 2026-12-10 is docs/trekkpalegg/liste-fra-testmiljoet.json, which the
 //! module's unit tests read.

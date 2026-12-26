@@ -4,7 +4,7 @@
 Maskinporten, systembrukertokenet, rettighetspakken i adressen, lesing og
 lagring — men bare med tomme lister, for to testselskaper; testmiljøet
 ser ikke ut til å ha fristdata (§4). Tilgangen er gitt i både test
-og produksjon (SSV-6690, 2026-12-02); i produksjon står scopet og
+og produksjon (2026-12-02); i produksjon står scopet og
 Altinn-rettigheten igjen.
 
 Selskapets frister for mva-melding og skattemelding slik Skatteetaten har

@@ -659,8 +659,7 @@ I rekkefølge:
    besvart: Nav godtar det, svar 2026-12-18.)
 
 De samme stegene i produksjon er gjort, etter at testen ble `GODKJENT`
-(§7): ressursen 2026-12-18 og scopet 2026-12-22 (docs/produksjon.md §2.1
-og §2.3).
+(§7): ressursen 2026-12-18 og scopet 2026-12-22.
 
 ### Klient-systembruker mot Nav (prøvd 2026-12-18)
 

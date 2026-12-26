@@ -302,8 +302,7 @@ Klienten er også testet mot et axum-mock som svarer med dokumentasjonens
 egen `Leveransebekreftelse`
 ([leveransebekreftelse-eksempel.json](selvstendig/leveransebekreftelse-eksempel.json)).
 
-Scopet ble bestilt 2026-11-27 (SSV-6691) og tildelt (DM-14): Maskinporten
-avviste det 2026-11-30, og Skatteetaten rettet det 2026-12-01.
+Scopet er tildelt i test, og token er utstedt siden 2026-12-01.
 
 **Korrigering med 0 kr, samme dag, godkjent.** Leverandøren ble vurdert
 om til «nei», og «Send korrigering» sendte den samme mottakeren med

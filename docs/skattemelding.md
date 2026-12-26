@@ -14,7 +14,7 @@ og uten merknader (kjøringene står under). Innsendingen er av til
 `SKATTEMELDING_APP_URL` settes. Den er satt i produksjon, men
 skattemeldingen kan ikke sendes derfra ennå: Skatteetatens scope
 `skatteetaten:formueinntekt/skattemelding` legges på ID-porten-klienten når
-SSV-7015 er innvilget ([produksjon.md](produksjon.md), avsnitt 2.2 og 5).
+Skatteetaten har gitt tilgangen ([produksjon.md](produksjon.md), avsnitt 2.2 og 5).
 Ingen er sendt per 2026-12-24.
 **Bygget (2026-12-19, #420):** enkeltpersonforetak — næringsspesifikasjonen
 med beregnet personinntekt sendes med innehaverens egen skattemelding som
@@ -55,7 +55,7 @@ send»). Mva-flyten ble kjørt mot TT02 uten avvik 2026-11-22 og 2026-11-23.
 
 Godkjenningen må be ID-porten om `skatteetaten:formueinntekt/skattemelding`
 i tillegg til `altinn:instances.read` og `.write`. Scopet ble tildelt i
-test 2026-11-30 (SSV-6691, DM-30, sammen med `…/skattemelding/eiendom`;
+test 2026-11-30 (sammen med `…/skattemelding/eiendom`,
 docs/gov.md) og lagt på ID-porten-test-klienten samme dag, og Altinn-ressursen
 `app_skd_formueinntekt-skattemelding-v2` ligger i systemets `rights`.
 

@@ -21,7 +21,7 @@
 # - frugality: release binary sizes + regnmed-api peak RSS under load
 #   against hard budgets (scripts/frugality.sh) — competing on the least
 #   resources is a product principle, so a service that grows fat fails
-#   the build (ROADMAP M6, docs/frugality.md).
+#   the build (docs/frugality.md).
 # - portal: rebuilds the Svelte portal and fails if the checked-in
 #   ui/portal/dist differs. The dist is checked in so the Rust build
 #   never needs Node (#76) — that only holds if the artifact actually

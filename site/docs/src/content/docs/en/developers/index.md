@@ -44,7 +44,7 @@ The main rule: **the token proves identity, regnmed decides what the identity ma
 
 ## Stability
 
-The endpoints in the [API reference](/en/developers/api/) are used by the portal and are considered stable. Fields may be added. Existing fields are removed or change meaning only with a notice in the CHANGELOG and a transition period. New endpoints appear with each item in the ROADMAP. Responses have no version prefix today.
+The endpoints in the [API reference](/en/developers/api/) are used by the portal and are considered stable. Fields may be added. Existing fields are removed or change meaning only with a notice in the CHANGELOG and a transition period. New endpoints are added over time. Responses have no version prefix today.
 
 **Wire names stay Norwegian.** The JSON fields are partly Norwegian, because the wire format predates the language policy (`orgnr` (organization number), `termin` (VAT period), `leveringsdato` (delivery date), `prosjekt` (project)). The examples in this documentation use the keys exactly as they appear on the wire, with a gloss where one first appears. The rest of this section is English; the user guide and the technical documentation are Norwegian.
 

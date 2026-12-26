@@ -42,7 +42,7 @@ Hovedregelen er: **tokenet beviser identitet, regnmed avgjør hva identiteten f�
 
 ## Stabilitet
 
-Endepunktene i [API-referansen](/developers/api/) brukes av portalen og regnes som stabile. Felter kan komme til. Eksisterende felter fjernes eller endrer betydning bare med et varsel i CHANGELOG og en overgangsperiode. Nye endepunkter dukker opp med hver sak i ROADMAP. Responsene har ingen versjonsprefiks i dag.
+Endepunktene i [API-referansen](/developers/api/) brukes av portalen og regnes som stabile. Felter kan komme til. Eksisterende felter fjernes eller endrer betydning bare med et varsel i CHANGELOG og en overgangsperiode. Nye endepunkter kommer til etter hvert. Responsene har ingen versjonsprefiks i dag.
 
 JSON-feltene er delvis norske, fordi nettformatet er eldre enn språkpolicyen (`orgnr`, `termin`, `leveringsdato`, `prosjekt`). Eksemplene i denne dokumentasjonen bruker nøklene akkurat slik de står på tråden.
 

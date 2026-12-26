@@ -12,7 +12,7 @@ dokumentet vi **sender**, og dokumentet vi **leser**.
 | **Dokumentet** — rendre gyldig EHF ut, lese mottatt EHF inn | ✅ her |
 | **Transporten** — sending/mottak gjennom et aksesspunkt (Peppol SMP-oppslag, AS4) | gjennom Recommand (docs/efaktura.md): sending, og mottak for selskaper som velger det (§3.8) |
 
-Egen AP-sertifisering er bevisst utenfor (ROADMAP: frugal). Når
+Egen AP-sertifisering er bevisst utenfor (docs/efaktura.md §2.1). Når
 transporttieren kommer, er det **sendingen** som logges — samme mønster
 som e-postutsendelsen (docs/faktura.md): loggraden er meldingen.
 

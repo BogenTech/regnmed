@@ -4,7 +4,7 @@
 frivillig mottak (fase 3, §3.8, 2026-11-30) er siden bygget. Oppfølger til #14
 (dokumenttieren, docs/ehf.md) og #69 (transporten). Dokumentet sier hva
 loven krever, hvilke veier som finnes, hvordan det passer inn i
-regnmed, og hva som må gjøres utenfor koden. Avgjørelsene som står åpne
+regnmed, og hva som må gjøres utenfor koden. Avgjørelsene
 er samlet i §6.
 
 ## 1. Hva loven krever
@@ -146,8 +146,7 @@ AS4 + WS-Security selv er et prosjekt på størrelse med alt annet i
 denne lista til sammen, og sertifiseringen er kalenderstyrt.
 
 **Konklusjon: ikke mulig innen 1.1.2027, og ikke frugalt.** Vurderes på
-nytt bare hvis dokumentavgiftene til en leverandør blir en reell
-kostnadspost (se §6, beslutning 2).
+nytt bare hvis en leverandør ikke lenger dekker behovet.
 
 ### 2.2 Sertifisert leverandør med API (anbefalt)
 
@@ -166,15 +165,10 @@ registrering for mottak. regnmed får:
   legger hendelsen i en JetStream-arbeidskø (§3.7);
 - all annen EHF-kommunikasjon i `regnmed work`: oppslag, sending,
   statusbehandling og avstemming (§3.3, §3.7);
-- en avtale, en API-nøkkel og en dokumentpris.
+- en avtale og en API-nøkkel.
 
-**Valgt som start: Recommand (BRBX BV), operatørbeslutning 2026-11-21.**
-Valget vurderes på nytt når vi har erfaring med drift og volum; §2.3 sier
-hva som er sjekket, og hva regnmed må gjøre selv. Andre leverandører med
-dokumentert REST-API for systemleverandører, funnet 2026-11-13: Unit4
-Access Point, Maventa (Visma), Tickstar (Galaxy Gateway), Storecove,
-Pagero og Ademico. DFØ lenker til OpenPeppols liste over sertifiserte
-tjenesteleverandører. Kravene leverandøren må måles mot:
+**Valgt: Recommand (BRBX BV), 2026-11-21.** §2.3 sier hva som er sjekket,
+og hva regnmed må gjøre selv. Kravene leverandøren er målt mot:
 
 | Krav | Hvorfor |
 | --- | --- |
@@ -186,7 +180,6 @@ tjenesteleverandører. Kravene leverandøren må måles mot:
 | Mottak (C3) med SMP-registrering i ELMA via API | 2030-plikten, og kunder som vil motta før det |
 | Testmiljø med simulert levering, og helst Peppol-testnett | integrasjonstesten kjører mot det |
 | Data lagret i EØS + databehandleravtale | forskriften § 7-5 og docs/kundevilkar.md §8 |
-| Pris per dokument og fast månedspris | pakkene (49/129/299 kr/mnd) inkluderer «alt» (§6) |
 
 ### 2.3 Recommand målt mot kravene
 
@@ -222,20 +215,12 @@ selskap som er publisert som mottaker.
 | Webhook | **Prøvd:** `document.sent` og `document.received` kom signert med HMAC-SHA256. Etter et 500-svar kom samme levering igjen etter omtrent 40 sekunder med samme `X-Idempotency-Key`. **Kildekoden:** 2xx godtas, tidsavbrudd og 5xx prøves på nytt, alt annet er endelig. Antall forsøk, ventetid og rekkefølge står ikke i repoet, og API-et har ingen avspilling | Regner med minst én levering i vilkårlig rekkefølge, aldri 4xx ved forbigående feil (§3.7) |
 | Mottak med ELMA | Oppgitt støttet: norske mottakere publiseres i ELMA | Fase 3, fortsatt et uttrykkelig valg |
 | Testmiljø | Oppfylt med en grense. **Prøvd 2026-11-22:** et verifisert selskap med `isSmpRecipient: true` på Peppol-testnettet publiseres i test-SMP-en og kan motta. En vanlig playground simulerer leveransen mellom egne selskaper | Integrasjonstesten bruker vanlig playground. Testklyngen bruker testnettet, med `PEPPOL_SML_ZONE` i samme secret som nøkkelen. Levering til et annet aksesspunkt er prøvd mot en offentlig oppført testmottaker |
-| EØS og databehandleravtale | Plattform og sikkerhetskopier i EU. Databehandleravtalen inngås ved aksept av vilkårene (DPA §16.1). **Lest 2026-12-18:** underleverandørene i USA (Postmark, Apollo.io, GitHub, Slack) og Cloudflare («EU/Global») | Recommand står i kundevilkårenes bilag 1 punkt 8, og punkt 11 dekker underleverandørene (docs/kundevilkar-gjennomgang.md) |
-| Pris | €0 for 25 dokumenter, €29 for 200, €99 for 1 000, €199 for 2 500, €349 for 5 000 per måned, eks. mva. Sendte og mottatte dokumenter teller begge | §6, beslutning 2 |
+| EØS og databehandleravtale | Plattform og sikkerhetskopier i EU. Databehandleravtalen inngås ved aksept av vilkårene (DPA §16.1). **Lest 2026-12-18:** underleverandørene i USA (Postmark, Apollo.io, GitHub, Slack) og Cloudflare («EU/Global») | Recommand står i kundevilkårenes bilag 1 punkt 8, og punkt 11 dekker underleverandørene |
 
 Kildekoden er lest ved commit `31110814`. Webhook-motoren (`@core`) og
 det private aksesspunktet ligger utenfor repoet, og den driftede tjenesten
 kan avvike. Designet er derfor laget slik at de åpne detaljene ikke
 avgjør noe.
-
-**Bare ett spørsmål må besvares av Recommand, og bare hvis vi vil unngå
-identitetssjekk per kunde:** Kan teamet få `canVerifyCompaniesByContract`
-for norske kunder, på hvilke vilkår, og hvem bærer da den norske plikten
-til å kontrollere signaturrett? Kontraktsveien krever én PDF per selskap
-og hopper over signaturkontrollen i koden, men det betyr ikke at plikten
-forsvinner. Den kan gå over på oss.
 
 ## 3. Integrasjonen i regnmed
 
@@ -754,25 +739,16 @@ testklyngen, som venter på at koden er i `main`.
 
 ## 4. Fasene
 
-**Per 2026-11-21 er det under seks uker til 1.1.2027.** Den kritiske
-stien er leverandøravtalen og kundenes verifisering, ikke koden.
+### Fase 0 — avtale og oppsett
 
-### Fase 0 — nå (operatøren, uke 47–48)
-
-- Leverandør valgt: Recommand. Kontrollere oppføringen i OpenPeppols
-  liste, avgjøre om kontraktsverifisering er verdt å spørre om (§2.3), lese
-  og signere avtale +
-  databehandleravtale. Playground og Peppol-testnettet er prøvd (§2.3). På
-  testnettet virker oppslaget for `0192`, og en avsender med
-  `isSmpRecipient: false` står ikke i SML-en. Levering til et annet
-  aksesspunkt er prøvd (§2.3). Oppslaget og avsenderregelen må også
-  bekreftes med BogenTech i produksjon.
-- ~~Bekrefte datalagring i EØS og legge leverandøren til som
-  underdatabehandler~~ **Gjort:** Recommand står i bilag 1 punkt 8 i
-  vilkårsversjonen datert 2026-12-19, den første som rulles ut, så ingen
-  kunde trenger eget varsel (docs/kundevilkar-gjennomgang.md).
-- API-nøkkel og webhook-hemmelighet i klusterets secrets, aldri i repoet
-  (docs/secrets.md), adressene registrert i docs/secrets.md.
+- Leverandør valgt: Recommand. Playground og Peppol-testnettet er prøvd
+  (§2.3). På testnettet virker oppslaget for `0192`, og en avsender med
+  `isSmpRecipient: false` står ikke i SML-en. Oppslaget og avsenderregelen
+  må også bekreftes med BogenTech i produksjon.
+- Recommand står som underdatabehandler i bilag 1 punkt 8 i
+  vilkårsversjonen datert 2026-12-19.
+- API-nøkkel og webhook-hemmelighet ligger i klusterets secrets, aldri i
+  repoet, og adressene er registrert i docs/secrets.md.
 
 ### Fase 1 — minimum for 1.1.2027 (kode)
 
@@ -865,28 +841,8 @@ hos Recommand, og mottak er av.
 - ~~**EHF-en rendres fra kundens nåværende kontaktdata**~~ — rettet i
   #222: EHF-en rendres og lagres ved utstedelse (docs/ehf.md).
 
-## 6. Avgjørelser operatøren må ta
+## 6. Avgjørelser
 
-1. ~~**Leverandør.**~~ Avgjort 2026-11-21: vi starter med Recommand og
-   vurderer valget senere (§2.3). Avtalen er ikke signert.
-2. **Hvem bærer dokumentprisen — fortsatt åpen.** Pakkevedtaket
-   (docs/abonnement.md §4) sier at alt er inkludert i 49/129/299 kr/mnd. Med
-   Recommand koster et dokument omtrent 0,82–1,70 kr når en betalt plan
-   er fullt utnyttet (11,70 NOK/EUR), og både sendte og mottatte teller.
-   Dokumenter over planen koster omtrent 3,51 kr på gratisplanen, 2,34 kr
-   på €29, 1,17 kr på €99, 0,94 kr på €199 og 0,82 kr på €349. **Forslag:**
-   10 EHF-dokumenter per selskap per måned inkludert, deretter 2 kr per
-   dokument. **2 kr taper penger på overforbruk på gratisplanen og €29**,
-   så vi må over på €99 før overforbruk faktureres til 2 kr. Til
-   sammenligning (offisielle prissider, 2026-11-21):
-   Tripletex tar 4 kr i 2026 og 5 kr per sendt faktura i 2027, Conta
-   Standard «fra 3,38 kr», mens Fiken inkluderer sending og Conta Smart
-   har ubegrenset EHF. Avgjør også når eget aksesspunkt eventuelt blir
-   verdt å se på igjen.
-3. ~~**Lagre sendt XML**~~ Avgjort og bygget i #222 (§3.5).
-4. ~~**Mottak:**~~ Avgjort 2026-11-30: frivillig per selskap, bygget
-   (§3.8).
-5. **Hva hvis fase 1 ikke er i drift 1.1.2027.** Plikten er kundenes, og
-   det finnes ingen innebygd utsettelse. Kundene må i så fall varsles om
-   at fakturaer til ELMA-registrerte kjøpere ikke kan sendes lovlig fra
-   regnmed før utsendelsen er på plass.
+1. **Leverandør:** Recommand (2026-11-21, §2.3).
+2. **Sendt XML lagres** som vedlegg, bygget i #222 (§3.5).
+3. **Mottak** er frivillig per selskap, bygget 2026-11-30 (§3.8).

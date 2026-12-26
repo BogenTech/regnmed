@@ -39,8 +39,7 @@ Workspace layout:
 
 regnmed is licensed under the **[GNU AGPL-3.0](LICENSE)**. The source is public
 so that anyone — customers, revisorer, security researchers — can read exactly
-how the ledger is built and check the guarantees it claims. That is the point:
-don't trust us, verify.
+how the ledger is built and check the guarantees it claims.
 
 **Customers of the hosted service need no license from us.** If you use
 regnmed.no, you subscribe and that is all — nothing in this section applies to

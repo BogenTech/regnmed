@@ -48,22 +48,10 @@ og en ventende post har verken `booking_date` eller `entry_reference`. Svaret
 på `/sessions` (kontolisten ved tilkobling) er fortsatt bare lest i
 referansen.
 
-**Veiene inn til norske banker (kartlagt 2026-11-19, priser ikke offentlige):**
-
-| Vei | Hva det er | Hva det krever | Passer traitet |
-| --- | --- | --- | --- |
-| Enable Banking | PSD2-aggregator, redirect med BankID, samtykke inntil 180 dager | selvbetjent konto; kontrakt før kunder | ja (bygget) |
-| Neonomics | norsk PSD2-aggregator med egen konsesjon fra Finanstilsynet | avtale først; ingen selvbetjent plan funnet | ja |
-| Tink (Visa), Aiia (Mastercard) | PSD2-aggregatorer | avtale, gjerne minstevolum | ja |
-| Aritma | bankkanal for regnskapssystemer (ISO 20022), brukt av Fiken og Unimicro; sier å dekke alle nordiske banker; også betalinger | avtale med Aritma, og kunden må ha en avtale med sin bank | **nei** — ingen 180-dagers samtykke, bankavtale i stedet; egen trait, og kandidat for tier 3 og remittering |
-| Direkte mot hver bank over PSD2 | bankene følger Berlin Group NextGenPSD2 med Bits' norske tillegg, så ÉN klient kan snakke med alle | at VI er registrert kontoinformasjonstilbyder hos Finanstilsynet og har eIDAS-sertifikat (QWAC) | ja, som én leverandør «direkte» |
-| Bankenes egne API-er | f.eks. SpareBank 1 Open API | produksjon krever partnerskap med banken | per bank |
-| Filer (tier 1, 1b, 3) | camt.053/CSV opplastet, eller filutveksling per bank | ingenting / avtale per kunde | finnes; alltid reserveveien |
-
-Retningen: en PSD2-aggregator for å komme i gang, en bankkanal (Aritma eller
-filutveksling) for de som vil ha betalinger og ikke vil fornye samtykke, og
-direkte PSD2 som egen leverandør den dagen volumet forsvarer registrering og
-sertifikat — da uten mellomledd og uten pris per konto.
+**Andre veier inn.** Hver PSD2-leverandør er en egen implementasjon av samme
+trait, så flere kan legges til. En bankkanal med filutveksling har ingen
+180-dagers samtykke, men krever en bankavtale per kunde, og passer derfor ikke
+i traitet. Filene (tier 1 og 1b) er alltid reserveveien.
 
 **Tre regler, alle testet og sett feile:**
 

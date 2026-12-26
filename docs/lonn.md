@@ -1,7 +1,7 @@
 # Lønn — første del
 
 **Dette er ikke en komplett lønnsmodul, og skal ikke brukes som om det
-var det.** #46 er den største bevisst utsatte delen av ROADMAP, og denne
+var det.** #46 er en stor sak som tas i flere deler, og denne
 leveransen tar bare det som kan gjøres riktig i dag. Hva som mangler står
 lenger ned, uten pynt.
 

@@ -22,14 +22,13 @@ const rows = [
 ];
 const label = { live: "Virker", test: "Under utprøving", no: "Ikke ennå" };
 ---
-<Base title="Status og veikart" description="Hva regnmed gjør i dag, hva som testes, og hva som ikke er bygget ennå.">
+<Base title="Status" description="Hva regnmed gjør i dag, hva som testes, og hva som ikke er bygget ennå.">
   <section class="pagehead"><div class="wrap">
-    <p class="eyebrow">Status og veikart</p>
+    <p class="eyebrow">Status</p>
     <h1 style="margin-top:1rem;max-width:18ch">Det som virker, og det som ikke gjør det.</h1>
     <p class="lede">Et regnskapssystem som overdriver, taper tilliten sin første gang noen sjekker. Her står det ærlig.</p>
   </div></section>
   <section class="section"><div class="wrap">
     <ul class="status">{rows.map(([k, t, d]) => <li><span class={`tag ${k}`}>{label[k]}</span><div><b>{t}</b><span class="d">{d}</span></div></li>)}</ul>
-    <p class="quiet" style="margin-top:2rem">Den detaljerte planen med milepæler ligger i <a href="https://github.com/BogenTech/regnmed/blob/main/ROADMAP.md">ROADMAP.md</a>.</p>
   </div></section>
 </Base>

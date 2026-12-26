@@ -7,7 +7,7 @@ Skatteetaten** (§2, #334) går gjennom samme kjerne
 (`regnmed-db::garnishment::Effective`) og er testet mot Skatteetatens
 dokumenterte format og **hentet fra testmiljøet 2026-12-10**: regnmeds
 egen klient leste alle ni testpåleggene Skatteetaten la inn for
-Tenor-selskapet 311032240 (SSV-6690). Et hentet pålegg er trukket,
+Tenor-selskapet 311032240. Et hentet pålegg er trukket,
 bokført, betalt fra betalingslisten og rapportert i en a-melding
 Skatteetaten tok imot uten avvik (2026-12-10, §5), og alle åtte
 testscenarioene er kjørt gjennom lønnen februar–august 2027 (tre av dem
@@ -43,12 +43,12 @@ dokumentasjonen ikke gjør, står det under med «spesifikasjonen».
 - Dokumentasjonen sier at test-scopet bestilles med e-post til
   fremtidensinnkreving@skatteetaten.no, men brukerstøttedesken har et
   eget skjema for det (Hente data → Søknad om tilgang, docs/gov.md), og
-  det er der det ble bestilt og gitt (SSV-6690, gitt i test
+  det er der det bestilles (gitt i test
   2026-12-07). Testdata (trekkpålegg på syntetiske personer i et
-  syntetisk selskap) ble bedt om på samme sak 2026-12-10 (§4).
+  syntetisk selskap) ble bedt om samme sted 2026-12-10 (§4).
 - Produksjon: Skatteetaten ber om en oppsummering av testen, og
   produksjonstilgang gis ikke før den er levert. Avtalen («vilkår for
-  bruk») skal signeres da. Oppsummeringen ble levert på SSV-6690
+  bruk») skal signeres da. Oppsummeringen ble levert
   2026-12-10 (§5), og Skatteetaten ga produksjonstilgang 2026-12-11.
   Ingen avtale ble sendt med svaret. Åpent før første henting i
   produksjon: scopet er ikke prøvd mot Maskinporten i produksjon,
@@ -461,8 +461,8 @@ Alle avgjørelsene forslaget ventet på er tatt:
 ## 4. Før noe kan prøves mot Skatteetaten
 
 1. Test-scopet `skatteetaten:trekkpaalegg` er tildelt BogenTech og lagt
-   på testklienten i Samarbeidsportalen. **Bestilt 2026-11-26, sak
-   SSV-6690**, på brukerstøttedesken under Hente data → Søknad om
+   på testklienten i Samarbeidsportalen. Bestilles
+   på brukerstøttedesken under Hente data → Søknad om
    tilgang (docs/gov.md), ikke med e-posten dokumentasjonen nevner.
    **Gitt i test 2026-12-07, lagt på testklienten 2026-12-10.**
 2. regnmeds system i Altinns systemregister (TT02) har fått ressursen
@@ -470,8 +470,8 @@ Alle avgjørelsene forslaget ventet på er tatt:
    testselskapets systembruker er godkjent på nytt med den (**gjort
    2026-11-26**, endringsforespørsel godkjent med TestID — docs/gov.md).
 3. Skatteetaten har lagt inn trekkpålegg i testmiljøet for det
-   syntetiske selskapet. **Bedt om og lagt inn 2026-12-10** på
-   SSV-6690, for Tenor-selskapet 311032240 som trekkpliktig: ni pålegg,
+   syntetiske selskapet. **Lagt inn 2026-12-10**
+   for Tenor-selskapet 311032240 som trekkpliktig: ni pålegg,
    lagret byte for byte i docs/trekkpalegg/liste-fra-testmiljoet.json.
    Alle periodene starter i 2027, så en lønnskjøring må ha
    utbetalingsdato i 2027 for å treffe et av dem.
@@ -528,8 +528,8 @@ januar 2027 (utbetalt 25.01.2027):
    tilbakemeldingens `mottattAvgiftOgTrekkTotalt` gjentok
    `sumUtleggstrekk` 5000.
 
-**De åtte scenarioene Skatteetaten la inn** (SSV-6690, bekreftet på
-saken 2026-12-10) er kjørt samme dag. Én ny ansatt per `skyldner`, ansatt
+**De åtte scenarioene Skatteetaten la inn** (bekreftet
+2026-12-10) er kjørt samme dag. Én ny ansatt per `skyldner`, ansatt
 fra 01.02.2027, 40 000 kr fastlønn, og lønnskjøringer for februar til
 og med august 2027, utbetalt den 25. Hver kjøring er bokført, og hver
 a-melding svarte Skatteetaten «mottatt» uten avvik, med

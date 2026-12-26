@@ -20,9 +20,7 @@ nyere) er godtatt.
 **Endres vilkårsfila, endres versjonen**, og hvert selskap må godta på
 nytt. Det gjelder også skrivefeil — det er prisen for at «godtatt»
 alltid betyr én bestemt tekst. Derfor står ingenting som beskriver koden
-eller gjennomgangen av den i selve vilkårene: sporingstabellen og
-spørsmålene fra gjennomgangen, med svarene, står i
-`docs/kundevilkar-gjennomgang.md`.
+eller gjennomgangen av den i selve vilkårene.
 
 ## Varsling av nye vilkår (§14.1)
 

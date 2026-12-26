@@ -31,134 +31,30 @@ carve-out. Where the keys actually live is recorded in docs/secrets.md.
 
 ### Operational setup (one-time, per environment)
 
-**Status: TILDELT 2026-08-10** — svar på sak SSV-5760: BogenTech AS
-(935115086) har fått følgende tilganger i **test**: Innrapportering
-A-melding (DM-1), Innrapportering aksjonærregisteroppgave (DM-8), MVA
-Melding Validering (DM-39), Skattekort til arbeidsgiver (DM-41).
-Bestillingen ble sendt 2026-08-06 på brukerstøttedesken
-(eksternjira.sits.no, kategori Innrapportering), tjenesteområder
-A-meldingen, Aksjonærregisteret, MVA-melding og Skattekort til
-arbeidsgiver, akseptert bruksvilkår. Skjemaet spør aldri om klient-id —
-tilgangen gis organisasjonen, og scopene legges på klienten i
-Samarbeidsportalen etterpå. Historikken bak: den
-opprinnelige bestillingen 2026-07-24 gikk via skriv-til-oss, som
-2026-08-06 svarte at kanalen ikke behandler slike saker; omveien
-kostet lite, siden juli-bestillingen ba om
-`skatteetaten:mvameldinginnsending` som ikke finnes (innsending går
-via Altinn 3, se tabellen under).
+The **test client exists** with an RS256 keypair registered on it. Its id
+and the rest of the `MASKINPORTEN_*` configuration live outside git, in
+`~/.config/regnmed/maskinporten-test.env` (docs/secrets.md). Each machine
+has its own key.
 
-Veien inn, for neste gang (dette var det som stanset bestillingen):
-**det finnes ikke noe registreringsskjema** — daglig leder/styreleder
-har automatisk tilgang til brukeradministrasjonsverktøyet
-(<https://skatt.skatteetaten.no/web/sakservice-web/>), oppretter
-brukerkontoene der (gjort 2026-08-06, andre@bogentech.no), og første
-pålogging på desken går via «Har du glemt passordet ditt?». Skal
-andre enn daglig leder administrere: deleger Altinn-tjenesten
-«Brukeradministrasjon – brukerstøtte for bruk av Skatteetatens
-opplysninger» først.
+Tilganger hos Skatteetaten bestilles på brukerstøttedesken (lenken under).
+Det som er verdt å vite:
 
-Gjenstår:
-
-1. ~~Legg de fire tildelte scopene på testklienten~~ **GJORT
-   2026-08-10** (alle fire GRANTED, se under). Legg de fire tildelte scopene på testklienten i Samarbeidsportalen
-   (tildelingen gjelder organisasjonen; klienten må fortsatt bære
-   scopene), registrer denne maskinens nye nøkkel (se nøkkelnotatet
-   under), og kjør valideringsrundturen (steg 4 under) — empirisk
-   sjekk: `scripts/maskinporten-scope-test.py <scope>` skal svare
-   GRANTED for alle fire.
-2. `skatteetaten:frister` og `skatteetaten:trekkpaalegg` er **BESTILT
-   2026-11-26, sak SSV-6690** (test). De står ikke i
-   Innrapportering-skjemaet, men under desken sin kategori **Hente data
-   → Søknad om tilgang**, som har avkrysning for Frister, Krav og
-   betalinger og Trekkpålegg (utleggstrekk), test/produksjon og aksept
-   av tjenestebeskrivelsen. Trekkpålegg-dokumentasjonen ber om e-post
-   til fremtidensinnkreving@skatteetaten.no, men skjemaet er den
-   sporbare veien og gir en sak som SSV-5760.
-   `skatteetaten:mvaregisteravgiftssubjekt` får vi **ikke**: API-siden
-   sier «Tjenesten er ikke tilrettelagt for systembrukerløsningen og
-   visning i sluttbrukersystem», og tilgang krever et lovregulert
-   behandlingsgrunnlag. Mva-registreringen forblir et manuelt flagg i
-   firmaopplysningene (docs/faktura.md).
-   `Krav og betalinger` (`skatteetaten:kravogbetalinger`, rettighetspakken
-   «regnskapssystem» med systembruker) ble ikke krysset av i skjemaet,
-   men er **bedt om som kommentar på SSV-6690 2026-11-27**, ikke som ny
-   sak: likviditetsoversikten (#36) kan vise kundens egne krav og
-   innbetalinger. Tjenesten er i pilot; kommentaren spør om vi heller
-   skal gå via fremtidensinnkreving@skatteetaten.no. Vilkår fra
-   API-dokumentasjonen (lest 2026-11-27): leverandøren må være integrert
-   mot minst ett innrapporterings-API, og kunden må ha rapportert gjennom
-   oss minst én gang. Tilgangspakkene er `ansvarlig-revisor`,
-   `krav-og-utlegg`, `regnskapsforer-med-signeringsrettighet`,
-   `-uten-signeringsrettighet` og `revisormedarbeider`: regnskapsfører-
-   ruten virker med pakkene systemet alt har, mens egen-virksomhet-ruten
-   trenger en ressurs-id i systemets `rights` som dokumentasjonen ikke
-   oppgir — spør om den når scopet tildeles.
-3. **Innrapportering, sak SSV-6691** (test) — bestilt 2026-11-27,
-   **besvart 2026-11-30, betalinger-scopet rettet 2026-12-01:** `skatteetaten:innleveringkontroll` (#183),
-   `skatteetaten:formueinntekt/skattemelding` (#11),
-   `skatteetaten:skattdialogdokument` og
-   `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende`
-   (RF-1321), pluss en kontrollsak på en syntetisk Tenor-organisasjon.
-   `skattdialogdokument` har ingen egen tjeneste i skjemaet og ble bedt
-   om i beskrivelsen — sjekk at tildelingen faktisk tar den med.
-   Tjenesteområdene i skjemaet er Kontrollopplysninger, Skattemeldingen
-   og Tredjepartsopplysninger. Kontrollopplysninger og RF-1321 burde
-   vært med i SSV-5760: juli-kartleggingen leste bare `docs/api/` i Skatteetatens
-   dokumentasjon, og kontrollopplysninger står under
-   `docs/anvendelsesomraader/`. Skattemelding-scopet var derimot
-   bevisst utsatt til innsendingsveien fantes (se under). RF-1321 ble feilplassert som
-   bank/forsikring — plikten gjelder **alle næringsdrivende som kjøper
-   tjenester fra selvstendig næringsdrivende uten fast forretningssted**
-   (skatteetaten.no, lest 2026-11-27). **Regelen: én sak per KATEGORI
-   (Innrapportering, Hente data, Deling), ikke per tilgang** — hvert
-   skjema har sin egen tjenesteliste, og én sak kan ta mange
-   tjenesteområder. Kartlegg alle 114 sidene (begge mappene) før neste
-   bestilling.
-   **Svar 2026-11-30:** saken behandlet nøyaktig de tre avkryssede
-   tjenestene — DM-51 (kontrollopplysninger), DM-30 (skattemelding) og
-   DM-14 (betalinger til næringsdrivende). Det som bare sto i
-   fritekstfeltet (`skattdialogdokument`, kontrollsaken, spørsmålene)
-   ble ikke behandlet. DM-30 ga også
-   `skatteetaten:formueinntekt/skattemelding/eiendom`. Status samme dag,
-   sjekket i Samarbeidsportalen og med `scripts/maskinporten-scope-test.py`:
-   `innleveringkontroll` lagt på Maskinporten-klienten og **tildelt**;
-   `formueinntekt/skattemelding` og `…/eiendom` lagt på ID-porten-klienten
-   (kan bare bevises med en ekte innlogging), og `formueinntekt/skattemelding`
-   senere samme dag også på Maskinporten-klienten (`regnmed-test`), der et
-   token ble utstedt; betalinger-scopet oppgitt som
-   tildelt og lagt på Maskinporten-klienten, men **avvist som ikke tildelt** («Tilgang
-   mangler» i portalen) — meldt som kommentar på SSV-6691 2026-11-30.
-   Fagsupport svarte 2026-12-01 at rettigheten ikke hadde gått gjennom
-   og nå er på plass; samme dag ga skriptet **tildelt**, både uten og med
-   systembruker for Tenor-selskapet 311777378.
-   **Regelen: sjekk Samarbeidsportalen før ny bestilling** — klient →
-   Scopes → Legg til, filtrert på «Tildelt meg». En tilgangspakke kan dekke
-   mer enn navnet sier (DM-30 → `eiendom`), og «Delegerte» beviser ingenting.
-4. ~~Altinn 3-tilgangen for mva-melding-INNSENDING~~ **BESVART
-   2026-08-11**: `altinn:instances.read`/`write` bestilles i Digdirs
-   registreringsskjema for sluttbrukersystem, ikke hos Skatteetaten.
-   Den opprinnelige noten sto slik, og var riktig om skjemaet vi da
-   så på:
-   (`altinn:instances.read`/`write` mot mva-melding-appen) hadde ikke
-   noe felt i skjemaet — still spørsmålet som oppfølging på SSV-5760
-   når saken får en behandler.
-5. Produksjon bestilles i samme skjema når testintegrasjonen er
-   verifisert.
-
-The **test client exists** with an RS256 keypair registered on it; its
-id and the rest of the `MASKINPORTEN_*` configuration live outside git
-in `~/.config/regnmed/maskinporten-test.env` (docs/secrets.md).
-**Nøkkelnotat 2026-08-10:** denne utviklingsmaskinen hadde ingen
-`~/.config/regnmed/`, så en ny nøkkel ble generert etter
-per-maskin-oppskriften (`scripts/maskinporten-key.sh`) og registrert
-på klienten samme dag (kid = RFC 7638-thumbprinten — portalen beholdt
-JWK-ens egen kid denne gangen, utløper 10.08.2027). Den gamle nøkkelen
-(kid `6e9b86f2-…`, utløper 24.07.2027) er fortsatt I BRUK på den andre
-MacBook-en — to maskiner, to nøkler, akkurat slik docs/secrets.md
-foreskriver.
-
-The aksjonærregisteroppgave scope rides in SSV-5760 — and additionally
-needs an Altinn systembruker, see below.
+- Tilgangen gis **organisasjonen**, ikke klienten. Scopet må legges på
+  klienten i Samarbeidsportalen etterpå.
+- **Én sak per kategori** (Innrapportering, Hente data, Deling), ikke per
+  tilgang. Hvert skjema har sin egen tjenesteliste. Frister, Krav og
+  betalinger og Trekkpålegg ligger under Hente data → Søknad om tilgang.
+- **Sjekk Samarbeidsportalen først:** klient → Scopes → Legg til, filtrert
+  på «Tildelt meg». En tilgangspakke kan dekke mer enn navnet sier, og
+  «Delegerte» beviser ingenting.
+- `skatteetaten:mvaregisteravgiftssubjekt` tilbys ikke
+  sluttbrukersystemer. Mva-registreringen er derfor et manuelt flagg i
+  firmaopplysningene (docs/faktura.md).
+- `skatteetaten:kravogbetalinger` krever at leverandøren er integrert mot
+  minst ett innrapporterings-API, og at kunden har rapportert gjennom oss
+  minst én gang.
+- `altinn:instances.read`/`write` bestilles i Digdirs registreringsskjema
+  for sluttbrukersystem, ikke hos Skatteetaten.
 
 1. Get access to Digdir's **Samarbeidsportalen** (requires the
    organization's Altinn roles).
@@ -190,10 +86,7 @@ needs an Altinn systembruker, see below.
 
    <https://eksternjira.sits.no/plugins/servlet/desk/site/global>
 
-   Én henvendelse kan altså be om alle scopene samtidig. En tidligere
-   utgave av dette dokumentet listet én rad per scope med lenke til
-   API-ets egen side; det var å notere hvilken side man går *fra*, ikke
-   hvor den fører — og fikk bestillingen til å se ut som fire søknader.
+   Én henvendelse kan be om alle scopene samtidig.
 
    Tjenesten krever egen brukerkonto (ikke ID-porten): virksomheten må
    først opprette en brukeradministrator som lager kontoene. Førstegangs
@@ -216,18 +109,14 @@ dyreste måten å gjøre dette på: hver tildeling har ukers ledetid.
 | `skatteetaten:innrapporteringamelding` | a-melding **og** avstemmingsrapporten (#46) | koden mangler |
 | `skatteetaten:skattekorttilarbeidsgiver` | skattekort → forskuddstrekk (#46) | koden finnes (`regnmed-gov::tax_card`, docs/lonn.md); prøvd mot testmiljøet 2026-11-12 |
 | `skatteetaten:innrapporteringaksjonaerregisteroppgave` | RF-1086 (#43) | rendringen finnes |
-| `skatteetaten:frister` | offisielle frister | vi *beregner* mva-frister selv (`Terminordning`); en autoritativ kilde er en kryssjekk, ikke en erstatning. Gitt i test og produksjon 2026-12-02, SSV-6690 |
-| `skatteetaten:trekkpaalegg` | trekkpålegg i lønnskjøringen (#334, docs/trekkpalegg.md) | koden finnes (`regnmed-gov::garnishment`); gitt i test 2026-12-07, SSV-6690, lagt på Maskinporten-testklienten 2026-12-10; bevist i testmiljøet 2026-12-10 (docs/trekkpalegg.md §5); gitt i produksjon 2026-12-11 etter testoppsummeringen |
-| `skatteetaten:kravogbetalinger` | kundens egne krav og innbetalinger i likviditetsoversikten (#36) | gitt i test 2026-12-02, SSV-6690, lagt på Maskinporten-testklienten 2026-12-10; tjenesten er i pilot |
-| `skatteetaten:innleveringkontroll` | SAF-T levert ved kontroll (#183) | eksporten finnes; krav og flyt i docs/saft/README.md. **Tildelt i test 2026-11-30** (DM-51, SSV-6691), på Maskinporten-klienten, token utstedt; levering bygget 2026-12-16 og prøvd mot en etterligning (docs/saft/README.md). Kontrollsak i test bedt om i SSV-6958 (2026-12-16) |
-| `skatteetaten:formueinntekt/skattemelding` | skattemelding m/ næringsspesifikasjon (#11) | næringsspesifikasjon og valideringsklient bygget, innsending ikke (docs/skattemelding.md); krever ID-porten, samme godkjenningsflyt som mva-meldingen. Tildelt i test 2026-11-30 (DM-30, SSV-6691, sammen med `…/skattemelding/eiendom`); begge lagt på ID-porten-test-klienten samme dag, ikke prøvd med innlogging ennå. `…/skattemelding` også lagt på Maskinporten-test-klienten 2026-11-30, token utstedt (dekker `skattdialogdokument` i overgangen, raden under) |
-| `skatteetaten:skattdialogdokument` | dokumentene i Skatteetatens dialoger (skattekort, skatteoppgjør, forskuddsskatt) | skattemelding-scopet dekker det bare i en overgangsperiode. Bedt om i beskrivelsen av SSV-6691 (ingen egen tjeneste i skjemaet), **ikke tildelt**. Ikke etterspurt på nytt: i overgangen dekker skattemelding-scopet det, men bare på Maskinporten-klienten. Det ble lagt dit 2026-11-30 og et token ble utstedt; at det faktisk gir dokumentene, er ikke prøvd (ingen kode henter dem ennå) |
-| `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende (tidligere RF-1321), frist 15. februar | rendring, skjemavalidering, nedlasting og innsending bygget (docs/selvstendig.md, #363); **første levering, en korrigering med 0 kr og en mottaker med D-nummer godkjent i test 2026-12-01** (311777378, BENA27103, BENA27106 og BENA27111), **og en leveranse med ukjent organisasjonsnummer avvist samme dag** (BENA27118). Tildelt i test (DM-14, SSV-6691): avvist som «ikke tildelt» 2026-11-30, rettet av Skatteetaten 2026-12-01, og token utstedt samme dag, også som systembruker for 311777378; Altinn-ressursen ligger i systemets `rights`, og i forespørselen portalen sender kundene (2026-11-30); kunder som godkjente før det, mangler den |
+| `skatteetaten:frister` | offisielle frister | vi *beregner* mva-frister selv (`Terminordning`); en autoritativ kilde er en kryssjekk, ikke en erstatning. Gitt i test og produksjon 2026-12-02 |
+| `skatteetaten:trekkpaalegg` | trekkpålegg i lønnskjøringen (#334, docs/trekkpalegg.md) | koden finnes (`regnmed-gov::garnishment`); gitt i test 2026-12-07, lagt på Maskinporten-testklienten 2026-12-10; bevist i testmiljøet 2026-12-10 (docs/trekkpalegg.md §5); gitt i produksjon 2026-12-11 etter testoppsummeringen |
+| `skatteetaten:kravogbetalinger` | kundens egne krav og innbetalinger i likviditetsoversikten (#36) | gitt i test 2026-12-02, lagt på Maskinporten-testklienten 2026-12-10; tjenesten er i pilot |
+| `skatteetaten:innleveringkontroll` | SAF-T levert ved kontroll (#183) | eksporten finnes; krav og flyt i docs/saft/README.md. **Tildelt i test 2026-11-30**, på Maskinporten-klienten, token utstedt; levering bygget 2026-12-16 og prøvd mot en etterligning (docs/saft/README.md) |
+| `skatteetaten:formueinntekt/skattemelding` | skattemelding m/ næringsspesifikasjon (#11) | næringsspesifikasjon og valideringsklient bygget, innsending ikke (docs/skattemelding.md); krever ID-porten, samme godkjenningsflyt som mva-meldingen. Tildelt i test 2026-11-30 (sammen med `…/skattemelding/eiendom`); begge lagt på ID-porten-test-klienten samme dag, ikke prøvd med innlogging ennå. `…/skattemelding` også lagt på Maskinporten-test-klienten 2026-11-30, token utstedt (dekker `skattdialogdokument` i overgangen, raden under) |
+| `skatteetaten:skattdialogdokument` | dokumentene i Skatteetatens dialoger (skattekort, skatteoppgjør, forskuddsskatt) | skattemelding-scopet dekker det bare i en overgangsperiode. Har ingen egen tjeneste i skjemaet og er **ikke tildelt**: i overgangen dekker skattemelding-scopet det, men bare på Maskinporten-klienten. Det ble lagt dit 2026-11-30 og et token ble utstedt; at det faktisk gir dokumentene, er ikke prøvd (ingen kode henter dem ennå) |
+| `skatteetaten:innrapporteringbetalingerselvstendignaeringsdrivende` | betalinger til selvstendig næringsdrivende (tidligere RF-1321), frist 15. februar | rendring, skjemavalidering, nedlasting og innsending bygget (docs/selvstendig.md, #363); **første levering, en korrigering med 0 kr og en mottaker med D-nummer godkjent i test 2026-12-01** (311777378, BENA27103, BENA27106 og BENA27111), **og en leveranse med ukjent organisasjonsnummer avvist samme dag** (BENA27118). Tildelt i test, token utstedt 2026-12-01, også som systembruker for 311777378; Altinn-ressursen ligger i systemets `rights`, og i forespørselen portalen sender kundene (2026-11-30); kunder som godkjente før det, mangler den |
 
-De fire nederste radene ble bestilt før koden fantes (svaret står i
-punkt 3 under «Gjenstår»), og det var et bevisst unntak fra overskriften: én sak per kategori og ukers ledetid
-gjør det dyrere å bestille hver for seg (punkt 3 under «Gjenstår»).
-Tre av dem er innrapportering — vi sender, vi henter ingenting.
 `skattdialogdokument` henter bare dokumenter i dialogene til kunden
 som har gitt oss systembruker, altså kundens egne opplysninger, ikke
 andres; dataminimeringsregelen under gjelder opplysninger om andre.
@@ -242,7 +131,7 @@ regnmed leser dem; det er en `update` og en endringsforespørsel, ikke
 en ny bestilling.
 
 `skatteetaten:mvaregisteravgiftssubjekt` sto her til 2026-11-26, men
-tilbys ikke sluttbrukersystemer (punkt 2 under «Gjenstår»).
+tilbys ikke sluttbrukersystemer.
 
 **Vent til saken er planlagt** — ikke bestill tilgang til opplysninger
 uten et sted å bruke dem; det er både dataminimering og noe
@@ -261,8 +150,8 @@ altså ikke en innsendingsvei; den krever en innlogget person.
 Konsekvensene for #11 står i docs/skattemelding.md. Siden
 mva-meldingen nå sendes inn etter at en person godkjenner med
 ID-porten (#8, docs/mva.md), finnes veien, og
-`skatteetaten:formueinntekt/skattemelding` ble derfor bestilt
-2026-11-27 (SSV-6691, tabellen over).
+`skatteetaten:formueinntekt/skattemelding` er tildelt i test
+(tabellen over).
 
 **Ikke aktuelt for regnmed:** primærnæringsscopene (med mindre et
 kundesegment krever det), oppdragsregisteret (bygg/anlegg),
@@ -307,19 +196,12 @@ tilgang, akkurat som for Skatteetaten-scopene (verifisert 2026-07-28:
 klienten fikk dem lagt til, og portalen svarte «Det er lagt til scopes
 på klienten som virksomheten din ikke har tilgang til»).
 
-**LØST 2026-08-11.** Skatteetaten bekreftet på SSV-5760 at innsending
-krever nettopp `altinn:instances.write` / `.read`, og bestillingsveien
-er Digdirs **registreringsskjema for sluttbrukersystem** (steg 1.1 i
-deres onboarding) — funksjonsområdet «Innsending av skjema/data» ER
-`altinn:instances.write`. Altså samme skjema som systembruker-scopene,
-ikke en egen kanal. Avsnittet under sto som åpent spørsmål til da:
-
-Altinns egen dokumentasjon beskriver bare hvordan **tjenesteeiere** får
-disse scopene delegert, ikke hvordan et sluttbrukersystem får dem. Vi
-hadde altså **ingen verifisert bestillingsvei** for dem — ikke skriv
-en inn her før den er prøvd. Det praktiske første forsøket er å spørre i
-samme henvendelse til Skatteetatens brukerstøtte: innsendingsflyten er
-deres, så de vet hvilken delegering den krever.
+Skatteetaten har bekreftet at innsending krever nettopp
+`altinn:instances.write` / `.read`. De bestilles i Digdirs
+**registreringsskjema for sluttbrukersystem** (steg 1.1 i deres
+onboarding), der funksjonsområdet «Innsending av skjema/data» er
+`altinn:instances.write`. Det er samme skjema som for
+systembruker-scopene.
 
 4. ~~Point the env variables above at the test environment and run
    `regnmed mva-melding … --validate`.~~ Valideringen vil ha et
@@ -426,17 +308,8 @@ til «Consumer has not been granted access» — altså fra én blokkering til
 en annen. Katalogen viser hva som *finnes*, tildelingen avgjør hva som
 kan *brukes*, og bare Skatteetaten kan gjøre det siste.
 
-**Status 2026-07-27:** klient og nøkkel autentiserer (kid `6e9b86f2-…`,
-satt i `~/.config/regnmed/maskinporten-test.env`) — hele JWT-grant-kjeden
-virker. `skatteetaten:innrapporteringamelding` og
-`skatteetaten:skattekorttilarbeidsgiver` svarer **IKKE TILDELT**, altså
-ligger bestillingen hos Skatteetaten. Bestill med de verifiserte
-navnene i tabellen over, ikke fra hukommelsen.
-
-**Status 2026-08-10:** tildelingen fra Skatteetaten er bekreftet på
-SSV-5760 (DM-1, DM-8, DM-39, DM-41 — se øverst), og **empirisk
-verifisert samme dag**: alle fire scopene svarer **GRANTED** med den
-nye maskinnøkkelen. Hele kjeden nøkkel → grant-JWT → token virker.
+**2026-08-10:** de fire første scopene fra Skatteetaten svarer **GRANTED**.
+Hele kjeden nøkkel → grant-JWT → token virker.
 
 ### Valideringsrundturen: mva-melding vil ha ID-PORTEN, ikke Maskinporten
 
@@ -476,8 +349,7 @@ er dokumentert for **innsynstjenestene** (`mp-test.sits.no`,
 
 **Konsekvens: #8s gjenstående halvdel er nedstrøms #26**
 (ID-porten-føderering via regnid) — nøyaktig samme funn som
-docs/skattemelding.md alt hadde gjort for #11, men ROADMAP-en fanget
-det ikke for mva-meldingen. Selve klienten er ikke bortkastet: formen
+docs/skattemelding.md hadde gjort for #11. Selve klienten er ikke bortkastet: formen
 på kallet er riktig, det er token-KILDEN som må byttes.
 
 ### Hva hver av de fire tildelingene faktisk krever
@@ -489,16 +361,16 @@ noe annet mangler.**
 
 | Tildeling | Skinne | Svar i dag | Mangler |
 | --- | --- | --- | --- |
-| DM-39 mva-validering | **ID-porten** | 401 | brukerpålogging (#26) |
-| DM-1 a-melding | Maskinporten | 403 `AMLD_1063` | systembruker |
-| DM-41 skattekort | Maskinporten | 403 | systembruker |
-| DM-8 aksjonærregister | Maskinporten | (dok.) | systembruker |
+| mva-validering | **ID-porten** | 401 | brukerpålogging (#26) |
+| a-melding | Maskinporten | 403 `AMLD_1063` | systembruker |
+| skattekort | Maskinporten | 403 | systembruker |
+| aksjonærregister | Maskinporten | (dok.) | systembruker |
 
 A-meldingen sier det rett ut, og er derfor kilden til hele
 konklusjonen: *«Tokenet mangler informasjon om systembruker i
 `authorization_details`»*.
 
-### Skatteetatens svar (SSV-5760, 2026-08-11): det er loven, ikke etterslep
+### Skatteetatens svar (2026-08-11): det er loven, ikke etterslep
 
 Vi spurte, og svaret er entydig — og viktigere enn selve blokkeringen:
 
@@ -571,7 +443,7 @@ Samarbeidsportalen. Vilkårene kreves først før produksjon (§1.1), men
 §1.2 legger et krav på oss før vi går dit: kunden er fullt ansvarlig
 for det vi gjør i Altinn på deres vegne, så hver kunde må ha en avtale
 med oss som viderefører vilkårene. De står i docs/kundevilkar.md,
-gjennomgått internt og gjeldende fra 2026-12-19, og kunden
+gjeldende fra 2026-12-19, og kunden
 godtar dem i portalen.
 
 **Token-siden er klar før tildelingen** (2026-11-11):
@@ -595,7 +467,7 @@ tatt — den er fastsetting, og venter på #26 for godt (se over).
 **Lærdommen, to hakk dypere enn den forrige i dette dokumentet:**
 katalogen viser hva som *finnes*, tildelingen avgjør hva som kan
 *utstedes*, **API-et avgjør hvilken token-TYPE det godtar** — og selv
-riktig type kan mangle **systembruker**. At DM-39 ble tildelt og at
+riktig type kan mangle **systembruker**. At mva-valideringen ble tildelt og at
 scope-testen svarer GRANTED beviser bare de to første leddene. Bare et
 ekte kall beviser resten.
 
@@ -656,7 +528,7 @@ med én pakke hver virker for hver sin. De to signeringsvariantene
 dekker alle tre API-ene alene, så det er nok å begynne med.
 
 **Revisor er bevisst utelatt.** regnmeds revisoroppdrag er lesetilgang
-+ kjedeverifikasjon (CLAUDE.md), og alle tre API-ene er
++ kjedeverifikasjon (docs/auth.md), og alle tre API-ene er
 rapportering. Skulle det endres, blir det et eget system i
 revisorområdet — aldri blandet inn i regnskapsførersystemet.
 
@@ -739,7 +611,7 @@ ressursene (id `6a10e8d6-a8cd-4e02-aaf7-df2c927a7651`), **godkjent**
 samme dag av selskapets daglige leder med TestID (`change-status` →
 `Accepted`, alle fem ressursene). TestID ber om den syntetiske
 personens fødselsnummer, ikke selskapets organisasjonsnummer. Scopet
-`skatteetaten:innleveringkontroll` er tildelt i test (DM-51, SSV-6691, 2026-11-30).
+`skatteetaten:innleveringkontroll` er tildelt i test (2026-11-30).
 
 **`app_skd_formueinntekt-skattemelding-v2` lagt til 2026-11-27**
 (skattemelding, #11): Skatteetatens Altinn 3-app for skattemeldingen,
@@ -764,7 +636,7 @@ og trengs ikke. `update` mot TT02 og ny endringsforespørsel for
 ressursene), **godkjent** samme dag med TestID (`Accepted`).
 
 **`ske-frister` lagt til 2026-12-03** (frister, docs/frister.md): ressursen
-for Skatteetatens Frister API, scope `skatteetaten:frister` (SSV-6690).
+for Skatteetatens Frister API, scope `skatteetaten:frister`.
 For regnskapsførerruten gir `regnskapsforer-med-signeringsrettighet` og
 `-uten-signeringsrettighet` tilgang, og begge har systemet alt. `update`
 mot TT02 og ny endringsforespørsel for 311032240 (id
@@ -1154,7 +1026,7 @@ samme dag (punkt 1 og 4). Resten av listen står:
      ble satt tilbake til `Accepted` etterpå.
    - Fra Lønn-siden, alle med `firm_orgnr = 313248593` i
      `altinn_call_route`: sykepengeforespørsler fra Nav (OK, ingen nye),
-     skattekort (bestilling BR32995 besvart), og a-meldingen for august
+     skattekort (besvart), og a-meldingen for august
      2027 sendt som erstatning, **mottatt uten avvik**. Webhooken kom to
      ganger, og begge oppfølgingene gikk også gjennom byrået
      (`follow_up`).

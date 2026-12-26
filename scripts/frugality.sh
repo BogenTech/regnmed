@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Frugality gate (ROADMAP M6, issue #28): "a service that grows fat
+# Frugality gate (issue #28): "a service that grows fat
 # fails the build." Competing on the least resources is a product
 # principle, so it is enforced like any other invariant — in CI.
 #
@@ -177,7 +177,7 @@ report "regnmed-api peak RSS" "$RSS_MB" "$API_RSS_BUDGET_MB" MB
 
 if [ "$fail" -ne 0 ]; then
   echo
-  echo "The frugality budget is part of the product (ROADMAP.md). Either"
+  echo "The frugality budget is part of the product (docs/frugality.md). Either"
   echo "make the service leaner, or raise the budget consciously in this"
   echo "script AND deploy/local — in its own reviewed commit."
   exit 1

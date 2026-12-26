@@ -62,7 +62,6 @@ CLAUDE.md).
 | [personvern.md](personvern.md) | Personopplysninger: hva som lagres og hvorfor, hva `/anchors` offentliggjør, uttaket av alle data i én fil, avslutning av et selskap, og når et avsluttet selskap slettes |
 | [abonnement.md](abonnement.md) | Regnmeds egen kasse: statuser beregnet aldri lagret, prislisten som data, fakturering gjennom egen motor — og sperren som aldri tar hovedboken som gissel |
 | [kundevilkar.md](kundevilkar.md) | Kundevilkår og databehandleravtale som viderefører Digdirs og Skatteetatens bruksvilkår for sluttbrukersystemer. Teksten er det kunden godtar, og ingenting annet |
-| [kundevilkar-gjennomgang.md](kundevilkar-gjennomgang.md) | Den interne gjennomgangen av kundevilkårene (2026-12-18, uten advokat): sporingstabell krav for krav, spørsmålene med svar, og bilag 1 mot personvernforordningen |
 | [vilkar-teknisk.md](vilkar-teknisk.md) | Hvordan koden håndhever kundevilkårene: aksept, arkiverte versjoner, registeret over kall til myndighetene (§7.1) — dokumentasjon, ikke vilkårstekst |
 | [gov.md](gov.md) | The government rail: Maskinporten, Skatteetaten APIs, operational setup |
 | [produksjon.md](produksjon.md) | Sjekklisten for å slå på integrasjonene i produksjon: bestillinger, hemmeligheter, adresser i `deploy/prod` og rekkefølgen |
