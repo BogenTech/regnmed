@@ -230,6 +230,9 @@ pub async fn set_active(
     // must name the source truthfully.
     source: &str,
 ) -> Result<()> {
+    if active && source == "plattform" {
+        crate::platform::refuse_self(person_id, performed_by)?;
+    }
     let mut tx = pool.begin().await?;
     lock_members(&mut tx, company_id).await?;
 

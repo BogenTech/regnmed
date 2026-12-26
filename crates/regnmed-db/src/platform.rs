@@ -114,6 +114,11 @@ pub async fn grant_platform_role(
         !note.trim().is_empty(),
         "notat er obligatorisk — skriv hvorfor"
     );
+    ensure!(
+        granted_by != Some(person_id),
+        "du kan ikke gi deg selv en plattformrolle eller forlenge din egen — \
+         en annen systemadmin må gjøre det"
+    );
     let kind: String = sqlx::query("select kind from person where id = $1")
         .bind(person_id)
         .fetch_optional(pool)
@@ -442,6 +447,18 @@ pub async fn platform_list_customers(
         .collect())
 }
 
+/// A platform role never widens its holder's own access: a membership
+/// opens the ledger, so assigning one to yourself would be the back door
+/// docs/auth.md §8 says does not exist.
+pub(crate) fn refuse_self(person_id: Uuid, performed_by: Uuid) -> Result<()> {
+    ensure!(
+        person_id != performed_by,
+        "du kan ikke gi deg selv tilgang med en plattformrolle — \
+         be selskapet eller byrået om en invitasjon"
+    );
+    Ok(())
+}
+
 async fn require_human(pool: &PgPool, person_id: Uuid) -> Result<()> {
     let kind: Option<String> = sqlx::query("select kind from person where id = $1")
         .bind(person_id)
@@ -473,6 +490,7 @@ pub async fn platform_assign_company(
         SELSKAPSROLLER.contains(&role),
         "ukjent rolle «{role}» — plattformen tildeler bare de innebygde"
     );
+    refuse_self(person_id, performed_by)?;
     require_human(pool, person_id).await?;
     let mut tx = pool.begin().await?;
     let existing = sqlx::query(
@@ -551,6 +569,7 @@ pub async fn platform_assign_firm(
         BYRAROLLER.contains(&role),
         "ukjent byrårolle «{role}» — gyldige er admin og ansatt"
     );
+    refuse_self(person_id, performed_by)?;
     require_human(pool, person_id).await?;
     let mut tx = pool.begin().await?;
     let existing = sqlx::query(

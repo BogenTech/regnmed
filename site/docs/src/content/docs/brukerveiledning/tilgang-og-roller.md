@@ -54,6 +54,6 @@ Et sperret abonnement stopper endringer, aldri lesing, eksport eller styring av 
 
 ## Plattformrolle
 
-Regnmed selv har ingen vei inn i noen hovedbok. Plattformrollene `support` og `systemadmin` kan bare se administrative stamdata (brukere, medlemskap, kunderegistre), er tidsbegrenset og logges, og loggen er synlig for selskapet det gjaldt. Du finner den under Administrasjon → Brukere og roller, i kortet «Leverandørtilgang».
+Plattformrollene `support` og `systemadmin` gir ikke innsyn i noen hovedbok. De ser administrative stamdata (brukere, medlemskap, kunderegistre) og kan gi andre tilgang til et selskap, men aldri seg selv. Rollene er tidsbegrenset, alt logges, og loggen er synlig for selskapet eller byrået det gjaldt. Du finner den under Administrasjon → Brukere og roller, i kortet «Leverandørtilgang».
 
 Se også [Teknisk dokumentasjon: Tilgang](/teknisk/auth/).

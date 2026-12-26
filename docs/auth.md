@@ -488,9 +488,10 @@ Det ble besluttet i #57, og begrunnelsen er produktets egen
 tillitshistorie: hovedboken selges som etterprøvbar («ikke stol på oss —
 kontrollér»), og en global administrator er nøyaktig den bakveien vi
 selger fraværet av. En revisor som spør «hvem hos leverandøren kan lese
-klientens regnskap?» skal få svaret *ingen* — og takket være
-forankringen (docs/anchoring.md) er også den påstanden kontrollerbar i
-den delen som betyr mest: en omskrevet hovedbok kan bevises, uansett
+klientens regnskap?» skal få svaret *ingen, i kraft av rollen sin* (hva
+tildelingsretten likevel åpner for, står under «Ingen kan gi seg selv
+tilgang» nedenfor) — og takket være forankringen (docs/anchoring.md) er
+også den påstanden kontrollerbar i den delen som betyr mest: en omskrevet hovedbok kan bevises, uansett
 hvem som skrev.
 
 Avgjørelsen er festet i test, ikke bare i tekst:
@@ -576,6 +577,32 @@ overskrevet), konsollen lenker til utstederen i stedet
 (BogenTech/regnid#1). Sperregrensene består uendret: ingen
 plattformrolle når noen hovedbok, og alle kallene over går gjennom samme
 loggede `vakt`.
+
+#### Ingen kan gi seg selv tilgang
+
+En plattformrolle kan tildele medlemskap, og et medlemskap åpner
+hovedboken. Derfor avvises den som utfører kallet som mottaker, for
+begge roller og på alle veiene som kan gi tilgang:
+
+| Vei | Håndhevet i |
+| --- | --- |
+| Nytt medlemskap eller ny rolle i et selskap | `platform::platform_assign_company` |
+| Nytt medlemskap eller ny rolle i et byrå (åpner alle byråets klienter) | `platform::platform_assign_firm` |
+| Gjenoppretting av eget deaktivert medlemskap | `members::set_active` når kilden er `plattform` |
+| Plattformrolle til seg selv, også forlengelse av egen utløpsdato | `platform::grant_platform_role` |
+
+Sperren ligger i databaselaget, før noe skrives, og forsøket står
+likevel i `platform_access_log`. En systemadmin kan fortsatt fjerne sin
+egen tilgang. Er det bare én systemadmin, må rollen fornyes med
+`regnmed platform-grant`, altså av en med driftstilgang.
+
+**Det sperren ikke dekker:** en plattformbruker kan fortsatt tildele
+medlemskap til en *annen* person, også en kollega med plattformrolle.
+Mottakeren godkjennes ikke av selskapet eller byrået først, men de ser
+det i sin egen endringslogg (`kilde = 'plattform'`) og under
+Leverandørtilgang, og kan trekke tilgangen samme dag. Et
+byråmedlemskap står bare i **byråets** logg: byråets klienter ser
+personen i medlemslisten sin, men får ingen loggrad.
 
 Kravene fra #57 er håndhevet strukturelt, ikke i rutiner:
 
@@ -844,7 +871,7 @@ annet som fanger.
 | `tests/grupper/me_endpoint.rs` | Identiteten: lokalt generert JWKS signerer ekte RS256-tokens, et byrå-med-oppdrag pluss et direkte medlemskap løses til nøyaktig forventet selskapsliste, og forfalskede/utløpte/feil-audience-tokens avvises |
 | `tests/grupper/access.rs` | Tilgangsmatrisen mot en ekte server: at `les` ikke får endre noe, at `bokforing` ikke får administrere, at en ansatt ikke kommer til hovedboken, at lønn ikke er allmenn lesning, at en egendefinert rolle gir akkurat det den sier, at en utenforstående får 404 og ikke 403 — og at admin i ett selskap er en fullstendig fremmed i et annet (§8), inkludert at nødprosedyren krever referanse og navngir seg selv i sporet |
 | `tests/grupper/medlemmer.rs` | Hele livsløpet: invitasjon → innlogging → medlemskap, at svaret ikke røper om brukeren finnes, at siste admin ikke kan fjerne seg selv, at oppdragstilgang ikke kan endres herfra, og at sporet navngir hvem som ga hvem tilgang |
-| `tests/grupper/plattform.rs` | Plattformgrensen (§8) begge veier: en selskapsadmin er fremmed for `/platform`, en plattform-systemadmin får 404 på hovedbok/stamdata/administrasjon i ethvert selskap; hvert kall logges (også avviste) og loggen leses av selskapets admin men ikke av `les`; support får ikke kunderegistre, medlemsendringer eller plattformadministrasjon; tilbakekalling virker på neste forespørsel; tildelinger står med `kilde='plattform'` i selskapets egen logg |
+| `tests/grupper/plattform.rs` | Plattformgrensen (§8) begge veier: en selskapsadmin er fremmed for `/platform`, en plattform-systemadmin får 404 på hovedbok/stamdata/administrasjon i ethvert selskap; hvert kall logges (også avviste) og loggen leses av selskapets admin men ikke av `les`; support får ikke kunderegistre, medlemsendringer eller plattformadministrasjon; tilbakekalling virker på neste forespørsel; tildelinger står med `kilde='plattform'` i selskapets egen logg; ingen plattformrolle kan gi seg selv medlemskap, ny rolle, gjenopprettet tilgang eller forlenget plattformrolle |
 | `tests/grupper/matrix.rs` | At tabellen i §5 stemmer med koden, og at den dekker hele vokabularet |
 | `regnmed_api::access` sine enhetstester | At buntene ikke overlapper, at slug-ene er unike og går rundtur, at `_ALLE` medfører `_EGNE`, at hver rettighet har forklaring og gruppe, og at en ukjent rolleverdi gir **ingen** rettigheter |
 

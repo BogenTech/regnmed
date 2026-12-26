@@ -48,7 +48,7 @@ Regnmed lager EHF-faktura (PEPPOL BIS Billing 3.0) av hver faktura og leser mott
 Du har ikke tilgang. Regnmed svarer som om selskapet ikke fantes, så ingen skal kunne lære hvilke selskaper som finnes. Be en administrator om en invitasjon. Se [Tilgang og roller](/brukerveiledning/tilgang-og-roller/).
 
 **Kan regnmed selv se regnskapet mitt?**
-Nei. Det finnes ingen vei for leverandøren inn i noen hovedbok. Plattformrollene ser bare administrative stamdata, er tidsbegrenset og logges, og loggen er synlig for deg.
+Ikke gjennom rollene våre. Plattformrollene ser administrative stamdata og kan gi andre tilgang til et selskap, men aldri seg selv. De er tidsbegrenset, alt logges, og loggen er synlig for selskapet eller byrået det gjaldt.
 
 **Hva er forskjellen på en invitasjon og et oppdrag?**
 En invitasjon gir en person tilgang til selskapet ditt. Et oppdrag gir et byrå tilgang, følger avtalen og kan avsluttes samme dag.

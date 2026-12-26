@@ -1122,3 +1122,121 @@ async fn systemadmin_terminates_a_company_with_a_reason_and_can_take_it_back() {
     );
     assert!(listed("closed").await.is_none());
 }
+
+/// A platform role never widens its holder's own access. Each path that
+/// could hand a person access — new membership in a company or a firm,
+/// role change, restore, platform role — refuses the caller as target,
+/// leaves no row behind, and the ledger stays a 404.
+#[tokio::test]
+async fn a_platform_role_cannot_grant_its_holder_access() {
+    let Some((state, idp, company)) = setup().await else {
+        return;
+    };
+    let firm = regnmed_db::ensure_firm(&state.pool, &unique_orgnumber(), "Byrå AS", "regnskap")
+        .await
+        .unwrap();
+
+    async fn refused(state: &AppState, uri: &str, token: &str, body: &str) {
+        let (code, response) = json_call(state, "POST", uri, token, body).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{uri}: {response}");
+        assert!(
+            response["error"].as_str().unwrap().contains("deg selv"),
+            "{uri} must be refused for the right reason: {response}"
+        );
+    }
+
+    for role in ["support", "systemadmin"] {
+        let (id, token) = platform_person(&state, &idp, role).await;
+        refused(
+            &state,
+            &format!("/platform/users/{id}/companies/{company}"),
+            &token,
+            r#"{"rolle":"admin"}"#,
+        )
+        .await;
+        refused(
+            &state,
+            &format!("/platform/users/{id}/firms/{firm}"),
+            &token,
+            r#"{"rolle":"ansatt"}"#,
+        )
+        .await;
+        let rows: i64 = sqlx::query_scalar(
+            "select (select count(*) from company_member where person_id = $1)
+                  + (select count(*) from firm_member where person_id = $1)
+                  + (select count(*) from company_member_change where person_id = $1)
+                  + (select count(*) from firm_member_change where person_id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(rows, 0, "a refused {role} must leave no membership");
+        assert_eq!(
+            status(
+                &state,
+                "GET",
+                &format!("/companies/{company}/vouchers"),
+                &token,
+                ""
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    // Systemadmin may change and restore memberships — but not their own.
+    let sub = format!("plattform|{}", Uuid::new_v4());
+    let email = format!("{}@test.invalid", sub.replace('|', "."));
+    let id = regnmed_db::ensure_person(&state.pool, &sub, Some("Sys"), Some(&email))
+        .await
+        .unwrap();
+    let token = idp.token(&sub, "Sys");
+    let to = (Utc::now() + Duration::days(30)).date_naive();
+    regnmed_db::grant_platform_role(&state.pool, id, "systemadmin", to, "test", None)
+        .await
+        .unwrap();
+    let (admin_id, _, _) = person(&state, &idp, "Admin").await;
+    regnmed_db::ensure_company_member(&state.pool, company, admin_id, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, company, id, "ansatt")
+        .await
+        .unwrap();
+    refused(
+        &state,
+        &format!("/platform/users/{id}/companies/{company}"),
+        &token,
+        r#"{"rolle":"admin"}"#,
+    )
+    .await;
+    // Dropping one's own access is fine; taking it back is not.
+    assert_eq!(
+        status(
+            &state,
+            "DELETE",
+            &format!("/platform/companies/{company}/members/{id}"),
+            &token,
+            ""
+        )
+        .await,
+        StatusCode::OK
+    );
+    refused(
+        &state,
+        &format!("/platform/companies/{company}/members/{id}/restore"),
+        &token,
+        "",
+    )
+    .await;
+
+    // Nor can a systemadmin prolong their own time-limited role.
+    let later = (Utc::now() + Duration::days(3650)).date_naive();
+    refused(
+        &state,
+        "/platform/members",
+        &token,
+        &format!(r#"{{"epost":"{email}","rolle":"systemadmin","valid_to":"{later}","notat":"n"}}"#),
+    )
+    .await;
+}
