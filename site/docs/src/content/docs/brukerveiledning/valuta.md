@@ -22,14 +22,26 @@ Velg valuta når du lager fakturaen. Linjebeløpene er i valutaen, og kursen på
 
 En kreditnota reverseres til **opprinnelig kurs**, så kronebeløpet nulles ut.
 
-Regnmed sjekker at kroneverdien stemmer med beløp ganger kurs innenfor 1 kr. Større avvik er nesten alltid en enhetsfeil (for eksempel kursen forskjøvet ett siffer), og avvises.
+Regnmed sjekker at kroneverdien stemmer med beløp ganger kurs innenfor 1 kr (litt mer for beløp over to millioner i valutaen, der kursens seks desimaler ikke strekker til). Større avvik er nesten alltid en enhetsfeil (for eksempel kursen forskjøvet ett siffer), og avvises.
 
-## Kursforskjeller ved betaling
+## Når kunden betaler
 
-Når en betaling avstemmes mot en faktura i valuta, skal kursgevinsten eller kurstapet (agio) bokføres samtidig, så både kroner og valuta går i null.
+Kursen på betalingsdagen er sjelden den samme som på fakturadatoen. Forskjellen er en kursgevinst eller et kurstap (agio), og regnmed fører den når du registrerer innbetalingen:
+
+1. Åpne fakturaen og trykk **Registrer innbetaling**.
+2. Skriv **Beløp kunden betalte** i valutaen. Hele det utestående er foreslått. Et mindre beløp er en delbetaling.
+3. Skriv **Beløp inn på konto (kr)**, altså kronebeløpet på kontoutskriften.
+4. Trykk **Se kursforskjellen**. Du ser kursen banken brukte, gevinsten eller tapet, og hva som står igjen på fakturaen. Ingenting er bokført ennå. Med «Endre» går du tilbake til beløpene.
+5. Trykk **Registrer innbetaling**.
+
+Innbetalingen og kursforskjellen bokføres i samme operasjon, med betalingsdatoen som bilagsdato. Gevinst føres på konto 8060 og tap på 8160. Når hele valutabeløpet er betalt, står fakturaen som betalt, med null utestående i både valuta og kroner.
+
+Kontoutskriften importerer du som vanlig under Bank. Bankposten kobles mot bilaget for innbetalingen, siden kronebeløpet er det samme. Registrer innbetalingen på fakturaen først: Bank foreslår ikke fakturaer i valuta.
+
+Har banken trukket et gebyr av beløpet, blir gebyret en del av kursforskjellen.
 
 :::caution
-Portalen kan ikke gjøre dette ennå. Det kan bare gjøres gjennom API-et, med `valuta_cent` på [`POST /companies/{company_id}/reskontro/matches`](/developers/api/sales/).
+Kontroller beløpene før du bokfører. En innbetaling i valuta kan ikke løses opp i reskontroen. Tilbakefører du bilaget i Hovedbok, står fakturaen fortsatt som betalt, og beløpet blir liggende som en åpen post på kunden.
 :::
 
 ## Urealisert kursregulering

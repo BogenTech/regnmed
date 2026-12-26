@@ -22,7 +22,8 @@ manipulasjon. v1–v3 verifiserer for alltid; golden-testene pinner alle
 fire digestene (`regnmed-core::hash`, docs/ledger.md).
 
 Ved postering er NOK-beløpet autoritativt, men det sanitets-sjekkes
-mot `cent × kurs` innenfor 1 kr — større avvik er en enhetsfeil (kurs
+mot `cent × kurs` innenfor 1 kr (over 2 millioner valutaenheter:
+innenfor det kursens seks desimaler kan bære) — større avvik er en enhetsfeil (kurs
 forskjøvet en tierpotens), ikke avrunding, og avvises.
 
 ## Valutakurser: markedsdata med kilde
@@ -59,13 +60,43 @@ eksakt — en korreksjon skaper aldri falsk agio.
 
 `match_valuta` (`POST …/reskontro/matches` med `valuta_cent`): begge
 posteringene må være i samme valuta; NOK-forbruket per side er
-proporsjonalt med **linjens egen bokførte relasjon** (beløp/valutabeløp)
-— ingen ekstern kurs inn i oppgjøret. Differansen posteres som
+proporsjonalt med **det som står åpent på linjen** (NOK/valuta, altså
+linjens egen bokførte relasjon) — ingen ekstern kurs inn i oppgjøret,
+og delbetalingen som lukker valutaen, lukker også siste øre. Er posten
+alt delvis avstemt bare i NOK, nektes oppgjøret: differansen ville blitt
+agio ingen har realisert. Differansen posteres som
 ordinært bilag (8060 valutagevinst / 8160 valutatap) med en
 party-bærende overføringslinje på reskontrokontoen, og en andre
 match-rad lukker overføringen — **i samme transaksjon** som matchen.
 Begge sidenes NOK-rester når eksakt null; åpen valutarest =
 valutabeløp − SUM(matchede cent), beregnet som alt annet.
+Agiobilaget navngir de to bilagene det gjør opp, og attesterings-
+policyen gjelder det som ethvert bilag uten dokument.
+
+### Innbetaling på fakturaen
+
+`POST …/invoices/{iid}/payments` med `valuta_cent` ved siden av
+`belop_ore` er veien inn for en betaling: ingen annen rute kan føre en
+innbetaling med valutainformasjon. I ÉN transaksjon bokføres
+innbetalingen (19xx mot fordringen, begge linjer med valutabeløp og
+kursen de to beløpene gir), og oppgjøret går gjennom samme
+`match_valuta_in` som over — det finnes ingen andre vei å føre
+kursdifferanser på. Agiobilaget dateres på **betalingsdatoen**, så
+betalingen og kursforskjellen havner i samme periode.
+
+- `?preview=true` kjører nøyaktig samme postering og ruller den tilbake.
+  Svaret (`agio_ore`, `remaining_ore`, `remaining_valuta_cent`) er
+  derfor det som faktisk ville blitt bokført, ikke en egen beregning.
+  Portalen viser det før brukeren bekrefter.
+- Grensen er valutabeløpet, ikke kronene: flere kroner enn bokført er
+  gevinsten. Mer valuta enn det som står åpent, nektes.
+- Uten `valuta_cent` nektes en valutafaktura. Det gjelder også
+  «registrer innbetaling» fra en banklinje, som bare kjenner kronene
+  (docs/bank.md); banklinjen kobles til bilaget etterpå.
+- 8060, 8160 og 1920 legges til i kontoplanen ved første bruk.
+
+En kreditnota lukker det åpne valutabeløpet på fakturaen sammen med
+kronene, uten agio.
 
 ## Urealisert kursregulering
 
@@ -86,8 +117,14 @@ som resten av eksporten.
 ## Bevisste avgrensninger
 
 - **Valutakontoer i bank** (bankkonto ført i valuta) er utenfor v1 —
-  NOK-bank først (issuen). Innbetalinger i valuta posteres med
-  valutainformasjon på linjene, som i testen.
+  NOK-bank først (issuen).
+- **Et valutaoppgjør kan ikke løses opp** (`unmatch_items` nekter).
+  Tilbakeføring av innbetalingsbilaget lar matchen stå: fakturaen er
+  fortsatt «betalt», og tilbakeføringen er en åpen post på kunden.
+- **Bankgebyr** trukket fra innbetalingen skilles ikke ut; det blir en
+  del av kursdifferansen.
+- Leverandørposter i valuta har ingen tilsvarende vei: betalingslisten
+  er innenlandsk NOK (docs/betaling.md).
 - Sikringsbokføring er utenfor scope.
 - Purringer på valutafakturaer renderer i NOK (rest-NOK er
   purregrunnlaget).
@@ -101,6 +138,9 @@ som resten av eksporten.
 - `crates/regnmed-api/tests/grupper/valuta.rs` — end to end: kurser (manuell +
   avvist søppel), EUR-faktura med hash-dekket valutainformasjon og
   NOK-postering, enhetsfeil avvist ved postering, valutamatch med
-  agio i samme transaksjon (reskontro eksakt i null), urealisert
+  agio i samme transaksjon (reskontro eksakt i null), innbetaling fra
+  fakturaen (forhåndsvisning bokfører ingenting, full betaling med
+  gevinst, tre delbetalinger med tap uten øresrest, kreditnota,
+  NOK-avstemt post nektes), stor betaling i JPY, urealisert
   regulering med reversal, kjedeverifikasjon (v4) og XSD-validert
   SAF-T med valutafelter.
