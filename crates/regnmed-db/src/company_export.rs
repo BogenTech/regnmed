@@ -326,8 +326,14 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
     (
         "tilgang",
         "integration",
-        Where("t.id in (select integration_id from integration_grant where company_id = $1)"),
+        Where(
+            "t.id in (select integration_id from integration_grant where company_id = $1
+             union select u.integration_id from integration_usage u
+                     join integration a on a.id = u.integration_id
+                    where u.company_id = $1 and a.acts_for_person_id is not null)",
+        ),
     ),
+    ("tilgang", "personal_agent_policy", Company),
     ("tilgang", "integration_grant", Company),
     ("tilgang", "integration_call", Company),
     ("tilgang", "integration_usage", Company),

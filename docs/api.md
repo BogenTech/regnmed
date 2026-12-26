@@ -46,6 +46,7 @@ kommer til etter hvert.
 | `/companies/{company_id}/attestering/policy` | GET POST |
 | `/companies/{company_id}/integrations` | GET POST |
 | `/companies/{company_id}/integrations/log` | GET |
+| `/companies/{company_id}/integrations/personal-agents` | PUT |
 | `/companies/{company_id}/agents` | POST |
 | `/companies/{company_id}/integrations/{integration_id}` | PUT |
 | `/companies/{company_id}/integrations/{integration_id}/llm` | GET PUT DELETE |

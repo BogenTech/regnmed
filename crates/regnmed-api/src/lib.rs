@@ -44,6 +44,7 @@ pub mod jobs;
 pub mod mailq;
 pub mod mailq_in;
 pub mod marketplace;
+pub mod mcp;
 pub mod members;
 pub mod migration;
 pub mod ocr;
@@ -225,7 +226,8 @@ pub struct StripeCfg {
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new()
+    let mcp = state.clone();
+    let api = Router::new()
         .route("/", get(portal::index))
         .route("/callback", get(portal::index))
         .route("/mva-godkjenning", get(portal::index))
@@ -320,6 +322,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/companies/{company_id}/integrations",
             get(integration::list).post(integration::grant),
+        )
+        .route(
+            "/companies/{company_id}/integrations/personal-agents",
+            axum::routing::put(integration::set_personal_agents),
         )
         .route(
             "/companies/{company_id}/integrations/log",
@@ -1744,7 +1750,8 @@ pub fn router(state: AppState) -> Router {
         .layer(compression_layer())
         .layer(axum::middleware::from_fn(request_timing))
         .layer(catch_panic_layer())
-        .with_state(state)
+        .with_state(state);
+    mcp::mount(api, mcp)
 }
 
 /// Gzip for text only: the portal bundle (~400 KB -> ~120 KB) and JSON.
@@ -1934,7 +1941,7 @@ async fn me(
     }
 
     Ok(Json(json!({
-        "person_id": person.person_id,
+        "person_id": person.own_id(),
         "nye_tilganger": nye,
         "klientinvitasjoner": client_invitations.iter().map(|i| json!({
             "id": i.id,

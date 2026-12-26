@@ -491,8 +491,9 @@ pub async fn attest(
         row.get::<bool, _>("needs_attestation"),
         "denne versjonen krever ikke attestering"
     );
+    let author = crate::integration::principal_of(pool, row.get("created_by_person")).await?;
     ensure!(
-        row.get::<Uuid, _>("created_by_person") != by.person_id,
+        author != by.person_id,
         "den som registrerte pålegget kan ikke attestere det selv"
     );
     sqlx::query(

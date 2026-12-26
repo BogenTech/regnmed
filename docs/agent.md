@@ -18,7 +18,7 @@ Tilgangsmodellen står i [integrations.md](integrations.md) og
 
 En agent er en bruker: den har en rolle, den slipper bare til det rollen
 gir, og alt den gjør står i dens navn. Men et menneske leser meldingene
-sine selv — en agent trenger et program som kjører den. Det finnes to
+sine selv — en agent trenger et program som kjører den. Det finnes tre
 måter:
 
 - **regnmed kjører agenten.** Den har en språkmodell og en innlogging
@@ -29,10 +29,89 @@ måter:
   MCP-serveren (§2). Da henter den oppgavene sine selv når den kjører, og
   regnmed kan ikke se om den gjør det. Står den ikke på, venter meldinger
   og oppgaver til noen starter den.
+- **Du kobler til din egen Claude, ChatGPT eller lignende** ved å logge
+  inn i nettleseren. Da er det ingenting å installere, og agenten handler
+  for deg og ingen andre. Se «Koble til agenten din» rett under.
 
 Portalen sier fra i samtalen når en agent er av den andre sorten, så en
 melding ikke venter i det stille. Vil du at regnmed skal kjøre den, gi
 den en modell under «Bytt modell», eller lag en ny med «Ny agent».
+
+## Koble til agenten din
+
+`POST /mcp` er den samme MCP-serveren som i §2, servert av API-et selv.
+Brukeren legger én adresse inn i agenten sin
+(`https://api.regnmed.no/mcp`), logger inn hos regnid, godkjenner på en
+side som navngir programmet, og er i gang. Påslått med
+`MCP_RESOURCE_URL` ([deploy.md](deploy.md)); uten den finnes verken
+adressen eller kortet i portalen.
+
+### Hvem agenten er
+
+En **personlig agent** er en egen aktør: en `person` med
+`kind='integrasjon'` som `integration.acts_for_person_id` knytter til
+mennesket den handler for (migrasjon 0155). Én rad per person og program,
+laget første gang programmet brukes. Den har **ikke** noe
+`integration_grant` — databasen nekter det. Tilgangen er personens, slått
+opp på nytt ved hvert kall (`company_access_for_person`), så agenten mister
+et selskap i samme øyeblikk som personen gjør det.
+
+| Spørsmål | Svar |
+| --- | --- |
+| Hvem står på bilaget? | «Kari Eier via claude.ai»: både personen og programmet. Programmet er vertsnavnet det selv har publisert beskrivelsen sin på, aldri et navn det har valgt fritt |
+| Hvem sine timer og utlegg? | Personens (`AuthPerson::own_id`) |
+| Hva får den ikke? | Alt maskintaket tar ([auth.md](auth.md)), og i tillegg å godkjenne: betalinger, utlegg og attestering, og reglene for hva som må attesteres (`Access::withheld`) |
+| Fire øyne? | Personen og agenten er **ett** par øyne: ingen kan godkjenne det ens egen agent laget, og agenten kan ikke bokføre det personen attesterte (`principal_of`) |
+| `krev_for_maskin`? | Gjelder. Et bilag uten dokument har ingenting å attestere og nektes uansett beløp |
+| Pakkegrensen? | Teller ikke. Den gjelder tilgangene selskapet gir, og en personlig agent har ingen egen |
+| Ratebegrensning? | 120 kall i minuttet per person og program |
+| Hvem kan stoppe den? | Personen, under tilkoblede programmer på profilsiden hos regnid. Et token som alt er utstedt, lever ut timen sin. Selskapets administrator slår av alle under Administrasjon → Brukere og roller; det virker fra neste kall (`personal_agent_policy`, append-only, tillatt når ingenting er valgt) |
+
+### Tokenet gjelder bare her
+
+Tokenet er utstedt for adressen til `/mcp` (`aud`, RFC 8707). Det vanlige
+API-et avviser det, og `/mcp` avviser portalens token. Det er det som holder
+agenten under taket: et program som sitter med tokenet, kan ikke gå rundt
+serveren og bruke API-et som personen. API-et nekter å starte hvis de to
+mottakerne er like, eller hvis `OIDC_AUDIENCE` mangler.
+
+`regnmed-mcp` har fortsatt ingen databasetilgang. Hvert verktøykall går
+gjennom den samme ruteren, med de samme vaktene og personens eget token,
+bare uten nettverk imellom. Merket som sier «dette kom gjennom `/mcp`» er en
+request-extension: den settes i koden og kan ikke sendes utenfra.
+
+En klient uten token får `401` med `WWW-Authenticate` som peker på
+`/.well-known/oauth-protected-resource/mcp` (RFC 9728), og finner
+innloggingen derfra. Klienten registreres ikke: den identifiserer seg med en
+adresse til sin egen publiserte beskrivelse (Client ID Metadata Documents),
+som regnid henter og kontrollerer. regnmed vet ikke noe om det.
+
+### Det som ikke finnes på `/mcp`
+
+- **Verktøy som tar en fil.** Stien ville pekt på *vår* maskin. De er borte
+  fra listen, og et kall avvises før noe åpnes (`tool::hosted`, sjekket i
+  `Server::execute_tool`). Filer lastes opp i portalen.
+- **Oppgavekøen** (§5) og `migrering`-prompten. Personen gir oppgaven i
+  samtalen.
+
+Rollepromptene får en innledning som sier dette, og at agenten skal bekrefte
+med personen før den bokfører, fakturerer eller låser. Verktøyene bærer
+`readOnlyHint` og `destructiveHint`, så klienten kan spørre på egen hånd.
+
+### Protokollen
+
+Uten økter: hvert kall står alene, så det er likegyldig hvilken replika som
+svarer. Versjon `2026-07-28` (`server/discover`, versjon og evner i hvert
+kall, og hoder som må stemme med innholdet), og de eldre `2025-11-25` og
+`2025-06-18` med `initialize`. Svaret er alltid vanlig JSON. En nettside som
+oppgir en annen `Origin`, får `403`.
+
+### Data til en leverandør
+
+Det agenten henter, sendes til leverandøren av agenten. Det er personens og
+selskapets valg, ikke vår underdatabehandler
+([personvern.md](personvern.md) § 2). Godkjenningssiden, kortet i portalen
+og brukerveiledningen sier det.
 
 ## 1. Prinsippet: en agent er en bruker
 
@@ -506,11 +585,20 @@ ga mens du var borte står der. Tidene vises i brukerens egen tidssone.
 | Hvert skjema er gyldig JSON, hver sti-plassholder er deklarert | `regnmed-mcp` (enhetstester) |
 | Hver rolle bærer grunnreglene og navngir verktøyene sine | `regnmed-mcp` (enhetstester) |
 | `null` i et argument droppes framfor å bli sendt | `regnmed-mcp` (enhetstester) |
+| `/mcp`: bare et token utstedt for den slipper inn, og det virker ingen andre steder | `tests/grupper/hosted_mcp.rs` |
+| Personlig agent: under taket, uten godkjenninger, ett par øyne med personen, 404 uten tilgang, bryteren | `tests/grupper/hosted_mcp.rs` |
+| Et hostet verktøy leser aldri en fil på serveren | `tests/grupper/hosted_mcp.rs` og `regnmed-mcp` |
+| Ingen maskin bokfører uten dokument når `krev_for_maskin` er på | `tests/grupper/hosted_mcp.rs` |
+| Begge protokollgenerasjonene, og hodene som må stemme | `regnmed-mcp::http` (enhetstester) |
+| En verdi i en sti blir ett ledd, aldri en annen adresse | `regnmed-mcp` (enhetstester) |
 
 De to tilgangsvaktene er **sett feile**: med `machine`-filteret fjernet
 fra `Access::has` inviterer roboten medlemmer inn i selskapet, og med
 `maskinkrav` fjernet fra bokføringstransaksjonen bokfører agenten et
 49-kroners bilag uten at noen har sett det.
+
+Vaktene for `/mcp` er også sett feile: hver av dem er fjernet for seg, og en
+test i `hosted_mcp.rs` eller `regnmed-mcp` ble rød hver gang.
 
 ## 7. Bevisst utenfor
 

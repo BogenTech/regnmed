@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 use crate::herding::{Vis, file_response};
 
@@ -276,6 +277,7 @@ pub async fn reverse_voucher(
     body: Option<Json<ReverseRequest>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    refuse_machine_posting(&state, &person, company_id).await?;
     let request = body.map(|Json(r)| r).unwrap_or_default();
     let date = match request.date {
         Some(d) => d,

@@ -8,6 +8,9 @@
 //! `integration_grant` in regnmed's database decides the rest.
 //! Revocation stays one `valid_to` away.
 //!
+//! The same dispatcher also answers `POST /mcp` in `regnmed-api` ([`http`]),
+//! where the caller is a person's own agent and the token is theirs.
+//!
 //! The protocol is JSON-RPC 2.0 over stdio, one object per line, written
 //! by hand. That is the same choice this codebase made for PDF, pain.001,
 //! EHF and SAF-T: the wire format is small, it is a specification we must
@@ -15,6 +18,7 @@
 //! would only make it harder to see what we send.
 
 pub mod client;
+pub mod http;
 pub mod role;
 pub mod tool;
 
@@ -52,6 +56,8 @@ pub struct Server {
     client: Client,
     /// The menu, read from `/me` once per server.
     menu: tokio::sync::OnceCell<Vec<&'static Tool>>,
+    /// Running on regnmed's side of the wire: no files, no task queue.
+    hosted: bool,
 }
 
 impl Server {
@@ -59,6 +65,17 @@ impl Server {
         Self {
             client,
             menu: tokio::sync::OnceCell::new(),
+            hosted: false,
+        }
+    }
+
+    /// The server behind `/mcp`. It runs on OUR machine, so a tool that
+    /// reads a file would read ours: [`tool::hosted`] says which tools exist
+    /// here, and [`Server::execute_tool`] runs no other.
+    pub fn hosted(client: Client) -> Self {
+        Self {
+            hosted: true,
+            ..Self::new(client)
         }
     }
 
@@ -80,15 +97,11 @@ impl Server {
             "initialize" => Ok(json!({
                 "protocolVersion": PROTOCOL,
                 "capabilities": { "tools": {}, "prompts": {} },
-                "serverInfo": { "name": "regnmed", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": server_info(),
                 "instructions": INSTRUCTIONS,
             })),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": tool_list(&self.offered_tools().await) })),
-            "prompts/list" => Ok(json!({ "prompts": prompt_list() })),
-            "prompts/get" => get_prompt(&params),
-            "tools/call" => self.call(&params).await,
-            annet => Err(ProtocolError::UnknownMethod(annet.to_string())),
+            _ => self.answer(method, &params).await,
         };
 
         Some(match response {
@@ -98,6 +111,23 @@ impl Server {
                 "error": { "code": error.code(), "message": error.to_string() },
             }),
         })
+    }
+
+    /// The methods every transport and revision share.
+    async fn answer(
+        &self,
+        method: &str,
+        params: &Map<String, Value>,
+    ) -> Result<Value, ProtocolError> {
+        match method {
+            "tools/list" => {
+                Ok(json!({ "tools": tool_list(&self.offered_tools().await, self.hosted) }))
+            }
+            "prompts/list" => Ok(json!({ "prompts": prompt_list(self.hosted) })),
+            "prompts/get" => get_prompt(params, self.hosted),
+            "tools/call" => self.call(params).await,
+            annet => Err(ProtocolError::UnknownMethod(annet.to_string())),
+        }
     }
 
     /// Runs a tool.
@@ -160,7 +190,10 @@ impl Server {
             _ => None,
         };
         let Some(companies) = me.as_ref().and_then(|m| m["companies"].as_array()) else {
-            return tool::TOOLS.iter().collect();
+            return tool::TOOLS
+                .iter()
+                .filter(|t| !self.hosted || tool::hosted(t))
+                .collect();
         };
         let rights: Vec<String> = companies
             .iter()
@@ -175,7 +208,8 @@ impl Server {
             .flatten()
             .filter_map(|r| r.as_str().map(str::to_string))
             .collect();
-        let menu = tool::offered(&rights);
+        let mut menu = tool::offered(&rights);
+        menu.retain(|t| !self.hosted || tool::hosted(t));
         let _ = self.menu.set(menu.clone());
         menu
     }
@@ -186,6 +220,11 @@ impl Server {
     /// `Err` is that text; an unknown name is `None` inside it.
     pub async fn offered_tool(&self, name: &str) -> Option<Result<&'static Tool, String>> {
         let tool = tool::find(name)?;
+        // One server per request there, so the menu would cost every call an
+        // extra `/me`. The API refuses what the role does not cover.
+        if self.hosted {
+            return Some(Ok(tool));
+        }
         Some(
             if self.offered_tools().await.iter().any(|t| t.name == name) {
                 Ok(tool)
@@ -204,7 +243,13 @@ impl Server {
     /// the dispatch must not, or the two rails would drift apart in
     /// exactly the place where that is hardest to notice.
     pub async fn execute_tool(&self, v: &Tool, args: Map<String, Value>) -> ToolOutput {
-        let result = if v.reply == Reply::Image {
+        let result = if self.hosted && !tool::hosted(v) {
+            Err(anyhow!(
+                "verktøyet «{}» finnes ikke her. En fil laster personen opp selv i portalen; \
+                 et spørsmål stiller du i samtalen.",
+                v.name
+            ))
+        } else if v.reply == Reply::Image {
             self.fetch_image(v, args).await
         } else {
             self.execute(v, args).await.map(|text| (text, None))
@@ -361,6 +406,33 @@ const INSTRUCTIONS: &str = "regnmed er et norsk regnskapssystem. Hovedboken er a
     til, og `oppgaver` for å se hva du er bedt om. Hent prompten for rollen din med prompts/get \
     (regnskapsforer, bokforer, ansatt, migrering) før du gjør noe annet.";
 
+/// The same for an agent a person has connected to `/mcp`. Clients may cut
+/// this at 512 characters, so what must be known comes first.
+const HOSTED_INSTRUCTIONS: &str = "regnmed er et norsk regnskapssystem. Du handler for personen \
+    som koblet deg til, i bedriftens lovpålagte regnskap. Kall `selskaper` først: den gir \
+    selskapets id og hva du har lov til. Det som er bokført kan ikke endres, bare motposteres, \
+    så bekreft med personen før du bokfører eller fakturerer. Beløp er heltall øre (positivt = \
+    debet, negativt = kredit), datoer er YYYY-MM-DD. Gjett aldri et tall: spør i samtalen. \
+    Hent gjerne prompten for arbeidet du skal gjøre (regnskapsforer, bokforer, ansatt) med \
+    prompts/get. Du kan ikke godkjenne noe, og filer laster personen opp selv i portalen.";
+
+/// Goes before a role prompt over `/mcp`. The prompts are written for the
+/// company's own agent, which works alone from a task queue.
+const HOSTED_PREAMBLE: &str = "DU ER KOBLET TIL AV PERSONEN DU SNAKKER MED. Dette går foran det \
+    som står under:\n\n\
+    - Du handler for denne personen, med personens tilgang. Timer og utlegg du fører, er \
+    personens egne: bruk `person_id` fra `selskaper`, og før dem ikke for andre.\n\
+    - `oppgaver`, `oppgave_samtale` og `oppgave_svar` finnes ikke her. Personen gir deg \
+    oppgaven i samtalen, og der spør og svarer du også.\n\
+    - Verktøy som tar en fil, finnes ikke her. Be personen laste filen opp i portalen: et \
+    bilag i innboksen, en kvittering under Utlegg, et kontoutdrag under Bank.\n\
+    - `utlegg_mottakere` hører til den som godkjenner utlegg, og du godkjenner ingenting.\n\
+    - Bekreft med personen før du bokfører, fakturerer eller låser noe.\n\n";
+
+fn server_info() -> Value {
+    json!({ "name": "regnmed", "version": env!("CARGO_PKG_VERSION") })
+}
+
 fn text_response(text: &str, error: bool) -> Value {
     json!({
         "content": [{ "type": "text", "text": text }],
@@ -368,44 +440,69 @@ fn text_response(text: &str, error: bool) -> Value {
     })
 }
 
-fn tool_list(tools: &[&Tool]) -> Vec<Value> {
+fn tool_list(tools: &[&Tool], hosted: bool) -> Vec<Value> {
     tools
         .iter()
         .map(|v| {
+            // Written out in tool.rs and parsed here. If this ever failed
+            // the tool would be unusable, so the schemas are unit-tested as
+            // JSON rather than guarded at runtime.
+            let mut schema = serde_json::from_str::<Value>(&tool::schema(v))
+                .unwrap_or_else(|_| json!({"type": "object"}));
+            // No server-wide company there: every call names one.
+            if hosted && schema["properties"].get("selskap").is_some() {
+                schema["properties"]["selskap"]["description"] =
+                    json!("Selskapets id (uuid), `company_id` fra `selskaper`.");
+                match schema["required"].as_array_mut() {
+                    Some(required) => required.push(json!("selskap")),
+                    None => schema["required"] = json!(["selskap"]),
+                }
+            }
             json!({
                 "name": v.name,
                 "description": v.description,
-                // Written out in tool.rs and parsed here. If this
-                // ever failed the tool would be unusable, so the schemas
-                // are unit-tested as JSON rather than guarded at runtime.
-                "inputSchema": serde_json::from_str::<Value>(&tool::schema(v))
-                    .unwrap_or_else(|_| json!({"type": "object"})),
+                "inputSchema": schema,
+                "annotations": {
+                    "readOnlyHint": v.method == "GET",
+                    "destructiveHint": tool::irreversible(v),
+                    "openWorldHint": matches!(v.name, "nettside" | "bank_hent"),
+                },
             })
         })
         .collect()
 }
 
-fn prompt_list() -> Vec<Value> {
+/// `migrering` is built on importing files, so it is not a hosted prompt.
+fn roles(hosted: bool) -> impl Iterator<Item = &'static role::RolePrompt> {
     role::ROLES
         .iter()
+        .filter(move |r| !hosted || r.name != "migrering")
+}
+
+fn prompt_list(hosted: bool) -> Vec<Value> {
+    roles(hosted)
         .map(|r| json!({ "name": r.name, "description": r.description }))
         .collect()
 }
 
-fn get_prompt(params: &Map<String, Value>) -> Result<Value, ProtocolError> {
+fn get_prompt(params: &Map<String, Value>, hosted: bool) -> Result<Value, ProtocolError> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
         .ok_or_else(|| ProtocolError::UgyldigParam("mangler «name»".into()))?;
-    let text = role::prompt(name).ok_or_else(|| {
-        let choice: Vec<&str> = role::ROLES.iter().map(|r| r.name).collect();
+    let role = roles(hosted).find(|r| r.name == name).ok_or_else(|| {
+        let choice: Vec<&str> = roles(hosted).map(|r| r.name).collect();
         ProtocolError::UgyldigParam(format!(
             "ingen rolle «{name}» — velg en av: {}",
             choice.join(", ")
         ))
     })?;
+    let mut text = role::prompt(name).unwrap_or_default();
+    if hosted {
+        text.insert_str(0, HOSTED_PREAMBLE);
+    }
     Ok(json!({
-        "description": role::ROLES.iter().find(|r| r.name == name).map(|r| r.description),
+        "description": role.description,
         "messages": [{
             "role": "user",
             "content": { "type": "text", "text": text },
@@ -442,9 +539,27 @@ fn fill_path(
             Some(annet) if !annet.is_null() => annet.to_string(),
             _ => bail!("«{felt}» mangler i kallet"),
         };
-        path.replace_range(start..=end, &value);
+        path.replace_range(start..=end, &segment(&felt, &value)?);
     }
     Ok(path)
+}
+
+/// One value as ONE segment of the path. The values are a model's, and a
+/// model reads documents strangers have sent: `x/../../me` must be a company
+/// that does not exist, not another endpoint than the tool's.
+fn segment(field: &str, value: &str) -> Result<String> {
+    if matches!(value, "" | "." | "..") {
+        bail!("«{field}» er ikke en gyldig verdi");
+    }
+    Ok(value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect())
 }
 
 /// A request body and the query parameters that go with it.
@@ -549,6 +664,10 @@ enum ProtocolError {
 }
 
 impl ProtocolError {
+    fn is_unknown_method(&self) -> bool {
+        matches!(self, Self::UnknownMethod(_))
+    }
+
     fn code(&self) -> i32 {
         match self {
             // JSON-RPC's own codes: an unknown method is -32601, bad
@@ -625,6 +744,42 @@ mod tests {
         // What the path consumed is gone; the rest becomes the query.
         assert_eq!(a.len(), 1);
         assert_eq!(query(a), vec![("status".to_string(), "ny".to_string())]);
+    }
+
+    #[test]
+    fn a_value_stays_one_segment_of_the_path() {
+        let path = |v: &str| {
+            fill_path(
+                "/companies/{selskap}/settings",
+                &mut args(json!({"selskap": v})),
+                None,
+            )
+        };
+        assert_eq!(
+            path("x/../../me?a#b").unwrap(),
+            "/companies/x%2F..%2F..%2Fme%3Fa%23b/settings"
+        );
+        assert_eq!(path("%2e%2e").unwrap(), "/companies/%252e%252e/settings");
+        assert_eq!(path("år 1").unwrap(), "/companies/%C3%A5r%201/settings");
+        for bad in ["", ".", ".."] {
+            assert!(path(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_hosted_texts_are_norwegian_and_name_real_tools() {
+        for text in [HOSTED_INSTRUCTIONS, HOSTED_PREAMBLE] {
+            assert_eq!(role::english_in_prose(text), None);
+            for name in text.split('`').skip(1).step_by(2) {
+                assert!(tool::find(name).is_some() || name == "person_id", "{name}");
+            }
+        }
+        let asked = |hosted, name: &str| get_prompt(&args(json!({"name": name})), hosted);
+        let text = |v: Value| v["messages"][0]["content"]["text"].to_string();
+        assert!(text(asked(true, "bokforer").ok().unwrap()).contains("KOBLET TIL AV PERSONEN"));
+        assert!(!text(asked(false, "bokforer").ok().unwrap()).contains("KOBLET TIL AV PERSONEN"));
+        assert!(asked(true, "migrering").is_err());
+        assert!(asked(false, "migrering").is_ok());
     }
 
     #[test]

@@ -74,7 +74,7 @@ pub async fn create_expense(
     let id = regnmed_db::create_expense(
         &state.pool,
         company_id,
-        person.person_id,
+        person.own_id(),
         query.date,
         &query.description,
         query
@@ -144,7 +144,7 @@ pub async fn create_expense_run(
     let (id, amount_ore, trekkpliktig_ore) = regnmed_db::create_expense_run(
         &state.pool,
         company_id,
-        person.person_id,
+        person.own_id(),
         request.date,
         &request.description,
         request
@@ -371,7 +371,7 @@ pub async fn list(
     let page = regnmed_db::list_expenses(
         &state.pool,
         company_id,
-        person.person_id,
+        person.own_id(),
         only_own,
         &regnmed_db::ExpenseFilter {
             status: query.status,
@@ -407,7 +407,7 @@ pub async fn get(
     let page = regnmed_db::list_expenses(
         &state.pool,
         company_id,
-        person.person_id,
+        person.own_id(),
         only_own,
         &regnmed_db::ExpenseFilter {
             expense_id: Some(expense_id),
@@ -435,7 +435,7 @@ async fn readable_receipt(
         regnmed_db::expense_people(&state.pool, company_id, expense_id)
             .await
             .map_err(|_| ApiError::NotFound)?;
-    let mine = claimant == person.person_id || entered_by == Some(person.person_id);
+    let mine = claimant == person.own_id() || entered_by == Some(person.person_id);
     if !mine && (status == "utkast" || !role.has(Right::ExpenseReadAll)) {
         return Err(ApiError::NotFound);
     }
@@ -761,7 +761,7 @@ async fn may_use_card(
     let card = regnmed_db::company_card::get_card(&state.pool, company_id, card_id)
         .await
         .map_err(|_| ApiError::BadRequest("fant ikke kortet".into()))?;
-    if card.holder_person_id != Some(person.person_id) {
+    if card.holder_person_id != Some(person.own_id()) {
         require(state, person.person_id, company_id, Right::ExpenseApprove).await?;
     }
     Ok(())
@@ -777,8 +777,8 @@ async fn claimant(
 ) -> Result<Uuid, ApiError> {
     require(state, person.person_id, company_id, Right::ExpenseWriteOwn).await?;
     match asked {
-        None => Ok(person.person_id),
-        Some(id) if id == person.person_id => Ok(id),
+        None => Ok(person.own_id()),
+        Some(id) if id == person.own_id() => Ok(id),
         Some(id) => {
             require(state, person.person_id, company_id, Right::ExpenseApprove).await?;
             if !regnmed_db::is_claimant(&state.pool, company_id, id).await? {
@@ -803,7 +803,7 @@ async fn may_write(
     let (claimant, entered_by, _) = regnmed_db::expense_people(&state.pool, company_id, expense_id)
         .await
         .map_err(|_| ApiError::NotFound)?;
-    if person.person_id != claimant && entered_by != Some(person.person_id) {
+    if person.own_id() != claimant && entered_by != Some(person.person_id) {
         return Err(ApiError::NotFound);
     }
     Ok(())
@@ -851,7 +851,7 @@ pub async fn create_receipt_draft(
             draft.amount_ore = Some(line.amount_ore);
             draft.description = line.description.clone();
             draft.bank_transaction_id = Some(line_id);
-            line.holder_person_id.unwrap_or(person.person_id)
+            line.holder_person_id.unwrap_or(person.own_id())
         }
         // Same rule as create_draft: a cost belongs to the trip's claimant.
         None => match (query.trip_expense_id, query.person_id) {
@@ -1073,7 +1073,7 @@ pub async fn addresses(
     let role = require(&state, person.person_id, company_id, Right::ExpenseWriteOwn).await?;
     let text = query.q.trim();
     let mut out: Vec<serde_json::Value> =
-        regnmed_db::own_addresses(&state.pool, company_id, person.person_id, text)
+        regnmed_db::own_addresses(&state.pool, company_id, person.own_id(), text)
             .await?
             .into_iter()
             .map(|address| json!({ "name": null, "address": address }))

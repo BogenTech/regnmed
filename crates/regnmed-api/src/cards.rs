@@ -51,7 +51,7 @@ pub async fn list(
     let usable_by = if access.has(Right::BankReconcile) && !query.usable {
         None
     } else {
-        Some((person.person_id, access.has(Right::ExpenseApprove)))
+        Some((person.own_id(), access.has(Right::ExpenseApprove)))
     };
     let cards = regnmed_db::company_card::list_cards(&state.pool, company_id, usable_by).await?;
     Ok(Json(json!({
@@ -128,7 +128,7 @@ pub async fn missing_receipts(
     let lines = regnmed_db::company_card::card_lines(
         &state.pool,
         company_id,
-        person.person_id,
+        person.own_id(),
         access.has(Right::ExpenseApprove),
     )
     .await?;
@@ -140,7 +140,7 @@ pub async fn missing_receipts(
             "dato": l.date,
             "belop_ore": l.amount_ore,
             "beskrivelse": l.description,
-            "own": l.holder_person_id == Some(person.person_id),
+            "own": l.holder_person_id == Some(person.own_id()),
         })).collect::<Vec<_>>(),
     })))
 }

@@ -416,6 +416,19 @@ impl Right {
         Right::ALLE.iter().copied().find(|r| r.slug() == s)
     }
 
+    /// Approving is one person vouching for another's work, so a personal
+    /// agent never holds these, nor the right to decide what needs approval
+    /// ([`Access::withheld`]).
+    fn approves(self) -> bool {
+        matches!(
+            self,
+            Right::PaymentApprove
+                | Right::ExpenseApprove
+                | Right::ApprovalPerform
+                | Right::ApprovalAdmin
+        )
+    }
+
     /// Whether the rettighet may be placed in a **custom** role (#60).
     ///
     /// No for anything that governs WHO HAS ACCESS. A role that can
@@ -944,11 +957,20 @@ pub struct Access {
     /// One seam, so it covers roles added later and rows written before
     /// the rule existed.
     machine: bool,
+    /// The caller is a PERSONAL AGENT (docs/agent.md): a machine that acts
+    /// for one of the company's people. It has their roles, minus the
+    /// machine ceiling, minus every approval — a person approves.
+    personal_agent: bool,
 }
 
 impl Access {
+    /// What the caller can never hold, whatever the roles say.
+    fn withheld(&self, right: Right) -> bool {
+        (self.machine && !right.can_be_delegated()) || (self.personal_agent && right.approves())
+    }
+
     pub fn has(&self, right: Right) -> bool {
-        if self.machine && !right.can_be_delegated() {
+        if self.withheld(right) {
             return false;
         }
         // The implication (`_ALLE` medfører `_EGNE`) is a property of the
@@ -994,7 +1016,7 @@ impl Access {
             )
             // Same filter as `har`, or `/me` would promise a machine
             // controls that are going to fail.
-            .filter(|r| !self.machine || r.can_be_delegated())
+            .filter(|r| !self.withheld(*r))
             .map(|r| r.slug())
             .collect();
         ut.sort_unstable();
@@ -1023,7 +1045,8 @@ pub async fn lookup(
     if tilganger.is_empty() {
         return Ok(None);
     }
-    let machine = tilganger.iter().any(|a| a.via == "integrasjon");
+    let personal_agent = tilganger.iter().any(|a| a.via == "agent");
+    let machine = personal_agent || tilganger.iter().any(|a| a.via == "integrasjon");
     let mut name: Vec<String> = tilganger.into_iter().map(|a| a.access).collect();
     name.sort();
     name.dedup();
@@ -1048,6 +1071,7 @@ pub async fn lookup(
         roles,
         egendefinerte,
         machine,
+        personal_agent,
     }))
 }
 
@@ -1126,11 +1150,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_personal_agent_never_approves() {
+        let access = |personal_agent| Access {
+            roles: vec![Role::Admin],
+            egendefinerte: vec![Right::ApprovalPerform],
+            machine: true,
+            personal_agent,
+        };
+        for right in [
+            Right::PaymentApprove,
+            Right::ExpenseApprove,
+            Right::ApprovalPerform,
+            Right::ApprovalAdmin,
+        ] {
+            assert!(access(false).has(right), "{right:?} is the roles' to give");
+            assert!(!access(true).has(right), "{right:?}");
+            assert!(!access(true).right_slugs().contains(&right.slug()));
+        }
+        assert!(access(true).has(Right::VoucherPost));
+    }
+
+    #[test]
     fn no_machine_can_file_the_annual_accounts() {
         let machine = Access {
             roles: vec![Role::Admin],
             egendefinerte: vec![Right::AnnualAccountsSubmit],
             machine: true,
+            personal_agent: false,
         };
         assert!(!machine.has(Right::AnnualAccountsSubmit));
         assert!(!machine.right_slugs().contains(&"ARSREGNSKAP_SEND"));
@@ -1146,6 +1192,7 @@ mod tests {
             roles: vec![Role::Admin],
             egendefinerte: vec![Right::TaxReturnSubmit],
             machine: true,
+            personal_agent: false,
         };
         assert!(!machine.has(Right::TaxReturnSubmit));
         assert!(!machine.right_slugs().contains(&"SKATTEMELDING_SEND"));
@@ -1161,6 +1208,7 @@ mod tests {
             roles: vec![Role::Admin],
             egendefinerte: vec![Right::VatReturnSubmit],
             machine: true,
+            personal_agent: false,
         };
         assert!(!machine.has(Right::VatReturnSubmit));
         assert!(!machine.right_slugs().contains(&"MVA_SEND"));

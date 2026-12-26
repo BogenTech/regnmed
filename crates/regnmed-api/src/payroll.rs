@@ -1326,7 +1326,7 @@ pub async fn payslip_pdf(
     if !role.has(Right::PayslipReadAll) {
         let owner =
             regnmed_db::payroll::employee_person(&state.pool, company_id, employee_id).await?;
-        if owner != Some(person.person_id) {
+        if owner != Some(person.own_id()) {
             return Err(ApiError::NotFound);
         }
     }

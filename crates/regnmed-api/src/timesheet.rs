@@ -77,7 +77,7 @@ pub async fn create(
     let id = regnmed_db::create_time_entry(
         &state.pool,
         company_id,
-        person.person_id,
+        person.own_id(),
         &request.draft(),
         access.has(Right::TimesheetRateWrite),
         created_by,
@@ -98,7 +98,7 @@ pub async fn update(
         &state.pool,
         company_id,
         entry_id,
-        person.person_id,
+        person.own_id(),
         !access.has(Right::TimesheetWriteAll),
         &request.draft(),
         access.has(Right::TimesheetRateWrite),
@@ -118,7 +118,7 @@ pub async fn delete(
         &state.pool,
         company_id,
         entry_id,
-        person.person_id,
+        person.own_id(),
         !access.has(Right::TimesheetWriteAll),
     )
     .await
@@ -148,7 +148,7 @@ pub async fn list(
     let entries = regnmed_db::list_time_entries(
         &state.pool,
         company_id,
-        person.person_id,
+        person.own_id(),
         !access.has(Right::TimesheetReadAll),
         range.from,
         range.to,

@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::access::{Right, require};
+use crate::approval::refuse_machine_posting;
 use crate::auth::{ApiError, AuthPerson};
 
 #[derive(Deserialize)]
@@ -88,6 +89,9 @@ pub async fn close(
     Json(request): Json<CloseRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::VoucherPost).await?;
+    if !query.preview {
+        refuse_machine_posting(&state, &person, company_id).await?;
+    }
     // Reopening a lock that reaches past 31.12 is decided inside
     // close_year, so the role comes along like for the period lock.
     let role = require(&state, person.person_id, company_id, Right::PeriodLock).await?;

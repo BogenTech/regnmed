@@ -1167,6 +1167,30 @@ pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|v| v.name == name)
 }
 
+/// Whether the tool exists on the hosted server (`/mcp`). One that takes a
+/// file does not: the path would name a file on regnmed's machine. Nor do the
+/// task tools, which belong to the company's own agents.
+pub fn hosted(v: &Tool) -> bool {
+    !matches!(v.body, Body::File | Body::FileBinary) && !v.path.contains("/agent/oppgaver")
+}
+
+/// What a client should ask the person about first: it changes or removes
+/// something, or it is a posting, an invoice, a rejection or a lock.
+pub fn irreversible(v: &Tool) -> bool {
+    matches!(v.method, "PUT" | "DELETE")
+        || matches!(
+            v.name,
+            "bilag_bokfor"
+                | "bilag_for"
+                | "bilag_avvis"
+                | "bank_bokfor_linje"
+                | "faktura_opprett"
+                | "utlegg_send_inn"
+                | "timer_fakturer"
+                | "timer_las"
+        )
+}
+
 /// The tools an agent holding `rights` is offered (see [`Tool::right`]).
 pub fn offered(rights: &[String]) -> Vec<&'static Tool> {
     TOOLS

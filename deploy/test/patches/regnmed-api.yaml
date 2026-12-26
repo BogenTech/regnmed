@@ -56,6 +56,11 @@ spec:
                   key: regnmed-url
             - name: OIDC_ISSUER
               value: https://id.test.regnmed.no
+            # The hosted MCP server (docs/agent.md «Koble til agenten
+            # din»). The same address stands in regnid's RESOURCES, or it
+            # refuses to issue tokens for it.
+            - name: MCP_RESOURCE_URL
+              value: https://api.test.regnmed.no/mcp
             # The link in the invitation mail (#66) — the portal host,
             # not the API host.
             - name: PORTAL_BASE_URL

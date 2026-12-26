@@ -512,13 +512,17 @@ pub async fn approve_run(
     if let Some(policy) = crate::approval::current_policy(&mut *tx, company_id).await?
         && policy.active
     {
-        let creator: Option<Uuid> = run.get("created_by_person");
+        let creator: Option<Uuid> = match run.get("created_by_person") {
+            Some(person) => Some(crate::integration::principal_of(&mut *tx, person).await?),
+            None => None,
+        };
+        let approver = crate::integration::principal_of(&mut *tx, approved_by_person).await?;
         match creator {
             None => bail!(
                 "kjøringen er opprettet uten registrert person og kan ikke godkjennes \
                  under aktiv attestering — lag betalingslisten på nytt"
             ),
-            Some(person) if person == approved_by_person => bail!(
+            Some(person) if person == approver => bail!(
                 "betalingslisten må godkjennes av en annen enn den som opprettet den (fire øyne)"
             ),
             Some(_) => {}

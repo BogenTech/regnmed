@@ -7,7 +7,38 @@ sidebar:
 
 Du kan la din egen AI-modell arbeide i selskapet ditt, som ansatt eller som regnskapsfører. **Regnmed har ingen egen modell og selger ikke bruk av modeller.** Du velger leverandør og modell, og betaler dem direkte.
 
+Det er to måter å gjøre det på:
+
+- **Koble til din egen Claude, ChatGPT eller lignende.** Du logger inn i nettleseren, og agenten handler for deg. Det er beskrevet rett under.
+- **Gi selskapet en egen agent**, med eget navn og egen rolle. Det er resten av siden.
+
 Teknisk oppsett står i [dokumentasjon for utviklere](/developers/). Her er det du som eier selskapet trenger å vite.
+
+## Koble til din egen agent
+
+:::note
+Dette er ikke slått på ennå. Når det er det, står adressen i portalen under Administrasjon → Brukere og roller, i kortet **Personlige agenter**.
+:::
+
+1. Kopier adressen fra kortet **Personlige agenter**. Den ender på `/mcp`.
+2. Legg den til i agenten din som en egen tilkobling. I Claude og ChatGPT heter det «connector».
+3. Nettleseren åpner innloggingen til regnmed. Logg inn som vanlig, og les siden som spør om du vil gi programmet tilgang. Den sier hvilket program det er. Godkjenn bare hvis det er du som startet dette.
+4. Gå tilbake til agenten og spør om noe, for eksempel «Hvilke fakturaer er forfalt?»
+
+**Det agenten henter, sendes til leverandøren av agenten**, for eksempel Anthropic eller OpenAI. Det kan være alt du selv ser i regnmed, også lønn og kundenes navn. Avklar med selskapet før du kobler til, og velg en avtale hos leverandøren som passer for det.
+
+Agenten ser og gjør det samme som deg, med noen unntak:
+
+- Den kan aldri godkjenne noe: ikke betalinger, ikke utlegg, ikke attestering.
+- Den kan ikke endre hvem som har tilgang, og ikke sende inn mva-melding, årsregnskap eller skattemelding.
+- Du og agenten teller som én person der regnmed krever to. Du kan altså ikke godkjenne noe agenten din har laget.
+- Den kan ikke laste opp filer. Kvitteringer, bilag og kontoutdrag legger du inn i portalen selv.
+
+Timer og utlegg agenten fører, er dine. Bilag den bokfører, er merket med både deg og programmet, for eksempel «Kari Eier via claude.ai». Et bokført bilag kan ikke endres, bare føres tilbake med et nytt, så la agenten vise deg hva den vil bokføre først.
+
+**Koble fra:** åpne Profil i brukermenyen og velg **Tilkoblede programmer**. Agenten mister tilgangen innen en time. Mister du tilgangen til et selskap, mister agenten den samtidig.
+
+**For administratoren:** Kortet **Personlige agenter** viser hvem som har koblet til hva, og når det sist ble brukt. Der kan du også slå av personlige agenter for hele selskapet. Det virker med en gang. Personlige agenter teller ikke med i pakkens grense for integrasjoner og agenter.
 
 ## En agent er en bruker
 

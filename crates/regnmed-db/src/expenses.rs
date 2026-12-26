@@ -1360,7 +1360,10 @@ pub async fn approve_expense(
         // Whoever ENTERED a claim on someone's behalf is as much its
         // author as the claimant.
         let claimant: Uuid = expense.get("person_id");
-        let entered_by: Option<Uuid> = expense.get("registered_by_person");
+        let entered_by: Option<Uuid> = match expense.get("registered_by_person") {
+            Some(person) => Some(crate::integration::principal_of(&mut *tx, person).await?),
+            None => None,
+        };
         ensure!(
             claimant != decided_by_person && entered_by != Some(decided_by_person),
             "utleggskrav kan ikke godkjennes av den som sendte det inn (fire øyne)"

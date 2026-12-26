@@ -18,7 +18,8 @@ pub struct CompanyAccess {
     pub org_form: Option<String>,
     /// 'admin', 'bokforing' or 'les'.
     pub access: String,
-    /// How the access is granted: 'direkte' or the granting firm's name.
+    /// How the access is granted: 'direkte', the granting firm's name,
+    /// 'integrasjon' (a grant) or 'agent' (a personal agent).
     pub via: String,
 }
 
@@ -232,15 +233,27 @@ pub async fn company_roles(
 /// That is a decision, not an accident (#57), and it is pinned in tests:
 /// an admin in one company is a complete stranger in another, and a
 /// platform systemadmin is a complete stranger to every ledger.
+///
+/// A PERSONAL AGENT (migration 0155) reaches what the person it acts for
+/// reaches, by whatever route, minus the companies that have turned personal
+/// agents off. Its rows say `via = 'agent'`, which is what the machine
+/// ceiling reads. Resolved here and never copied, so the agent loses a
+/// company in the same moment its owner does.
 pub async fn company_access_for_person(
     pool: &PgPool,
     person_id: Uuid,
 ) -> Result<Vec<CompanyAccess>> {
     let rows = sqlx::query(
-        "select c.id as company_id, c.orgnr, c.name, c.orgform, cm.role as access, 'direkte' as via
+        "with caller as (
+             select coalesce(i.acts_for_person_id, $1) as person_id,
+                    i.acts_for_person_id is not null as agent
+             from (values (1)) one
+             left join integration i on i.person_id = $1
+         ), routes as (
+         select c.id as company_id, c.orgnr, c.name, c.orgform, cm.role as access, 'direkte' as via
          from company_member cm
          join company c on c.id = cm.company_id
-         where cm.person_id = $1 and cm.active
+         where cm.person_id = (select person_id from caller) and cm.active
 
          union all
 
@@ -251,7 +264,7 @@ pub async fn company_access_for_person(
          join firm f on f.id = fm.firm_id
          join engagement e on e.firm_id = fm.firm_id
          join company c on c.id = e.company_id
-         where fm.person_id = $1 and fm.active
+         where fm.person_id = (select person_id from caller) and fm.active
            and e.valid_from <= current_date
            -- valid_to is the date the oppdrag ended (exclusive): ending an
            -- engagement revokes access immediately, on the same day.
@@ -266,10 +279,17 @@ pub async fn company_access_for_person(
          from integration i
          join integration_grant g on g.integration_id = i.id
          join company c on c.id = g.company_id
-         where i.person_id = $1
+         where i.person_id = (select person_id from caller)
            and g.valid_from <= current_date
            and (g.valid_to is null or g.valid_to > current_date)
-
+         )
+         select r.company_id, r.orgnr, r.name, r.orgform, r.access,
+                case when caller.agent then 'agent' else r.via end as via
+         from routes r cross join caller
+         where not caller.agent
+            or coalesce((select p.allowed from personal_agent_policy p
+                         where p.company_id = r.company_id
+                         order by p.created_at desc, p.id desc limit 1), true)
          order by name, via",
     )
     .bind(person_id)

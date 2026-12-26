@@ -133,6 +133,14 @@ En klient-id som allerede tilhører et menneske med tilgang kan ikke
 registreres som integrasjon — en robot skal aldri arve et menneskes
 tilgang ved å bli registrert under subjectet deres.
 
+### Personlige agenter
+
+En person kan koble til sin egen agent ved å logge inn, uten at noen gir den
+et grant ([agent.md](agent.md), «Koble til agenten din»). Den står ikke i
+listen over tilganger, men i `personal_agents` i samme svar: hvem den handler
+for, og når den sist brukte selskapet. Et selskap den ble nektet, får ikke
+vite hvem som spurte: kallet logges da uten selskapet.
+
 ## Attribusjon: sporet navngir roboten
 
 Alt en integrasjon bokfører får `created_by` = integrasjonens navn.
@@ -169,6 +177,8 @@ tilgang til selskapet.
   `400` med listen over de gyldige.
 - `POST /companies/{id}/integrations/{iid}/revoke` (admin)
 - `GET  /companies/{id}/integrations/log` — de endrende kallene
+- `PUT  /companies/{id}/integrations/personal-agents` — `{allowed}` (admin):
+  tillat personlige agenter, eller slå dem av for hele selskapet
 
 ## Slik kommer en integrasjon i gang
 

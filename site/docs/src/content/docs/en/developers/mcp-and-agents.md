@@ -13,7 +13,19 @@ There is no separate agent access model. An agent is a person with `kind = 'inte
 
 The default is **right to propose, not right to post**. Give the agent the role `les` (read) to read, or `bokforing` (bookkeeping) when the owner wants it to post. Turn on `krev_for_maskin` (require for machine) in the approval policy so that everything the robot posts is seen by a human.
 
-## The MCP server
+## Connect by signing in
+
+`POST /mcp` on the API is the same server over Streamable HTTP. The user signs in in the browser, and the agent acts for that person. When it is turned on, the address is shown in the portal under Administrasjon → Brukere og roller, and in `personal_agents.url` in the answer from `GET /companies/{id}/integrations`.
+
+- **Sign-in:** OAuth 2.1 with PKCE. A call without a token gives `401` with `resource_metadata` in `WWW-Authenticate`. The client sends `resource` = the address of `/mcp` and identifies itself with a Client ID Metadata Document address. There is no dynamic registration.
+- **The token is valid for `/mcp` only.** The ordinary API refuses it.
+- **Protocol:** `2026-07-28`, `2025-11-25` and `2025-06-18`. No sessions, and the answer is always JSON.
+- **The tools** are the same, minus those that take a file and those that belong to the task queue. `selskap` (the company) is required in every call.
+- **The access** is the person's, under [the machine ceiling](/en/developers/access-and-roles/) and without the rights to approve. An administrator can turn personal agents off for the company, which then answers `404`.
+
+Background: [Koble til agenten din](/teknisk/agent/#koble-til-agenten-din) (Norwegian).
+
+## The MCP server on your own machine
 
 `regnmed-mcp` is a thin adapter in front of the API. It has **no database access**, no keys of its own and no access model of its own. It fetches a token with the customer's `client_credentials` and forgets it. The protocol is JSON-RPC 2.0 over stdio (version `2025-06-18`) with `initialize`, `ping`, `tools/list`, `tools/call`, `prompts/list` and `prompts/get`.
 

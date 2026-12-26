@@ -52,12 +52,18 @@ impl TestIdp {
     }
 
     pub fn token(&self, sub: &str, name: &str) -> String {
+        self.token_for(sub, name, AUDIENCE, None)
+    }
+
+    /// A token for another audience, issued to a named program.
+    pub fn token_for(&self, sub: &str, name: &str, aud: &str, client: Option<&str>) -> String {
         let mut header = Header::new(Algorithm::RS256);
         header.kid = Some(KID.to_string());
         let exp = chrono::Utc::now().timestamp() + 3600;
         let claims = json!({
             "iss": ISSUER,
-            "aud": AUDIENCE,
+            "aud": aud,
+            "client_id": client,
             "sub": sub,
             "name": name,
             "email": format!("{}@test.invalid", sub.replace('|', ".")),

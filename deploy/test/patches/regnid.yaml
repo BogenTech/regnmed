@@ -19,6 +19,10 @@ spec:
                   key: regnid-url
             - name: ISSUER
               value: https://id.test.regnmed.no
+            # What a program may ask for a token to, and the name the
+            # consent page gives it (docs/agent.md «Koble til agenten din»).
+            - name: RESOURCES
+              value: https://api.test.regnmed.no/mcp=regnmed (test)
             # The clients allowed to call POST /provision/machine-client
             # (regnid src/provision.rs). EMPTY EVERYWHERE ELSE: the
             # endpoint is off until a deployment says who may use it,

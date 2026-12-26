@@ -365,7 +365,9 @@ Pakkene og prisene er data, og systemadmin redigerer dem i plattformkonsollen
   integrasjonsgrant over grensen avvises med en melding som navngir pakken
   (`plans::ensure_room`, kjørt i samme transaksjon som innsettingen, etter en lås på
   selskapsraden, så to samtidige forespørsler ikke begge tar siste plass). Grensene
-  leses fra pakken selskapet har dekning på i dag. **Prøveperioden og selskaper uten
+  leses fra pakken selskapet har dekning på i dag. **Personlige agenter teller ikke**
+  (brukerbeslutning 2026-12-26): de har ingen tilgang selskapet har gitt dem, bare
+  personens egen (docs/agent.md). **Prøveperioden og selskaper uten
   dekning har ingen grenser**, og de gamle pakkene `basis` og `standard` har heller
   ingen, så eksisterende kunder merker ingenting (grandfathering).
 - **Pakkebytte**: `POST …/subscription/change` (selskapsadmin). En **oppgradering**

@@ -5,6 +5,7 @@
 //! what that identity may do is decided by the grant in regnmed's own
 //! database — not here, and not by the token.
 
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -34,8 +35,17 @@ enum Auth {
     },
 }
 
+/// Hands a request to the API without a socket. `/mcp` runs inside the API,
+/// and its calls still pass the same router and the same guards.
+pub type InProcess = Box<
+    dyn Fn(reqwest::Request) -> Pin<Box<dyn Future<Output = Result<reqwest::Response>> + Send>>
+        + Send
+        + Sync,
+>;
+
 pub struct Client {
     http: reqwest::Client,
+    in_process: Option<InProcess>,
     base: String,
     /// The company the tools act for when a call does not name one.
     pub company: Option<String>,
@@ -93,6 +103,7 @@ impl Client {
 
         Ok(Self {
             http,
+            in_process: None,
             base,
             company: env("REGNMED_COMPANY"),
             auth,
@@ -118,6 +129,7 @@ impl Client {
         let token_url = discover_token_endpoint(&http, issuer.trim_end_matches('/')).await?;
         Ok(Self {
             http,
+            in_process: None,
             base: base.trim_end_matches('/').to_string(),
             company,
             auth: Auth::Client {
@@ -137,8 +149,22 @@ impl Client {
     pub fn new(base: &str, company: Option<String>, token: &str) -> Self {
         Self {
             http: reqwest::Client::new(),
+            in_process: None,
             base: base.trim_end_matches('/').to_string(),
             company,
+            auth: Auth::Statisk(token.to_string()),
+            cache: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// A client for one request to `/mcp`, carrying the caller's own token.
+    pub fn in_process(http: reqwest::Client, token: &str, send: InProcess) -> Self {
+        Self {
+            http,
+            in_process: Some(send),
+            // Never resolved: a request needs a host to be a URL.
+            base: "http://regnmed.internal".to_string(),
+            company: None,
             auth: Auth::Statisk(token.to_string()),
             cache: tokio::sync::Mutex::new(None),
         }
@@ -255,7 +281,10 @@ impl Client {
                 .header(reqwest::header::CONTENT_TYPE, content_type)
                 .body(bytes),
         };
-        Ok(req.send().await?)
+        match &self.in_process {
+            Some(send) => send(req.build()?).await,
+            None => Ok(req.send().await?),
+        }
     }
 }
 
