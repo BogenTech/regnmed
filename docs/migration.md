@@ -127,16 +127,13 @@ touched accounts are deferred with a warning — an opening total has no
 party breakdown. The portal offers it next to the SAF-T card on empty
 companies.
 
-## Kontakter og åpne poster (filtier, #19)
+## Kontakter, produkter og åpne poster (filtier, #19, #73)
 
 SAF-T flytter hovedboken, men bærer ikke alt et byrå trenger for å
 slutte å bruke det gamle systemet: **kontaktopplysninger** (adresse,
-e-post, kontonummer) og **åpne reskontroposter** står igjen. Alle de
-norske systemene kan eksportere begge deler som CSV i dag, uten
-API-nøkler — så filtieren kommer først, akkurat som for bank
-(docs/bank.md). API-tieren (Tripletex, Fiken, Visma eAccounting,
-PowerOffice, Conta) krever avtale og nøkler per leverandør og er
-dokumentert som neste steg, ikke lovet her.
+e-post, kontonummer), **produktregisteret** og **åpne reskontroposter**
+står igjen. De flyttes med CSV-filer eksportert fra det gamle systemet,
+uten API-nøkler.
 
 Layouten leses av **kolonneoverskriftene**, ikke av en profil per
 leverandør (`regnmed-core::migration_csv`, samme grep som bank-CSV):
@@ -146,6 +143,7 @@ en fil vi ikke forstår feiler høyt med kolonnene vi faktisk så.
 | Endepunkt | Hva |
 | --- | --- |
 | `POST …/import/contacts?kind=kunde\|leverandor` | Kontaktliste. Idempotent: match på orgnr → nummer → navn. Et numerisk kundenr blir partsnummeret (10001 forblir 10001). |
+| `POST …/import/products` | Produktregister. Idempotent: match på produktnummer. Kjente numre får navn og pris fra filen. |
 | `POST …/import/open-items?kind=&konto=&motkonto=&dato=&preview=` | Åpne poster. `preview=true` leser filen, slår opp partene og sjekker saldoen uten å bokføre noe. |
 
 En adresse som er delt i kolonner (`Adresse`, `Postnummer`, `Poststed`)
@@ -162,6 +160,70 @@ To detaljer som er lette å ta feil av, og som derfor er testet:
   debet, leverandør = kredit. Eksportene er uenige med hverandre om
   fortegn, men aldri om hvem som skylder hvem. En kreditnota beholder
   sitt eget negative fortegn gjennom regelen.
+
+### Produkter
+
+Filen må ha nummer, navn og salgspris. Mva-kode, inntektskonto og
+lagerført leses når kolonnene finnes; mangler de, får et nytt produkt
+standardverdien, og et produkt som finnes fra før beholder sin egen.
+Reglene i registeret (docs/produkter.md) gjelder som ellers. Det som
+ikke lar seg lese, gjettes ikke:
+
+- **Prisen er eks. mva.** Har filen begge prisene, brukes den uten mva.
+  Har den bare pris inkl. mva, avvises hele filen. Utsalgspris og
+  bruttopris regnes som inkl. mva når overskriften ikke sier noe annet;
+  «Pris» alene regnes som eks. mva. Bare kjente navn på salgsprisen
+  godtas, så kostpris, kampanjepris og prisenhet leses aldri som den. Kan
+  flere kolonner være salgsprisen, avvises filen med navnene på dem.
+- **Prisen er i kroner.** Har filen en valutakolonne, hoppes rader i en
+  annen valuta over.
+- **Nummeret kan aldri endres**, så en kolonne som bare inneholder ordet
+  «nummer», for eksempel Serienummer, brukes ikke som produktnummer.
+- **En tom pris er ikke 0 kr.** Raden hoppes over og nevnes i svaret med
+  linjenummer, det samme gjelder pris med mer enn to desimaler, rader
+  uten nummer eller navn, og et nummer som står to ganger i filen.
+- **Mva** kan være standardkoden, satsen (25, 15, 12 eller 11,11 %) eller
+  satsens navn. **0 % avvises**, fordi fritatt (5), utenfor loven (6) og
+  utførsel (52) alle er 0 %, men føres ulikt i mva-meldingen. Koder for
+  inngående mva avvises også: et produkt er et salg. Står både kode og
+  sats i feltet, må de stemme overens: «3 (25 %)» godtas, «5 (25 %)» er et
+  annet systems nummerering og avvises.
+- **Lagerført** må være ja eller nei. Andre verdier leses ikke som nei.
+- **Linjeskift i et felt** med anførselstegn hører til samme rad. Et
+  anførselstegn som aldri avsluttes, avviser filen.
+- Nye produkter uten mva-kode i filen legges inn uten mva, og svaret sier
+  hvor mange det gjelder.
+
+En fil med feil kan rettes og sendes på nytt. Lagerbeholdningen følger
+ikke med: den føres som en varetelling. Utgåtte produkter kjennes ikke
+igjen, så de tas ut av filen først.
+
+Portal: Produkter → «Importer produkter fra et annet system», for den som
+har `MIGRERING_ADMIN`. CSV-filer som ikke er UTF-8, leses som
+Windows-1252 (Excel på Windows), så æ, ø og å i navn overlever.
+
+### Hvorfor ikke hente direkte fra API-ene (#73)
+
+Kontrollert mot leverandørenes egne sider 2026-12-26: kundens egen nøkkel
+er ikke en vei vi kan bruke mot de to største.
+
+- **Tripletex**: utviklervilkårene
+  (<https://www.tripletex.no/Tripletex_Developer_Terms.pdf>, versjon
+  10.2026) tillater ikke at programmet brukes til å koble et
+  konkurrerende produkt til Tripletex. Kommersielle integrasjoner går
+  gjennom partnerordningen med godkjenning
+  (<https://developer.tripletex.no/docs/documentation/partner-integrations/>).
+- **Fiken**: personlige API-nøkler i en tredjeparts løsning bryter
+  vilkårene deres. Tredjeparter må ha en OAuth2-app som Fiken godkjenner,
+  og kunden må ha API-modulen
+  (<https://api.fiken.no/api/v2/docs/>). API-et har ingen SAF-T-eksport.
+- **Conta**: kunden kan lage en egen nøkkel, men API-et har ingen
+  SAF-T-eksport (<https://hjelp.conta.no/api>), og vi fant ikke vilkår
+  som sier om dette er tillatt.
+
+SAF-T-filen og CSV-listene gir de samme dataene, og kunden eksporterer
+dem selv. Endrer vilkårene seg, eller inngås det en partneravtale, kan
+spørsmålet tas opp igjen.
 
 ### Åpne poster ERSTATTER samlelinjen
 
@@ -228,7 +290,12 @@ fast. Regelen og låsingen står i docs/faktura.md.
   export where a type column beats the caller's default, restbeløp
   winning over beløp, credit notes keeping their sign, settled items
   skipped, forfallsdato not stealing the fakturadato column, unknown
-  layouts naming the headers).
+  layouts naming the headers). Products: the net price chosen over the
+  gross price and the cost price, a gross-only file refused, two possible
+  price columns refused, look-alike headers not taken (serial number,
+  price unit, margin, purchase account), other currencies left out, line
+  breaks inside a cell, unreadable rows named with their line, VAT codes
+  from codes, rates and names.
 - `regnmed-api/tests/grupper/migrering.rs` (real Postgres, also CI): contacts
   import twice (created, then updated — idempotent), kundenr surviving
   as party_no, MOD11-validated kontonummer, open-items preview with
@@ -236,7 +303,10 @@ fast. Regelen og låsingen står i docs/faktura.md.
   1500 balance equal the sum of the items, invoice numbers on the
   entries, a second run refused with the balance in the message,
   supplier items landing on the credit side, and an unreadable file
-  naming its columns.
+  naming its columns. Products: admin only, created then updated with
+  what the file leaves out kept, and refused rows named.
+- `ui/portal/src/lib/tekstfil.test.js` — a CSV reads the same from UTF-8
+  and Windows-1252.
 - `regnmed-api/tests/grupper/kontoplan.rs` (real Postgres, also CI): a 5-digit
   chart is refused raw, analyzed with correct suggestions, imported
   with a reviewed mapping including a two-onto-one merge — balances

@@ -8,6 +8,8 @@
   import { tick } from "svelte";
   import { kr } from "../../lib/format.js";
   import Card from "../../components/Card.svelte";
+  import { harRett } from "../../lib/me.svelte.js";
+  import Produktimport from "./Produktimport.svelte";
   import Produktskjema from "./Produktskjema.svelte";
   import { mvaTekst, utvalg } from "./produkt.js";
 
@@ -17,6 +19,7 @@
   let visDeaktiverte = $state(false);
   let apen = $state(null);
   let del = $derived(utvalg(products, sok));
+  let kanImportere = $derived(harRett(companyId, "MIGRERING_ADMIN"));
 
   async function lukk(nummer) {
     apen = null;
@@ -105,5 +108,8 @@
   {#if kanSkrive}
     <h3 class="font-semibold mt-4">Nytt produkt</h3>
     <Produktskjema {companyId} {kontoer} onSaved={onChanged} />
+  {/if}
+  {#if kanImportere}
+    <Produktimport {companyId} startOpen={products.length === 0} {onChanged} />
   {/if}
 </Card>

@@ -15,6 +15,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | --- | --- | --- |
 | POST | `/companies/{company_id}/import/contacts` | `MIGRERING_ADMIN` |
 | POST | `/companies/{company_id}/import/open-items` | `MIGRERING_ADMIN` |
+| POST | `/companies/{company_id}/import/products` | `MIGRERING_ADMIN` |
 | POST | `/companies/{company_id}/import/saft` | `MIGRERING_ADMIN` |
 | POST | `/companies/{company_id}/import/saft/analyze` | `MIGRERING_ADMIN` |
 | GET | `/companies/{company_id}/import/saft/log` | `BILAG_LES` |

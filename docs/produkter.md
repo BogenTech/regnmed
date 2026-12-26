@@ -28,6 +28,9 @@ utenfor inntektsklassen ble før godtatt i registeret og feilet først på
 fakturaen, langt fra der feilen ble gjort. Regelen gjelder bare verdier
 som skrives — eksisterende produkter røres ikke.
 
+Et register fra et annet system hentes inn som CSV: docs/migration.md,
+«Produkter».
+
 ## Kopiering ved utstedelse
 
 Document lines (faktura, tilbud/ordre, repeterende maler) may reference
