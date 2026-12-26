@@ -300,7 +300,7 @@ async fn changes_and_payroll_come_on_the_customers_word_and_are_marked() {
         "{body}"
     );
 
-    // The customer reads why, and who asked, in the log. No e-mail is queued.
+    // The customer reads why, and who asked, in the log.
     let (_, list) = call(&f.state, "GET", &f.uri("support-access"), &f.admin, None).await;
     let entry = &list["entries"][0];
     assert_eq!(entry["reason"], "Sak 12: banken stemmer ikke");
@@ -311,13 +311,6 @@ async fn changes_and_payroll_come_on_the_customers_word_and_are_marked() {
             "Kari Kunde, telefon"
         );
     }
-    let notices: i64 =
-        sqlx::query_scalar("select count(*) from access_notice where company_id = $1")
-            .bind(f.company)
-            .fetch_one(&f.state.pool)
-            .await
-            .unwrap();
-    assert_eq!(notices, 0);
 }
 
 /// Expiry, the customer ending it and a revoked platform role each stop the
@@ -353,19 +346,16 @@ async fn it_stops_by_itself_by_the_customer_and_with_the_platform_role() {
     let id = f.open().await;
     assert_eq!(f.staff_get("vouchers").await, StatusCode::OK);
     // The customer sees who is in, what they did, and ends it.
-    let (_, me) = call(&f.state, "GET", "/me", &f.admin, None).await;
-    assert_eq!(me["companies"][0]["support"][0]["person"], "Siri Støtte");
     let (code, list) = call(&f.state, "GET", &f.uri("support-access"), &f.admin, None).await;
     assert_eq!(code, StatusCode::OK);
     let entry = &list["entries"][0];
     assert_eq!(entry["active"], true);
+    assert_eq!(entry["person"], "Siri Støtte");
     assert_eq!(entry["requests"][0]["path"], json!(f.uri("vouchers")));
     let end = f.uri(&format!("support-access/{id}/end"));
     let (code, _) = call(&f.state, "POST", &end, &f.admin, None).await;
     assert_eq!(code, StatusCode::NO_CONTENT);
     assert_eq!(f.staff_get("vouchers").await, StatusCode::NOT_FOUND);
-    let (_, me) = call(&f.state, "GET", "/me", &f.admin, None).await;
-    assert!(me["companies"][0]["support"].is_null());
 
     f.open().await;
     assert_eq!(f.staff_get("vouchers").await, StatusCode::OK);

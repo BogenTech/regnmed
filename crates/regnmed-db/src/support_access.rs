@@ -34,8 +34,8 @@ const WORKS: &str = "a.expires_at > now()
                  where m.person_id = a.person_id and m.created_at <= a.created_at
                    and m.valid_from <= current_date and current_date < m.valid_to)";
 
-async fn active_where(pool: &PgPool, condition: &str, ids: &[Uuid]) -> Result<Vec<Active>> {
-    // `condition` is one of the literals below — never caller input.
+/// The person's working accesses, across companies.
+pub async fn active_for(pool: &PgPool, person_id: Uuid) -> Result<Vec<Active>> {
     let sql = format!(
         "select a.id, a.company_id, c.name, c.orgnr, c.orgform, a.expires_at,
                 coalesce(p.name, p.oidc_sub) as person_name,
@@ -46,11 +46,11 @@ async fn active_where(pool: &PgPool, condition: &str, ids: &[Uuid]) -> Result<Ve
            from support_access a
            join company c on c.id = a.company_id
            join person p on p.id = a.person_id
-          where {condition} and {WORKS}
+          where a.person_id = $1 and {WORKS}
           order by a.created_at desc"
     );
     Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(ids)
+        .bind(person_id)
         .fetch_all(pool)
         .await?
         .iter()
@@ -66,16 +66,6 @@ async fn active_where(pool: &PgPool, condition: &str, ids: &[Uuid]) -> Result<Ve
             payroll: r.get("payroll"),
         })
         .collect())
-}
-
-/// The person's working accesses, across companies.
-pub async fn active_for(pool: &PgPool, person_id: Uuid) -> Result<Vec<Active>> {
-    active_where(pool, "a.person_id = any($1)", &[person_id]).await
-}
-
-/// Who from support is in these companies right now.
-pub async fn active_in(pool: &PgPool, company_ids: &[Uuid]) -> Result<Vec<Active>> {
-    active_where(pool, "a.company_id = any($1)", company_ids).await
 }
 
 /// One request made with the access. The caller must refuse the request if

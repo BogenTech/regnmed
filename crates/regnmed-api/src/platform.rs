@@ -119,7 +119,6 @@ pub fn platform_router(state: AppState) -> Router<AppState> {
             "/platform/companies/{company_id}/support-access/{access_id}/end",
             post(support_access::platform_end),
         )
-        .route("/platform/notices", get(support_access::unsent_notices))
         .route("/platform/terminations", get(terminations))
         .route("/platform/firms", get(list_firms))
         .route("/platform/users", get(list_users))
@@ -644,7 +643,6 @@ async fn restore_member(
     )
     .await
     .map_err(ApiError::domain)?;
-    support_access::send_notices(&state);
     Ok(Json(json!({ "reaktivert": true })))
 }
 
@@ -725,7 +723,6 @@ async fn assign_company(
     )
     .await
     .map_err(ApiError::domain)?;
-    support_access::send_notices(&state);
     Ok(Json(json!({ "tildelt": true })))
 }
 
@@ -745,7 +742,6 @@ async fn assign_firm(
     )
     .await
     .map_err(ApiError::domain)?;
-    support_access::send_notices(&state);
     Ok(Json(json!({ "tildelt": true })))
 }
 

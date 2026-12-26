@@ -14,10 +14,8 @@
 
 use anyhow::{Result, bail, ensure};
 use chrono::{DateTime, NaiveDate, Utc};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
-
-use crate::access_notice::{self, Target};
 
 /// Roles a platform assignment may put a person into. Built-in roles only:
 /// the platform does not know a company's custom role names, and a name
@@ -450,8 +448,8 @@ pub async fn platform_list_customers(
 }
 
 /// The platform gives no membership to its own people, neither the caller
-/// nor a colleague: a membership opens the ledger with no reason, no expiry
-/// and no notice. Staff use support access (docs/auth.md §8) or are invited.
+/// nor a colleague: a membership opens the ledger with no reason and no
+/// expiry. Staff use support access (docs/auth.md §8) or are invited.
 pub(crate) async fn refuse_staff(pool: &PgPool, person_id: Uuid, performed_by: Uuid) -> Result<()> {
     ensure!(
         person_id != performed_by,
@@ -464,49 +462,6 @@ pub(crate) async fn refuse_staff(pool: &PgPool, person_id: Uuid, performed_by: U
          be selskapet eller byrået om en invitasjon"
     );
     Ok(())
-}
-
-/// Tells the company or firm that the platform gave someone access.
-pub(crate) async fn notify_assignment(
-    tx: &mut Transaction<'_, Postgres>,
-    target: Target,
-    person_id: Uuid,
-    role: &str,
-) -> Result<()> {
-    let (sql, id, place) = match target {
-        Target::Company(id) => (
-            "select c.name, coalesce(p.name, p.email, p.oidc_sub) as person
-               from company c, person p where c.id = $1 and p.id = $2",
-            id,
-            "under Administrasjon → Brukere og roller",
-        ),
-        Target::Firm(id) => (
-            "select f.name, coalesce(p.name, p.email, p.oidc_sub) as person
-               from firm f, person p where f.id = $1 and p.id = $2",
-            id,
-            "på byråets side",
-        ),
-    };
-    let r = sqlx::query(sql)
-        .bind(id)
-        .bind(person_id)
-        .fetch_one(&mut **tx)
-        .await?;
-    let (name, person): (String, String) = (r.get("name"), r.get("person"));
-    access_notice::queue_in(
-        tx,
-        target,
-        person_id,
-        &format!("BogenTech har gitt en bruker tilgang: {name}"),
-        &format!(
-            "Hei,\n\n\
-             BogenTech har gitt {person} tilgang til {name} med rollen {role}.\n\n\
-             Har dere ikke bedt om dette, kan en administrator fjerne tilgangen i regnmed \
-             {place}. Der står også loggen over det BogenTech har gjort.\n\n\
-             Hilsen\nregnmed (BogenTech AS)\n"
-        ),
-    )
-    .await
 }
 
 async fn require_human(pool: &PgPool, person_id: Uuid) -> Result<()> {
@@ -608,7 +563,6 @@ pub async fn platform_assign_company(
     .bind(performed_by)
     .execute(&mut *tx)
     .await?;
-    notify_assignment(&mut tx, Target::Company(company_id), person_id, role).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -694,7 +648,6 @@ pub async fn platform_assign_firm(
     .bind(performed_by)
     .execute(&mut *tx)
     .await?;
-    notify_assignment(&mut tx, Target::Firm(firm_id), person_id, role).await?;
     tx.commit().await?;
     Ok(())
 }

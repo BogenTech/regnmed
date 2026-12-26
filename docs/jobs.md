@@ -145,17 +145,6 @@ en egen avgjørelse) og paginering av `GET /platform/schedules`.
 Uten arbeider (lokal utvikling uten `regnmed work`) forfaller ingenting:
 tidsplanene spørres bare av arbeiderens feiebrett.
 
-## Varsler om tilgang
-
-Når plattformen gir noen et medlemskap i et selskap eller et byrå
-(docs/auth.md §8), skrives e-posten som en rad i `access_notice` i samme
-transaksjon som medlemskapet. Støttetilgang sender ingen e-post. API-et sender den med
-en gang. Hver replika av `regnmed work` prøver usendte på nytt hvert minutt, og
-en som stadig feiler, venter halve sin egen alder mellom forsøkene, høyst en
-time. Samme varsel til samme adresse har alltid samme meldings-id, så køen
-kaster en dublett når to sender samtidig. Usendte varsler står med årsaken i
-plattformkonsollen (`GET /platform/notices`).
-
 ## Drift
 
 Deployment `regnmed-worker` (`deploy/shared/job-worker.yaml`) kjører

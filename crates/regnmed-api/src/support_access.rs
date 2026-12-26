@@ -16,18 +16,6 @@ use crate::access::{Right, require};
 use crate::auth::{ApiError, AuthPerson};
 use crate::platform::PlatformContext;
 
-/// Sends the notices a new membership wrote, without holding the answer back.
-/// Support access writes none: the customer reads its log instead. What
-/// fails is retried by `regnmed work`.
-pub(crate) fn send_notices(state: &AppState) {
-    let (pool, js) = (state.pool.clone(), state.mailq.clone());
-    tokio::spawn(async move {
-        if let Err(e) = regnmed_mail::access_notice::send_pending(&pool, js.as_ref()).await {
-            eprintln!("access notices failed: {e:#}");
-        }
-    });
-}
-
 fn entry_json(e: &db::Entry) -> serde_json::Value {
     json!({
         "id": e.id,
@@ -112,24 +100,6 @@ pub async fn platform_end(
         .await
         .map_err(ApiError::domain)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Notices that have not reached the customer, and why.
-pub async fn unsent_notices(
-    State(state): State<AppState>,
-    Extension(_ctx): Extension<PlatformContext>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let unsent = regnmed_db::access_notice::unsent(&state.pool).await?;
-    Ok(Json(json!({
-        "unsent": unsent.iter().map(|n| json!({
-            "company_id": n.company_id,
-            "firm_id": n.firm_id,
-            "name": n.name,
-            "subject": n.subject,
-            "created_at": n.created_at.to_rfc3339(),
-            "error": n.last_error,
-        })).collect::<Vec<_>>(),
-    })))
 }
 
 pub async fn company_list(

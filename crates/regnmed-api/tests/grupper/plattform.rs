@@ -1241,11 +1241,11 @@ async fn a_platform_role_cannot_grant_its_holder_access() {
     .await;
 }
 
-/// Nor a colleague's: an ordinary membership has no reason, no expiry and no
-/// notice, so staff get in by support access or an invitation. Everyone else
-/// can be assigned, and the customer is told.
+/// Nor a colleague's: an ordinary membership has no reason and no expiry, so
+/// staff get in by support access or an invitation. Everyone else can be
+/// assigned, and the customer's own log says the platform did it.
 #[tokio::test]
-async fn the_platform_assigns_customers_never_its_own_staff_and_says_so() {
+async fn the_platform_assigns_customers_never_its_own_staff_and_logs_it() {
     let Some((state, idp, company)) = setup().await else {
         return;
     };
@@ -1302,16 +1302,17 @@ async fn the_platform_assigns_customers_never_its_own_staff_and_says_so() {
         let (code, response) = json_call(&state, "POST", &uri, &sysadmin, body).await;
         assert_eq!(code, StatusCode::OK, "{uri}: {response}");
     }
-    let told: Vec<String> = sqlx::query_scalar(
-        "select body from access_notice where company_id = $1 or firm_id = $2 order by firm_id",
+    let logged: Vec<Uuid> = sqlx::query_scalar(
+        "select person_id from company_member_change where company_id = $1 and kilde = 'plattform'
+         union all
+         select person_id from firm_member_change where firm_id = $2 and kilde = 'plattform'",
     )
     .bind(company)
     .bind(firm)
     .fetch_all(&state.pool)
     .await
     .unwrap();
-    assert_eq!(told.len(), 2, "one each, and none for what was refused");
-    assert!(told.iter().all(|b| b.contains("Nora Ny")), "{told:?}");
+    assert_eq!(logged, [customer; 2], "one each, none for what was refused");
 }
 
 /// Assigning a lower role to the only admin would leave nobody who can
