@@ -165,6 +165,15 @@ pub async fn list(
                 "ikke_bokfort": r.not_booked,
                 "avvist_fordi": r.refused_reason,
             })).collect::<Vec<_>>(),
+            // Claimed against paid, and what stands on 1576.
+            "per_ansatt": regnmed_db::nav_settlement::by_employee(&state.pool, company_id).await?.iter().map(|e| json!({
+                "ansatt": e.name,
+                // A payment that only lowered 1576 as a whole.
+                "ikke_fordelt": e.nin.is_none(),
+                "krav_ore": e.claimed_ore,
+                "betalt_ore": e.paid_ore,
+            })).collect::<Vec<_>>(),
+            "saldo_ore": regnmed_db::nav_settlement::receivable_balance(&state.pool, company_id).await?,
             "oppgjor_satt_opp": state.sick_pay.as_ref().is_some_and(|r| r.settlement.is_some()),
         },
     })))

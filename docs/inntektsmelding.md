@@ -272,7 +272,7 @@ stå `AKTIV`, så den nye meldingen er `Ny`, ikke `Endring`.
 | Redusert lønn i arbeidsgiverperioden | **Mangler.** Lønnskjøringen betaler fast månedslønn eller førte timer og vet ikke om noen ble trukket for fravær |
 | Månedsinntekt (§ 8-28) | **Delvis.** `payroll_line` har det regnmed selv har utbetalt, per utbetalingsmåned som i a-meldingen. Feriepenger skal ikke med, så regnmeds tall må skille lønn fra feriepenger, ikke summere alt. Måneder fra før selskapet tok i bruk regnmed finnes ikke. `GET /v1/inntekt` gir Navs eget tall |
 | Årsak til å fravike hovedregelen | **Delvis.** `employee.last_salary_change` (0073) kan foreslå `VarigLoennsendring`, og `ansatt_fra` (0035) `Nyansatt`. Stillingsprosenten finnes (0073), men bare den gjeldende, så en endring har ingen dato. Ferie og permisjon er ikke registrert |
-| Refusjon | **Felt i skjemaet**, forhåndsutfylt med avtalt månedslønn. Om selskapet betaler lønn under sykefraværet er en avgjørelse per ansatt. Hverken kravet eller Navs utbetaling bokføres (egen sak, §4) |
+| Refusjon | **Felt i skjemaet**, forhåndsutfylt med avtalt månedslønn. Om selskapet betaler lønn under sykefraværet er en avgjørelse per ansatt. Kravet og Navs utbetaling bokføres (§8) |
 | Naturalytelser | Lønnen har ingen naturalytelser (docs/lonn.md), så listen er alltid tom. Det er riktig for regnmeds lønn |
 | `arbeidsgiverTlf` (påkrevd) | `company.phone` (migrasjon 0142), satt under Firmaopplysninger og sjekket med Navs egen regel |
 | `kontaktinformasjon` | Navnet på personen som sender, speilet fra regnid og tilpasset Navs tegnsett `[.A-Za-zæøåÆØÅ0-9, _-]{2,64}` (`regnmed_core::sick_pay::contact_name`: «André» blir «Andre», andre tegn faller bort, og et navn med under to tegn igjen sendes ikke). Navs skjema sier ikke dette; det ble funnet da test-Nav avviste «André Biseth» med 400 `UGYLDIG_INNSENDING` 2026-12-16 |
@@ -857,6 +857,19 @@ et ordinært bilag.
   bærer fødselsnummer. Portalen viser den med rødt, og en person
   bokfører den for hånd.
 
+**Krav mot utbetaling per ansatt.** 1576 er én sum for selskapet, så en
+rest der sier ikke hvem den gjelder. `regnmed-db::nav_settlement::by_employee`
+setter derfor kravene opp mot sykepengelinjene i de bokførte rapportene,
+koblet på fødselsnummeret i forespørselen og i Navs fil. Summen av krav
+minus utbetalt er alltid det kravene og rapportene har latt stå på 1576.
+To rader kan mangle navn: en utbetaling for noen som ikke er registrert som
+ansatt, og det som ble gjort opp samlet etter et bytte til
+utbetalingsgrunnlag («ikke fordelt»). Portalen viser også saldoen på 1576
+og sier fra når den er en annen, for eksempel fordi noen har ført en
+differanse bort for hånd. Tallene ligger i `refusjon.per_ansatt` og
+`refusjon.saldo_ore` på `GET /companies/{id}/payroll/sick-pay`, bak
+`LONN_SYKEPENGER_LES`; fødselsnummeret forlater aldri serveren.
+
 **Vannmerket er Navs id.** Neste henting spør etter id over den høyeste
 som er lagret, og rapportene behandles i stigende rekkefølge. Hver
 rapport blir lagret, bokført eller ikke, så én rapport som ikke kan
@@ -874,7 +887,8 @@ byte for byte med rettigheten og ikke av en revisor, og at neste henting
 bare spør etter nyere id-er. Den ser en rapport som ikke summerer, bli
 lagret som `refused` uten navn eller fødselsnummer i grunnen, og en
 rapport etter bytte til utbetalingsgrunnlag gjøre opp det som stod åpent
-på 1576.
+på 1576. Til slutt betaler Nav for en person uten krav, og testen ser at
+oppstillingen per ansatt skiller de tre radene og summerer til saldoen.
 
 I Navs testmiljø finnes en rapport bare når Nav har laget den for
 organisasjonen.
