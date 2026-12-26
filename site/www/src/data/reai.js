@@ -1,6 +1,6 @@
 // ReAI's public price list, for the comparison on /priser/. A comparison must be true on the day
 // it is read, so it carries the date it was checked and takes itself down when that is too old.
-// To renew: re-read `source`, correct `tiers` and `included`, and move `checked`.
+// To renew: re-read `source`, correct `tiers` and the text under the table in priser.astro, and move `checked`.
 export const REAI = {
   source: "https://reai.no/pris/",
   checked: "2026-12-26",
