@@ -12,6 +12,9 @@ metadata:
   name: regnmed-terms-notice
   namespace: regnmed
 spec:
+  # Off since 2026-12-26: there are no customers to tell yet. Turn it on again
+  # before the first customer accepts the terms, which promise this notice.
+  suspend: true
   schedule: "0 8 * * *"
   concurrencyPolicy: Forbid
   jobTemplate:
