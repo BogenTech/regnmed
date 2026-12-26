@@ -74,6 +74,7 @@ const areas = [
             <li>Fungerer med bilde, PDF, e-post og e-faktura</li>
             <li>Hvert forslag viser hvor tallet er hentet fra</li>
             <li>regnmed bokfører aldri et forslag av seg selv</li>
+            <li>Bruker du en AI-assistent, kan den gå gjennom bilagene først. <a href="/agenter/">Slik virker det</a></li>
           </ul>
         </div>
         <Shot slug="bilag" alt="En leverandørfaktura vist ved siden av et ferdig utfylt bokføringsskjema" zoom={1.42} x={0.145} y={0.1} ratio="4 / 3" phoneX={0.49} />
@@ -97,7 +98,7 @@ const areas = [
     <div class="wrap">
       <div class="section-head">
         <h2>Prøv å endre et beløp som er bokført</h2>
-        <p class="lede">I regnmed bygger hvert bilag på bilaget før. Endres et tall i ettertid, stemmer verken det bilaget eller de neste. Slik kan du, regnskapsføreren og revisoren kontrollere regnskapet hver for dere.</p>
+        <p class="lede">I regnmed bygger hvert bilag på bilaget før. Endres et tall i ettertid, stemmer verken det bilaget eller de neste. Slik kan du, regnskapsføreren og revisoren kontrollere regnskapet hver for dere. Det samme prinsippet beskytter historikken i Git og Bitcoin.</p>
       </div>
       <LedgerDemo />
       <p class="quiet" style="margin-top:1rem">Eksemplet er forenklet og regnes ut i nettleseren din. <a href="/sikkerhet/">Les hvordan regnskapet er sikret</a></p>
@@ -110,7 +111,7 @@ const areas = [
         <h2>Ett regnskap for alle som jobber med det</h2>
         <p class="lede">Ingen filer sendes fram og tilbake. Alle ser de samme tallene, med den tilgangen de trenger.</p>
       </div>
-      <div class="cols">
+      <div class="cols four">
         <article>
           <h3>Du driver bedriften</h3>
           <p>Send fakturaer, lever kvitteringer fra mobilen og se hvor mye du har å rutte med. Før regnskapet selv, eller la en regnskapsfører gjøre det.</p>
@@ -125,6 +126,11 @@ const areas = [
           <h3>Du er revisor</h3>
           <p>Få lesetilgang til hele regnskapet, og en rapport som kontrollerer bilag, vedlegg, reskontro og balanse med ett klikk.</p>
           <a class="more" href="/revisorer/">regnmed for revisorer</a>
+        </article>
+        <article>
+          <h3>Du bruker AI</h3>
+          <p>Gi AI-en din en rolle, på samme måte som en ansatt. Den kan gå gjennom bilag, foreslå bokføring og svare på spørsmål om tallene. Du bestemmer hva den får gjøre.</p>
+          <a class="more" href="/agenter/">AI i regnmed</a>
         </article>
       </div>
     </div>

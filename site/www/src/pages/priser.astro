@@ -6,6 +6,7 @@ import { loadPricing, priceLabel } from "../data/pricing.js";
 const { plans, addons } = await loadPricing();
 const anyUpcoming = plans.some((p) => !p.in_force);
 const sized = plans.some((p) => p.voucher_limit);
+const noAgents = plans.filter((p) => p.integration_limit === 0);
 ---
 <Base title="Priser" description="Pris per selskap etter hvor mange bilag du har. Alle regnskapsfunksjonene er med i alle pakkene, og brukere koster aldri ekstra.">
   <section class="pagehead"><div class="wrap">
@@ -41,6 +42,10 @@ const sized = plans.some((p) => p.voucher_limit);
     <div class="topic">
       <h2>Hvordan betaler jeg?</h2>
       <div><p>Du får en faktura med KID på e-post hver måned. Kortbetaling er bygget, men ikke åpnet ennå.</p></div>
+    </div>
+    <div class="topic">
+      <h2>Koster det ekstra å bruke AI?</h2>
+      <div><p>Vi tar ikke betalt for bruken, men hvor mange AI-agenter du kan ha, følger pakken.{noAgents.length > 0 && ` ${noAgents.map((p) => p.name).join(" og ")} har ingen.`} Du velger AI-leverandør selv og betaler dem direkte. <a href="/agenter/">Les om AI i regnmed</a>.</p></div>
     </div>
     <div class="topic">
       <h2>Hva koster det for et regnskapsbyrå?</h2>
