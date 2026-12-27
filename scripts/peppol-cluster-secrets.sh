@@ -20,9 +20,10 @@ hook=https://api.regnmed.no/webhooks/recommand
 fail() { echo "$*" >&2; exit 1; }
 
 for s in peppol-provider peppol-webhook; do
-  if [ -n "$(kubectl -n "$ns" get secret "$s" --ignore-not-found -o name)" ]; then
-    fail "$s already exists in $ns — delete it first to replace it"
-  fi
+  # Assigned first, so a cluster that does not answer stops the script here:
+  # read as "no secret", it would let undo() below delete a working one.
+  found=$(kubectl -n "$ns" get secret "$s" --ignore-not-found -o name)
+  [ -z "$found" ] || fail "$s already exists in $ns — delete it first to replace it"
 done
 
 read -rsp "Recommand API key: " key; echo
