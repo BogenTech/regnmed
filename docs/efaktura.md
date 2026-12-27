@@ -749,6 +749,13 @@ testklyngen, som venter på at koden er i `main`.
   vilkårsversjonen datert 2026-12-19.
 - API-nøkkel og webhook-hemmelighet ligger i klusterets secrets, aldri i
   repoet, og adressene er registrert i docs/secrets.md.
+- I produksjon slås EHF på med `scripts/peppol-cluster-secrets.sh`, kjørt
+  fra operatørens Mac når produksjonsteamet og nøkkelen finnes hos
+  Recommand. Skriptet spør etter nøkkelen, nekter en playground-nøkkel,
+  finner team-id-en, lager `peppol-provider` og `peppol-webhook`,
+  registrerer webhooken (§3.7) med en ny hemmelighet og starter API-et og
+  arbeideren på nytt. Det oppretter ikke noe selskap og sender ingenting:
+  hvert selskap kobler seg selv til i portalen (§3.6).
 
 ### Fase 1 — minimum for 1.1.2027 (kode)
 
