@@ -113,13 +113,21 @@ Tilbud og ordre har hver sin nummerserie uten hull. Et avslått tilbud er histor
 - **Last ned PDF** gir selve fakturaen. PDF-en lagres sammen med bilaget i det øyeblikket fakturaen utstedes, og hver nedlasting kontrolleres mot kontrollsummen. Det er nøyaktig denne filen kunden får.
 - **EHF-knappen** på fakturaen laster ned fakturaen som PEPPOL BIS Billing 3.0 (UBL 2.1), laget fra de låste fakturalinjene. Mva-satsen er den som gjaldt på fakturadatoen.
 
-:::caution
-EHF-filen kontrolleres mot det offisielle UBL-skjemaet, men regnmed sender den ikke selv ennå. Sending gjennom et PEPPOL-aksesspunkt er bygget og prøvd på testnettet, men ikke åpnet for kunder. Fram til da kan du laste ned filen og levere den gjennom en tjeneste som kan sende EHF. PEPPOLs forretningsregler (Schematron) kjøres av aksesspunktet, ikke av regnmed.
-:::
+### Send fakturaen som EHF
+
+Fra 1. januar 2027 må fakturaer til bedrifter som tar imot EHF, sendes som EHF. En som kan signere for selskapet, må først bekrefte identiteten sin én gang:
+
+1. Åpne **Administrasjon → Firmaopplysninger** og finn kortet **EHF-faktura**. Bare en administrator ser det.
+2. Trykk **Aktiver EHF**, og så **Bekreft identiteten (ny fane)**. Følg stegene på siden som åpnes.
+3. Gå tilbake til regnmed og trykk **Sjekk status**. Når det står at selskapet er verifisert, er du klar.
+
+Etterpå bruker du «Send til kunde» som før. Regnmed slår opp kunden og viser hvordan fakturaen sendes før du bekrefter: som EHF hvis kunden tar imot det, ellers som PDF på e-post. Status for leveringen står på fakturaen.
+
+**Ta imot EHF** på samme kort er et eget valg. Slår du det på, må leverandørene sende fakturaene sine til deg som EHF, og de havner i innboksen. Plikten til å ta imot gjelder fra 2030.
 
 ## Send på e-post
 
-«Send til kunde» sender PDF-en som vedlegg. Mottaker er kundens lagrede e-post, og du kan overstyre den per utsendelse. Svar går til selskapets egen adresse. Hver utsendelse logges med hvem som sendte hva til hvem og når, og loggen kan ikke endres. Er e-post ikke satt opp i miljøet, sier portalen fra i stedet for å late som.
+Tar kunden ikke imot EHF, sender «Send til kunde» PDF-en som vedlegg på e-post. Mottaker er kundens lagrede e-post, og du kan overstyre den per utsendelse. Svar går til selskapets egen adresse. Hver utsendelse logges med hvem som sendte hva til hvem og når, og loggen kan ikke endres. Er e-post ikke satt opp i miljøet, sier portalen fra i stedet for å late som.
 
 ## Logo og faste tekster
 

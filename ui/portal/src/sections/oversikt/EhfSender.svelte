@@ -18,12 +18,14 @@
   let receiver = $state(null);
   let link = $state(null);
   let working = $state(false);
+  let notYet = $state(false);
 
   $effect(() => {
     const id = companyId;
     status = null;
     receiver = null;
     link = null;
+    notYet = false;
     if (!harRett(id, "SELSKAP_ADMIN")) return;
     api("/companies/" + id + "/peppol/sender")
       .then((answer) => {
@@ -65,6 +67,7 @@
   }
 
   async function activate() {
+    const checking = !!link;
     working = true;
     try {
       const path = "/companies/" + companyId + "/peppol/sender";
@@ -72,6 +75,7 @@
       const result = await waitForJob(companyId, started.job_id);
       link = safeLink(result.verifiseringslenke);
       status = await api(path);
+      notYet = checking && !result.er_verifisert;
       if (result.er_verifisert) toast("Selskapet kan sende EHF", true);
     } catch (error) {
       toast(error.message, false);
@@ -97,7 +101,7 @@
             Selskapet tar imot EHF. Fakturaer fra leverandørene havner i bilagsinnboksen,
             merket «Peppol», med forslag til bokføring.
           </p>
-          <button class="btn" onclick={() => setReceiving(false)} disabled={working}>
+          <button class="btn self-start" onclick={() => setReceiving(false)} disabled={working}>
             Slutt å ta imot EHF
           </button>
         {:else}
@@ -105,7 +109,7 @@
             Plikten til å motta EHF gjelder fra 2030, men selskapet kan velge det nå. Da kommer
             leverandørfakturaene rett inn i bilagsinnboksen.
           </p>
-          <button class="btn btn-primary" onclick={() => setReceiving(true)} disabled={working}>
+          <button class="btn self-start" onclick={() => setReceiving(true)} disabled={working}>
             Ta imot EHF
           </button>
         {/if}
@@ -126,12 +130,23 @@
         kan signere for selskapet må bekrefte identiteten sin én gang.
       </p>
       {#if link}
-        <a class="btn btn-primary" href={link} target="_blank" rel="noopener noreferrer">
-          Fullfør verifiseringen
-        </a>
-        <button class="btn ml-2" onclick={activate} disabled={working}>Sjekk status</button>
+        <p class="mb-3" role="status">
+          {#if notYet}
+            Identiteten er ikke bekreftet ennå. Er du ferdig på den andre siden, kan det ta litt
+            tid. Trykk «Sjekk status» igjen om litt.
+          {:else}
+            Selskapet er meldt inn. Nå må du bekrefte identiteten din på en egen side, som åpnes i
+            en ny fane. Kom tilbake hit når du er ferdig, og trykk «Sjekk status».
+          {/if}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <a class="btn btn-primary" href={link} target="_blank" rel="noopener noreferrer">
+            Bekreft identiteten (ny fane)
+          </a>
+          <button class="btn" onclick={activate} disabled={working}>Sjekk status</button>
+        </div>
       {:else}
-        <button class="btn btn-primary" onclick={activate} disabled={working}>
+        <button class="btn btn-primary self-start" onclick={activate} disabled={working}>
           {status.aktivert ? "Fortsett verifiseringen" : "Aktiver EHF"}
         </button>
       {/if}
