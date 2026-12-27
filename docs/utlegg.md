@@ -113,7 +113,7 @@ avvises høyt, aldri gjettet. Ren beregning i
 
 - beløp = km × sats
 - trekkfri del = km × trekkfri sats (aldri over beløpet)
-- **trekkpliktig del** = differansen (2026: 1,80 kr/km)
+- **trekkpliktig del** = differansen (2026: 1,80 kr/km, 2027: 2,21 kr/km)
 
 Godkjenning posterer hele beløpet (debet 7100 bilgodtgjørelse som
 standard) mot mellomregning; bilagslinjen bærer km og sats. Utbetalingen
@@ -161,18 +161,19 @@ lagres ikke på kravet: den regnes ut på nytt ved visning, og samme par
 adresser besvares fra minnet i et døgn (per replika), så kvoten hos
 OpenRouteService ikke brukes opp av den som blar i krav.
 
-| Kjøretøy | Satsdomene | 2026, øre/km (stat / trekkfri) |
-| --- | --- | --- |
-| Bil, også utslippsfri | `km_godtgjorelse` | 530 / 350 |
-| Motorsykkel over 125 ccm | `km_godtgjorelse_motorsykkel` | 295 / 295 |
-| Moped, motorsykkel til og med 125 ccm | `km_godtgjorelse_moped` | 200 / 200 |
-| Snøscooter og ATV | `km_godtgjorelse_snoscooter` | 1000 / 1000 |
-| Båt med motor | `km_godtgjorelse_bat` | 750 / 750 |
-| Passasjertillegg, per passasjer | `km_passasjertillegg` | 100 / 100 |
+| Kjøretøy | Satsdomene | 2026, øre/km (stat / trekkfri) | 2027 |
+| --- | --- | --- | --- |
+| Bil, også utslippsfri | `km_godtgjorelse` | 530 / 350 | 571 / 350 |
+| Motorsykkel over 125 ccm | `km_godtgjorelse_motorsykkel` | 295 / 295 | uendret |
+| Moped, motorsykkel til og med 125 ccm | `km_godtgjorelse_moped` | 200 / 200 | uendret |
+| Snøscooter og ATV | `km_godtgjorelse_snoscooter` | 1000 / 1000 | uendret |
+| Båt med motor | `km_godtgjorelse_bat` | 750 / 750 | uendret |
+| Passasjertillegg, per passasjer | `km_passasjertillegg` | 100 / 100 | uendret |
 
 Kilder: særavtale reise i Norge 2026–2027 §§ 2–3 og Skatteetatens
-satser for bilgodtgjørelse 2026 (hentet 2026-11-13; hver rad bærer sin
-kilde i satsregisteret). En bil betales likt uansett drivstoff; at den
+satser for bilgodtgjørelse 2026 (hentet 2026-11-13). For 2027: PM-2026-11 og
+satsforskriften 2027 § 4 (hentet 2026-12-27). Hver rad bærer sin kilde i
+satsregisteret. En bil betales likt uansett drivstoff; at den
 er utslippsfri lagres fordi bompengene ikke er like. Beløp =
 km × (sats + passasjerer × tillegg), trekkfri del tilsvarende — ren
 beregning i `regnmed-core::expenses::trip_allowance`. Tillegg for
@@ -220,33 +221,34 @@ og portalen spør den (`…/reise/days`) i stedet for å telle selv.
 
 **To sett satser møtes på hvert døgn:**
 
-- **Trekkfritt** (satsforskriften 2026, FOR-2025-11-07-2216 §§ 2–3) er
+- **Trekkfritt** (satsforskriften §§ 2–3: FOR-2025-11-07-2216 for 2026,
+  FOR-2026-11-18-2405 for 2027) er
   det som kan betales uten skattetrekk og arbeidsgiveravgift — og det er
   det **samme i Norge og i utlandet**:
 
-  | | 2026 | Satsdomene |
-  | --- | --- | --- |
-  | Overnatting på hotell, per døgn | 693 kr | `diett_hotell_trekkfri` |
-  | Pensjonat, brakke, hybel uten kjøkken | 400 kr | `diett_pensjonat_trekkfri` |
-  | Privat, hybel med kjøkken | 107 kr | `diett_privat_trekkfri` |
-  | Dagreise 6–12 timer | 200 kr | `diett_dag_6_12_trekkfri` |
-  | Dagreise over 12 timer | 400 kr | `diett_dag_over_12_trekkfri` |
-  | Ulegitimert nattillegg, bare innenlands | 452 kr | `nattillegg_trekkfri` |
+  | | 2026 | 2027 | Satsdomene |
+  | --- | --- | --- | --- |
+  | Overnatting på hotell, per døgn | 693 kr | 712 kr | `diett_hotell_trekkfri` |
+  | Pensjonat, brakke, hybel uten kjøkken | 400 kr | 400 kr | `diett_pensjonat_trekkfri` |
+  | Privat, hybel med kjøkken | 107 kr | 110 kr | `diett_privat_trekkfri` |
+  | Dagreise 6–12 timer | 200 kr | 200 kr | `diett_dag_6_12_trekkfri` |
+  | Dagreise over 12 timer | 400 kr | 400 kr | `diett_dag_over_12_trekkfri` |
+  | Ulegitimert nattillegg, bare innenlands | 452 kr | 452 kr | `nattillegg_trekkfri` |
 
   Det påbegynte døgnet følger satsen for siste overnattingssted (§ 2).
 - **Det selskapet betaler** velges per selskap (Administrasjon →
   Firmaopplysninger, `reise_satser`): enten de samme skattefrie satsene
   (standard — da er ingenting trekkpliktig), eller **statens satser**:
 
-  | Statens særavtale, 2026 | Norge | Utlandet |
-  | --- | --- | --- |
-  | Døgn med overnatting | 1 012 kr (`diett_overnatting`) | landets sats |
-  | Dagreise eller påbegynt døgn, 6 til 12 timer | 397 kr (`diett_dag_6_12`) | halv landssats (under 12 t) |
-  | Over 12 timer uten overnatting | 736 kr (`diett_dag_over_12`) | full landssats (fra 12 t) |
-  | Nattillegg, privat overnatting | 452 kr (`nattillegg`) | finnes ikke |
+  | Statens særavtale | Norge 2026 | Norge 2027 | Utlandet |
+  | --- | --- | --- | --- |
+  | Døgn med overnatting | 1 012 kr (`diett_overnatting`) | 1 080 kr | landets sats |
+  | Dagreise eller påbegynt døgn, 6 til 12 timer | 397 kr (`diett_dag_6_12`) | 422 kr | halv landssats (under 12 t) |
+  | Over 12 timer uten overnatting | 736 kr (`diett_dag_over_12`) | 782 kr | full landssats (fra 12 t) |
+  | Nattillegg, privat overnatting | 452 kr (`nattillegg`) | 452 kr | finnes ikke |
 
   Særavtale reise innenlands §§ 9–10 og utenfor Norge § 8. At det
-  påbegynte døgnet betales etter timebåndene (397/736 i Norge, halv
+  påbegynte døgnet betales etter timebåndene (397/736 kr i Norge i 2026, halv
   eller full landssats ute) er vår lesning av «etter bokstav b eller
   c» — avtalen sier ikke mer.
 
@@ -262,8 +264,8 @@ Statens frokosttrekk gjelder ikke når nattillegget betales
 (innenlands § 9 nr. 4); det trekkfrie gjør det.
 
 **Utlandet.** Statens landssatser står i en tabell per land, og for
-noen land per by (`travel_rate_abroad`, 171 rader fra særavtalens
-vedlegg 2026, vendored i [docs/reise/](reise/README.md) — med
+noen land per by (`travel_rate_abroad`, 171 rader per år fra særavtalens
+vedlegg, 2026 og 2027, vendored i [docs/reise/](reise/README.md) — med
 departementets «som for»-land og regionenes «øvrige»). Satsen er i
 landets valuta og regnes om med Norges Banks kurs på døgnets dato
 («kursen … da reisen fant sted», § 15); en kurs eldre enn en uke nektes

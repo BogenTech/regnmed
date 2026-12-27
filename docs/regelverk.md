@@ -75,6 +75,20 @@ A recurring checklist, done as one reviewed commit in December:
 8. Peppol BIS Billing 3.0: ny regelversjon? → oppdater commit og SHA-256 i
    `scripts/ehf-schematron.sh`. Peppol slipper nye regler to ganger i året.
 
+**Utført for 2027 (lest 2026-12-27, migration 0157):**
+
+| Punkt | Resultat |
+| --- | --- |
+| 1 Mva | uendret: 25, 15 og 12 % ([avgiftssatser 2027](https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skatte-og-avgiftssatser/avgiftssatser-2027/id3173439/)) |
+| 2 Næringsspesifikasjon | ingen liste for 2027 er publisert; eksport av 2027 bruker 2025–2026-listen og sier det. Skjermingsrenten for 2026 settes i januar |
+| 3 SAF-T | 1.40 gjelder fra 1. januar og er på plass. SAF-T 2.0 kom 2026-12-14, er frivillig og uten dato for krav; ikke bygget |
+| 4 Satser | forsinkelsesrente 12,50 %, standardkompensasjon 420 kr, statens km-sats 5,71 kr, diett inn- og utland; inkassosats og aga uendret |
+| 4 Trekktabell | `withholding_table` regner 2027, sjekket mot hele den publiserte fila ([lonn.md](lonn.md)) |
+| 5 Frister | uendret: mva etter skatteforvaltningsforskriften § 8-3-10, a-meldingen den 5. (a-opplysningsforskriften § 2-1) |
+| 6 RF-1086 | ingen ny årgang meldt på Skatteetatens SBS-side |
+| 7 Maskinporten-nøkler | utviklingsnøkkelen utløper 24. juli 2027 (docs/secrets.md). Nøklene i klyngene er ikke kontrollert; datoene står i Samarbeidsportalen |
+| 8 Peppol BIS | 3.1.0, obligatorisk fra 22. februar 2027; dokumentene våre består den |
+
 Sources to watch: Skatteetatens API-dokumentasjon og SAF-T-sider,
 statsbudsjettet (regjeringen.no), lovdata endringslover for bokførings-
 og regnskapsloven.
@@ -82,7 +96,7 @@ og regnskapsloven.
 ## Open gaps (tracked)
 
 - ✅ #49 satsregister: shipped — dated `sats` table seeded with
-  verified values (forsinkelsesrente H1-2025→H2-2026,
+  verified values (forsinkelsesrente H1-2025→H1-2027,
   standardkompensasjon, inkassosats/purregebyr, km-satser, terskler),
   each row carrying its legal kilde; `value_on` lookup mirrors
   `rate_on`; the revisjonsrapport's "Regelverkssatser" kontroll flags
