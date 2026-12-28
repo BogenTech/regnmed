@@ -17,6 +17,9 @@ const API_SERVER: &str = "https://kubernetes.default.svc";
 /// Its own health is the freshness of the verdict it writes.
 const SELF: &str = "job-watch";
 const GRACE_HOURS: i64 = 6;
+/// Set in a manifest next to `suspend: true`, with the reason as its value.
+/// `suspend` alone still alerts: a job paused by hand must not be forgotten.
+const OFF: &str = "regnmed.no/off";
 
 struct Watched {
     name: String,
@@ -86,6 +89,13 @@ fn watched(cronjobs: &Value, jobs: &Value) -> Result<Vec<Watched>> {
     for cronjob in cronjobs["items"].as_array().context("no CronJob list")? {
         let name = cronjob["metadata"]["name"].as_str().context("no name")?;
         if name == SELF {
+            continue;
+        }
+        if let (Some(true), Some(reason)) = (
+            cronjob["spec"]["suspend"].as_bool(),
+            cronjob["metadata"]["annotations"][OFF].as_str(),
+        ) {
+            println!("OFF {name}: {reason}");
             continue;
         }
         watched.push(Watched {
@@ -218,6 +228,30 @@ mod tests {
             problem(&job(daily, None, None), at("2026-11-01T12:00:00Z")),
             None
         );
+    }
+
+    #[test]
+    fn only_a_suspended_job_marked_off_is_left_out() {
+        let cronjob = |name: &str, suspend: bool, annotations: Value| {
+            json!({
+                "metadata": {
+                    "name": name,
+                    "creationTimestamp": "2026-11-01T00:00:00Z",
+                    "annotations": annotations,
+                },
+                "spec": {"schedule": "0 8 * * *", "suspend": suspend},
+                "status": {},
+            })
+        };
+        let off = json!({OFF: "no customers yet"});
+        let cronjobs = json!({"items": [
+            cronjob("off", true, off.clone()),
+            cronjob("paused-by-hand", true, Value::Null),
+            cronjob("on-again", false, off),
+        ]});
+        let watched = watched(&cronjobs, &json!({"items": []})).unwrap();
+        let names: Vec<&str> = watched.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["paused-by-hand", "on-again"]);
     }
 
     #[test]

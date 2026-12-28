@@ -912,7 +912,10 @@ selv mellom to kjøringer gir ikke noe varsel.
 | `job-watch` ser ingen CronJobs | kjøringen feiler og skriver ingenting |
 
 **Alle CronJobs i navnerommet er med**, så en ny jobb er dekket uten at
-noen husker å melde den på. En jobb som aldri har lykkes måles fra da
+noen husker å melde den på. Unntaket er en jobb som er slått av med vilje:
+manifestet har både `suspend: true` og annotasjonen `regnmed.no/off` med
+grunnen, og loggen viser den som `OFF`. `suspend` alene varsler fortsatt, så
+en jobb noen satte på pause for hånd, ikke blir glemt. En jobb som aldri har lykkes måles fra da
 den ble opprettet. Feilen står til jobben faktisk lykkes: kjør den på
 nytt med `kubectl create job --from=cronjob/<navn> <navn>-retry`.
 
