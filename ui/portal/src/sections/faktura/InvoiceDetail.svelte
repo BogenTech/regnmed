@@ -125,8 +125,10 @@
       konto: defaultAccount(choices),
     };
     let problem = null;
-    // Back to the form, with what was typed, until it is booked or dropped.
-    for (;;) {
+    // Back to the form, with what was typed, until it is booked, dropped or
+    // the page is left (which answers the question below with no).
+    const address = location.hash;
+    while (location.hash === address) {
       answer = await skjema(
         "Registrer innbetaling på faktura " + invoice.invoice_no,
         [

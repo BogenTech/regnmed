@@ -7,6 +7,15 @@
 
 export const dialog = $state({ aktiv: null });
 
+// Answers an open question as cancel. The router calls it: a question
+// belongs to the page that asked it, and must not outlive the address.
+export function avbryt() {
+  const d = dialog.aktiv;
+  if (!d) return;
+  dialog.aktiv = null;
+  d.resolve(d.type === "bekreft" ? false : null);
+}
+
 // Yes/no. Resolves true on OK, false on cancel.
 // valg: { tittel, ok, avbryt, farlig } — farlig renders OK as btn-error,
 // for the one-way actions (revocations, oppsigelse, avhending).
