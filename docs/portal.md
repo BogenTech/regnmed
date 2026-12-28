@@ -314,6 +314,10 @@ Det som omgir hver side, og som derfor må virke likt overalt:
   etter tittelen (`aria-labelledby`), og hvert felt har en ekte `<label>`
   (et spørsmål uten egen etikett får dialogtittelen som navn). Før var
   ingen felt i noen dialog navngitt for skjermlesere.
+  Et spørsmål hører til siden som stilte det: endres adressen mens det
+  står åpent (Tilbake, et bokmerke), lukkes det som om du svarte Avbryt.
+  Før ble det stående over den nye siden, og OK utførte den gamle
+  handlingen.
 - **Oppstart.** Svarer ikke serveren (`/portal-config`), sier portalen
   det med «Prøv igjen» i stedet for å snurre for alltid.
 - **Feilgrense** (`components/Feilgrense.svelte`, #109). Et unntak mens

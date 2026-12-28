@@ -5,6 +5,7 @@
 // gjør en bestemt termin delbar. Den leses HER, ett sted, så ingen
 // seksjon trenger sin egen hashchange-lytter.
 
+import { avbryt } from "./dialog.svelte.js";
 import { clearErrors } from "./toast.svelte.js";
 import { harUlagret, kanForlate, slippVakter as vakterSlipp } from "./ulagret.js";
 
@@ -41,6 +42,7 @@ export const route = $state(parse());
 // stopped before it happens, so with unsaved input the address is put
 // back first and the question asked after.
 window.addEventListener("hashchange", async (e) => {
+  avbryt(); // first: the question about unsaved work uses the same dialog
   if (harUlagret()) {
     history.replaceState(history.state, "", e.oldURL);
     if (!(await kanForlate())) return;

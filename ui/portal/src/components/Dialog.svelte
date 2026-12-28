@@ -2,7 +2,7 @@
   // Renders whatever lib/dialog.svelte.js was asked (bekreft/skjema).
   // A native <dialog> via showModal() so focus trapping, Esc and the
   // backdrop come from the platform; daisyUI's modal classes style it.
-  import { dialog } from "../lib/dialog.svelte.js";
+  import { avbryt, dialog } from "../lib/dialog.svelte.js";
 
   let el = $state(null);
   // Ids tie the title to the dialog and each label to its field, so a
@@ -21,7 +21,8 @@
 
   $effect(() => {
     const d = dialog.aktiv;
-    if (!d || !el) return;
+    if (!el) return;
+    if (!d) return el.close(); // cancelled from outside (avbryt)
     const v = {};
     for (const f of d.felter ?? []) {
       v[f.navn] = f.type === "checkbox" ? (f.standard ?? false) : (f.standard ?? "");
@@ -46,13 +47,11 @@
   }
 
   function onclose() {
-    const d = dialog.aktiv;
     // The event comes a frame late: open again means it is about the
     // dialog before this one.
-    if (!d || el.open) return;
-    dialog.aktiv = null;
+    if (!dialog.aktiv || el.open) return;
     tilbakeFokus();
-    d.resolve(d.type === "bekreft" ? false : null);
+    avbryt();
   }
 
   let mangler = $derived.by(() => {
