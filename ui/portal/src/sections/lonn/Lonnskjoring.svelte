@@ -3,7 +3,8 @@
   import { kr, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { download } from "../../lib/download.js";
-  import { bekreft } from "../../lib/dialog.svelte.js";
+  import { bekreft, skjema } from "../../lib/dialog.svelte.js";
+  import { harRett } from "../../lib/me.svelte.js";
   import Card from "../../components/Card.svelte";
   import { MANEDER } from "./konstanter.js";
   import { slipFilename } from "./periode.js";
@@ -15,6 +16,7 @@
     maaneder = [],
     avgiftIkkeMeldt = [],
     onMaaneder,
+    onDone,
   } = $props();
 
   // Skatteetaten's latest word per month. An answer for one month can put
@@ -25,7 +27,7 @@
     return MANEDER[Number(maned) - 1] + " " + ar;
   };
   const kildeFor = (periode) => {
-    const kjoring = kjoringer.find((k) => k.utbetalt_dato?.startsWith(periode));
+    const kjoring = kjoringer.find((k) => !k.tilbakefort && k.utbetalt_dato?.startsWith(periode));
     return kjoring ? fraKjoring(kjoring) : fraManed(periode);
   };
   const ansattNavn = (id) => ansatte.find((a) => a.id === id)?.navn;
@@ -39,7 +41,7 @@
 
   const fraKjoring = (k) => ({
     sti: "/companies/" + companyId + "/payroll/" + k.id + "/amelding",
-    tittel: MANEDER[k.maned - 1] + " " + k.ar,
+    tittel: MANEDER[k.maned - 1] + " " + k.ar + (k.tilbakefort ? ", tilbakeført" : ""),
     merknad: "(utbetalingsmåneden)",
   });
   const fraManed = (m) => ({
@@ -47,6 +49,47 @@
     tittel: m + " uten lønnskjøring",
     merknad: "(bare arbeidsforholdene)",
   });
+
+  // Reversed runs whose a-melding Skatteetaten still counts, and where the
+  // correction is sent from: the run that took over, else the reversed run
+  // itself when another run was paid in the month, else the month's own.
+  const feilmeldt = $derived(kjoringer.filter((k) => k.tilbakefort?.gjelder_i_amelding));
+  const rettetFra = (k) => {
+    const periode = k.utbetalt_dato.slice(0, 7);
+    const iMaaneden = kjoringer.filter(
+      (n) => !n.tilbakefort && n.utbetalt_dato.startsWith(periode),
+    );
+    const ny = iMaaneden.find((n) => n.ar === k.ar && n.maned === k.maned);
+    if (ny) return fraKjoring(ny);
+    return iMaaneden.length ? fraKjoring(k) : fraManed(periode);
+  };
+
+  async function rett(k) {
+    const periode = MANEDER[k.maned - 1] + " " + k.ar;
+    const svar = await skjema(
+      "Rett lønnen for " + periode,
+      [{ navn: "begrunnelse", etikett: "Hva var feil?" }],
+      {
+        melding:
+          "Hele kjøringen tilbakeføres med et nytt bilag. Etterpå kjører du lønnen på nytt med riktige tall, og sender a-meldingen på nytt hvis den er sendt.",
+        ok: "Tilbakefør kjøringen",
+        farlig: true,
+      },
+    );
+    if (!svar) return;
+    try {
+      const r = await post("/companies/" + companyId + "/payroll/" + k.id + "/reverse", svar);
+      toast(
+        "Lønn for " + periode + " er tilbakeført i bilag " + r.voucher + ". Kjør den på nytt." +
+          (r.bank_unmatched ? " Banklinjen må avstemmes på nytt." : ""),
+        true,
+      );
+      amelding = null;
+      onDone?.();
+    } catch (error) {
+      toast(error.message, false);
+    }
+  }
 
   async function sjekkAmelding(kilde) {
     try {
@@ -76,6 +119,7 @@
     try {
       await post(kilde.sti + "/submissions", { erstatt });
       toast("A-meldingen er levert — hent tilbakemeldingen om litt", true);
+      if (feilmeldt.length) onDone?.();
     } catch (error) {
       toast(error.message, false);
     } finally {
@@ -161,6 +205,31 @@
       </div>
     </div>
   {/if}
+  {#if feilmeldt.length}
+    <div role="alert" class="alert alert-warning alert-soft mb-4 text-sm">
+      <div class="w-full">
+        <p class="font-semibold">Rettet lønn er ikke meldt</p>
+        <p>
+          Skatteetaten har fortsatt a-meldingen fra en kjøring som er tilbakeført. Kjør lønnen på nytt
+          først hvis den skal det, og send så a-meldingen. Den erstatter den gamle.
+        </p>
+        <ul class="mt-1">
+          {#each feilmeldt as k (k.id)}
+            <li class="flex flex-wrap items-center gap-2">
+              <span>{MANEDER[k.maned - 1]} {k.ar}</span>
+              <button
+                class="btn btn-xs"
+                aria-label={"Åpne a-meldingen som retter " + MANEDER[k.maned - 1] + " " + k.ar}
+                onclick={() => sjekkAmelding(rettetFra(k))}
+              >
+                Åpne a-meldingen
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
   {#if kjoringer.length}
     <div class="overflow-x-auto">
       <table class="table table-sm mb-4">
@@ -186,10 +255,30 @@
         </thead>
         <tbody>
           {#each kjoringer as k (k.id)}
-            <tr>
+            <tr class={k.tilbakefort ? "text-base-content/80" : ""}>
               <td class="whitespace-nowrap">
                 {MANEDER[k.maned - 1]} {k.ar}
                 <div class="text-xs opacity-70">sone {k.sone}</div>
+                {#if k.tilbakefort}
+                  <a
+                    class="link text-xs"
+                    href={"#/c/" + companyId + "/hovedbok/" + k.tilbakefort.voucher_id}
+                  >
+                    Tilbakeført
+                  </a>
+                  <div class="text-xs whitespace-normal max-w-40">{k.tilbakefort.begrunnelse}</div>
+                {:else}
+                  {#if k.erstatter_kjoring}<div class="text-xs">Rettet kjøring</div>{/if}
+                  {#if harRett(companyId, "LONN_KJOR")}
+                    <button
+                      class="btn btn-xs btn-ghost -ml-2"
+                      aria-label={"Rett lønnen for " + MANEDER[k.maned - 1] + " " + k.ar}
+                      onclick={() => rett(k)}
+                    >
+                      Rett
+                    </button>
+                  {/if}
+                {/if}
               </td>
               <td class="text-right whitespace-nowrap">{kr(k.brutto_ore)}</td>
               <td class="text-right whitespace-nowrap">{kr(k.feriepenger_utbetalt_ore)}</td>

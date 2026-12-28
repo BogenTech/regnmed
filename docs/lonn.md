@@ -52,6 +52,44 @@ som ble avsatt i opptjeningsåret. Bommer man på dette, kostnadsføres
 feriepenger to ganger og resultatet blir systematisk for lavt — derfor
 har det sin egen test.
 
+## Rette en lønnskjøring
+
+En bokført kjøring endres aldri (bokføringsloven § 9). Den
+**tilbakeføres** med et nytt bilag, og måneden kjøres på nytt
+(migration 0158, `payroll::reverse_payroll_run`):
+`POST /companies/{id}/payroll/{run}/reverse` `{begrunnelse}`
+(`LONN_KJOR`). Begrunnelsen er påkrevd og lagres med hvem og når i
+`payroll_reversal`, som er innsettings-bar.
+
+- **Hele kjøringen tilbakeføres**, aldri én ansatt eller én linje. Det
+  nye bilaget speilvender hver linje og viser til originalen, som all
+  annen tilbakeføring (docs/hovedbok.md). Lønnsbilaget alene kan ikke
+  tilbakeføres i hovedboken.
+- **Datoen** er lønnsbilagets egen, eller dagens dato når den perioden er
+  låst. Det samme gjelder bilaget til den nye kjøringen.
+  Utbetalingsdatoen på kjøringen er fortsatt dagen lønnen ble betalt, og
+  det er den som styrer satser, trekk og a-melding.
+- **En måned har høyst én gjeldende kjøring.** Den nye viser til den
+  den erstatter (`replaces_run_id`). Databasen nekter to første kjøringer for
+  måneden, to erstatninger for samme kjøring og en erstatning for en
+  kjøring som ikke er tilbakeført.
+- **Alle summer leser `active_payroll_run`**, altså kjøringer som ikke er
+  tilbakeført: feriepenger til gode, avgift på avsetningen, hittil i år,
+  desembertrekket, frikortgrensen og sammenstillingene.
+- **Kjøregodtgjørelse og diett** kjøringen betalte, blir `godkjent` igjen
+  og tas med i neste kjøring.
+- **Fradraget for refusjon fra Nav og avgiften av pensjonspremie** føres
+  på nytt slik måneden står uten kjøringen.
+- **Er nettolønnen alt betalt ut**, står forskjellen mellom den gamle og
+  den nye på 2930, og portalen viser beløpet før bokføring.
+- **Senere kjøringer regnes ikke om.** Et trekk som bygget på den gale
+  måneden, for eksempel desembertrekket eller frikortgrensen, blir
+  stående i den senere kjøringen. Er det feil, tilbakeføres den også.
+
+A-meldingen følger rettingen, se «En rettet kjøring i a-meldingen».
+Lønnsslippen fra en tilbakeført kjøring kan fortsatt lastes ned, merket
+«TILBAKEFØRT LØNNSSLIPP».
+
 ## Avgiften på feriepenger man ennå ikke har betalt
 
 Feriepenger opptjent i år utbetales neste år, og arbeidsgiveravgiften på
@@ -98,8 +136,8 @@ beløpet** når de spriker, i stedet for å tie eller å finne på en
 fordeling. Den delen må i så fall avsettes manuelt.
 
 Kjøringer og ansattregister er innsettings-bare (trigger + kolonne-
-rettigheter). Samme måned kan ikke kjøres to ganger; en korreksjon er et
-reverserende bilag og en ny kjøring, som ellers i hovedboken.
+rettigheter). En måned har høyst én gjeldende kjøring; en feil rettes
+som beskrevet i «Rette en lønnskjøring».
 
 ## Forskuddstrekk: to regler som ser ut som gaver
 
@@ -875,6 +913,7 @@ numrene med seg.
 | POST/DELETE | `/companies/{id}/employees/{eid}/link` (koble/koble fra portalbruker) |
 | GET | `/companies/{id}/employees/{eid}/link/history` |
 | GET/POST | `/companies/{id}/payroll` (`?preview=true`: beregn uten å bokføre) |
+| POST | `/companies/{id}/payroll/{run}/reverse` (tilbakefør kjøringen; `LONN_KJOR`) |
 | GET | `/companies/{id}/payroll/{run}/slip/{employee}` (PDF) |
 | GET | `/companies/{id}/payroll/{run}/amelding` (`?format=xml`) |
 | GET/POST | `/companies/{id}/payroll/{run}/amelding/submissions` |
@@ -1044,9 +1083,8 @@ Renderen nekter også, med eget navn:
   tallene i stedet for at meldingen sendes med en avgift den selv
   motsier. Det er dette en kjøring fra før avrundingen møter.
 - **Negative beløp** — trekk og inntekt har faste fortegn (F277,
-  F278-2). En korreksjon er et reverserende bilag og en ny kjøring i
-  hovedboken; hvordan den skal se ut i a-meldingen (erstatningsmelding)
-  er ikke modellert.
+  F278-2). En korreksjon har aldri negative beløp: den erstatter hele
+  meldingen (se «En rettet kjøring i a-meldingen»).
 
 ### Arbeidsforhold uten lønn i måneden (F108)
 
@@ -1134,6 +1172,28 @@ den neste som en ny, uten `erstatterMeldingsId`. Festet av
 `a_rejected_replacement_leaves_the_melding_before_it_standing`, som
 kjøres for hånd mot testmiljøet.
 
+**En rettet kjøring i a-meldingen.** Skatteetaten holder den gamle
+meldingen til en ny erstatter den. Hvem som sender erstatningen, følger
+av hva måneden har igjen:
+
+- **Kjøres måneden på nytt**, erstatter den nye kjøringens første melding
+  den gamle av seg selv.
+- **Er det ingen kjøring igjen i utbetalingsmåneden**, erstatter meldingen
+  for en måned uten lønnskjøring den. Lønnen tas da tilbake, og
+  arbeidsforholdene står.
+- **Er en annen kjøring utbetalt i samme måned**, og ingen har overtatt,
+  sender den tilbakeførte kjøringen selv en erstatning uten lønn. Den
+  andre kjøringens melding står urørt.
+
+Har den tilbakeførte kjøringen en melding uten kvittering, er skjebnen
+dens ukjent. Den må sendes på nytt først, ellers kunne måneden blitt
+rapportert to ganger. Kjøringslisten bærer `tilbakefort.gjelder_i_amelding`
+så lenge den gamle meldingen gjelder, og portalen varsler med en knapp
+til meldingen som skal sendes. Festet av
+`a_corrected_run_replaces_what_the_reversed_one_reported`. Regelen om
+erstatning er prøvd i Skatteetatens testmiljø; hele løpet med
+tilbakeføring er prøvd mot en etterlignet mottaker.
+
 **En månedsmelding som feilet, blir ikke stående.** Et tidsavbrudd kan
 komme ETTER at Skatteetaten tok imot meldingen, så et lagret, ikke
 levert forsøk har ukjent skjebne. Det kan derfor fortsatt sendes på nytt
@@ -1184,7 +1244,9 @@ lønn og leverer meldingen trenger det, en leser (eller revisor) gjør
 ikke. Tilgangstesten fester begge sider og er sett feile.
 
 `meldingsId` er kjøringens id; `leveringstidspunkt` er når filen lages.
-Erstatningsmelding (`erstatterMeldingsId`) er ikke modellert.
+`erstatterMeldingsId` settes når regnmed har sendt en melding for måneden
+som denne skal erstatte. En melding levert på annet vis kjenner regnmed
+ikke, så den må trekkes tilbake der den ble levert.
 
 Portalen har en «Sjekk»-knapp per kjøring som viser hindringene, eller
 «Last ned XML» når meldingen kan lages.
@@ -1587,7 +1649,9 @@ arbeidsforholdet (en måned uten lønn, F108) har ingenting å sammenstille.
 
 **Det som mangler sies fra om.** En lønnskjøring utbetalt i året uten en
 melding som teller, står som advarsel over listen («Lønn utbetalt … er
-ikke levert i noen a-melding»). Den lønnen er ikke med, og
+ikke riktig meldt i a-meldingen ennå»). Det samme gjelder en
+tilbakeført kjøring som Skatteetaten fortsatt teller. Lønnen er ikke med
+eller er feil, og
 sammenstillingen er ufullstendig til meldingen er levert.
 
 **Ny sammenstilling etter endringer.** Utsendelsesloggen lagrer SHA-256
@@ -1639,7 +1703,7 @@ valgt en. Senere kjøringer arver sonen fra siste kjøring. Grunnen er at
 en forhåndsvalgt sone I (14,1 %) ville gitt for høy arbeidsgiveravgift
 for en virksomhet i for eksempel sone IV (5,1 %), og feilen ville fulgt
 med inn i det bokførte bilaget og a-meldingen, der den bare kan rettes
-med et reverserende bilag og en ny kjøring. API-et har heller ingen
+ved å tilbakeføre kjøringen og kjøre på nytt. API-et har heller ingen
 standardsone: mangler `sone`, svarer det 422, og en tom eller ukjent
 sone gir 400. Regnmed slår ikke opp sonen fra kommunen. Et slikt forslag
 ville kreve et datert og kildebelagt register, slik satsregisteret er.
@@ -1677,6 +1741,12 @@ feriepengene ble utbetalt. Hver kjøring har en knapp per ansatt (fullt
 navn) som laster ned lønnsslippen som `lonnsslipp-ÅÅÅÅ-MM-navn.pdf`.
 Mangler en a-melding fradraget for det Nav har refundert, står måneden
 øverst med en knapp til meldingen som skal sendes eller erstattes.
+**«Rett»** på en kjøring spør hva som var feil og tilbakefører den.
+«Kjør lønn» åpner da på samme måned med samme utbetalingsdato, og uten
+forhåndsvalgt sone når det ikke finnes en annen kjøring å arve den fra. En
+tilbakeført kjøring står i listen med lenke til bilaget, og teller
+Skatteetaten den fortsatt, står det øverst med en knapp til a-meldingen
+som retter det.
 
 **Ansatte**-kortet har en **Portalbruker**-kolonne (koblet / invitert /
 ikke koblet) med invitasjons- og koblingsflyten fra 0050; skjemaet for
@@ -1691,6 +1761,13 @@ utført gjennom UI-et ga et bilag som summerer til nøyaktig null.
 
 ## Testet
 
+- Retting av en kjøring: at regnskapet og «hittil i år» ender på øret der
+  det ville gjort om måneden var riktig første gang, med kjøregodtgjørelse,
+  pensjonspremie, en senere kjøring og en låst periode imellom
+  (`a_corrected_month_ends_where_a_right_one_does`); at a-meldingen
+  erstattes og aldri legges til, også uten ny kjøring, med en annen kjøring
+  i samme måned og med en melding uten kvittering. Testene er sett feile med
+  tilbakeførte kjøringer tatt med i summene.
 - Tjenestepensjon: at avgiften av premien blir den samme i hovedboken og
   a-meldingen enten premien eller kjøringen kommer først, også sammen med en
   refusjon fra Nav; at en annullering fører den tilbake én gang; at en levert

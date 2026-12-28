@@ -5816,3 +5816,302 @@ async fn a_refund_from_nav_is_never_lost_or_deducted_twice() {
     assert!(settle().await.unwrap().is_empty());
     assert!(hindrances(7).await.is_empty());
 }
+
+/// Every account's balance, by number.
+async fn balances(pool: &PgPool, company: Uuid) -> Vec<(String, i64)> {
+    sqlx::query_as(
+        "select a.number, sum(e.amount_ore)::bigint from entry e join account a on a.id = e.account_id
+          where a.company_id = $1 group by a.number having sum(e.amount_ore) <> 0 order by 1",
+    )
+    .bind(company)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// A wrong run is undone and the month run again (docs/lonn.md «Rette en
+/// lønnskjøring»): the books end exactly where a company that got it right
+/// the first time stands, with a claim, a pension premium and a later run in
+/// between, and with the period locked before the mistake was found.
+#[tokio::test]
+async fn a_corrected_month_ends_where_a_right_one_does() {
+    let Some(pool) = pool().await else { return };
+    let mut ends = Vec::new();
+    for wrong_first in [true, false] {
+        let company = company(&pool).await;
+        for (number, name) in [("7100", "Bilgodtgjørelse"), ("2910", "Gjeld til ansatte")] {
+            regnmed_db::ensure_account(&pool, company, number, name)
+                .await
+                .unwrap();
+        }
+        let a = employee(&pool, company, "26829398612", "Kari Rettet", 4_000_000).await;
+        let sub = format!("test|{}", Uuid::new_v4());
+        let person = regnmed_db::ensure_person(&pool, &sub, Some("Kari Rettet"), None)
+            .await
+            .unwrap();
+        sqlx::query("update employee set person_id = $2 where id = $1")
+            .bind(a)
+            .bind(person)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let claim = approved_mileage(&pool, company, person, 10, 120, &[]).await;
+        let claim_status = async || {
+            sqlx::query_scalar::<_, String>("select status from expense where id = $1")
+                .bind(claim)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+        let pension = async || {
+            use regnmed_db::pension;
+            pension::add_agreement(
+                &pool,
+                company,
+                "953748886",
+                "Pensjon 1",
+                false,
+                date(2026, 1, 1),
+                "Test",
+            )
+            .await
+            .unwrap();
+            pension::register_premium(&pool, company, date(2026, 3, 10), 100_550, None, "Test")
+                .await
+                .unwrap();
+        };
+        let march = if wrong_first {
+            let wrong = run(&pool, company, a, 3, "IV", Some(6_000_000), 0).await;
+            pension().await;
+            run(&pool, company, a, 4, "I", None, 0).await;
+            regnmed_db::set_period_lock(&pool, company, date(2026, 4, 30), "Test", false)
+                .await
+                .unwrap();
+
+            let reverse = async |note| {
+                payroll::reverse_payroll_run(&pool, company, wrong.id, note, "Test").await
+            };
+            assert!(reverse(" ").await.is_err(), "a reversal says why");
+            let plain = regnmed_db::reverse_voucher(
+                &pool,
+                company,
+                wrong.voucher_id,
+                date(2026, 12, 1),
+                "Test",
+            )
+            .await;
+            assert!(plain.is_err(), "the voucher alone is never undone");
+            let undone = reverse("Feil sone").await.unwrap();
+            assert_eq!(voucher_sum(&pool, undone.posted.id).await, 0);
+            assert_eq!(claim_status().await, "godkjent", "the claim is due again");
+            let again = reverse("Feil sone").await.err().unwrap().to_string();
+            assert!(again.contains("allerede tilbakeført"), "{again}");
+
+            // The preview passes the lock too, and names the run it corrects.
+            let preview = payroll::preview_payroll(
+                &pool,
+                company,
+                2026,
+                3,
+                date(2026, 3, 20),
+                "I",
+                &[run_entry(a, None)],
+            )
+            .await
+            .unwrap();
+            assert_eq!(preview.replaces_run_id, Some(wrong.id));
+            let right = run(&pool, company, a, 3, "I", None, 0).await;
+            assert_eq!(right.replaces_run_id, Some(wrong.id));
+            let dates: Vec<NaiveDate> = sqlx::query_scalar(
+                "select voucher_date from voucher where id = any($1) and voucher_date > '2026-04-30'",
+            )
+            .bind(vec![undone.posted.id, right.voucher_id])
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(dates.len(), 2, "both are booked in the open period");
+
+            let slip = payroll::payslip(&pool, company, wrong.id, a).await.unwrap();
+            assert!(slip.reversed);
+            assert_eq!(slip.year_to_date_gross_ore, slip.gross_ore);
+            right
+        } else {
+            let right = run(&pool, company, a, 3, "I", None, 0).await;
+            pension().await;
+            run(&pool, company, a, 4, "I", None, 0).await;
+            right
+        };
+        assert_eq!(claim_status().await, "utbetalt");
+
+        // The month is taken: no second run, and none beside the chain.
+        let twice = payroll::run_payroll(
+            &pool,
+            company,
+            2026,
+            3,
+            date(2026, 12, 20),
+            "I",
+            &[run_entry(a, None)],
+            "Test",
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(twice.contains("allerede kjørt"), "{twice}");
+        let forged = sqlx::query(
+            "insert into payroll_run (id, company_id, ar, maned, utbetalt_dato, sone, brutto_ore,
+                 forskuddstrekk_ore, netto_ore, feriepengeavsetning_ore, aga_ore,
+                 aga_feriepenger_ore, voucher_id, created_by, replaces_run_id)
+             select gen_random_uuid(), company_id, ar, maned, utbetalt_dato, sone, 0, 0, 0, 0, 0, 0,
+                    voucher_id, 'Test', id from payroll_run where id = $1",
+        )
+        .bind(march.id)
+        .execute(&pool)
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(forged.contains("only replaces a reversed run"), "{forged}");
+
+        let runs = payroll::list_kjoringer(&pool, company, None).await.unwrap();
+        let april = runs.iter().find(|r| r.month == 4).unwrap();
+        let slip = payroll::payslip(&pool, company, april.id, a).await.unwrap();
+        ends.push((
+            balances(&pool, company).await,
+            slip.year_to_date_gross_ore,
+            slip.year_to_date_withholding_ore,
+            slip.ytd_holiday_pay_ore,
+        ));
+    }
+    assert_eq!(ends[0], ends[1]);
+}
+
+/// The a-melding follows a correction: whatever Skatteetaten holds for the
+/// month is REPLACED, never added to, whichever run or month it came from.
+#[tokio::test]
+async fn a_corrected_run_replaces_what_the_reversed_one_reported() {
+    use regnmed_db::amelding_submission as sub;
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    let kari = employee(&pool, company, "26829398612", "Kari Melding", 4_000_000).await;
+    payroll::update_employment_details(&pool, company, kari, &complete_details("974760673"))
+        .await
+        .unwrap();
+    let run = async |month: u32, paid: NaiveDate| {
+        payroll::run_payroll(
+            &pool,
+            company,
+            2026,
+            month,
+            paid,
+            "I",
+            &[run_entry(kari, None)],
+            "Test",
+        )
+        .await
+        .unwrap()
+        .id
+    };
+    let reverse = async |id: Uuid| {
+        payroll::reverse_payroll_run(&pool, company, id, "Feil", "Test")
+            .await
+            .unwrap();
+    };
+    let prepare = async |source: sub::Source, replace: bool| {
+        sub::prepare_submission(&pool, company, source, replace, "Test").await
+    };
+    let receipt = async |s: &sub::Submission| {
+        sub::record_receipt(&pool, s.id, "d", "f", "Test")
+            .await
+            .unwrap();
+    };
+    let still_reported = async |id: Uuid| {
+        payroll::list_kjoringer(&pool, company, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == id)
+            .unwrap()
+            .reversal
+            .unwrap()
+            .still_reported
+    };
+    let unreported = async || {
+        regnmed_db::annual_statement::year(&pool, company, 2026)
+            .await
+            .unwrap()
+            .unreported_runs
+    };
+    let march = sub::Source::Month(date(2026, 3, 1));
+    let paid = date(2026, 3, 20);
+
+    // The month without a run, then the run, then the correction.
+    let empty = prepare(march, false).await.unwrap();
+    receipt(&empty).await;
+    let wrong = run(3, paid).await;
+    let first = prepare(sub::Source::Run(wrong), false).await.unwrap();
+    assert_eq!(first.replaces_melding_id.as_ref(), Some(&empty.melding_id));
+    receipt(&first).await;
+    reverse(wrong).await;
+    assert!(still_reported(wrong).await);
+    assert_eq!(unreported().await, [paid]);
+    // Nothing goes out from the reversed run: the month has its own way.
+    let refused = prepare(sub::Source::Run(wrong), true).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("uten lønnskjøring"),
+        "{refused}"
+    );
+
+    // Left without pay, the month's own melding takes it back, though the
+    // month sent one before the run did.
+    let without = prepare(march, false).await.unwrap();
+    assert_eq!(
+        without.replaces_melding_id.as_ref(),
+        Some(&first.melding_id)
+    );
+    assert!(!without.body.contains("\"inntekt\""));
+    receipt(&without).await;
+    assert!(!still_reported(wrong).await);
+    assert!(unreported().await.is_empty());
+
+    // Run again after all, and wrong again: stored, but never answered.
+    let second = run(3, paid).await;
+    let lost = prepare(sub::Source::Run(second), false).await.unwrap();
+    assert_eq!(lost.replaces_melding_id.as_ref(), Some(&without.melding_id));
+    reverse(second).await;
+    let third = run(3, paid).await;
+    let waits = prepare(sub::Source::Run(third), false).await.unwrap_err();
+    assert!(waits.to_string().contains("ikke levert"), "{waits}");
+    let retried = prepare(sub::Source::Run(second), false).await.unwrap();
+    assert_eq!(retried.body, lost.body, "a retry is sent unchanged");
+    receipt(&retried).await;
+    let refused = prepare(sub::Source::Run(second), true).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("den rettede kjøringen"),
+        "{refused}"
+    );
+    let right = prepare(sub::Source::Run(third), false).await.unwrap();
+    assert_eq!(right.replaces_melding_id.as_ref(), Some(&lost.melding_id));
+    receipt(&right).await;
+    assert!(!still_reported(second).await);
+    assert!(unreported().await.is_empty());
+    // One melding stands for the month: the pay is stated once.
+    let year = regnmed_db::annual_statement::year(&pool, company, 2026)
+        .await
+        .unwrap();
+    assert_eq!(year.statements[0].statement.income[0].amount_ore, 4_000_000);
+
+    // Two payroll months paid in April, and one reversed for good: the other
+    // run's melding stays, so the reversed run takes back its own.
+    let april = run(4, date(2026, 4, 5)).await;
+    let early = run(5, date(2026, 4, 30)).await;
+    for id in [april, early] {
+        receipt(&prepare(sub::Source::Run(id), false).await.unwrap()).await;
+    }
+    reverse(early).await;
+    let back = prepare(sub::Source::Run(early), true).await.unwrap();
+    assert!(back.replaces_melding_id.is_some());
+    assert!(!back.body.contains("\"inntekt\""));
+    receipt(&back).await;
+    assert!(!still_reported(early).await);
+    assert!(unreported().await.is_empty());
+}

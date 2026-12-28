@@ -73,13 +73,17 @@
 {:else}
   <!-- The monthly job first: run, then check the a-melding; the
        register and tax cards are set up once and visited rarely. -->
-  <KjorLonn {companyId} ansatte={data.ansatte} kjoringer={data.kjoringer} onDone={reload} />
+  <!-- A reversal starts the form over, on the month it left open. -->
+  {#key data.kjoringer.filter((k) => k.tilbakefort).length}
+    <KjorLonn {companyId} ansatte={data.ansatte} kjoringer={data.kjoringer} onDone={reload} />
+  {/key}
   <Lonnskjoring
     {companyId}
     ansatte={data.ansatte}
     kjoringer={data.kjoringer}
     maaneder={data.ameldingMaaneder}
     avgiftIkkeMeldt={data.avgiftIkkeMeldt}
+    onDone={reload}
     onMaaneder={(m, r) => {
       data.ameldingMaaneder = m;
       data.avgiftIkkeMeldt = r;

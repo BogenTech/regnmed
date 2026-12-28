@@ -841,3 +841,73 @@ async fn the_feedback_arrives_as_an_altinn_event() {
     assert_eq!(code, StatusCode::OK);
     assert_eq!(f.skatteetaten.lock().unwrap().subscriptions.len(), 2);
 }
+
+/// Correcting a run through the API: undone only by who may run payroll,
+/// with a reason, and the new run's melding replaces the old one's.
+#[tokio::test]
+async fn a_run_is_reversed_and_run_again_through_the_api() {
+    let Some(Fixture {
+        state,
+        skatteetaten,
+        submissions,
+        admin,
+        auditor,
+        ..
+    }) = setup(None).await
+    else {
+        return;
+    };
+    let (admin, auditor) = (&admin, &auditor);
+    let company = submissions.split('/').nth(2).unwrap();
+    let run = submissions.split('/').nth(4).unwrap();
+    let (code, sent) = call(&state, "POST", &submissions, admin, "{}").await;
+    assert_eq!(code, StatusCode::OK, "{sent}");
+
+    let uri = format!("/companies/{company}/payroll/{run}/reverse");
+    let why = r#"{"begrunnelse":"Feil brutto"}"#;
+    let (code, _) = call(&state, "POST", &uri, auditor, why).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    let (code, _) = call(&state, "POST", &uri, admin, r#"{"begrunnelse":" "}"#).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (code, undone) = call(&state, "POST", &uri, admin, why).await;
+    assert_eq!(code, StatusCode::OK, "{undone}");
+    // Another company's run is unknown, not forbidden.
+    let stranger = format!("/companies/{}/payroll/{run}/reverse", Uuid::new_v4());
+    let (code, _) = call(&state, "POST", &stranger, admin, why).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+
+    let list = format!("/companies/{company}/payroll");
+    let (_, listed) = call(&state, "GET", &list, auditor, "").await;
+    let reversed = &listed["kjoringer"][0];
+    assert_eq!(reversed["tilbakefort"]["voucher_id"], undone["voucher_id"]);
+    assert_eq!(reversed["tilbakefort"]["begrunnelse"], "Feil brutto");
+    assert_eq!(reversed["tilbakefort"]["gjelder_i_amelding"], true);
+
+    let employee = reversed["ansatte"][0]["employee_id"].as_str().unwrap();
+    let body = serde_json::json!({
+        "ar": 2026, "maned": 3, "utbetalt_dato": "2026-03-25", "sone": "I",
+        "linjer": [{ "employee_id": employee, "brutto_ore": 4_500_000 }],
+    })
+    .to_string();
+    let (code, again) = call(&state, "POST", &list, admin, &body).await;
+    assert_eq!(code, StatusCode::OK, "{again}");
+    assert_eq!(again["kjoring"]["erstatter_kjoring"], run);
+
+    let new_run = again["kjoring"]["id"].as_str().unwrap();
+    let submissions = format!("{list}/{new_run}/amelding/submissions");
+    let (code, corrected) = call(&state, "POST", &submissions, admin, "{}").await;
+    assert_eq!(code, StatusCode::OK, "{corrected}");
+    assert_eq!(corrected["erstatter_melding_id"], sent["melding_id"]);
+    assert_eq!(
+        skatteetaten.lock().unwrap().calls[1].1["leveranse"]["erstatterMeldingsId"],
+        sent["melding_id"]
+    );
+    let (_, listed) = call(&state, "GET", &list, auditor, "").await;
+    let old = listed["kjoringer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["id"] == run)
+        .unwrap();
+    assert_eq!(old["tilbakefort"]["gjelder_i_amelding"], false);
+}

@@ -63,26 +63,139 @@ pub(crate) fn not_rejected(alias: &str) -> String {
     )
 }
 
-/// The melding Skatteetaten holds for a source: the latest delivered one it
-/// did not reject. A replacement names it.
+/// Skatteetaten holds submission `alias`: delivered, not rejected, and not
+/// replaced by another it holds. Every melding of a company that meets this
+/// is counted, whichever run it came from.
+pub(crate) fn holds(alias: &str) -> String {
+    let delivered = |a: &str| {
+        format!(
+            "exists (select 1 from amelding_submission_event re
+                      where re.submission_id = {a}.id and re.kind = 'receipt')"
+        )
+    };
+    format!(
+        "({} and {} and not exists (
+              select 1 from amelding_submission later
+               where later.company_id = {alias}.company_id
+                 and later.replaces_melding_id = {alias}.melding_id and {} and {}))",
+        delivered(alias),
+        not_rejected(alias),
+        delivered("later"),
+        not_rejected("later")
+    )
+}
+
+/// The submissions a source's melding answers for, within its month: its
+/// own; those of a month without a run; and those of a reversed run no other
+/// run paid in the month took over for. $1 company, $2 run, $3 period.
+const ANSWERS_FOR: &str = "s.company_id = $1 and s.period = $3
+     and (s.run_id is null
+          or s.run_id = $2
+          or exists (select 1 from payroll_run o join payroll_reversal v on v.run_id = o.id
+                      where o.id = s.run_id
+                        and not exists (
+                            select 1 from active_payroll_run n
+                             where n.company_id = o.company_id and n.ar = o.ar
+                               and n.maned = o.maned and n.id is distinct from $2
+                               and to_char(n.utbetalt_dato, 'YYYY-MM') = s.period)))";
+
+/// Of those, the source's own first, then the run it took over for.
+const NEAREST: &str = "order by (s.run_id is not distinct from $2) desc,
+              (s.run_id = (select replaces_run_id from payroll_run where id = $2)) desc nulls last,
+              s.created_at desc limit 1";
+
+/// The melding Skatteetaten holds that a source's next one must replace.
 pub(crate) async fn standing(
     conn: &mut sqlx::PgConnection,
     company_id: Uuid,
     source: Source,
 ) -> Result<Option<String>> {
+    let period = source_period(conn, company_id, source).await?;
     Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "select s.melding_id from amelding_submission s
-          where {FOR_SOURCE} and {}
-            and exists (select 1 from amelding_submission_event e
-                         where e.submission_id = s.id and e.kind = 'receipt')
-          order by s.created_at desc limit 1",
-        not_rejected("s")
+          where {ANSWERS_FOR} and {} {NEAREST}",
+        holds("s")
     )))
     .bind(company_id)
     .bind(source.run_id())
-    .bind(source.period())
+    .bind(period)
     .fetch_optional(conn)
     .await?)
+}
+
+/// `YYYY-MM`: the month the source is reported for.
+async fn source_period(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    source: Source,
+) -> Result<String> {
+    match source {
+        Source::Month(m) => Ok(m.format("%Y-%m").to_string()),
+        Source::Run(run_id) => sqlx::query_scalar(
+            "select to_char(utbetalt_dato, 'YYYY-MM') from payroll_run
+              where id = $1 and company_id = $2",
+        )
+        .bind(run_id)
+        .bind(company_id)
+        .fetch_optional(conn)
+        .await?
+        .context("ukjent lønnskjøring"),
+    }
+}
+
+/// What is left to report from a REVERSED run, or why nothing is
+/// (docs/lonn.md «Rette en lønnskjøring»). The run that took over for it, or
+/// the month's own melding, replaces what it sent. Only when another run was
+/// paid in the month, so there is no melding of the month's own, does the
+/// reversed run send one itself: without pay, to take back what it reported.
+pub(crate) async fn reversed_run_hindrance(
+    pool: &PgPool,
+    company_id: Uuid,
+    run_id: Uuid,
+) -> Result<Option<String>> {
+    let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select to_char(o.utbetalt_dato, 'YYYY-MM') as period,
+                exists (select 1 from amelding_submission s where s.run_id = o.id
+                           and not exists (select 1 from amelding_submission_event e
+                                            where e.submission_id = s.id and e.kind = 'receipt'))
+                    as unsettled,
+                exists (select 1 from amelding_submission s where s.run_id = o.id and {})
+                    as held,
+                exists (select 1 from active_payroll_run n
+                         where n.company_id = o.company_id and n.ar = o.ar and n.maned = o.maned
+                           and date_trunc('month', n.utbetalt_dato)
+                             = date_trunc('month', o.utbetalt_dato)) as taken_over,
+                exists (select 1 from active_payroll_run n
+                         where n.company_id = o.company_id
+                           and date_trunc('month', n.utbetalt_dato)
+                             = date_trunc('month', o.utbetalt_dato)) as other_run
+           from payroll_run o where o.id = $1 and o.company_id = $2",
+        holds("s")
+    )))
+    .bind(run_id)
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?;
+    let period: String = r.get("period");
+    Ok(if r.get("unsettled") {
+        // Its fate is unknown, and only sending it again settles that.
+        None
+    } else if !r.get::<bool, _>("held") {
+        Some(
+            "lønnskjøringen er tilbakeført, og Skatteetaten har ingen a-melding fra den som \
+             gjelder"
+                .into(),
+        )
+    } else if r.get("taken_over") {
+        Some("lønnskjøringen er tilbakeført — send a-meldingen fra den rettede kjøringen".into())
+    } else if !r.get::<bool, _>("other_run") {
+        Some(format!(
+            "lønnskjøringen er tilbakeført — send a-meldingen for {period} uten lønnskjøring, \
+             eller kjør lønnen på nytt først"
+        ))
+    } else {
+        None
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -152,9 +265,10 @@ const COLUMNS: &str = "id, run_id, melding_id, idempotency_key, period, replaces
 /// delivered submission gets a new one only with `replace`, and then as a
 /// replacement of the latest delivered melding Skatteetaten did not reject.
 ///
-/// A run's FIRST melding replaces a delivered run-less melding for the
-/// same month: the run reports every arbeidsforhold the month melding
-/// did (F108), so sending it alongside would report them twice.
+/// A source's FIRST melding replaces what Skatteetaten holds for the month
+/// and nothing else answers for: a melding without a run (the run reports
+/// every arbeidsforhold it did, F108), or one from a run since reversed.
+/// Sent alongside, it would be counted twice.
 ///
 /// Refuses, with every hindrance named, a source the a-melding cannot be
 /// built from (`payroll::amelding_for_run` / `amelding_for_month`).
@@ -166,26 +280,15 @@ pub async fn prepare_submission(
     created_by: &str,
 ) -> Result<Submission> {
     let mut tx = pool.begin().await?;
-    // Two clicks at once must not create two meldinger: the run row (the
-    // company row for a month without one) is the lock every submission
-    // for it goes through.
-    match source {
-        Source::Run(run_id) => {
-            sqlx::query("select 1 from payroll_run where id = $1 and company_id = $2 for update")
-                .bind(run_id)
-                .bind(company_id)
-                .fetch_optional(&mut *tx)
-                .await?
-                .context("ukjent lønnskjøring")?;
-        }
-        Source::Month(_) => {
-            sqlx::query("select 1 from company where id = $1 for no key update")
-                .bind(company_id)
-                .fetch_optional(&mut *tx)
-                .await?
-                .context("ukjent selskap")?;
-        }
-    }
+    // Two clicks at once must not create two meldinger, nor two runs replace
+    // the same one: every submission of a company, and every run and
+    // reversal, goes through this lock.
+    sqlx::query("select 1 from company where id = $1 for no key update")
+        .bind(company_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .context("ukjent selskap")?;
+    source_period(&mut tx, company_id, source).await?;
 
     let latest = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {COLUMNS},
@@ -211,15 +314,18 @@ pub async fn prepare_submission(
             tx.commit().await?;
             return Ok(retry);
         }
-        Some(row) if !replace => bail!(
+        // A month whose melding a run replaced, and the run was reversed:
+        // the month has nothing of its own at Skatteetaten any more.
+        Some(row) if !replace && !superseded(&mut tx, row.get("id")).await? => bail!(
             "a-meldingen er allerede levert (meldingsId {}). En ny melding for samme måned \
              LEGGES TIL den forrige hos Skatteetaten — send den som en erstatning hvis den skal \
              rettes",
             row.get::<String, _>("melding_id")
         ),
-        Some(_) => standing(&mut tx, company_id, source).await?,
-        None if replace => bail!("det finnes ingen levert a-melding å erstatte"),
-        None => None,
+        None if replace && standing(&mut tx, company_id, source).await?.is_none() => {
+            bail!("det finnes ingen levert a-melding å erstatte")
+        }
+        _ => standing(&mut tx, company_id, source).await?,
     };
 
     let mut draft = match source {
@@ -238,49 +344,32 @@ pub async fn prepare_submission(
         );
     }
     let period = regnmed_core::amelding::period(&draft.melding);
-    let replaces = match (source, replaces) {
-        (Source::Run(_), None) => {
-            // A month melding whose fate is unknown (stored, no receipt)
-            // cannot be replaced, and sending alongside it may count every
-            // arbeidsforhold twice: it must be settled first.
-            let unsettled: bool = sqlx::query_scalar(
-                "select exists (select 1 from amelding_submission s
-                                 where s.company_id = $1 and s.period = $2 and s.run_id is null
-                                   and not exists (select 1 from amelding_submission_event e
-                                                    where e.submission_id = s.id
-                                                      and e.kind = 'receipt'))",
-            )
-            .bind(company_id)
-            .bind(&period)
-            .fetch_one(&mut *tx)
-            .await?;
-            if unsettled {
-                bail!(
-                    "a-meldingen for {period} uten lønnskjøring er lagret, men ikke levert — send \
-                     den ferdig først (den sendes uendret og telles ikke dobbelt), så erstatter \
-                     kjøringens melding den"
-                );
+    // A melding this one would replace, whose fate is unknown (stored, no
+    // receipt), cannot be replaced, and sending alongside it may count the
+    // month twice: it must be settled first.
+    let unsettled: Option<Option<Uuid>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select s.run_id from amelding_submission s
+          where {ANSWERS_FOR}
+            and not exists (select 1 from amelding_submission_event e
+                             where e.submission_id = s.id and e.kind = 'receipt')
+          limit 1"
+    )))
+    .bind(company_id)
+    .bind(source.run_id())
+    .bind(&period)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(run) = unsettled {
+        bail!(
+            "a-meldingen for {period} {} er lagret, men ikke levert — send den ferdig først (den \
+             sendes uendret og telles ikke dobbelt), så erstatter denne meldingen den",
+            if run.is_some() {
+                "fra den tilbakeførte lønnskjøringen"
+            } else {
+                "uten lønnskjøring"
             }
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "select s.melding_id from amelding_submission s
-                  where s.company_id = $1 and s.period = $2 and s.run_id is null and {}
-                    and exists (select 1 from amelding_submission_event e
-                                 where e.submission_id = s.id and e.kind = 'receipt')
-                    and not exists (select 1 from amelding_submission r
-                                     join amelding_submission_event e
-                                       on e.submission_id = r.id and e.kind = 'receipt'
-                                    where r.replaces_melding_id = s.melding_id and {})
-                  order by s.created_at desc limit 1",
-                not_rejected("s"),
-                not_rejected("r")
-            )))
-            .bind(company_id)
-            .bind(&period)
-            .fetch_optional(&mut *tx)
-            .await?
-        }
-        (_, replaces) => replaces,
-    };
+        );
+    }
     let melding_id = Uuid::new_v4();
     draft.melding.message_id = melding_id.to_string();
     draft.melding.replaces_message_id = replaces.clone();
@@ -307,6 +396,18 @@ pub async fn prepare_submission(
     .await?;
     tx.commit().await?;
     Ok(from_row(&row))
+}
+
+/// Another melding Skatteetaten holds has replaced this one.
+async fn superseded(conn: &mut sqlx::PgConnection, submission_id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select {} and not {} from amelding_submission s where s.id = $1",
+        not_rejected("s"),
+        holds("s")
+    )))
+    .bind(submission_id)
+    .fetch_one(conn)
+    .await?)
 }
 
 async fn insert_event(

@@ -73,6 +73,8 @@ pub struct PayslipInput {
     pub withholding_method: Option<String>,
     /// December's half withholding was applied.
     pub half_withholding: bool,
+    /// The run was undone; the slip only shows what it once said.
+    pub reversed: bool,
     /// Kjøregodtgjørelse within the trekkfri rate: paid with the pay but
     /// not pay, so it sits between the trekk and the total. The taxable
     /// excess is an ordinary line in `lines`.
@@ -140,7 +142,12 @@ pub fn render_payslip(input: &PayslipInput) -> Vec<u8> {
     );
 
     // Title and period, top right.
-    pdf.text_right(RIGHT, 60.0, 16.0, Font::Bold, "LØNNSSLIPP");
+    let title = if input.reversed {
+        "TILBAKEFØRT LØNNSSLIPP"
+    } else {
+        "LØNNSSLIPP"
+    };
+    pdf.text_right(RIGHT, 60.0, 16.0, Font::Bold, title);
     let month_label = MANEDER
         .get((input.month as usize).saturating_sub(1))
         .copied()
@@ -355,6 +362,7 @@ mod tests {
             withholding_ore: 1_750_000,
             withholding_method: Some("35,00 %".into()),
             half_withholding: false,
+            reversed: false,
             tax_free_allowance_ore: 0,
             deductions: Vec::new(),
             net_ore: 3_250_000,
@@ -435,6 +443,14 @@ mod tests {
         desember.half_withholding = true;
         let text = String::from_utf8_lossy(&render_payslip(&desember)).to_string();
         assert!(text.contains("Halvt forskuddstrekk"), "{text}");
+    }
+
+    #[test]
+    fn a_reversed_runs_slip_says_so() {
+        let mut i = input();
+        i.reversed = true;
+        let text = String::from_utf8_lossy(&render_payslip(&i)).to_string();
+        assert!(text.contains("TILBAKEF"), "{text}");
     }
 
     #[test]

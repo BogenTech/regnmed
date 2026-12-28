@@ -86,8 +86,8 @@
   {:else}
     {#if data.ikke_rapporterte_kjoringer.length}
       <div role="alert" class="alert alert-warning text-sm">
-        Lønn utbetalt {data.ikke_rapporterte_kjoringer.map(formatDate).join(", ")} er ikke levert i noen a-melding, og
-        er derfor ikke med. Send a-meldingen først.
+        Lønn utbetalt {data.ikke_rapporterte_kjoringer.map(formatDate).join(", ")} er ikke riktig
+        meldt i a-meldingen ennå, så tallene her er ikke endelige. Send a-meldingen først.
       </div>
     {/if}
     {#if !data.sammenstillinger.length}

@@ -468,10 +468,26 @@ pub async fn reverse_voucher(
     created_by: &str,
 ) -> Result<Reversal> {
     let mut tx = pool.begin().await?;
+    let reversal =
+        reverse_voucher_in(&mut tx, company_id, voucher_id, date, created_by, false).await?;
+    tx.commit().await?;
+    Ok(reversal)
+}
+
+/// [`reverse_voucher`] in the caller's transaction. `by_owner`: the flow
+/// that owns the voucher is the one reversing it, and records that itself.
+pub(crate) async fn reverse_voucher_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    voucher_id: Uuid,
+    date: chrono::NaiveDate,
+    created_by: &str,
+    by_owner: bool,
+) -> Result<Reversal> {
     // One reversal per voucher, even when two people press at once.
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 1))")
         .bind(voucher_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     let head = sqlx::query(
         "select v.fiscal_year, v.voucher_number, v.description, v.reverses_voucher_id,
@@ -480,7 +496,7 @@ pub async fn reverse_voucher(
     )
     .bind(voucher_id)
     .bind(company_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     .context("bilaget finnes ikke")?;
     let label = format!(
@@ -496,7 +512,7 @@ pub async fn reverse_voucher(
         !head.get::<bool, _>("reversed"),
         "bilag {label} er allerede tilbakeført"
     );
-    if let Some(owner) = owned_by(&mut *tx, voucher_id).await? {
+    if !by_owner && let Some(owner) = owned_by(&mut **tx, voucher_id).await? {
         bail!("bilag {label} hører til {owner}");
     }
 
@@ -512,7 +528,7 @@ pub async fn reverse_voucher(
          order by e.line_no",
     )
     .bind(voucher_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     let draft = VoucherDraft {
         journal_code: "GL".into(),
@@ -542,7 +558,7 @@ pub async fn reverse_voucher(
             })
             .collect(),
     };
-    let posted = post_voucher_in(&mut tx, company_id, &draft, created_by)
+    let posted = post_voucher_in(tx, company_id, &draft, created_by)
         .await
         .context("tilbakeføringen feilet")?;
 
@@ -554,7 +570,7 @@ pub async fn reverse_voucher(
         "select line_no, id from entry where voucher_id = $1 and party_id is not null order by line_no",
     )
     .bind(posted.id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     for (i, original) in lines.iter().enumerate() {
         if original.get::<Option<Uuid>, _>("party_id").is_none() {
@@ -569,7 +585,7 @@ pub async fn reverse_voucher(
             "select remaining_ore::bigint from subledger_entry_open where entry_id = $1",
         )
         .bind(original_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if remaining == 0 {
             continue;
@@ -603,7 +619,7 @@ pub async fn reverse_voucher(
         .bind(remaining.abs())
         .bind(valuta_cent)
         .bind(created_by)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
 
@@ -614,10 +630,9 @@ pub async fn reverse_voucher(
         "delete from bank_match where entry_id in (select id from entry where voucher_id = $1)",
     )
     .bind(voucher_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?
     .rows_affected();
-    tx.commit().await?;
     Ok(Reversal {
         posted,
         bank_unmatched,

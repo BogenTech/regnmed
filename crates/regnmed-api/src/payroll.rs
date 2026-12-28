@@ -1059,6 +1059,17 @@ fn run_json(k: &regnmed_db::payroll::PayrollRun) -> serde_json::Value {
         "aga_feriepenger_ore": k.sum.employer_contribution_holiday_pay_ore,
         "lonnskostnad_ore": k.sum.payroll_cost_ore(),
         "voucher_id": k.voucher_id,
+        // Undone (docs/lonn.md «Rette en lønnskjøring»); `gjelder_i_amelding`
+        // while Skatteetaten still counts what it reported.
+        "tilbakefort": k.reversal.as_ref().map(|r| json!({
+            "voucher_id": r.voucher_id,
+            "begrunnelse": r.note,
+            "av": r.created_by,
+            "tidspunkt": r.created_at,
+            "gjelder_i_amelding": r.still_reported,
+        })),
+        // The reversed run for the same month this one took over for.
+        "erstatter_kjoring": k.replaces_run_id,
         "ansatte": k.employees.iter().map(|(id, name)| json!({
             "employee_id": id, "navn": name,
         })).collect::<Vec<_>>(),
@@ -1078,6 +1089,40 @@ pub async fn list_payroll(
         "amelding_maaneder": amelding_months(&state, company_id).await?,
         // Months whose a-melding lacks a refund from Nav or a pension premium.
         "avgift_ikke_meldt": unreported_contributions(&state, company_id).await?,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct ReverseRunRequest {
+    /// Why the run was wrong: the documentation of the reversal.
+    #[serde(rename = "begrunnelse")]
+    note: String,
+}
+
+/// Undoes a payroll run so the month can be run again (docs/lonn.md
+/// «Rette en lønnskjøring»). The reversal voucher takes the run's own date,
+/// or today when that period is locked.
+pub async fn reverse_run(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, run_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<ReverseRunRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::PayrollRun).await?;
+    let reversal = regnmed_db::payroll::reverse_payroll_run(
+        &state.pool,
+        company_id,
+        run_id,
+        &request.note,
+        person.display(),
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    let posted = &reversal.posted;
+    Ok(Json(json!({
+        "voucher_id": posted.id,
+        "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
+        "bank_unmatched": reversal.bank_unmatched,
     })))
 }
 

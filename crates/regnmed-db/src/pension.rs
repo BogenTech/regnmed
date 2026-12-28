@@ -264,7 +264,7 @@ pub async fn register_premium(
     );
     // The avgift's zone comes from a payroll run in the month or before it.
     let zone_known: bool = sqlx::query_scalar(
-        "select exists (select 1 from payroll_run where company_id = $1
+        "select exists (select 1 from active_payroll_run where company_id = $1
             and utbetalt_dato < date_trunc('month', $2::date) + interval '1 month')",
     )
     .bind(company_id)

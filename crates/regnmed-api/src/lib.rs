@@ -1184,6 +1184,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(annual_statement::send),
         )
         .route(
+            "/companies/{company_id}/payroll/{run_id}/reverse",
+            axum::routing::post(payroll::reverse_run),
+        )
+        .route(
             "/companies/{company_id}/payroll/{run_id}/slip/{employee_id}",
             get(payroll::payslip_pdf),
         )
