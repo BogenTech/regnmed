@@ -460,13 +460,18 @@ personen som godkjente. Profilen har `party.person.firstName`, `middleName` og
   («Regnskapet er endret …»). Altinn godtok slettingen fra personen som
   godkjente: arbeideren logget ingen feil.
 
+**Prøvd mot TT02 2026-12-28** (313684016, en syntetisk melkebonde): en
+årsmelding for 2025 med `meldingskategori` = `primaernaering` og
+`skattleggingsperiodeAar` = `aarlig` gikk gjennom valideringen og ble kvittert
+uten avvik 48 sekunder etter innsending. Meldingen hadde kode 31 (15 000 kr) og
+kode 1 (2 500 kr), til sammen 12 500 kr å betale. Skatteetatens side viste
+«Primærnæring - Årlig» og frist 10.04.2026, samme frist som regnmed beregner.
+
 Ikke bekreftet ennå:
 
 - hva som står i konvolutten slik Altinn har lagret den. Den leses ikke tilbake,
   så navnet i den bygger på regnmeds egen hendelseslogg.
 - at svaret normalt kommer innen tokenets levetid.
-- en melding med `primaernaering` fra et selskap som er registrert for
-  primærnæring. Testselskapet 310857734 er registrert som alminnelig.
 
 **Et testselskap må ha egen mva-plikt hos Skatteetaten.** Flagget i BRREG og
 Tenor er ikke nok: valideringen svarer da at virksomheten ikke er registrert.
@@ -474,6 +479,10 @@ Daglig leder fra Tenor logger inn med TestID i `tt02.altinn.no` og søker i
 `skatt-test.sits.no/web/mva/`. **Startdatoen skal være første dag i terminen
 som testes.** Skatteetatens veiledning foreslår 01.01.2022, men da svarer
 valideringen at det mangler meldinger for alle terminene siden.
+
+Primærnæring velges i samme søknad («Jordbruk, skogbruk eller fiske»), og
+2026-12-28 ble den godkjent i løpet av et par minutter. En årsmelding kan ikke
+sendes før året er over, så startdatoen må være 1. januar i et tidligere år.
 
 ## Web API (the product surface)
 
