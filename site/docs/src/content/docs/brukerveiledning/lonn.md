@@ -37,7 +37,7 @@ Når en ansatt slutter, setter du sluttdato og årsak i ansattlisten. Uten slutt
 
 Under **Skattekort** henter regnmed kortene fra Skatteetaten, så du slipper å taste prosenten. Det krever at selskapet har godtatt kundevilkårene (Administrasjon → Firmaopplysninger). Svaret er ofte klart etter noen sekunder. Er det ikke det, bruker du «Hent svaret».
 
-Bare kort for **inneværende år** hentes. Kort for neste år hentes i januar, før årets første kjøring.
+Bare kort for **inneværende år** hentes. Kort for neste år hentes i januar, før årets første kjøring. Glemmer du det, sier lønnskjøringen fra om hver ansatt som fortsatt har fjorårets trekk.
 
 Regnmed setter bare det lønnskjøringen kan regne riktig:
 

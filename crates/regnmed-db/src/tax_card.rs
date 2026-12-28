@@ -146,10 +146,11 @@ pub async fn has_tax_free_card(
     .await?)
 }
 
-/// Warnings for a payroll run: employees whose newest skattekort for the
-/// year was NOT applied and nobody has set the withholding by hand since,
-/// so the run used whatever withholding they had.
-/// The card's own note says what to do.
+/// Warnings for a payroll run: employees whose withholding may not be the
+/// year's. Either the newest skattekort for the year was NOT applied and
+/// nobody has set the withholding by hand since (the card's own note says
+/// what to do), or no card is fetched for the year and the withholding was
+/// last set in an earlier one, so January would run on last year's card.
 pub async fn unapplied_warnings(
     pool: &PgPool,
     company_id: Uuid,
@@ -168,12 +169,30 @@ pub async fn unapplied_warnings(
     .bind(year)
     .fetch_all(pool)
     .await?;
+    let set_in_an_earlier_year: Vec<Uuid> = sqlx::query_scalar(
+        "select e.id from employee e
+          where e.company_id = $1
+            and extract(year from e.created_at at time zone 'Europe/Oslo') < $2
+            and not exists (select 1 from employee_withholding_change w
+                             where w.company_id = e.company_id and w.employee_id = e.id
+                               and extract(year from w.created_at at time zone 'Europe/Oslo') >= $2)",
+    )
+    .bind(company_id)
+    .bind(year)
+    .fetch_all(pool)
+    .await?;
     Ok(employees
         .iter()
         .filter_map(|(id, name)| {
-            let r = rows
-                .iter()
-                .find(|r| r.get::<Uuid, _>("employee_id") == *id)?;
+            let Some(r) = rows.iter().find(|r| r.get::<Uuid, _>("employee_id") == *id) else {
+                return set_in_an_earlier_year.contains(id).then(|| {
+                    format!(
+                        "{name}: skattekortet for {year} er ikke hentet, så kjøringen brukte \
+                         trekket fra et tidligere år. Hent årets skattekort, eller før trekket \
+                         for hånd."
+                    )
+                });
+            };
             // Someone acted on the card's note and recorded why.
             if r.get::<Option<String>, _>("applied").is_some() || r.get::<bool, _>("set_by_hand") {
                 return None;

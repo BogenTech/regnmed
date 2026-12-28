@@ -760,6 +760,15 @@ merknaden — ellers ville kjøringen trukket det gamle trekket uten et ord.
 Ingen kort settes i stillhet feil, og ingen kjøring går stille forbi et
 kort som ikke ble satt.
 
+**Er årets kort ikke hentet, sier kjøringen også fra.** I januar står den
+ansatte med fjorårets trekk til det nye kortet er hentet. Kjøringen og
+forhåndsvisningen navngir derfor hver ansatt som verken har et kort for
+utbetalingsåret eller har fått trekket satt (opprettet eller endret for
+hånd) det året. Det er et varsel og ikke en nektelse, fordi trekket kan
+være riktig ført for hånd. Frikort er unntaket og nektes (under).
+Regelen ligger i `tax_card::unapplied_warnings`, prøvd i
+`grupper/payroll_prefill.rs`.
+
 Feltverdiene er slik testmiljøet faktisk sendte dem 2026-11-12, lagret i
 `docs/lonn/skattekort-svar-test-2026.json` og brukt av testene:
 camelCase (`loennFraHovedarbeidsgiver`), mens dokumentasjonens eget
