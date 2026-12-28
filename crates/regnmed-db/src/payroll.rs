@@ -372,6 +372,7 @@ pub async fn create_employee(
         new.withholding_table,
     )?;
     validate_details(&new.details, &company_orgnumber(pool, company_id).await?)?;
+    let bank_account = valid_bank_account(new.bank_account.as_deref())?;
     let d = &new.details;
     let id = Uuid::new_v4();
     // The package may cap employees in payroll; checked under a company lock.
@@ -405,7 +406,7 @@ pub async fn create_employee(
     )
     .bind(new.withholding_table)
     .bind(new.holiday_pay_bp)
-    .bind(&new.bank_account)
+    .bind(&bank_account)
     .bind(&new.note)
     .bind(created_by)
     .bind(&d.business_unit_orgnumber)
@@ -474,6 +475,60 @@ pub async fn update_holiday_rate(
             .execute(pool)
             .await?;
     ensure!(updated.rows_affected() == 1, "ukjent ansatt");
+    Ok(())
+}
+
+/// The account as stored, None when the text is blank.
+fn valid_bank_account(raw: Option<&str>) -> Result<Option<String>> {
+    use regnmed_core::pain001::{is_valid_account_number, normalize_account_number};
+    let account = raw.map(normalize_account_number).filter(|a| !a.is_empty());
+    ensure!(
+        account.as_deref().is_none_or(is_valid_account_number),
+        "ugyldig kontonummer (kontrollsifferet stemmer ikke)"
+    );
+    Ok(account)
+}
+
+/// Sets the account an employee's pay goes to, and records who changed it in
+/// the same transaction. A payment list keeps the account it was made with.
+pub async fn set_bank_account(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    account: Option<&str>,
+    changed_by: &str,
+) -> Result<()> {
+    let account = valid_bank_account(account)?;
+    let mut tx = pool.begin().await?;
+    let old: Option<String> = sqlx::query_scalar(
+        "select bank_account from employee where id = $1 and company_id = $2 for update",
+    )
+    .bind(employee_id)
+    .bind(company_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .context("ukjent ansatt")?;
+    if old == account {
+        return Ok(());
+    }
+    sqlx::query("update employee set bank_account = $2 where id = $1")
+        .bind(employee_id)
+        .bind(&account)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "insert into employee_bank_account_change
+             (company_id, employee_id, old_account, new_account, changed_by)
+         values ($1, $2, $3, $4, $5)",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .bind(&old)
+    .bind(&account)
+    .bind(changed_by)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -2540,6 +2595,23 @@ pub async fn reverse_payroll_run(
     ensure!(
         !run.get::<bool, _>("reversed"),
         "lønnskjøringen er allerede tilbakeført"
+    );
+    // An approved list may already be paid by the bank, so it does not stop
+    // a correction: the new run is payable, for the difference, once that
+    // list is recorded as paid (`payments::payable_salaries`).
+    let in_draft: bool = sqlx::query_scalar(
+        "select exists (select 1 from payment_run_item i
+                        join payment_run p on p.id = i.run_id
+                        join payroll_line l on l.id = i.payroll_line_id
+                        where l.run_id = $1 and p.status = 'utkast')",
+    )
+    .bind(run_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(
+        !in_draft,
+        "nettolønnen ligger i en betalingsliste som venter på godkjenning. \
+         Annuller listen under Bank → Betalinger først"
     );
     let voucher_id: Uuid = run.get("voucher_id");
     let date = crate::period::open_date(&mut tx, company_id, run.get("voucher_date")).await?;

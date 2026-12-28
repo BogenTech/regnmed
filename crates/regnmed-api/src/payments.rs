@@ -1,7 +1,7 @@
 //! Payment list and remittering (docs/betaling.md, #33):
 //!
-//! - GET  /companies/{id}/payments/payable       åpne leverandørposter og
-//!   godkjente utleggskrav
+//! - GET  /companies/{id}/payments/payable       åpne leverandørposter,
+//!   godkjente utleggskrav og nettolønn som ikke er betalt
 //! - GET  /companies/{id}/payments/runs          kjøringer m/ status
 //! - POST /companies/{id}/payments/runs          lag liste (utkast)
 //! - POST /companies/{id}/payments/runs/{rid}/approve   → pain.001
@@ -12,6 +12,9 @@
 //! Creating and approving are separate audited actions (four-eyes
 //! friendly; enforcement arrives with attestering, #47). Reading is
 //! open to every access level; everything else requires bokforing.
+//!
+//! Net pay says who earns what: the rows, the file and approving a list
+//! with salaries take the payroll read right as well.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -30,12 +33,16 @@ pub async fn payable(
     person: AuthPerson,
     Path(company_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require(&state, person.person_id, company_id, Right::PaymentRead).await?;
-    let items = regnmed_db::payable_items(&state.pool, company_id).await?;
+    let access = require(&state, person.person_id, company_id, Right::PaymentRead).await?;
+    let mut items = regnmed_db::payable_items(&state.pool, company_id).await?;
+    if !access.has(Right::PayrollRead) {
+        items.retain(|i| i.payroll_line_id.is_none());
+    }
     Ok(Json(json!({
         "items": items.iter().map(|i| json!({
             "entry_id": i.entry_id,
             "expense_id": i.expense_id,
+            "payroll_line_id": i.payroll_line_id,
             "voucher": i.voucher_label,
             "date": i.date.to_string(),
             "description": i.description,
@@ -50,11 +57,29 @@ pub async fn payable(
     })))
 }
 
-/// `entry_id` (a supplier post) or `expense_id` (a receipt claim).
+/// The payroll right on top of the payment right, for a list with salaries.
+async fn require_payroll_if_salaries(
+    state: &AppState,
+    has_payroll: bool,
+    company_id: Uuid,
+    run_id: Uuid,
+) -> Result<(), ApiError> {
+    if !has_payroll && regnmed_db::run_has_salaries(&state.pool, company_id, run_id).await? {
+        return Err(ApiError::Forbidden(NO_PAYROLL_ACCESS));
+    }
+    Ok(())
+}
+
+const NO_PAYROLL_ACCESS: &str =
+    "betalingslisten har nettolønn, og det krever også tilgang til lønn (LONN_LES)";
+
+/// `entry_id` (a supplier post), `expense_id` (a receipt claim) or
+/// `payroll_line_id` (one employee's net pay from a run).
 #[derive(Deserialize)]
 pub struct RunItemRequest {
     entry_id: Option<Uuid>,
     expense_id: Option<Uuid>,
+    payroll_line_id: Option<Uuid>,
     #[serde(rename = "belop_ore")]
     amount_ore: Option<i64>,
     kid: Option<String>,
@@ -78,7 +103,11 @@ pub async fn create_run(
     Path(company_id): Path<Uuid>,
     Json(request): Json<CreateRunRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require(&state, person.person_id, company_id, Right::PaymentCreate).await?;
+    let access = require(&state, person.person_id, company_id, Right::PaymentCreate).await?;
+    if request.items.iter().any(|i| i.payroll_line_id.is_some()) && !access.has(Right::PayrollRead)
+    {
+        return Err(ApiError::Forbidden(NO_PAYROLL_ACCESS));
+    }
     let execution_date = match request.execution_date {
         Some(d) => d,
         None => sqlx::query_scalar("select current_date")
@@ -92,6 +121,7 @@ pub async fn create_run(
         .map(|i| regnmed_db::PaymentItemDraft {
             entry_id: i.entry_id,
             expense_id: i.expense_id,
+            payroll_line_id: i.payroll_line_id,
             amount_ore: i.amount_ore,
             kid: i.kid.filter(|k| !k.trim().is_empty()),
             message: i.message.filter(|m| !m.trim().is_empty()),
@@ -126,6 +156,7 @@ pub async fn list_runs(
             "execution_date": r.execution_date.to_string(),
             "sum_ore": r.sum_ore,
             "antall": r.count,
+            "has_salaries": r.has_salaries,
             "created_by": r.created_by,
             "approved_by": r.approved_by,
             "settled_voucher": r.settled_voucher,
@@ -138,7 +169,8 @@ pub async fn approve(
     person: AuthPerson,
     Path((company_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require(&state, person.person_id, company_id, Right::PaymentApprove).await?;
+    let access = require(&state, person.person_id, company_id, Right::PaymentApprove).await?;
+    require_payroll_if_salaries(&state, access.has(Right::PayrollRead), company_id, run_id).await?;
     let approved_by = person.display();
     let digest = regnmed_db::approve_run(
         &state.pool,
@@ -160,7 +192,8 @@ pub async fn file(
     person: AuthPerson,
     Path((company_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response, ApiError> {
-    require(&state, person.person_id, company_id, Right::PaymentRead).await?;
+    let access = require(&state, person.person_id, company_id, Right::PaymentRead).await?;
+    require_payroll_if_salaries(&state, access.has(Right::PayrollRead), company_id, run_id).await?;
     let (filename, content) = regnmed_db::run_file(&state.pool, company_id, run_id)
         .await
         .map_err(ApiError::domain)?;

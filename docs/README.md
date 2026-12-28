@@ -44,7 +44,7 @@ CLAUDE.md).
 | [attestering.md](attestering.md) | Godkjenningsflyt før bokføring og betaling: valgfri policy, insert-only beslutningsspor, fire øyne håndhevet i transaksjonen |
 | [portal.md](portal.md) | The web portal: SPA architecture, OIDC+PKCE, theme contract |
 | [marketplace.md](marketplace.md) | Onboarding from BRREG; firm autorisasjon via Finanstilsynet |
-| [lonn.md](lonn.md) | Lønn, første del: fastlønn, prosenttrekk, aga per sone og feriepengeavsetning som ett bilag; a-meldingen rendret og XSD-validert, men nektet for hvert felt modellen mangler (vendored skjema i [amelding/](amelding/README.md)) — og den lange listen over hva som ennå IKKE er bygget |
+| [lonn.md](lonn.md) | Lønn: fastlønn og timelønn, skattekort og trekkpålegg, aga per sone, feriepengeavsetning, retting av en kjøring og a-meldingen (vendored skjema i [amelding/](amelding/README.md)), og hva som ikke er bygget. Nettolønnen betales fra betalingslisten ([betaling.md](betaling.md)) |
 | [aksjonaer.md](aksjonaer.md) | Aksjeeierbok (aksjeloven §4-5) og aksjonærregisteroppgaven RF-1086: eierandelen beregnet fra hendelser, fødselsdato i boken og fødselsnummer bare i innsendingen, og kodene vi ikke gjetter |
 | [selvstendig.md](selvstendig.md) | Betalinger til selvstendig næringsdrivende (tidligere RF-1321): kundens egen vurdering per leverandør, fakturert eks. mva fra leverandørreskontroen, JSON validert mot Skatteetatens skjema, nedlasting og innsending med systembruker (første levering, en korrigering med 0 kr og en mottaker med D-nummer godkjent i test 2026-12-01, et avvist svar samme dag, og et feilsvar på selve kallet, tatt opp for hånd utenom regnmed 2026-12-02) |
 | [skattemelding.md](skattemelding.md) | Skattemelding og næringsspesifikasjon (#11) — næringsspesifikasjonen for AS fra hovedboken (XSD-validert, forhåndsvisning) og «Godkjenn og send» gjennom Altinn-appen med Skatteetatens kontroll først, prøvd mot etterligninger, ikke mot TT02; 2026-versjonen er ikke bekreftet |
@@ -56,7 +56,7 @@ CLAUDE.md).
 | [trekkpalegg.md](trekkpalegg.md) | Trekkpålegg: pålegg registrert for hånd (#339) trekkes, bokføres, betales og rapporteres; henting fra Skatteetatens API (#334) er bygget og bevist i testmiljøet (trukket, betalt og rapportert) og gitt i produksjon 2026-12-11, ikke tatt i bruk; avløsningen av et registrert pålegg gjenstår |
 | [efaktura.md](efaktura.md) | E-faktura ut fra 1.1.2027 — forslag, ikke bygget: lovkravet (ELMA-regelen), leverandør framfor eget aksesspunkt, én utsendelseslogg, faser og operatørens avgjørelser |
 | [bank.md](bank.md) | Bank reconciliation: camt.053 import, matching, connectivity tiers |
-| [betaling.md](betaling.md) | Betalingsliste og remittering: pain.001, enveis kjøringer, oppgjør som lukker reskontroen |
+| [betaling.md](betaling.md) | Betalingsliste og remittering for leverandører, utlegg og nettolønn: pain.001, enveis kjøringer, oppgjør som lukker reskontroen |
 | [secrets.md](secrets.md) | Ingenting hemmelig i repoet, heller ikke kryptert — hvor Maskinporten-nøkkelen faktisk ligger, og én nøkkel per maskin |
 | [auth.md](auth.md) | **Hvem kan gjøre hva, og hvor er det håndhevet** — aktørene, rettighetsvokabularet, de innebygde og egendefinerte rollene, og den maskinsjekkede tilgangsmatrisen |
 | [personvern.md](personvern.md) | Personopplysninger: hva som lagres og hvorfor, hva `/anchors` offentliggjør, uttaket av alle data i én fil, avslutning av et selskap, og når et avsluttet selskap slettes |

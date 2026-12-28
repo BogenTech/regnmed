@@ -105,6 +105,26 @@ async fn balance(state: &AppState, company: Uuid, account: &str) -> i64 {
     .unwrap()
 }
 
+/// The file as the bank gets it, with the real ids. Skips without xmllint
+/// (CI has it).
+fn assert_valid_pain001(xml: &str) {
+    let file = std::env::temp_dir().join(format!("regnmed-pain001-{}.xml", Uuid::new_v4()));
+    std::fs::write(&file, xml).unwrap();
+    let xsd = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/pain001/pain.001.001.03.xsd"
+    );
+    let output = std::process::Command::new("xmllint")
+        .args(["--noout", "--schema", xsd])
+        .arg(&file)
+        .output();
+    std::fs::remove_file(&file).unwrap();
+    match output {
+        Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+        Err(_) => eprintln!("xmllint not installed — skipping XSD validation"),
+    }
+}
+
 #[tokio::test]
 async fn betalingsliste_pain001_and_settlement() {
     let idp = TestIdp::new();
@@ -368,6 +388,7 @@ async fn betalingsliste_pain001_and_settlement() {
     let (status, xml) = body_text(&state, &format!("{base}/runs/{run_id}/file"), &token).await;
     assert_eq!(status, StatusCode::OK);
     assert!(xml.contains("pain.001.001.03"));
+    assert_valid_pain001(&xml);
     assert!(xml.contains("<CtrlSum>13300.00</CtrlSum>"));
     assert!(xml.contains("<Ref>000000018</Ref>"), "KID som SCOR");
     assert!(xml.contains("<Ustrd>Faktura 99</Ustrd>"));
@@ -744,4 +765,185 @@ async fn receipt_claims_are_paid_from_the_payment_list() {
             .any(|i| i["expense_id"] == claim.to_string()),
         "a paid claim is no longer payable"
     );
+}
+
+/// Net pay says who earns what: the payment rights alone show neither the
+/// rows nor the file, and cannot make or approve the list. No agent
+/// approves it, whatever its role (docs/betaling.md «Nettolønn»).
+#[tokio::test]
+async fn salaries_in_the_payment_list_need_access_to_payroll() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let company = regnmed_db::create_company(pool, &unique_orgnumber(), "Lønn AS")
+        .await
+        .unwrap();
+    make_invoiceable(pool, company).await;
+    regnmed_db::ensure_journal(pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for number in [
+        "5000", "5090", "5400", "2600", "2770", "2930", "2940", "1920",
+    ] {
+        regnmed_db::ensure_account(pool, company, number, "Konto")
+            .await
+            .unwrap();
+    }
+    sqlx::query("update company set bank_account = '86011117947' where id = $1")
+        .bind(company)
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut tokens = Vec::new();
+    for (name, role) in [("Admin", "admin"), ("Leser", "les"), ("Betaler", "betaler")] {
+        let sub = format!("test|{}", Uuid::new_v4());
+        let person = regnmed_db::ensure_person(pool, &sub, Some(name), None)
+            .await
+            .unwrap();
+        if role == "betaler" {
+            let rights = [
+                "BETALING_LES",
+                "BETALING_OPPRETT",
+                "BETALING_GODKJENN",
+                "BETALING_OPPGJOR",
+            ];
+            regnmed_db::roles::create(pool, company, role, &rights.map(String::from), person, name)
+                .await
+                .unwrap();
+        }
+        regnmed_db::ensure_company_member(pool, company, person, role)
+            .await
+            .unwrap();
+        tokens.push(idp.token(&sub, name));
+    }
+    let [admin, reader, payer] = &tokens[..] else {
+        unreachable!()
+    };
+    let date = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+    let employee = regnmed_db::payroll::create_employee(
+        pool,
+        company,
+        &regnmed_db::payroll::NewEmployee {
+            nin: "26829398612".into(),
+            name: "Kari Hemmelig".into(),
+            stilling: None,
+            employed_from: date(1, 1),
+            monthly_salary_ore: Some(40_000_00),
+            hourly_wage_ore: None,
+            withholding_type: "prosent".into(),
+            withholding_percent_bp: Some(3500),
+            withholding_table: None,
+            holiday_pay_bp: 1020,
+            bank_account: None,
+            note: None,
+            details: Default::default(),
+        },
+        "Test",
+    )
+    .await
+    .unwrap();
+    regnmed_db::payroll::run_payroll(
+        pool,
+        company,
+        2026,
+        3,
+        date(3, 20),
+        "I",
+        &[regnmed_db::payroll::PayrollEntry {
+            employee_id: employee,
+            gross_ore: None,
+            holiday_pay_ore: 0,
+            holiday_pay_supplement_ore: None,
+            from_timesheet: false,
+            holiday_pay_exempt: false,
+            settle_holiday_pay: false,
+        }],
+        "Test",
+    )
+    .await
+    .unwrap();
+
+    let base = format!("/companies/{company}/payments");
+    let call = async |method: &str, path: &str, token: &str, body: serde_json::Value| {
+        let body = (method == "POST").then(|| body.to_string());
+        request(&state, method, &format!("{base}/{path}"), token, body).await
+    };
+    let none = serde_json::json!({});
+    for token in [reader, payer] {
+        let (status, body) = call("GET", "payable", token, none.clone()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["items"], serde_json::json!([]));
+    }
+    // Where the pay goes: checked, logged, and never changed by an agent.
+    let agent = format!("agent-{}", Uuid::new_v4());
+    regnmed_db::grant_integration(pool, company, &agent, "Agent", None, "admin", "Admin")
+        .await
+        .unwrap();
+    let set_account = async |token: &str, account: &str| {
+        let uri = format!("/companies/{company}/employees/{employee}/bank-account");
+        let body = serde_json::json!({ "bank_account": account }).to_string();
+        request(&state, "PUT", &uri, token, Some(body)).await.0
+    };
+    assert_eq!(
+        set_account(&idp.token(&agent, ""), "8601 11 17947").await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        set_account(payer, "8601 11 17947").await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        set_account(admin, "86011117948").await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(set_account(admin, "8601 11 17947").await, StatusCode::OK);
+    let log: Vec<(Option<String>, Option<String>, String)> = sqlx::query_as(
+        "select old_account, new_account, changed_by from employee_bank_account_change
+         where employee_id = $1",
+    )
+    .bind(employee)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(log, [(None, Some("86011117947".into()), "Admin".into())]);
+    let (_, body) = call("GET", "payable", admin, none.clone()).await;
+    assert_eq!(body["items"][0]["party_name"], "Kari Hemmelig");
+    assert_eq!(body["items"][0]["bank_account"], "86011117947");
+    assert_eq!(body["items"][0]["belop_ore"], 26_000_00);
+    let items = serde_json::json!({
+        "items": [{ "payroll_line_id": body["items"][0]["payroll_line_id"] }],
+    });
+
+    let (status, body) = call("POST", "runs", payer, items.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, made) = call("POST", "runs", admin, items).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let run = format!("runs/{}", made["run_id"].as_str().unwrap());
+
+    let approve = format!("{run}/approve");
+    let (status, _) = call("POST", &approve, payer, none.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = call("POST", &approve, &idp.token(&agent, ""), none.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("menneske"), "{body}");
+    let (status, body) = call("POST", &approve, admin, none.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let file = format!("{run}/file");
+    for token in [reader, payer] {
+        let (status, body) = call("GET", &file, token, none.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!body.to_string().contains("Kari"), "{body}");
+        let (_, runs) = call("GET", "runs", token, none.clone()).await;
+        assert_eq!(runs["runs"][0]["has_salaries"], true);
+    }
+    let (status, _) = call("GET", &file, admin, none.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    // Recording that the bank paid shows no one's pay.
+    let settle = serde_json::json!({ "dato": "2026-03-20" });
+    let (status, body) = call("POST", &format!("{run}/settle"), payer, settle).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(balance(&state, company, "2930").await, 0);
 }

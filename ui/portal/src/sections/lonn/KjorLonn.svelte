@@ -7,6 +7,7 @@
   import { formatDate, kr, parseKr, today } from "../../lib/format.js";
   import { download } from "../../lib/download.js";
   import { toast } from "../../lib/toast.svelte.js";
+  import { harRett } from "../../lib/me.svelte.js";
   import Card from "../../components/Card.svelte";
   import { AGA_SONER, MANEDER } from "./konstanter.js";
   import {
@@ -197,9 +198,11 @@
       <div>
         <p>
           Lønn for {bokfort.periode} er bokført. Netto til utbetaling
-          {kr(bokfort.svar.kjoring.netto_ore)} står på <b>2930 Skyldig lønn</b> til den betales i
-          betalingslisten.
+          {kr(bokfort.svar.kjoring.netto_ore)} står på <b>2930 Skyldig lønn</b> til den er betalt.
         </p>
+        {#if harRett(companyId, "BETALING_OPPRETT")}
+          <a class="btn btn-sm btn-primary my-2" href={"#/c/" + companyId + "/bank/betalinger"}>Betal lønnen</a>
+        {/if}
         <a class="link" href={"#/c/" + companyId + "/hovedbok/" + bokfort.svar.kjoring.voucher_id}>
           Se bilaget
         </a>
@@ -375,7 +378,7 @@
         <p>
           En kjøring blir <b>ett bilag</b>: lønn, forskuddstrekk, netto til utbetaling,
           feriepengeavsetning og arbeidsgiveravgift i én transaksjon. Netto føres mot
-          <b>2930 Skyldig lønn</b> — selve utbetalingen gjøres i betalingslisten. En måned kan bare
+          <b>2930 Skyldig lønn</b> — selve utbetalingen gjøres under Bank → Betalinger. En måned kan bare
           ha én gjeldende kjøring. Er den feil, tilbakefører du den og kjører på nytt.
         </p>
         <p>

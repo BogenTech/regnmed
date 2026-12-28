@@ -16,22 +16,23 @@ use regnmed_core::pain001::{
     Pain001Input, Payment, is_valid_account_number, normalize_account_number,
 };
 use regnmed_core::voucher::{EntryDraft, VoucherDraft};
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::ledger::post_voucher_in;
 
 /// Something the company owes and can pay from a list: an open
-/// leverandør post (`entry_id`) or an approved receipt claim
-/// (`expense_id`), never both.
+/// leverandør post (`entry_id`), an approved receipt claim (`expense_id`)
+/// or one employee's net pay from a run (`payroll_line_id`) — exactly one.
 #[derive(Debug)]
 pub struct PayableItem {
     pub entry_id: Option<Uuid>,
     pub expense_id: Option<Uuid>,
+    pub payroll_line_id: Option<Uuid>,
     pub voucher_label: String,
     pub date: NaiveDate,
     pub description: Option<String>,
-    /// The supplier's number; None for a claim.
+    /// The supplier's number; None for a claim or a salary.
     pub party_no: Option<String>,
     pub party_name: String,
     pub bank_account: Option<String>,
@@ -196,9 +197,17 @@ pub(crate) async fn insert_terms<'e>(
 
 /// Open leverandør-poster: credit remainders on leverandør-reskontro
 /// accounts — what the company owes, post for post — followed by the
-/// approved receipt claims owed to employees. Kjøregodtgjørelse is not
-/// here: it is paid with pay (`payroll::run_payroll`).
+/// approved receipt claims owed to employees and the net pay not yet paid
+/// out. Kjøregodtgjørelse is not a row of its own: it is part of net pay
+/// (`payroll::run_payroll`).
+///
+/// Salaries say who earns what: a caller answering a user checks the
+/// payroll right first.
 pub async fn payable_items(pool: &PgPool, company_id: Uuid) -> Result<Vec<PayableItem>> {
+    payable_items_in(&mut *pool.acquire().await?, company_id).await
+}
+
+async fn payable_items_in(conn: &mut PgConnection, company_id: Uuid) -> Result<Vec<PayableItem>> {
     let rows = sqlx::query(
         "select e.id, v.fiscal_year, v.voucher_number, v.voucher_date,
                 coalesce(e.description, v.description) as description,
@@ -226,14 +235,17 @@ pub async fn payable_items(pool: &PgPool, company_id: Uuid) -> Result<Vec<Payabl
          order by terms.due_date nulls last, v.voucher_date, v.voucher_number",
     )
     .bind(company_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
+    let claims = payable_claims(conn, company_id).await?;
+    let salaries = payable_salaries(conn, company_id).await?;
     Ok(rows
         .iter()
         .filter(|r| r.get::<i64, _>("remaining_ore") < 0)
         .map(|r| PayableItem {
             entry_id: Some(r.get("id")),
             expense_id: None,
+            payroll_line_id: None,
             voucher_label: format!(
                 "{}-{}",
                 r.get::<i32, _>("fiscal_year"),
@@ -249,14 +261,15 @@ pub async fn payable_items(pool: &PgPool, company_id: Uuid) -> Result<Vec<Payabl
             due_date: r.get("due_date"),
             kid: r.get("kid"),
         })
-        .chain(payable_claims(pool, company_id).await?)
+        .chain(claims)
+        .chain(salaries)
         .collect())
 }
 
 /// Approved receipt claims, paid to the claimant's account from the
 /// employee register (the only place regnmed keeps a person's
 /// kontonummer). A claim is paid whole: its status flips to utbetalt.
-async fn payable_claims(pool: &PgPool, company_id: Uuid) -> Result<Vec<PayableItem>> {
+async fn payable_claims(conn: &mut PgConnection, company_id: Uuid) -> Result<Vec<PayableItem>> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select x.id, x.dato, x.beskrivelse, x.belop_ore, v.fiscal_year, v.voucher_number,
                 coalesce(p.name, '') as name, emp.bank_account, {in_run} as i_kjoring
@@ -269,13 +282,14 @@ async fn payable_claims(pool: &PgPool, company_id: Uuid) -> Result<Vec<PayableIt
         in_run = crate::expenses::in_open_run("x"),
     )))
     .bind(company_id)
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await?;
     Ok(rows
         .iter()
         .map(|r| PayableItem {
             entry_id: None,
             expense_id: Some(r.get("id")),
+            payroll_line_id: None,
             voucher_label: format!(
                 "{}-{}",
                 r.get::<i32, _>("fiscal_year"),
@@ -294,12 +308,102 @@ async fn payable_claims(pool: &PgPool, company_id: Uuid) -> Result<Vec<PayableIt
         .collect())
 }
 
-/// One payment: give `entry_id` (a supplier post) or `expense_id` (a
-/// receipt claim), not both.
+/// What the ledger says the company owes in net pay (positive).
+async fn salary_owed(conn: &mut PgConnection, company_id: Uuid) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "select -coalesce(sum(e.amount_ore), 0)::bigint
+         from entry e join account a on a.id = e.account_id
+         where a.company_id = $1 and a.number = $2",
+    )
+    .bind(company_id)
+    .bind(crate::payroll::ACCOUNT_SALARY_PAYABLE)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Net pay per employee and run, less what payment lists already paid that
+/// employee for the same month: after a corrected run only the difference
+/// is due.
+///
+/// Pay can also leave the bank without a list, and then only the ledger
+/// knows. 2930 covers the newest runs first, so an older run it no longer
+/// covers is paid and not shown.
+async fn payable_salaries(conn: &mut PgConnection, company_id: Uuid) -> Result<Vec<PayableItem>> {
+    let rows = sqlx::query(
+        "with listed as (
+             select l.employee_id, r.ar, r.maned,
+                    coalesce(sum(i.belop_ore) filter (where p.status = 'utbetalt'), 0)::bigint
+                        as paid_ore,
+                    bool_or(p.status in ('utkast', 'godkjent')) as in_run
+             from payment_run_item i
+             join payment_run p on p.id = i.run_id
+             join payroll_line l on l.id = i.payroll_line_id
+             join payroll_run r on r.id = l.run_id
+             where p.company_id = $1
+             group by l.employee_id, r.ar, r.maned
+         )
+         select l.id, l.run_id, r.ar, r.maned, r.utbetalt_dato, v.fiscal_year, v.voucher_number,
+                emp.navn, emp.bank_account, l.netto_ore - coalesce(d.paid_ore, 0) as remaining_ore,
+                coalesce(d.in_run, false) as in_run
+         from active_payroll_run r
+         join payroll_line l on l.run_id = r.id
+         join employee emp on emp.id = l.employee_id
+         join voucher v on v.id = r.voucher_id
+         left join listed d on d.employee_id = l.employee_id and d.ar = r.ar and d.maned = r.maned
+         where r.company_id = $1 and l.netto_ore > coalesce(d.paid_ore, 0)
+         order by r.utbetalt_dato desc, r.ar desc, r.maned desc, emp.navn, l.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut uncovered = salary_owed(conn, company_id).await?;
+    let mut out = Vec::new();
+    for run in rows.chunk_by(|a, b| a.get::<Uuid, _>("run_id") == b.get::<Uuid, _>("run_id")) {
+        if uncovered <= 0 {
+            break;
+        }
+        for r in run {
+            uncovered -= r.get::<i64, _>("remaining_ore");
+            out.push(PayableItem {
+                entry_id: None,
+                expense_id: None,
+                payroll_line_id: Some(r.get("id")),
+                voucher_label: format!(
+                    "{}-{}",
+                    r.get::<i32, _>("fiscal_year"),
+                    r.get::<i64, _>("voucher_number")
+                ),
+                date: r.get("utbetalt_dato"),
+                description: Some(format!(
+                    "Lønn {:02}/{}",
+                    r.get::<i32, _>("maned"),
+                    r.get::<i32, _>("ar")
+                )),
+                party_no: None,
+                party_name: r.get("navn"),
+                bank_account: r.get("bank_account"),
+                amount_ore: r.get("remaining_ore"),
+                in_run: r.get("in_run"),
+                due_date: Some(r.get("utbetalt_dato")),
+                kid: None,
+            });
+        }
+    }
+    // What falls due first comes first, like the supplier posts.
+    out.sort_by_key(|i| i.date);
+    Ok(out)
+}
+
+/// One payment: give `entry_id` (a supplier post), `expense_id` (a receipt
+/// claim) or `payroll_line_id` (net pay), only one of them.
 #[derive(Debug, Clone)]
 pub struct PaymentItemDraft {
     pub entry_id: Option<Uuid>,
     pub expense_id: Option<Uuid>,
+    pub payroll_line_id: Option<Uuid>,
     /// None = the whole open remainder.
     pub amount_ore: Option<i64>,
     pub kid: Option<String>,
@@ -337,8 +441,14 @@ pub async fn create_run(
         "debitorkonto {debitor} er ikke et gyldig kontonummer"
     );
 
-    let payable = payable_items(pool, company_id).await?;
     let mut tx = pool.begin().await?;
+    // The lock payroll runs and reversals take. Read under it, the list
+    // below is what is open: no other list or reversal is halfway.
+    sqlx::query("select 1 from company where id = $1 for no key update")
+        .bind(company_id)
+        .execute(&mut *tx)
+        .await?;
+    let payable = payable_items_in(&mut tx, company_id).await?;
     let run_id = Uuid::now_v7();
     sqlx::query(
         "insert into payment_run (id, company_id, debitor_konto, execution_date,
@@ -353,21 +463,30 @@ pub async fn create_run(
     .bind(created_by_person)
     .execute(&mut *tx)
     .await?;
+    let mut seen = std::collections::HashSet::new();
     for (i, item) in items.iter().enumerate() {
+        let targets = [item.entry_id, item.expense_id, item.payroll_line_id];
         ensure!(
-            item.entry_id.is_some() != item.expense_id.is_some(),
-            "linje {}: oppgi enten en leverandørpost eller et utleggskrav",
+            targets.iter().flatten().count() == 1,
+            "linje {}: oppgi enten en leverandørpost, et utleggskrav eller en nettolønn",
+            i + 1
+        );
+        ensure!(
+            item.entry_id.is_some() || seen.insert(targets),
+            "linje {}: posten står to ganger i listen",
             i + 1
         );
         let open = payable
             .iter()
-            .find(|p| {
-                (item.entry_id.is_some() && p.entry_id == item.entry_id)
-                    || (item.expense_id.is_some() && p.expense_id == item.expense_id)
-            })
+            .find(|p| [p.entry_id, p.expense_id, p.payroll_line_id] == targets)
             .with_context(|| {
                 if item.entry_id.is_some() {
                     format!("linje {}: ingen åpen leverandørpost", i + 1)
+                } else if item.payroll_line_id.is_some() {
+                    format!(
+                        "linje {}: nettolønnen er betalt, eller lønnskjøringen er tilbakeført",
+                        i + 1
+                    )
                 } else {
                     format!("linje {}: utleggskravet er ikke godkjent og ubetalt", i + 1)
                 }
@@ -380,10 +499,10 @@ pub async fn create_run(
             i + 1
         );
         let amount = item.amount_ore.unwrap_or(open.amount_ore);
-        // A claim is paid whole: settling it flips it to utbetalt.
+        // A claim is paid whole: settling it flips it to utbetalt. So is pay.
         ensure!(
-            open.expense_id.is_none() || amount == open.amount_ore,
-            "linje {}: et utleggskrav betales i sin helhet ({} øre)",
+            open.entry_id.is_some() || amount == open.amount_ore,
+            "linje {}: utlegg og nettolønn betales i sin helhet ({} øre)",
             i + 1,
             open.amount_ore
         );
@@ -442,14 +561,15 @@ pub async fn create_run(
             );
         }
         sqlx::query(
-            "insert into payment_run_item (id, run_id, entry_id, expense_id, belop_ore,
-                                           kreditor_navn, kreditor_konto, kid, melding)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            "insert into payment_run_item (id, run_id, entry_id, expense_id, payroll_line_id,
+                                           belop_ore, kreditor_navn, kreditor_konto, kid, melding)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(Uuid::now_v7())
         .bind(run_id)
         .bind(item.entry_id)
         .bind(item.expense_id)
+        .bind(item.payroll_line_id)
         .bind(amount)
         .bind(&open.party_name)
         .bind(&account)
@@ -463,8 +583,40 @@ pub async fn create_run(
         .execute(&mut *tx)
         .await?;
     }
+    // Pay booked against 2930 by hand is not on any list; without this it
+    // could be paid a second time from here.
+    let salaries: i64 = payable
+        .iter()
+        .filter(|p| p.payroll_line_id.is_some())
+        .filter(|p| p.in_run || items.iter().any(|i| i.payroll_line_id == p.payroll_line_id))
+        .map(|p| p.amount_ore)
+        .sum();
+    if items.iter().any(|i| i.payroll_line_id.is_some()) {
+        let owed = salary_owed(&mut tx, company_id).await?;
+        ensure!(
+            salaries <= owed,
+            "listen betaler ut {} kr i nettolønn, men konto {} viser bare {} kr skyldig. \
+             Er noe betalt utenom listen, ta bort de ansatte det gjelder. Er en ansatt betalt \
+             for mye etter en rettet kjøring, før det til gode på en fordring først",
+            Ore(salaries),
+            crate::payroll::ACCOUNT_SALARY_PAYABLE,
+            Ore(owed)
+        );
+    }
     tx.commit().await?;
     Ok(run_id)
+}
+
+/// Whether the list pays out salaries: then its file says who earns what.
+pub async fn run_has_salaries(pool: &PgPool, company_id: Uuid, run_id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "select exists (select 1 from payment_run_item i join payment_run r on r.id = i.run_id
+                        where r.id = $1 and r.company_id = $2 and i.payroll_line_id is not null)",
+    )
+    .bind(run_id)
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?)
 }
 
 /// Approves the list for export: renders the pain.001 file, stores it
@@ -497,15 +649,15 @@ pub async fn approve_run(
     // An employee's money is released by a person, never by an agent —
     // the same rule as approving, rejecting and paying the claim itself
     // (docs/utlegg.md «Agenten»).
-    let has_claims: bool = sqlx::query_scalar(
-        "select exists (select 1 from payment_run_item where run_id = $1 and expense_id is not null)",
+    let pays_employees: bool = sqlx::query_scalar(
+        "select exists (select 1 from payment_run_item where run_id = $1 and entry_id is null)",
     )
     .bind(run_id)
     .fetch_one(&mut *tx)
     .await?;
     ensure!(
-        !has_claims || !crate::is_machine(pool, approved_by_person).await?,
-        "betalingslisten har utleggskrav, og et ansatts penger frigis av et menneske — \
+        !pays_employees || !crate::is_machine(pool, approved_by_person).await?,
+        "betalingslisten har lønn eller utleggskrav, og en ansatts penger frigis av et menneske — \
          en agent kan ikke godkjenne den"
     );
 
@@ -533,7 +685,8 @@ pub async fn approve_run(
     ensure!(!items.is_empty(), "kjøringen har ingen linjer");
     let approved_at = truncate_to_micros(chrono::Utc::now());
     let input = Pain001Input {
-        msg_id: format!("regnmed-{run_id}"),
+        // Max35Text in pain.001: the uuid only fits without its dashes.
+        msg_id: run_id.simple().to_string(),
         created: approved_at,
         sender_name: run.get("company_name"),
         debtor_account: run.get("debitor_konto"),
@@ -573,7 +726,7 @@ async fn run_items(
     Ok(rows
         .iter()
         .map(|r| Payment {
-            end_to_end_id: format!("regnmed-{}", r.get::<Uuid, _>("id")),
+            end_to_end_id: r.get::<Uuid, _>("id").simple().to_string(),
             amount_ore: r.get("belop_ore"),
             creditor_name: r.get("kreditor_navn"),
             creditor_account: r.get("kreditor_konto"),
@@ -638,7 +791,7 @@ pub async fn settle_run(
     );
 
     let items = sqlx::query(
-        "select i.id, i.entry_id, i.expense_id, i.belop_ore,
+        "select i.id, i.entry_id, i.expense_id, i.payroll_line_id, i.belop_ore,
                 coalesce(a.number, x.motkonto) as account_number, p.party_no
          from payment_run_item i
          left join entry e on e.id = i.entry_id
@@ -654,6 +807,12 @@ pub async fn settle_run(
     ensure!(!items.is_empty(), "kjøringen har ingen linjer");
 
     let total: i64 = items.iter().map(|r| r.get::<i64, _>("belop_ore")).sum();
+    // Pay is one line for the whole list: the ledger is read by people who
+    // may not see what each employee earns.
+    let (salaries, items): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|r| r.get::<Option<Uuid>, _>("payroll_line_id").is_some());
+    let salary_total: i64 = salaries.iter().map(|r| r.get::<i64, _>("belop_ore")).sum();
     let mut entries: Vec<EntryDraft> = items
         .iter()
         .map(|r| EntryDraft {
@@ -667,6 +826,19 @@ pub async fn settle_run(
             currency: None,
         })
         .collect();
+    // After the items, whose line numbers the matching below relies on.
+    if salary_total > 0 {
+        entries.push(EntryDraft {
+            account_number: crate::payroll::ACCOUNT_SALARY_PAYABLE.into(),
+            amount: Ore(salary_total),
+            vat_code: None,
+            description: Some("Utbetalt nettolønn".into()),
+            party_no: None,
+            department: None,
+            project: None,
+            currency: None,
+        });
+    }
     entries.push(EntryDraft {
         account_number: bank_account.to_string(),
         amount: Ore(-total),
@@ -775,6 +947,7 @@ pub struct PaymentRunRow {
     pub execution_date: NaiveDate,
     pub sum_ore: i64,
     pub count: i64,
+    pub has_salaries: bool,
     pub created_by: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub approved_by: Option<String>,
@@ -787,7 +960,9 @@ pub async fn list_payment_runs(pool: &PgPool, company_id: Uuid) -> Result<Vec<Pa
                 v.fiscal_year, v.voucher_number,
                 coalesce((select sum(i.belop_ore) from payment_run_item i
                           where i.run_id = r.id), 0)::bigint as sum_ore,
-                (select count(*) from payment_run_item i where i.run_id = r.id) as antall
+                (select count(*) from payment_run_item i where i.run_id = r.id) as antall,
+                exists (select 1 from payment_run_item i
+                        where i.run_id = r.id and i.payroll_line_id is not null) as has_salaries
          from payment_run r
          left join voucher v on v.id = r.settled_voucher_id
          where r.company_id = $1
@@ -805,6 +980,7 @@ pub async fn list_payment_runs(pool: &PgPool, company_id: Uuid) -> Result<Vec<Pa
             execution_date: r.get("execution_date"),
             sum_ore: r.get("sum_ore"),
             count: r.get("antall"),
+            has_salaries: r.get("has_salaries"),
             created_by: r.get("created_by"),
             created_at: r.get("created_at"),
             approved_by: r.get("approved_by"),

@@ -25,7 +25,7 @@ Lønn finner du i menyen under **Lønn**. Les denne siden først: lønn i regnme
 
 ## Ansatte
 
-Under **Ansatte** registrerer du hver ansatt med «Registrer ansatt». Listen viser fødselsdato, aldri fødselsnummer. Nummeret lagres fordi a-meldingen krever det, men leses bare der det trengs.
+Under **Ansatte** registrerer du hver ansatt med «Registrer ansatt». Listen viser fødselsdato, aldri fødselsnummer. Nummeret lagres fordi a-meldingen krever det, men leses bare der det trengs. I kolonnen **Kontonummer** legger du inn kontoen lønnen skal betales til. Endringer logges.
 
 For at a-meldingen skal kunne lages må arbeidsforholdet være komplett: virksomhet (underenhet), yrkeskode, stillingsprosent, timer per uke for en full stilling, arbeidstidsordning, ansettelsesform og siste lønnsendring. Listen viser «mangler N» per ansatt, og et skjema lar deg fylle ut feltene. Regnmed fyller aldri inn noe for deg. Det som mangler, mangler synlig.
 
@@ -65,7 +65,7 @@ Under **Kjør lønn** velger du måned og ser en beregning før noe bokføres (�
 - feriepenger: utbetalt denne måneden, og månedens avsetning
 - arbeidsgiveravgift, og avgift på avsatte feriepenger
 
-Netto bokføres som skyldig lønn, ikke som bank. Selve utbetalingen gjør du som en betalingsliste (se Bank → Betalinger). Lønnskjøring og utbetaling er to atskilte, sporbare handlinger.
+Netto bokføres som skyldig lønn, ikke som bank. Trykk **Betal lønnen** når kjøringen er bokført, så kommer du til Bank → Betalinger, der nettolønnen til hver ansatt står klar. Se [Betale lønn](/brukerveiledning/bank/#betale-lønn). Lønnskjøring og utbetaling er to atskilte, sporbare handlinger.
 
 Samme måned kan ikke kjøres to ganger. Er noe feil, retter du kjøringen.
 

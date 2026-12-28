@@ -31,6 +31,7 @@
   let withholding = $state(untrack(() => newWithholding(canFetchCard)));
   let saving = $state(false);
   let fp = $state(untrack(() => commonRate(ansatte)));
+  let konto = $state("");
   let epost = $state("");
   let units = $state([]);
   let forhold = $state(untrack(() => suggest(ansatte, [], today())));
@@ -105,6 +106,7 @@
     lonn = "";
     withholding = newWithholding(canFetchCard);
     fp = commonRate(ansatte);
+    konto = "";
     epost = "";
     forhold = suggest(ansatte, units, fra);
     suggestedUnit = forhold.virksomhet;
@@ -124,6 +126,7 @@
         manedslonn_ore: lonn.trim() ? parseKr(lonn.trim()) : null,
         ...withholdingPayload(withholding),
         feriepenger_bp: Math.round(parseFloat(fp.trim().replace(",", ".")) * 100),
+        bank_account: konto.trim() || null,
         ...tilPayload(forhold),
       });
       // Invitasjonen kobler den ansatte til portalbrukeren når hun selv
@@ -372,6 +375,26 @@
     }
   }
 
+  async function bankkonto(a) {
+    const svar = await sporsmal("Kontonummer for " + a.navn, {
+      standard: a.bank_account || "",
+      valgfri: true,
+      ok: "Lagre",
+      melding:
+        "Lønn og utlegg betales hit fra neste betalingsliste. Fikk du nummeret på e-post, sjekk det med den ansatte først. Endringen logges.",
+    });
+    if (svar === null) return;
+    try {
+      await send("PUT", "/companies/" + companyId + "/employees/" + a.id + "/bank-account", {
+        bank_account: svar.trim() || null,
+      });
+      toast("Kontonummeret er lagret", true);
+      onDone();
+    } catch (error) {
+      toast(error.message, false);
+    }
+  }
+
   // Koblingen avgjør hvem som leser lønnsslippen, så den fjernes ikke
   // på et feiltrykk.
   async function kobleFra(a) {
@@ -427,6 +450,7 @@
             <th>Stilling</th>
             <th>Født</th>
             <th class="text-right">Månedslønn</th>
+            <th>Kontonummer</th>
             <th class="text-right">Trekk</th>
             <th class="text-right">Feriepenger</th>
             <th>Portalbruker</th>
@@ -448,10 +472,20 @@
               <!-- Ferieloven krever ikke fnr her; datoen er nok for å kjenne igjen. -->
               <td class="text-xs opacity-70 whitespace-nowrap">{formatDate(a.fodselsdato || "")}</td>
               <td class="text-right">{a.manedslonn_ore == null ? "" : kr(a.manedslonn_ore)}</td>
+              <td class="whitespace-nowrap tabular-nums">
+                {#if a.bank_account}{a.bank_account}{:else}<span class="text-xs text-warning">mangler</span>{/if}
+                <button
+                  class="btn btn-ghost btn-xs"
+                  aria-label={"Endre kontonummer for " + a.navn}
+                  onclick={() => bankkonto(a)}
+                >
+                  {a.bank_account ? "Endre …" : "Legg inn …"}
+                </button>
+              </td>
               <td class="text-right">
                 {withholdingText(a)}
                 <button
-                  class="btn btn-ghost btn-xs"
+                  class="btn btn-ghost btn-xs whitespace-nowrap"
                   aria-label={"Endre trekk for " + a.navn}
                   onclick={() => openWithholding(a)}
                 >
@@ -699,6 +733,10 @@
             {rateEmployees(ansatte).length ? "Vanligst i selskapet" : "Lovens minimum"}
           </span>
         {/if}
+      </label>
+      <label class="flex flex-col gap-1 text-xs">
+        Kontonummer for lønn
+        <input class="input input-sm" inputmode="numeric" autocomplete="off" bind:value={konto} />
       </label>
     </div>
     <label class="flex flex-col gap-1 text-xs">
