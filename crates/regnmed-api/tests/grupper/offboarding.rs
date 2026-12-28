@@ -1006,6 +1006,17 @@ async fn traces(scene: &Scene) -> BTreeSet<String> {
     found
 }
 
+/// `clean_up` empties the queue of every company, also one another test is
+/// about to look at. Held until dropped.
+async fn removal_queue_alone(pool: &sqlx::PgPool) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('test removal_queue', 0))")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
 /// Everything goes but the proof other companies need and what we must
 /// keep, and the company beside it notices nothing.
 #[tokio::test]
@@ -1106,6 +1117,7 @@ async fn a_terminated_company_is_deleted_and_its_neighbour_is_untouched() {
         .unwrap();
     terminate(&scene, 100, Some(40)).await;
 
+    let _alone = removal_queue_alone(pool).await;
     company_deletion::delete(pool, scene.company).await.unwrap();
 
     let left = ["anchor_leaf", "company_deletion"].map(String::from);
@@ -1496,6 +1508,7 @@ async fn the_clean_up_leaves_what_is_in_use_and_keeps_what_failed() {
         .execute(pool)
         .await
         .unwrap();
+    let _alone = removal_queue_alone(pool).await;
     let (_, _, failed) = company_deletion::clean_up(pool, None).await.unwrap();
     assert!(failed.iter().any(|e| format!("{e:#}").contains(&provider)));
     assert!(!failed.iter().any(|e| format!("{e:#}").contains(&returned)));
