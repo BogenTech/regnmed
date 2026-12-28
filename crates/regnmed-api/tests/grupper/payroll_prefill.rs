@@ -8,7 +8,6 @@ use axum::extract::Query;
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
-use chrono::Datelike;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -356,7 +355,12 @@ async fn setting_withholding_by_hand_answers_a_card_that_was_not_applied() {
     assert!(warnings.is_empty(), "{warnings:?}");
 
     // Next year nobody has fetched a card or touched the withholding yet.
-    let next = chrono::Utc::now().year() + 1;
+    // Oslo's year, as the rule counts: UTC is an hour or two behind it.
+    let next: i32 =
+        sqlx::query_scalar("select extract(year from now() at time zone 'Europe/Oslo')::int + 1")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
     let warnings = regnmed_db::tax_card::unapplied_warnings(&state.pool, company, next, &employees)
         .await
         .unwrap();

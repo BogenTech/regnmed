@@ -128,7 +128,7 @@ async fn the_period_scheme_governs_periods_and_the_return() {
     let (status, info) = request(
         &state,
         "GET",
-        &format!("{base}/mva/terminordning"),
+        &format!("{base}/mva/terminordning?year=2026"),
         &token,
         None,
     )
@@ -189,7 +189,7 @@ async fn the_period_scheme_governs_periods_and_the_return() {
     let (_, info) = request(
         &state,
         "GET",
-        &format!("{base}/mva/terminordning"),
+        &format!("{base}/mva/terminordning?year=2026"),
         &token,
         None,
     )

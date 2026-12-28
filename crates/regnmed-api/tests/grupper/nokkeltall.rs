@@ -204,9 +204,19 @@ async fn key_figures_result_liquidity_and_deadlines() {
     assert_eq!(status, StatusCode::OK, "body: {figures}");
 
     // Result year to date: 50 000 − 10 000; last year to the same date:
-    // 20 000 (the December sale does NOT count).
-    assert_eq!(figures["resultat_hittil_ore"], 40_000_00);
-    assert_eq!(figures["resultat_fjor_ore"], 20_000_00);
+    // 20 000 (the December sale does NOT count). Measured on 30 June, so
+    // the test also holds in January and on 31 December.
+    let june = regnmed_db::key_figures(&state.pool, company, year, date(year, 6, 30))
+        .await
+        .unwrap();
+    assert_eq!(june.result_ytd_ore, 40_000_00);
+    assert_eq!(june.result_last_year_ore, 20_000_00);
+    // The endpoint measures on today's date.
+    let now = regnmed_db::key_figures(&state.pool, company, year, today)
+        .await
+        .unwrap();
+    assert_eq!(figures["resultat_hittil_ore"], now.result_ytd_ore);
+    assert_eq!(figures["resultat_fjor_ore"], now.result_last_year_ore);
     assert_eq!(figures["maaneder"][0], 50_000_00, "januar");
     assert_eq!(figures["maaneder"][1], -10_000_00, "februar er kostnad");
     assert_eq!(figures["maaneder"][11], 0);

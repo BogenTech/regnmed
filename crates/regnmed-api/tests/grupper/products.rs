@@ -530,7 +530,7 @@ async fn products_stock_and_count() {
     let (count, max): (i64, Option<i64>) = sqlx::query_as(
         "select count(*), max(v.voucher_number) from voucher v
          join journal j on j.id = v.journal_id
-         where v.company_id = $1 and j.code = 'GL'",
+         where v.company_id = $1 and j.code = 'GL' and v.fiscal_year = 2026",
     )
     .bind(company)
     .fetch_one(&state.pool)
