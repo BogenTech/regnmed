@@ -224,15 +224,6 @@ Kontoene 2701/2711 opprettes ved behov, som resten av kontoplanen. De
 tillagte linjene er UKODEDE, akkurat som fakturamotorens mva-linje —
 en kode der ville telt det samme grunnlaget to ganger.
 
-**Gjenstår, uavklart mot Skatteetaten:** om en tosidig kode skal sendes
-som ÉN linje (beregnet avgift i `merverdiavgift`, fradraget bare i
-totalen — slik vi gjør nå) eller som to linjer. XSD-en tillater begge,
-og `fastsattMerverdiavgift` er uansett riktig. Testinnsendingene i TT02
-hadde ingen tosidige koder, så spørsmålet er fortsatt åpent. Det avklares
-med en testinnsending som har en slik kode, før første innsending i
-produksjon. Selve avgiftsbeløpet er ikke lenger avhengig av svaret — bare
-linjeformen.
-
 Validation and submission against Skatteetaten's APIs: see
 [gov.md](gov.md).
 

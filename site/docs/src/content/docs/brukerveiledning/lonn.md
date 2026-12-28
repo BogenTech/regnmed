@@ -19,7 +19,6 @@ Lønn finner du i menyen under **Lønn**. Les denne siden først: lønn i regnme
 
 ## Hva som ikke virker ennå
 
-- **A-melding i produksjon.** Innsendingen er bygget og prøvd mot Skatteetatens testmiljø. I produksjon venter den på Altinn-systembruker. Selskapet må inntil videre levere a-meldingen på annen måte.
 - **Erstatningsmelding ved korrigering.** En korrigert lønnskjøring er et reverserende bilag og en ny kjøring i hovedboken. Hvordan det skal se ut i a-meldingen er ikke bygget.
 - **Sone Ia.** Se under «Arbeidsgiveravgift».
 - **Endringsbestilling av skattekort.** I dag henter du kortet på nytt med en knapp.
@@ -122,6 +121,18 @@ Hver ansatt har en lønnsslipp som PDF per kjøring. En ansatt med portalbruker 
 Fra en lønnskjøring lager regnmed en a-melding som er validert mot Skatteetatens offisielle skjema. Meldingen følger **utbetalingsmåneden**, ikke lønnsmåneden. Alle arbeidsforhold rapporteres hver måned til og med sluttmåneden, også en måned uten lønn. En måned uten kjøring får en egen melding med bare arbeidsforholdene.
 
 Regnmed bruker bare koder fra Skatteetatens publiserte lister, og **nekter** når et felt som reglene krever mangler. Et oppdiktet felt blir godtatt av Skatteetaten og er feil hos NAV, og det er verre enn en melding som ikke sendes. Feilmeldingen sier hva som mangler.
+
+### Send a-meldingen
+
+Første gang må selskapet kobles til Altinn: gå til Administrasjon → Firmaopplysninger, trykk **«Koble til Altinn»** og godkjenn i Altinn. Det må gjøres av noen med fullmakt i selskapet, som regel daglig leder. Selskapet må også ha godtatt kundevilkårene.
+
+1. Trykk **Sjekk** på lønnskjøringen. Mangler det noe, står det hva du må rette.
+2. Trykk **«Send til Skatteetaten»**. Fristen er den 5. i måneden etter utbetalingen.
+3. Se under «Innsendinger» at meldingen er mottatt, og om Skatteetaten har funnet avvik.
+
+:::note
+Innsendingen er godkjent i Skatteetatens testmiljø, men ingen har brukt den i produksjon ennå. Se etter svaret fra Skatteetaten før du regner meldingen som levert. Du kan også laste ned meldingen med «Last ned XML» og levere den selv.
+:::
 
 ## Sykepenger og refusjon fra Nav
 
