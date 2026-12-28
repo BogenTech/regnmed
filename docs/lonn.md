@@ -1191,8 +1191,10 @@ rapportert to ganger. Kjøringslisten bærer `tilbakefort.gjelder_i_amelding`
 så lenge den gamle meldingen gjelder, og portalen varsler med en knapp
 til meldingen som skal sendes. Festet av
 `a_corrected_run_replaces_what_the_reversed_one_reported`. Regelen om
-erstatning er prøvd i Skatteetatens testmiljø; hele løpet med
-tilbakeføring er prøvd mot en etterlignet mottaker.
+erstatning er prøvd i Skatteetatens testmiljø. Det er også løpet med ny
+kjøring (28. desember 2026): november ble tilbakeført og kjørt på nytt, og
+den nye meldingen ble `mottatt` uten avvik mens den gamle ble `erstattet`.
+Løpet uten ny kjøring er prøvd mot en etterlignet mottaker.
 
 **En månedsmelding som feilet, blir ikke stående.** Et tidsavbrudd kan
 komme ETTER at Skatteetaten tok imot meldingen, så et lagret, ikke
@@ -1732,7 +1734,10 @@ krysset av; serveren nekter hvis måneden ikke er låst.
 Skjemaet viser alle som var ansatt i den valgte måneden, og den som sluttet
 tidligere med feriepenger til gode, slik at et sluttoppgjør kan kjøres. Den
 som alt har sluttet, står uten hake og med 0 kr i brutto, så en vanlig
-kjøring aldri betaler vedkommende ved et uhell. Det som er skrevet inn, beholdes når måneden endres.
+kjøring aldri betaler vedkommende ved et uhell. Kjøres en tilbakeført måned
+på nytt, er det de som var med i den tilbakeførte kjøringen som står med
+hake, også den som har sluttet siden. Det som er skrevet inn, beholdes når
+måneden endres.
 
 **Lønnskjøringer og a-melding** viser hver kjøring med brutto,
 **utbetalte feriepenger**, trekk, kjøregodtgjørelse, netto og

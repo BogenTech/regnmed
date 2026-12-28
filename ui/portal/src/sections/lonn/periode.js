@@ -34,6 +34,19 @@ export function startingZone(runs) {
   return latestRun(runs.filter((k) => !k.tilbakefort))?.sone ?? "";
 }
 
+// Whether the form treats someone as gone in `month` (YYYY-MM). A month run
+// again is run as it was: whoever has left since was still employed then.
+export function hasLeft(endIso, month, todayIso, undone) {
+  if (!endIso) return false;
+  return endIso < month + "-01" || (endIso < todayIso && !undone);
+}
+
+// Who starts ticked: everyone in the undone run when a month is run again,
+// otherwise everyone who has not left.
+export function startsTicked(employeeId, left, undone) {
+  return undone ? undone.ansatte.some((a) => a.employee_id === employeeId) : !left;
+}
+
 // Whether this is the last monthly payday before the employee leaves, when
 // all holiday pay falls due (ferieloven § 11 nr. 3). The server's own rule,
 // next_monthly_payday in regnmed-core: a payday on the last of a month

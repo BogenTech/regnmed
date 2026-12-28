@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  hasLeft,
   leavesBeforeNextPayday,
   nextPeriod,
   slipFilename,
   startingZone,
+  startsTicked,
   statementFilename,
   waitingRun,
 } from "./periode.js";
@@ -50,6 +52,21 @@ test("a later run inherits the zone of the latest run", () => {
     { ar: 2025, maned: 12, sone: "II" },
   ];
   assert.equal(startingZone(runs), "IV");
+});
+
+test("a month run again starts with the people of the undone run", () => {
+  const undone = { ansatte: [{ employee_id: "kari" }, { employee_id: "left-since" }] };
+  assert.equal(startsTicked("kari", false, undone), true);
+  assert.equal(startsTicked("left-out", false, undone), false);
+  assert.equal(startsTicked("left-since", true, undone), true);
+  assert.equal(startsTicked("kari", false, null), true);
+  assert.equal(startsTicked("left-since", true, null), false);
+
+  // Left in November: gone from a new run, still paid in October's rerun.
+  assert.equal(hasLeft("2026-11-15", "2026-11", "2026-12-28", null), true);
+  assert.equal(hasLeft("2026-11-15", "2026-10", "2026-12-28", undone), false);
+  assert.equal(hasLeft("2026-11-15", "2026-12", "2026-12-28", undone), true);
+  assert.equal(hasLeft(null, "2026-12", "2026-12-28", null), false);
 });
 
 test("holiday pay falls due on the last payday before leaving", () => {
