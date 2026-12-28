@@ -9,7 +9,14 @@
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
   import { AGA_SONER, MANEDER } from "./konstanter.js";
-  import { leavesBeforeNextPayday, nextPeriod, startingZone, waitingRun } from "./periode.js";
+  import {
+    hasLeft as leftBy,
+    leavesBeforeNextPayday,
+    nextPeriod,
+    startingZone,
+    startsTicked,
+    waitingRun,
+  } from "./periode.js";
   import { untrack } from "svelte";
 
   let { companyId, ansatte, kjoringer, onDone } = $props();
@@ -43,6 +50,7 @@
       return {
         employee_id: a.id,
         navn: a.navn,
+        startDate: a.ansatt_fra,
         endDate: a.ansatt_til,
         owed: a.feriepenger_til_gode_ore,
         salary: krTekst(a.manedslonn_ore),
@@ -64,11 +72,17 @@
   // Everyone employed in the month, so a final settlement can run after the end date.
   let monthStart = $derived(`${year}-${String(maned).padStart(2, "0")}-01`);
   let aktive = $derived(
-    linjer.filter((l) => !l.endDate || l.endDate >= monthStart || l.owed > 0),
+    linjer.filter(
+      (l) =>
+        l.startDate.slice(0, 7) <= monthStart.slice(0, 7) &&
+        (!l.endDate || l.endDate >= monthStart || l.owed > 0),
+    ),
   );
-  // Someone who has left is in the run only when chosen, and with no pay.
-  const hasLeft = (l) => !!l.endDate && (l.endDate < iDag || l.endDate < monthStart);
-  const med = (l) => l.med ?? !hasLeft(l);
+  // The reversed run the chosen month runs again, if that is what this is.
+  let undone = $derived(waiting?.ar === year && waiting?.maned === maned ? waiting : null);
+  // Someone who has left is in a new run only when chosen, and with no pay.
+  const hasLeft = (l) => leftBy(l.endDate, monthStart.slice(0, 7), iDag, undone);
+  const med = (l) => l.med ?? startsTicked(l.employee_id, hasLeft(l), undone);
   const fromHours = (l) => l.fra_timer ?? (l.hourlyOnly && !(l.endDate && l.endDate < monthStart));
   const brutto = (l) => l.brutto ?? (hasLeft(l) ? "0,00" : l.salary);
   // More paid than earned here means holiday pay from before regnmed, so
@@ -200,7 +214,7 @@
     {/if}
   {/if}
 
-  {#if aktive.length}
+  {#if linjer.length}
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 max-w-2xl">
       <label class="flex flex-col gap-1 text-xs">
         År
@@ -241,9 +255,10 @@
         er registrert i, og en feil sone kan bare rettes ved å tilbakeføre kjøringen og kjøre på nytt.
       </p>
     {/if}
-    {#if waiting && waiting.ar === year && waiting.maned === maned}
+    {#if undone}
       <p role="status" class="alert alert-info alert-soft text-sm mb-2">
-        Lønn for {periode} er tilbakeført. Kjør den på nytt med riktige tall.
+        Lønn for {periode} er tilbakeført. Kjør den på nytt med riktige tall. De som var med, er
+        krysset av. Har du overstyrt brutto eller feriepenger sist, må du skrive det inn igjen.
       </p>
     {/if}
     {#if kjort.has(maned)}
@@ -347,6 +362,8 @@
                 {/if}
               </td>
             </tr>
+          {:else}
+            <tr><td colspan="5" class="opacity-70">Ingen var ansatt i {periode}.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -492,7 +509,7 @@
     {:else}
       <button
         class="btn btn-primary btn-sm w-fit"
-        disabled={arbeider || kjort.has(maned) || !sone}
+        disabled={arbeider || kjort.has(maned) || !sone || !aktive.length}
         onclick={forhandsvis}
       >
         Se hva som bokføres for {periode}

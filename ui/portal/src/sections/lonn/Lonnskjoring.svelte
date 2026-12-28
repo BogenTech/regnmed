@@ -1,4 +1,5 @@
 <script>
+  import { tick } from "svelte";
   import { api, post } from "../../lib/api.js";
   import { kr, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
@@ -36,6 +37,7 @@
   // der arbeidsforholdene likevel skal rapporteres (F108). Alt som hindrer
   // levering listes samlet, og filen kan lastes ned først når listen er tom.
   let amelding = $state(null); // { kilde, svar, innsendinger, mulig }
+  let panel = $state(null);
   let sender = $state(false);
   let tomManed = $state(today().slice(0, 7));
 
@@ -91,11 +93,17 @@
     }
   }
 
-  async function sjekkAmelding(kilde) {
+  // `show` moves focus to the panel, which sits below every run. A refresh
+  // leaves focus on the button that was pressed.
+  async function sjekkAmelding(kilde, show = true) {
     try {
       const [svar, liste] = await Promise.all([api(kilde.sti), api(kilde.sti + "/submissions")]);
       amelding = { kilde, svar, innsendinger: liste.innsendinger, mulig: liste.innsending_mulig };
       onMaaneder?.(liste.amelding_maaneder, liste.avgift_ikke_meldt);
+      if (show) {
+        await tick();
+        panel?.focus();
+      }
     } catch (error) {
       toast(error.message, false);
     }
@@ -124,7 +132,7 @@
       toast(error.message, false);
     } finally {
       sender = false;
-      await sjekkAmelding(kilde);
+      await sjekkAmelding(kilde, false);
     }
   }
 
@@ -134,7 +142,7 @@
       if (svar.status !== "tilbakemelding") {
         toast("Skatteetaten har ikke svart ennå — prøv igjen om litt", false);
       }
-      await sjekkAmelding(kilde);
+      await sjekkAmelding(kilde, false);
     } catch (error) {
       toast(error.message, false);
     }
@@ -340,7 +348,13 @@
     {@const kilde = amelding.kilde}
     {@const svar = amelding.svar}
     {@const maaned = maaneder.find((m) => m.periode === svar.kalendermaaned)}
-    <div class="card border border-base-300 card-sm mb-4 max-w-2xl">
+    <div
+      bind:this={panel}
+      tabindex="-1"
+      role="group"
+      aria-label={"A-melding for " + kilde.tittel}
+      class="card border border-base-300 card-sm mb-4 max-w-2xl"
+    >
       <div class="card-body">
         <h4 class="font-semibold text-sm">
           A-melding for {kilde.tittel}

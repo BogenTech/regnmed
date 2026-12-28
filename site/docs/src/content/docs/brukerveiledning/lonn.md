@@ -77,7 +77,7 @@ En bokført kjøring kan ikke endres. Du tilbakefører den og kjører måneden p
 
 1. Trykk **Rett** på kjøringen under **Lønnskjøringer og a-melding**, og skriv hva som var feil. Hele kjøringen tilbakeføres med et nytt bilag.
 2. Rett det som var årsaken, for eksempel skattekortet eller månedslønnen til den ansatte.
-3. Kjør lønnen på nytt under **Kjør lønn**. Måneden og utbetalingsdatoen er fylt ut. Godkjent kjøregodtgjørelse og diett kommer med igjen.
+3. Kjør lønnen på nytt under **Kjør lønn**. Måneden og utbetalingsdatoen er fylt ut, og de som var med sist, er krysset av. Overstyrte du brutto eller feriepenger sist, må du skrive det inn igjen. Godkjent kjøregodtgjørelse og diett kommer med igjen.
 4. Hadde du sendt a-meldingen, står måneden øverst under **Lønnskjøringer og a-melding**. Trykk **Åpne a-meldingen** og send den. Den nye erstatter den gamle.
 
 Skulle måneden ikke hatt noen lønn, hopper du over punkt 3.
