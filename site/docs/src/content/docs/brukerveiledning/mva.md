@@ -40,13 +40,30 @@ Avgiften er **beregnet** fra grunnlaget per sats, ikke summen av det som er bokf
 
 Mva-meldingen lages av de samme linjene som spesifikasjonen, i hele kroner og med fortegn slik Skatteetaten leser dem. Kode 0 rapporteres ikke. Filen kontrolleres mot Skatteetatens offisielle skjema.
 
-Under «Mva-meldingen» trykker du **«Last ned mva-meldingen (XML)»**.
+### Send fra regnmed
 
-:::caution
-Direkte innsending fra regnmed er ikke på plass ennå. Skatteetaten har gitt regnmed tilgang til valideringstjenesten i testmiljøet, men innsendingen går gjennom Altinn og er ikke tatt i bruk. Til da laster du ned meldingen for å kontrollere den og leverer gjennom et system som kan sende den.
+Når terminen er over, kan du sende meldingen rett til Skatteetaten:
+
+1. Trykk **«Godkjenn og send»** under «Mva-meldingen», og se over terminen og beløpet.
+2. Logg inn med ID-porten. Innloggingen din er godkjenningen av meldingen.
+3. Skatteetaten kontrollerer meldingen før den leveres. Finner de feil, blir ingenting levert, og siden viser hva som må rettes.
+4. Når Skatteetaten har svart, ser du beløp, frist og KID, og du kan laste ned kvitteringen.
+
+Du trenger tre ting:
+
+- rollen **Bokføring** eller **Administrator** i regnmed
+- at selskapet har godtatt kundevilkårene (Administrasjon → Firmaopplysninger)
+- rett til å levere mva-melding for selskapet i Altinn. Er du regnskapsfører, må byrået ditt ha gitt deg klienten der.
+
+Kommer svaret sent, viser siden knappen **«Logg inn og hent svar»**. Er noe feil i en melding som er levert, retter du regnskapet og trykker **«Send korrigert melding»**. Den siste meldingen er den som gjelder.
+
+:::note
+Innsendingen er godkjent i Skatteetatens testmiljø, men ingen har brukt den i produksjon ennå. Se etter kvitteringen før du regner meldingen som levert.
 :::
 
-Det er også et åpent spørsmål, som avklares mot valideringstjenesten før første innsending, om tosidige koder (omvendt avgiftsplikt) skal sendes som én eller to linjer. Det endrer ikke beløpet som skal betales, bare linjeformen.
+### Last ned og lever selv
+
+Du kan også trykke **«Last ned mva-meldingen (XML)»** og levere den gjennom et annet system.
 
 SAF-T for hele året ligger under Rapporter.
 
@@ -55,7 +72,7 @@ SAF-T for hele året ligger under Rapporter.
 1. Åpne spesifikasjonen for terminen og se på hver kode. Åpne posteringene bak en kode du ikke kjenner igjen.
 2. Sammenlign netto med saldoen på mva-kontoene.
 3. Er alle bilag bokført, og er perioden klar til å låses? Se under Administrasjon → Periode.
-4. Last ned meldingen og lever.
+4. Send meldingen, eller last den ned og lever selv.
 
 <img src="/screens/mva-light.png" alt="Mva-spesifikasjon per kode" width="1440" height="900" loading="lazy" />
 <img src="/screens/mva-dark.png" alt="Mva-spesifikasjon per kode" width="1440" height="900" loading="lazy" />

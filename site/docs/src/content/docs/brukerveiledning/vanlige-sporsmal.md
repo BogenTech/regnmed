@@ -28,10 +28,10 @@ Perioden er låst. Rettelsen føres i en åpen periode. Se [Rapporter og årsavs
 ## Det offentlige
 
 **Kan regnmed sende mva-meldingen for meg?**
-Regnmed lager mva-meldingen og lar deg laste den ned som fil. Direkte innsending til Skatteetaten er ikke på plass ennå.
+Ja. Du trykker «Godkjenn og send» og logger inn med ID-porten. Du kan også laste ned meldingen som fil og levere den selv. Se [MVA](/brukerveiledning/mva/).
 
 **Kan regnmed sende a-meldingen?**
-Meldingen lages og valideres, og innsendingen er prøvd mot Skatteetatens testmiljø. I produksjon venter den på Altinn-systembruker, så foreløpig leverer du a-meldingen på annen måte. Se [Lønn og a-melding](/brukerveiledning/lonn/).
+Ja, når selskapet er koblet til Altinn. Du kan også laste ned meldingen som fil. Se [Lønn og a-melding](/brukerveiledning/lonn/).
 
 **Kan regnmed levere aksjonærregisteroppgaven?**
 Delvis. Regnmed leverer bare transaksjonstypene det er sikre koder for, og nekter resten i stedet for å gjette. Se [Aksjeeierbok](/brukerveiledning/aksjeeierbok/).
