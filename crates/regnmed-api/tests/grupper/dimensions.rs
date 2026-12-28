@@ -352,7 +352,10 @@ async fn prosjektlonnsomhet_composes_ledger_and_hours() {
         "POST",
         &format!("/companies/{company}/timesheet/invoice"),
         &token,
-        Some(serde_json::json!({ "party_no": party_no, "prosjekt": "PL1" }).to_string()),
+        Some(
+            serde_json::json!({ "party_no": party_no, "prosjekt": "PL1", "invoice_date": "2026-04-05" })
+                .to_string(),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);

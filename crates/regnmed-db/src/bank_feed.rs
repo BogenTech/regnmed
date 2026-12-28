@@ -106,7 +106,9 @@ pub struct ConnectionRow {
 pub async fn list(pool: &PgPool, company_id: Uuid) -> Result<Vec<ConnectionRow>> {
     let rows = sqlx::query(
         "select c.id, c.provider, a.number, c.bank_name, c.bban, c.session_id, c.valid_until,
-                c.last_synced_at, c.last_error
+                c.last_synced_at, c.last_error,
+                -- The database's clock set `valid_until`, so it also decides.
+                coalesce(c.valid_until <= now(), false) as lapsed
          from bank_connection c join account a on a.id = c.account_id
          where c.company_id = $1 and c.ended_at is null
            and (c.session_id is not null or c.created_at > now() - interval '1 hour')
@@ -115,26 +117,22 @@ pub async fn list(pool: &PgPool, company_id: Uuid) -> Result<Vec<ConnectionRow>>
     .bind(company_id)
     .fetch_all(pool)
     .await?;
-    let now = Utc::now();
     Ok(rows
         .iter()
-        .map(|r| {
-            let valid_until: Option<DateTime<Utc>> = r.get("valid_until");
-            ConnectionRow {
-                id: r.get("id"),
-                provider: r.get("provider"),
-                account_number: r.get("number"),
-                bank: r.get("bank_name"),
-                bban: r.get("bban"),
-                status: match (r.get::<Option<String>, _>("session_id"), valid_until) {
-                    (None, _) => "venter",
-                    (Some(_), Some(until)) if until <= now => "utlopt",
-                    (Some(_), _) => "aktiv",
-                },
-                valid_until,
-                last_synced_at: r.get("last_synced_at"),
-                last_error: r.get("last_error"),
-            }
+        .map(|r| ConnectionRow {
+            id: r.get("id"),
+            provider: r.get("provider"),
+            account_number: r.get("number"),
+            bank: r.get("bank_name"),
+            bban: r.get("bban"),
+            status: match (r.get::<Option<String>, _>("session_id"), r.get("lapsed")) {
+                (None, _) => "venter",
+                (Some(_), true) => "utlopt",
+                (Some(_), false) => "aktiv",
+            },
+            valid_until: r.get("valid_until"),
+            last_synced_at: r.get("last_synced_at"),
+            last_error: r.get("last_error"),
         })
         .collect())
 }
