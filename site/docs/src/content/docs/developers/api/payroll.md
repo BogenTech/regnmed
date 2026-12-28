@@ -16,6 +16,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/business-units` | `LONN_LES` |
 | GET | `/companies/{company_id}/employees` | `LONN_LES` |
 | POST | `/companies/{company_id}/employees` | `LONN_SKRIV` |
+| PUT | `/companies/{company_id}/employees/{employee_id}/bank-account` | `LONN_SKRIV` |
 | PUT | `/companies/{company_id}/employees/{employee_id}/employment` | `LONN_SKRIV` |
 | PUT | `/companies/{company_id}/employees/{employee_id}/end` | `LONN_SKRIV` |
 | PUT | `/companies/{company_id}/employees/{employee_id}/holiday-rate` | `LONN_SKRIV` |

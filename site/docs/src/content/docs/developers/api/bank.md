@@ -36,12 +36,12 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/currency/regulate` | `VALUTA_SKRIV` |
 | POST | `/companies/{company_id}/ocr/files` | `OCR_IMPORT` |
 | GET | `/companies/{company_id}/ocr/payments` | `OCR_LES` |
-| GET | `/companies/{company_id}/payments/payable` | `BETALING_LES` |
+| GET | `/companies/{company_id}/payments/payable` | `BETALING_LES`, `LONN_LES` |
 | GET | `/companies/{company_id}/payments/runs` | `BETALING_LES` |
-| POST | `/companies/{company_id}/payments/runs` | `BETALING_OPPRETT` |
-| POST | `/companies/{company_id}/payments/runs/{run_id}/approve` | `BETALING_GODKJENN` |
+| POST | `/companies/{company_id}/payments/runs` | `BETALING_OPPRETT`, `LONN_LES` |
+| POST | `/companies/{company_id}/payments/runs/{run_id}/approve` | `BETALING_GODKJENN`, `LONN_LES` |
 | POST | `/companies/{company_id}/payments/runs/{run_id}/cancel` | `BETALING_OPPRETT` |
-| GET | `/companies/{company_id}/payments/runs/{run_id}/file` | `BETALING_LES` |
+| GET | `/companies/{company_id}/payments/runs/{run_id}/file` | `BETALING_LES`, `LONN_LES` |
 | POST | `/companies/{company_id}/payments/runs/{run_id}/settle` | `BETALING_OPPGJOR` |
 
 ## Les mer

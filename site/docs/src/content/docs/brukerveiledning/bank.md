@@ -41,9 +41,9 @@ Kontoutskriften fra et firmakort importeres på samme måte, på kortets egen ko
 
 ## Betalingsliste (pain.001)
 
-Fanen **Betalinger** gjør åpne leverandørposter og godkjente utlegg om til en fil du laster opp i nettbanken. regnmed sender ikke betalingen selv.
+Fanen **Betalinger** gjør åpne leverandørposter, godkjente utlegg og lønn om til en fil du laster opp i nettbanken. regnmed sender ikke betalingen selv.
 
-1. Under «Å betale» ser du åpne leverandørposter og godkjente utlegg med forfall og KID. «Velg forfalte» eller «Velg alle» hjelper deg å velge. Velg **Betalingsdato**.
+1. Under «Å betale» ser du åpne leverandørposter, godkjente utlegg og lønn med forfall og KID. «Velg forfalte», «Velg lønn» eller «Velg alle» hjelper deg å velge. Velg **Betalingsdato**.
 2. Trykk «Lag betalingsliste». Posten må ha gyldig kontonummer. Mangler leverandøren det, står det «mangler konto» med en lenke for å legge det inn under Leverandører. For ansatte legges kontonummeret inn under Lønn.
 3. Listen vises under «Betalingslister i arbeid». **«Godkjenn»** fryser listen og lager filen, som lagres med kontrollsum. Å lage og å godkjenne er to separate handlinger. Med aktiv attestering må godkjenneren være en annen enn den som lagde listen.
 4. **«Last ned betalingsfil»** og last den opp i nettbanken. Filen er en ISO 20022 pain.001-fil, med KID som referanse der den finnes.
@@ -51,7 +51,17 @@ Fanen **Betalinger** gjør åpne leverandørposter og godkjente utlegg om til en
 
 En liste i utkast kan **annulleres**, men en godkjent liste kan ikke det: filen finnes, og hva som skjedde i banken er et oppgjørsspørsmål. Radene er en kopi av mottakerens opplysninger fra den dagen listen ble laget, så filen kan gjenskapes for alltid.
 
-Støtten gjelder innenlandske betalinger i NOK til norske kontonumre. Utland med IBAN og BIC er ikke bygget. Kjøregodtgjørelse betales med lønnen, ikke her.
+Støtten gjelder innenlandske betalinger i NOK til norske kontonumre. Utland med IBAN og BIC er ikke bygget. Kjøregodtgjørelse er en del av lønnen og står ikke som egen post.
+
+### Betale lønn
+
+Når lønnskjøringen er bokført, står nettolønnen til hver ansatt under «Å betale». «Velg lønn» velger lønnen som skal betales først, og setter betalingsdatoen til utbetalingsdatoen. Resten er som for andre betalinger. Når du registrerer at lønnen er betalt, blir skyldig lønn (konto 2930) gjort opp.
+
+- Hver ansatt må ha et kontonummer. Det legger du inn under Lønn, i kolonnen **Kontonummer**. Får du beskjed om nytt nummer på e-post, sjekk det med den ansatte først.
+- Bare de som har tilgang til lønn, ser radene og kan lage, godkjenne og laste ned en liste med lønn.
+- Har du alt betalt lønnen i nettbanken og ført den mot 2930, forsvinner den fra «Å betale». Er bare noen av de ansatte betalt slik, tar du dem bort når du lager listen. regnmed betaler aldri ut mer enn 2930 viser.
+- Retter du en lønnskjøring som er betalt, står bare forskjellen igjen å betale. Er noen betalt for mye, fører du beløpet på en fordring (for eksempel 1570) før du betaler neste lønn.
+- Ligger lønnen i en liste som venter på godkjenning, må du annullere listen før du retter lønnskjøringen.
 
 ## Valutakurser
 

@@ -143,7 +143,8 @@ pub fn render(input: &Pain001Input) -> String {
             }
             (None, Some(message)) => {
                 x.open("RmtInf");
-                x.leaf("Ustrd", message);
+                // Max140Text, and the message is often a voucher's own description.
+                x.leaf("Ustrd", &message.chars().take(140).collect::<String>());
                 x.close("RmtInf");
             }
             (None, None) => {}
@@ -223,7 +224,9 @@ mod tests {
         let dir = std::env::temp_dir().join("regnmed-pain001-test");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("pain001.xml");
-        std::fs::write(&file, render(&input())).unwrap();
+        let mut long = input();
+        long.payments[1].message = Some("ø".repeat(200));
+        std::fs::write(&file, render(&long)).unwrap();
         let xsd = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../docs/pain001/pain.001.001.03.xsd"

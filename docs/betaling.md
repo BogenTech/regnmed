@@ -61,8 +61,53 @@ aldri begge eller ingen. For et krav:
   utbetalingsbilaget i samme transaksjon. Er kravet betalt på annen
   måte i mellomtiden, feiler oppgjøret i stedet for å betale to ganger.
 
-Kjøregodtgjørelse står ikke her: den utbetales med lønnen, som trekker
-skatt og melder den i a-meldingen.
+Kjøregodtgjørelse er ikke en egen rad: den utbetales med lønnen, som
+trekker skatt og melder den i a-meldingen, og er med i nettolønnen under.
+
+## Nettolønn
+
+Når en lønnskjøring er bokført, står nettolønnen til hver ansatt i samme
+liste (migrasjon 0159). En rad i `payment_run_item` gjelder nå nøyaktig én
+av tre: leverandørpost, utleggskrav eller linjen til én ansatt i en
+lønnskjøring (`payroll_line_id`). For nettolønn:
+
+- **Beløpet beregnes, lagres aldri:** nettolønnen for måneden, minus det
+  betalingslister alt har betalt den ansatte for samme måned.
+- **Kontonummeret** er den ansattes i ansattregisteret:
+  `PUT /companies/{id}/employees/{eid}/bank-account` (`LONN_SKRIV`). Det
+  kontrolleres (MOD11) før lagring, og hver endring føres i
+  `employee_bank_account_change` med gammelt og nytt nummer, hvem og når —
+  innsettings-bart. En agent kan ikke endre det: et forfalsket «nytt
+  kontonummer» på e-post er den vanligste måten å stjele lønn på. En liste
+  som alt er laget, beholder nummeret den ble laget med.
+- Lønnen betales i sin helhet, står bare én gang i en liste og kan bare
+  være i én åpen liste.
+- **Konto 2930 setter grensen.** Listen kan ikke betale ut mer nettolønn
+  enn 2930 Skyldig lønn viser. Lønn betalt utenom listen (i nettbanken og
+  ført mot 2930) kan derfor ikke betales en gang til. 2930 dekker de
+  nyeste kjøringene først: en eldre kjøring den ikke lenger dekker, er
+  betalt og vises ikke. Er bare noen i en kjøring betalt utenom, vises
+  alle, men listen avvises til de betalte er tatt bort.
+- **Oppgjøret** debiterer 2930 med ÉN linje for all lønn i listen, uten
+  navn. Hovedboken kan leses av flere enn dem som skal se lønn.
+- **Hvem ser hva:** radene, betalingsfilen, og det å lage og godkjenne en
+  liste med lønn krever `LONN_LES` i tillegg til betalingsrettigheten.
+  Uten den er radene borte og resten svarer 403. Listeoversikten viser sum
+  og antall til alle med `BETALING_LES`, og at listen har lønn
+  (`has_salaries`).
+- **En agent kan ikke godkjenne** en liste med lønn, som for utlegg.
+
+**En rettet lønnskjøring** (docs/lonn.md «Rette en lønnskjøring»):
+
+- Ligger lønnen i et utkast, avvises tilbakeføringen til utkastet er
+  annullert.
+- Er listen godkjent, kan filen alt være i banken. Tilbakeføringen går
+  igjennom, men den nye lønnen kan først betales når listen er registrert
+  som betalt. Da gjenstår bare forskjellen.
+- Er den ansatte betalt for mye, er det ingenting å betale, og 2930 viser
+  beløpet som til gode. Før det på en fordring (for eksempel 1570) før
+  neste lønn betales. Ellers viser 2930 mindre enn det som skal betales
+  ut, og listen avvises.
 
 ## Forfall og KID på leverandørposter
 
@@ -113,7 +158,8 @@ Utland/IBAN + BIC, filutvekslingsavtaler og direkte bankinnsending
 
 - `GET  /companies/{id}/payments/payable` — åpne leverandørposter m/
   kontonummerstatus, «i kjøring»-flagg, `due_date` og `kid`, det som
-  forfaller først øverst; deretter godkjente utlegg (`expense_id`)
+  forfaller først øverst; deretter godkjente utlegg (`expense_id`) og
+  nettolønn (`payroll_line_id`, bare med `LONN_LES`)
 - `POST /companies/{id}/reskontro/entries/{entry}/terms` — før eller
   rett forfall og KID på en leverandørpost (ny rad, nyeste gjelder)
 - `GET/POST /companies/{id}/payments/runs`
@@ -129,7 +175,8 @@ godkjent og klar for nettbanken), og hvert enveis steg bekreftes med
 beløp og konsekvens: godkjenn (filen lages og kan ikke endres), last
 ned betalingsfilen, registrer betalt (dato og bankkonto; postene
 lukkes), annuller. «Å betale» viser postene med forfall og KID,
-velges enkeltvis, «Velg forfalte» eller «Velg alle», med løpende sum
+velges enkeltvis, «Velg forfalte», «Velg lønn» (setter også
+betalingsdatoen til utbetalingsdatoen) eller «Velg alle», med løpende sum
 og betalingsdato før listen lages. Poster uten kontonummer kan ikke
 velges og peker til Leverandører. Knappene følger rettighetene
 (`BETALING_OPPRETT`/`GODKJENN`/`OPPGJOR`).
@@ -145,7 +192,8 @@ som så godkjennes av en annen under Bank; kontonummeret settes der.
 - `crates/regnmed-api/tests/grupper/payments.rs` — end to end: betalbare
   poster m/ manglende-konto-flagg, avvist liste uten konto, kopierte
   kreditordata, fil KUN etter separat godkjenning (KID som SCOR,
-  normalisert kontonummer, CtrlSum), DB-immutabilitet for kjøring og
+  normalisert kontonummer, CtrlSum, XSD-gyldig med de id-ene banken får),
+  DB-immutabilitet for kjøring og
   rader, oppgjør som lukker reskontroen eksakt i én transaksjon,
   annullering avvist etter utbetaling, kjedeverifikasjon. Forfall og
   KID: en forfallsdato setter posten først i listen og gjør leverandøren
@@ -154,6 +202,13 @@ som så godkjennes av en annen under Bank; kontonummeret settes der.
   står igjen), og tabellen nekter UPDATE i databasen.
 - `crates/regnmed-api/tests/grupper/payments.rs::receipt_claims_are_paid_from_the_payment_list`
   — utlegg til ansatte: se docs/utlegg.md.
+- `crates/regnmed-db/tests/payroll.rs::net_pay_is_paid_from_the_payment_list_once`
+  — nettolønn: hel, én gang, uten navn i hovedboken, bare forskjellen etter
+  en rettet kjøring, og aldri mer enn 2930 viser.
+- `crates/regnmed-api/tests/grupper/payments.rs::salaries_in_the_payment_list_need_access_to_payroll`
+  — betalingsrettigheter alene viser verken rader eller fil og kan ikke
+  lage eller godkjenne listen, og en agent kan verken godkjenne den eller
+  endre kontonummeret. Endringen av kontonummeret logges.
 - `crates/regnmed-api/tests/grupper/innboks.rs` — forfall og KID på et
   bilag uten leverandørlinje avvises, og dokumentet står fortsatt som
   ubehandlet.

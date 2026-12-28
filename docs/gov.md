@@ -106,7 +106,7 @@ dyreste måten å gjøre dette på: hver tildeling har ukers ledetid.
 | Scope | Til | Status |
 | --- | --- | --- |
 | `skatteetaten:mvameldingvalidering` | mva-melding, validering (#8) | koden finnes |
-| `skatteetaten:innrapporteringamelding` | a-melding **og** avstemmingsrapporten (#46) | koden mangler |
+| `skatteetaten:innrapporteringamelding` | a-melding **og** avstemmingsrapporten (#46) | koden finnes (docs/lonn.md «A-meldingen»); slått på i produksjon i desember 2026, ingen ekte melding sendt ennå |
 | `skatteetaten:skattekorttilarbeidsgiver` | skattekort → forskuddstrekk (#46) | koden finnes (`regnmed-gov::tax_card`, docs/lonn.md); prøvd mot testmiljøet 2026-11-12 |
 | `skatteetaten:innrapporteringaksjonaerregisteroppgave` | RF-1086 (#43) | rendringen finnes |
 | `skatteetaten:frister` | offisielle frister | vi *beregner* mva-frister selv (`Terminordning`); en autoritativ kilde er en kryssjekk, ikke en erstatning. Gitt i test og produksjon 2026-12-02 |

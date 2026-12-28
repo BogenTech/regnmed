@@ -421,6 +421,38 @@ pub async fn update_holiday_rate(
 }
 
 #[derive(Deserialize)]
+pub struct BankAccountRequest {
+    /// Eleven digits, with or without spaces and dots. Null clears it.
+    bank_account: Option<String>,
+}
+
+/// Sets where the employee's pay goes (docs/betaling.md «Nettolønn»).
+pub async fn update_bank_account(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, employee_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<BankAccountRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let access = require(&state, person.person_id, company_id, Right::PayrollWrite).await?;
+    // An agent that read a forged request could send someone's pay elsewhere.
+    if access.is_machine() {
+        return Err(ApiError::Forbidden(
+            "kontonummeret lønnen går til, endres av et menneske — ikke av en agent",
+        ));
+    }
+    regnmed_db::payroll::set_bank_account(
+        &state.pool,
+        company_id,
+        employee_id,
+        request.bank_account.as_deref(),
+        person.display(),
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    Ok(Json(json!({ "updated": true })))
+}
+
+#[derive(Deserialize)]
 pub struct AmeldingQuery {
     /// `json` (default) previews; `xml` downloads the melding itself.
     format: Option<String>,

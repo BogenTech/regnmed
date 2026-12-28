@@ -1,14 +1,12 @@
-# Lønn — første del
+# Lønn
 
-**Dette er ikke en komplett lønnsmodul, og skal ikke brukes som om det
-var det.** #46 er en stor sak som tas i flere deler, og denne
-leveransen tar bare det som kan gjøres riktig i dag. Hva som mangler står
-lenger ned, uten pynt.
+Det som virker: fastlønn, timelønn fra timeføringen, skattekort hentet
+fra Skatteetaten med prosent- og tabelltrekk, trekkpålegg,
+arbeidsgiveravgift per sone, feriepengeavsetning med avgiften på den,
+lønnsslipp, a-melding og utbetaling av nettolønnen fra betalingslisten.
+En kjøring bokføres som ett ordinært bilag i én transaksjon.
 
-Det som virker: fastlønn, timelønn fra timeføringen, prosenttrekk fra
-skattekortet, arbeidsgiveravgift per sone, feriepengeavsetning med
-avgiften på den, og lønnsslipp — bokført som ett ordinært bilag i én
-transaksjon.
+Hva som mangler, står under «Hva som IKKE er bygget».
 
 ## En lønnskjøring er ett bilag
 
@@ -34,8 +32,9 @@ eller forskuddstrekk, og bilagsvalideringen avviser nullinjer. Uten
 utelatelsen kunne den måneden ikke kjøres i det hele tatt.
 
 Netto går til **2930**, ikke til bank: selve utbetalingen er
-betalingslistens jobb (docs/betaling.md), så lønnskjøring og utbetaling
-er to atskilte, sporbare handlinger.
+betalingslistens jobb (docs/betaling.md «Nettolønn»), der hver ansatt
+står med beløp og kontonummer. Lønnskjøring og utbetaling er to atskilte,
+sporbare handlinger.
 
 **Kontoene finnes fra første dag.** Startkontoplanen et selskap får ved
 onboarding (`regnmed-db::marketplace`, `STARTER_ACCOUNTS`) har de sju
@@ -81,7 +80,10 @@ En bokført kjøring endres aldri (bokføringsloven § 9). Den
 - **Fradraget for refusjon fra Nav og avgiften av pensjonspremie** føres
   på nytt slik måneden står uten kjøringen.
 - **Er nettolønnen alt betalt ut**, står forskjellen mellom den gamle og
-  den nye på 2930, og portalen viser beløpet før bokføring.
+  den nye på 2930, og portalen viser beløpet før bokføring. Skal det
+  betales ut mer, står bare forskjellen i betalingslisten.
+- **Ligger nettolønnen i et utkast til betalingsliste**, må utkastet
+  annulleres først (docs/betaling.md «Nettolønn»).
 - **Senere kjøringer regnes ikke om.** Et trekk som bygget på den gale
   måneden, for eksempel desembertrekket eller frikortgrensen, blir
   stående i den senere kjøringen. Er det feil, tilbakeføres den også.
@@ -1411,27 +1413,17 @@ validerte et abonnement mot den samme webhooken på under 5 sekunder.
 
 Rekkefølgen er omtrent den de bør tas i.
 
-1. **A-meldingen.** Månedlig, frist den 5. Renderen finnes og er
-   validert mot XSD-en (se «A-meldingen» under), og arbeidsforholdets
-   felt finnes nå (0073), og den lages fra en lagret kjøring med trekk
-   og avgift i hele kroner og med arbeidsforholdene uten lønn i
-   måneden (F108), også for en måned helt uten lønnskjøring.
-   Innsendingen er bygget og prøvd i testmiljøet, men venter i
-   produksjon på Altinn-systembrukeren (#180, docs/gov.md). Inntil
-   den er på plass er dette internt regnskap, ikke rapportering —
-   **selskapet må fortsatt levere a-melding på annet vis.** Dette er
-   den viktigste mangelen.
-2. **Trekkpålegg hentet fra Skatteetaten** (#334) er bygget
-   (docs/trekkpalegg.md §2) og bevist i testmiljøet 2026-12-10 —
-   trukket, bokført, betalt og rapportert i a-meldingen — men
-   produksjonstilgang er ikke gitt. Til da trekkes bare pålegg registrert for hånd (#339).
-3. **Inntektsmelding til Nav** (#184). regnmed henter Navs
+A-meldingen og trekkpålegg fra Skatteetaten sto her til de ble slått på i
+produksjon i desember 2026. Begge er bevist i testmiljøet; ingen ekte
+a-melding er sendt fra produksjon ennå.
+
+1. **Inntektsmelding til Nav** (#184). regnmed henter Navs
    forespørsler hver dag og sender inntektsmeldingen når et menneske har
    kontrollert forslaget (Lønn → «Sykepenger: inntektsmelding til Nav»),
    men bare i testmiljøet ennå. regnmed registrerer ikke fravær, og Navs
    API tar bare imot svar på en forespørsel fra Nav; uten forespørsel
    sendes meldingen på nav.no. Se docs/inntektsmelding.md.
-4. **Naturalytelser, pensjonstrekk og tariff-logikk** — uttrykkelig
+2. **Naturalytelser, pensjonstrekk og tariff-logikk** — uttrykkelig
    utenfor v1 i #46 selv.
 
 ## Trekkpålegg (migration 0110, #339)

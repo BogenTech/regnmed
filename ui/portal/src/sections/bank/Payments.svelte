@@ -1,6 +1,6 @@
 <script>
-  // Payments: what we owe suppliers and employees' approved receipt claims,
-  // picked into a payment list, approved
+  // Payments: what we owe suppliers, employees' approved receipt claims and
+  // net pay (only with access to payroll), picked into a payment list, approved
   // (by someone else when attestering is on — four eyes on money out),
   // sent to the bank as a pain.001 file, and recorded as paid. Each step
   // is one-way, so each asks first and says what happens.
@@ -37,9 +37,11 @@
   $effect(load);
 
   const todayIso = today();
-  // A supplier post or an employee's claim; never both.
-  const keyOf = (p) => p.entry_id || p.expense_id;
+  // A supplier post, an employee's claim or net pay; only one of them.
+  const keyOf = (p) => p.entry_id || p.expense_id || p.payroll_line_id;
   let selectable = $derived((payable || []).filter((p) => !p.i_kjoring && p.bank_account));
+  let salaries = $derived(selectable.filter((p) => p.payroll_line_id));
+  let canReadPayroll = $derived(harRett(companyId, "LONN_LES"));
   let pickedSum = $derived(
     (payable || []).filter((p) => picked.includes(keyOf(p))).reduce((s, p) => s + p.belop_ore, 0),
   );
@@ -62,6 +64,12 @@
     );
   }
   const pickAll = () => (picked = selectable.map(keyOf));
+  // The pay that is due first, paid on its pay date: the list is dated once.
+  function pickSalaries() {
+    const payDate = salaries[0].due_date;
+    picked = salaries.filter((p) => p.due_date === payDate).map(keyOf);
+    executionDate = payDate > todayIso ? payDate : todayIso;
+  }
 
   async function createRun() {
     if (!picked.length || busy) return;
@@ -70,6 +78,7 @@
       await post(base + "/runs", {
         items: picked.map((key) => {
           const p = payable.find((x) => keyOf(x) === key);
+          if (p.payroll_line_id) return { payroll_line_id: key };
           return p.expense_id ? { expense_id: key } : { entry_id: key };
         }),
         execution_date: executionDate || null,
@@ -122,7 +131,7 @@
       ],
       {
         ok: "Bokfør betalingen",
-        melding: "Gjør dette når banken har betalt. Leverandørpostene lukkes, og det kan ikke angres.",
+        melding: "Gjør dette når banken har betalt. Postene lukkes, og det kan ikke angres.",
       },
     );
     if (answer) act(r, "settle", { dato: answer.dato, bank_konto: answer.konto }, (o) => "Betalingen er bokført som bilag " + o.voucher);
@@ -152,15 +161,18 @@
             <div class="card-body p-4 gap-2">
               <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                 <span class="font-semibold tabular-nums">{kr(r.sum_ore)} kr</span>
-                <span class="opacity-70 mr-auto">{r.antall} {r.antall === 1 ? "post" : "poster"}, betales {formatDate(r.execution_date)}</span>
+                <span class="opacity-70 mr-auto">{r.antall} {r.antall === 1 ? "post" : "poster"}{r.has_salaries ? " med lønn" : ""}, betales {formatDate(r.execution_date)}</span>
                 <span class="badge badge-soft {STATUS[r.status][1]}">{STATUS[r.status][0]}</span>
               </div>
+              {#if r.has_salaries && !canReadPayroll}
+                <p class="text-sm opacity-70">Listen har lønn. Den godkjennes og lastes ned av en som også har tilgang til lønn.</p>
+              {/if}
               {#if r.status === "utkast"}
                 <p class="text-sm opacity-70">
                   Laget av {r.created_by}. Med attestering på må en annen person godkjenne.
                 </p>
                 <div class="flex flex-wrap gap-2">
-                  {#if canApprove}<button class="btn btn-sm btn-primary" disabled={busy} onclick={() => approve(r)}>Godkjenn</button>{/if}
+                  {#if canApprove && (canReadPayroll || !r.has_salaries)}<button class="btn btn-sm btn-primary" disabled={busy} onclick={() => approve(r)}>Godkjenn</button>{/if}
                   {#if canCreate}<button class="btn btn-sm btn-ghost" disabled={busy} onclick={() => cancel(r)}>Annuller</button>{/if}
                 </div>
               {:else}
@@ -169,7 +181,7 @@
                   det her.
                 </p>
                 <div class="flex flex-wrap gap-2">
-                  <button class="btn btn-sm btn-primary" onclick={() => fileOf(r)}>Last ned betalingsfil</button>
+                  {#if canReadPayroll || !r.has_salaries}<button class="btn btn-sm btn-primary" onclick={() => fileOf(r)}>Last ned betalingsfil</button>{/if}
                   {#if canSettle}<button class="btn btn-sm" disabled={busy} onclick={() => settle(r)}>Registrer betalt</button>{/if}
                 </div>
               {/if}
@@ -185,13 +197,14 @@
       <h2 id="betal-tittel" class="card-title">Å betale</h2>
       {#if payable.length === 0}
         <p class="opacity-70">
-          Ingen åpne leverandørposter eller godkjente utlegg. Leverandørfakturaer kommer hit når de er bokført fra Bilag,
-          utlegg når de er godkjent.
+          Ingenting å betale. Leverandørfakturaer kommer hit når de er bokført fra Bilag, utlegg når de er
+          godkjent{canReadPayroll ? ", og lønn når lønnskjøringen er bokført" : ""}.
         </p>
       {:else}
         {#if canCreate && selectable.length}
           <div class="flex flex-wrap items-end gap-2">
             <button class="btn btn-ghost btn-sm" onclick={pickDue}>Velg forfalte</button>
+            {#if salaries.length}<button class="btn btn-ghost btn-sm" onclick={pickSalaries}>Velg lønn</button>{/if}
             <button class="btn btn-ghost btn-sm" onclick={pickAll}>Velg alle</button>
             <label class="fieldset py-0 ml-auto">
               <span class="fieldset-legend pt-0">Betalingsdato</span>
@@ -204,7 +217,7 @@
           </div>
         {/if}
         <table class="table table-sm sm:table-md mt-2">
-          <caption class="sr-only">Åpne leverandørposter og godkjente utlegg som kan betales, med forfall og KID.</caption>
+          <caption class="sr-only">Åpne leverandørposter, godkjente utlegg og lønn som kan betales, med forfall og KID.</caption>
           <thead>
             <tr>
               {#if canCreate}<th scope="col" class="w-px px-1 sm:px-4"><span class="sr-only">Velg</span></th>{/if}
@@ -241,7 +254,7 @@
                   <span class="block text-sm sm:hidden {late ? 'text-error' : ''}">
                     {p.due_date ? "Forfall " + formatDate(p.due_date) : "Uten forfall"}{p.kid ? ", KID " + p.kid : ""}
                   </span>
-                  {#if !p.bank_account && p.expense_id}
+                  {#if !p.bank_account && !p.entry_id}
                     <a class="link text-sm" href={"#/c/" + companyId + "/lonn"}>Legg inn kontonummeret på den ansatte under Lønn</a>
                   {:else if !p.bank_account}
                     <a class="link text-sm" href={"#/c/" + companyId + "/leverandorer"}>Legg inn kontonummer under Leverandører</a>
@@ -273,7 +286,7 @@
                 ? ", bilag " + r.settled_voucher
                 : ""}
             </span>
-            {#if r.status === "utbetalt"}
+            {#if r.status === "utbetalt" && (canReadPayroll || !r.has_salaries)}
               <button class="btn btn-ghost btn-xs" onclick={() => fileOf(r)}>Betalingsfil</button>
             {/if}
           </li>

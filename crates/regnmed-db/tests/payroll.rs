@@ -6115,3 +6115,186 @@ async fn a_corrected_run_replaces_what_the_reversed_one_reported() {
     assert!(!still_reported(early).await);
     assert!(unreported().await.is_empty());
 }
+
+/// Net pay goes out with the payment list (docs/betaling.md «Nettolønn»):
+/// whole, once, without names in the ledger, and after a corrected run only
+/// for the difference.
+#[tokio::test]
+async fn net_pay_is_paid_from_the_payment_list_once() {
+    use regnmed_db::payments::{self, PayableItem, PaymentItemDraft};
+    let Some(pool) = pool().await else { return };
+    let company = company(&pool).await;
+    sqlx::query("update company set bank_account = '86011117947' where id = $1")
+        .bind(company)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut staff = Vec::new();
+    for (nin, name) in [("26829398612", "Kari Netto"), ("03048810003", "Ola Netto")] {
+        let id = employee(&pool, company, nin, name, 4_000_000).await;
+        sqlx::query("update employee set bank_account = '86011117947' where id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        staff.push(id);
+    }
+    let person = regnmed_db::ensure_person(
+        &pool,
+        &format!("test|{}", Uuid::new_v4()),
+        Some("Betaler"),
+        None,
+    )
+    .await
+    .unwrap();
+    // 35 % withheld: 26 000 net of 40 000.
+    let book = async |month: u32, gross: [i64; 2]| {
+        payroll::run_payroll(
+            &pool,
+            company,
+            2026,
+            month,
+            date(2026, month, 20),
+            "I",
+            &[
+                run_entry(staff[0], Some(gross[0])),
+                run_entry(staff[1], Some(gross[1])),
+            ],
+            "Test",
+        )
+        .await
+        .unwrap()
+    };
+    let payable = async || payments::payable_items(&pool, company).await.unwrap();
+    let list = async |items: &[&PayableItem], amount_ore: Option<i64>| {
+        let items: Vec<_> = items
+            .iter()
+            .map(|i| PaymentItemDraft {
+                entry_id: None,
+                expense_id: None,
+                payroll_line_id: i.payroll_line_id,
+                amount_ore,
+                kid: None,
+                message: None,
+            })
+            .collect();
+        payments::create_run(
+            &pool,
+            company,
+            &items,
+            None,
+            date(2026, 3, 20),
+            "Test",
+            person,
+        )
+        .await
+        .map_err(|e| e.to_string())
+    };
+    let approve = async |id| payments::approve_run(&pool, company, id, "Test", person).await;
+    let settle =
+        async |id| payments::settle_run(&pool, company, id, date(2026, 3, 20), "1920", "T").await;
+    let owed = async || account_balance(&pool, company, "2930").await;
+
+    let march = book(3, [4_000_000, 4_000_000]).await;
+    let open = payable().await;
+    assert_eq!(open.len(), 2);
+    let kari = &open[0];
+    assert_eq!(kari.party_name, "Kari Netto");
+    assert_eq!(kari.amount_ore, 2_600_000);
+    assert_eq!(kari.due_date, Some(date(2026, 3, 20)));
+    assert!(list(&[kari], Some(100)).await.is_err(), "paid whole");
+    assert!(list(&[kari, kari], None).await.is_err(), "once per list");
+
+    let draft = list(&[kari], None).await.unwrap();
+    let twice = list(&[kari], None).await.unwrap_err();
+    assert!(twice.contains("ligger allerede"), "{twice}");
+    // A correction cannot pull the pay out from under a list being made ...
+    let undo = async || payroll::reverse_payroll_run(&pool, company, march.id, "Feil", "T").await;
+    let refused = undo().await.err().unwrap().to_string();
+    assert!(refused.contains("venter på godkjenning"), "{refused}");
+    approve(draft).await.unwrap();
+    let (_, file) = payments::run_file(&pool, company, draft).await.unwrap();
+    let file = String::from_utf8(file).unwrap();
+    assert!(
+        file.contains("Kari Netto") && file.contains("26000.00"),
+        "{file}"
+    );
+    // ... but an approved one may be in the bank. The new run waits for it.
+    undo().await.unwrap();
+    assert!(payable().await.is_empty(), "a reversed run pays nothing");
+    book(3, [5_000_000, 4_000_000]).await;
+    let open = payable().await;
+    assert_eq!(
+        open.iter().map(|i| i.in_run).collect::<Vec<_>>(),
+        [true, false]
+    );
+    settle(draft).await.unwrap();
+
+    // Kari is owed the difference, Ola everything.
+    let open = payable().await;
+    let amounts: Vec<_> = open.iter().map(|i| i.amount_ore).collect();
+    assert_eq!(amounts, [3_250_000 - 2_600_000, 2_600_000]);
+    let rest = list(&[&open[0], &open[1]], None).await.unwrap();
+    approve(rest).await.unwrap();
+    let paid = settle(rest).await.unwrap();
+    let lines: Vec<(String, i64, Option<String>)> = sqlx::query_as(
+        "select a.number, e.amount_ore, e.description from entry e
+         join account a on a.id = e.account_id join voucher v on v.id = e.voucher_id
+         where v.company_id = $1 and v.fiscal_year = $2 and v.voucher_number = $3
+         order by e.line_no",
+    )
+    .bind(company)
+    .bind(paid.fiscal_year)
+    .bind(paid.voucher_number)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(lines.len(), 2, "one line for all pay: {lines:?}");
+    assert_eq!(
+        lines[0],
+        ("2930".into(), 3_250_000, Some("Utbetalt nettolønn".into()))
+    );
+    assert_eq!(owed().await, 0);
+    assert!(payable().await.is_empty());
+
+    // April is paid by hand in the bank: the ledger says so, no list does.
+    book(4, [4_000_000, 4_000_000]).await;
+    let by_hand = async |ore: i64| {
+        let line = |number: &str, amount: i64| regnmed_core::voucher::EntryDraft {
+            account_number: number.into(),
+            amount: regnmed_core::Ore(amount),
+            vat_code: None,
+            description: None,
+            party_no: None,
+            department: None,
+            project: None,
+            currency: None,
+        };
+        regnmed_db::post_voucher(
+            &pool,
+            company,
+            &regnmed_core::voucher::VoucherDraft {
+                journal_code: "GL".into(),
+                voucher_date: date(2026, 4, 20),
+                description: "Lønn betalt i nettbanken".into(),
+                reverses: None,
+                entries: vec![line("2930", ore), line("1920", -ore)],
+            },
+            "Test",
+        )
+        .await
+        .unwrap();
+    };
+    by_hand(5_200_000).await;
+    assert!(payable().await.is_empty(), "2930 owes nothing");
+    // May stands alone; when one of the two is paid by hand, only one can go.
+    book(5, [4_000_000, 4_000_000]).await;
+    let open = payable().await;
+    assert_eq!(open.len(), 2, "April is not back");
+    by_hand(2_600_000).await;
+    let refused = list(&[&open[0], &open[1]], None).await.unwrap_err();
+    assert!(refused.contains("26000,00 kr skyldig"), "{refused}");
+    list(&[&open[1]], None).await.unwrap();
+    let refused = list(&[&open[0]], None).await.unwrap_err();
+    assert!(refused.contains("skyldig"), "{refused}");
+}
