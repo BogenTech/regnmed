@@ -986,8 +986,8 @@ mod tests {
     #[test]
     fn unknown_tables_and_years_are_refused() {
         assert!(calculate(&basis(5_000_000, Withholding::Table(7100)), 2026, 3).is_err());
-        let error = calculate(&basis(5_000_000, Withholding::Table(8000)), 2027, 3).unwrap_err();
-        assert!(error.to_string().contains("2027"), "{error}");
+        let error = calculate(&basis(5_000_000, Withholding::Table(8000)), 2028, 3).unwrap_err();
+        assert!(error.to_string().contains("2028"), "{error}");
     }
 
     /// A 12-month card (kildeskatt): the same rate every month, also on

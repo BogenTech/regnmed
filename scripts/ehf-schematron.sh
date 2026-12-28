@@ -13,7 +13,7 @@
 set -eu
 DIR=${1:-target/ehf-schematron}
 JAVA_CMD=${JAVA_CMD:-java}
-RULES=https://raw.githubusercontent.com/OpenPEPPOL/peppol-bis-invoice-3/38d693d71d28d813781323a6ca97324edcc4d239/rules/sch
+RULES=https://raw.githubusercontent.com/OpenPEPPOL/peppol-bis-invoice-3/35f81dfd97a01043af84e4c546686fd6ff824877/rules/sch
 MAVEN=https://repo1.maven.org/maven2
 mkdir -p "$DIR"
 
@@ -29,8 +29,8 @@ fetch() { # file url sha256
     }
     mv "$DIR/$1.part" "$DIR/$1"
 }
-fetch CEN-EN16931-UBL.sch "$RULES/CEN-EN16931-UBL.sch" 268d4f7a2688676695e6c69cba6fba69a6802604fee12cb544a6b30ff09555a3
-fetch PEPPOL-EN16931-UBL.sch "$RULES/PEPPOL-EN16931-UBL.sch" f637444fab75a6da7e5004f94a6de8e71383ef5658dafe6c68925103b17ea148
+fetch CEN-EN16931-UBL.sch "$RULES/CEN-EN16931-UBL.sch" a292cf3f33688432e37aa66da1d03aaacb4eaecbdd8ad6040f30e6310d4634d5
+fetch PEPPOL-EN16931-UBL.sch "$RULES/PEPPOL-EN16931-UBL.sch" 6436303f7a2c1a4bf5eddd5c89fb0c60e2d563cd725f2ab12b2fd5ad98680ad6
 fetch saxon.jar "$MAVEN/net/sf/saxon/Saxon-HE/10.9/Saxon-HE-10.9.jar" 491d8edf4ec811d15c2b2417b007218b9b938f15e4dfbad004025beb4e70e960
 fetch schxslt.jar "$MAVEN/name/dmaus/schxslt/schxslt/1.10.1/schxslt-1.10.1.jar" 4f4f21edab7b37f96ad59ae12a344d3510f1092ac46b6d81a4efa0120b73cb58
 

@@ -295,7 +295,7 @@ Alt ligger i satsregisteret (docs/regelverk.md) med kilde per rad.
 
 | Domene | Verdi | Kilde |
 | --- | --- | --- |
-| `aga_sone_i` | 14,1 % | Skattedirektoratets melding, aga til folketrygden for 2026 |
+| `aga_sone_i` | 14,1 % | Skattedirektoratets melding, aga til folketrygden for 2026; uendret for 2027 |
 | `aga_sone_ii` | 10,6 % | ↑ |
 | `aga_sone_iii` | 6,4 % | ↑ |
 | `aga_sone_iv` | 5,1 % | ↑ |
@@ -307,7 +307,9 @@ Alt ligger i satsregisteret (docs/regelverk.md) med kilde per rad.
 
 Meldingen sier selv at verken soneinndeling eller satser er endret fra
 2025 til 2026, så periodene starter 2025-01-01 — den tidligste
-**verifiserte** datoen, ikke gjettet historikk.
+**verifiserte** datoen, ikke gjettet historikk. For 2027 er satsene de
+samme i alle soner ([Finansdepartementet, skattesatser 2027](https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skatte-og-avgiftssatser/skattesatser-2027/id3173438/),
+lest 2026-12-27), så ingen ny rad er lagt inn.
 
 Feriepengesatsen ligger per ansatt, fordi den er et faktum om
 arbeidsforholdet (alder, tariff), ikke en systeminnstilling.
@@ -503,14 +505,23 @@ på svar, så en enkeltbestilling ikke skjuler en bestilling for alle.
 
 Tabelltrekket regnes ikke ut av en tabell vi har tastet inn, men av
 **Skatteetatens egen trekkrutine**: `github.com/Skatteetaten/trekktabell`
-(Java, `trekkrutine2026`) er det programmet Skatteetaten selv lager den
+(Java, `trekkrutine2026` og `trekkrutine2027`) er det programmet Skatteetaten selv lager den
 publiserte tabellfila med. `regnmed-core::withholding_table` er en port
-av den, og den er **sjekket mot hele den publiserte fila for 2026**
+av den, og den er **sjekket mot hele den publiserte fila for hvert år**
 («trekktabeller i tekstformat», `alleTabelleneIEnFilTilSkatteetatenNo.txt`,
-1 063 799 rader, alle tabellnumre og alle sju perioder): hver rad gir
-nøyaktig samme trekk. Et deterministisk utvalg (hver 211. rad, 5 043
-rader) ligger i `docs/lonn/trekktabell-2026-utvalg.txt` og kjøres i CI;
-hele fila kan kjøres lokalt med `TREKKTABELL_FILE=…`.
+alle tabellnumre og alle sju perioder): 1 063 799 rader for 2026 og
+1 062 901 for 2027, og hver rad gir nøyaktig samme trekk. Et
+deterministisk utvalg (hver 211. rad, over 5 000 rader per år) ligger i
+`docs/lonn/trekktabell-2026-utvalg.txt` og `docs/lonn/trekktabell-2027-utvalg.txt`
+og kjøres i CI; hele fila kan kjøres lokalt med
+`TREKKTABELL_AAR=2027 TREKKTABELL_FILE=…`.
+
+**2027 er mer enn nye satser.** Skatteetaten la om rutinen: skatten på
+alminnelig inntekt rundes én gang (i 2026 ble fellesskatt og kommuneskatt
+rundet hver for seg), og månedstabellen regner årslønnen som 12,144
+månedslønner (12,12 i 2026). Begge utgavene står i
+`regnmed-core::withholding_table`, hver med sin egen regnemåte, fordi
+forskjellen er en krone her og der.
 
 **Rutinen regner med flyttall, med vilje.** regnmed bruker aldri
 flyttall for penger, men her er myndighetens rutine definert i

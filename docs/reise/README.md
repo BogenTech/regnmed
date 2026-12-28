@@ -24,7 +24,15 @@ Et land med bare én rad (Sverige: Stockholm) bruker den raden for hele
 landet. «Afrika øvrige» og de andre regionsradene gjelder land som ikke
 står i tabellen.
 
-Migrasjon 0087 lagrer radene i `travel_rate_abroad` (datert,
+`kostsatser-utland-2027.csv` er vedlegg 1 til
+[PM-2026-10](https://www.regjeringen.no/no/tema/arbeidsliv/Statlig-arbeidsgiverpolitikk/statens-personalhandbok/sph-meldinger/2026/pm-2026-10/id3197892/)
+(«Satser for kostgodtgjørelse gjeldende fra 1. januar 2027»), lest ut av
+tabellcellene på siden 2026-12-27, med de samme tilleggene. Tre steder har
+fått ny skrivemåte i 2027-tabellen (Bosnia-Hercegovina, San Francisco og
+«USA» for resten av landet). De beholder navnet fra 2026, fordi navnet er
+nøkkelen: et nytt navn ville latt fjorårets sats stå ved siden av.
+
+Migrasjon 0087 (2026) og 0157 (2027) lagrer radene i `travel_rate_abroad` (datert,
 innsettings-bar). Et nytt år er nye rader med ny `valid_from`, hentet
 og kontrollert på samme måte — punkt på den årlige
 regelverksrevisjonen. Hvordan satsene brukes står i

@@ -474,7 +474,7 @@ UBL, ikke at PEPPOL BIS-reglene holder. Tre lag:
    og ny faktura. Kjøperens orgnr, adresse og landkode, og
    **kjøperreferanse** (se under).
 2. **I CI** — den offisielle Schematron-en for PEPPOL BIS Billing 3.0
-   (EN16931 + PEPPOL + de norske reglene, versjon 3.0.22) hentes av
+   (EN16931 + PEPPOL + de norske reglene, versjon 3.1.0, obligatorisk fra 22. februar 2027) hentes av
    `scripts/ehf-schematron.sh`, festet med SHA-256, og kjøres mot en matrise
    av rendrede dokumenter (faktura, kreditnota, valuta, nullsats, flere
    satser, uten KID, selger uten mva). Filene vendores ikke, fordi

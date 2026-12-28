@@ -1708,21 +1708,39 @@ async fn tabelltrekk_follows_the_table_for_10_5_and_12_month_tables() {
     .unwrap();
     assert_eq!(april.sum.withholding_ore, expected_twelve * 100);
 
-    // December's pay paid in January is taxed in January's year, whose
-    // tables are not in regnmed yet: refused, never last year's.
-    let error = payroll::run_payroll(
-        &pool,
-        company,
-        2026,
-        12,
-        date(2027, 1, 5),
-        "I",
-        &[run(ordinary)],
-        "Test",
-    )
-    .await
-    .unwrap_err();
-    assert!(error.to_string().contains("2027"), "{error}");
+    // December's pay paid in January is taxed by January's year: 2027's
+    // table for 2026's December, and a refusal, never last year's table,
+    // where the next year is not in regnmed yet.
+    let december = async |year: i32| {
+        payroll::run_payroll(
+            &pool,
+            company,
+            year,
+            12,
+            date(year + 1, 1, 5),
+            "I",
+            &[run(ordinary)],
+            "Test",
+        )
+        .await
+    };
+    let table = |year| {
+        regnmed_core::withholding_table::withholding_kr(
+            year,
+            8000,
+            regnmed_core::withholding_table::Period::Month,
+            50_000,
+        )
+        .unwrap()
+    };
+    assert_ne!(table(2026), table(2027));
+    // Half, as every December run on a 10.5-month table.
+    assert_eq!(
+        december(2026).await.unwrap().sum.withholding_ore,
+        table(2027) * 100 / 2
+    );
+    let error = december(2027).await.unwrap_err();
+    assert!(error.to_string().contains("2028"), "{error}");
 }
 
 #[tokio::test]
@@ -3773,6 +3791,49 @@ async fn approved_trip(
     .await
     .unwrap();
     id
+}
+
+/// The yearly regelverksrevisjon for 2027 (migration 0157): from 1 January
+/// nothing is paid on a 2026 rate, and no place abroad is listed twice
+/// because the ministry spelled it differently.
+#[tokio::test]
+async fn the_2027_rates_take_over_on_new_years_day() {
+    use regnmed_core::rates::{stale_domains, value_on};
+    let Some(pool) = pool().await else { return };
+    let rates = regnmed_db::load_rates(&pool).await.unwrap();
+    let (old_year, new_year) = (date(2026, 12, 31), date(2027, 1, 1));
+    for (domain, before, after) in [
+        ("km_godtgjorelse", 530, 571),
+        ("diett_overnatting", 101_200, 108_000),
+        ("diett_hotell_trekkfri", 69_300, 71_200),
+        ("forsinkelsesrente", 1225, 1250),
+        ("standardkompensasjon", 43_000, 42_000),
+    ] {
+        assert_eq!(value_on(&rates, domain, old_year), Some(before), "{domain}");
+        assert_eq!(value_on(&rates, domain, new_year), Some(after), "{domain}");
+    }
+    let stale: Vec<_> = stale_domains(&rates, date(2027, 4, 30))
+        .into_iter()
+        .map(|s| s.domain)
+        .collect();
+    assert!(stale.is_empty(), "{stale:?}");
+
+    let before = regnmed_db::travel::abroad_rates(&pool, old_year)
+        .await
+        .unwrap();
+    let after = regnmed_db::travel::abroad_rates(&pool, new_year)
+        .await
+        .unwrap();
+    let keys = |r: &[regnmed_db::travel::AbroadRate]| r.iter().map(|r| r.key()).collect::<Vec<_>>();
+    assert_eq!(keys(&before), keys(&after));
+    let carried_over: i64 = sqlx::query_scalar(
+        "select count(*) from (select 1 from travel_rate_abroad
+          group by country, area having max(valid_from) < '2027-01-01') t",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(carried_over, 0);
 }
 
 /// Diett is paid with pay like mileage (docs/utlegg.md «Reise og diett»):

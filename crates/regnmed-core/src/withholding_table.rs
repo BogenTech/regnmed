@@ -2,11 +2,12 @@
 //! (docs/lonn.md «Tabelltrekk»).
 //!
 //! A port of Skatteetaten's own reference routine,
-//! `github.com/Skatteetaten/trekktabell` (Java, `trekkrutine2026`), which
-//! IS the definition of the tables: Skatteetaten generates the published
-//! table file from it. Verified against that file
-//! (`alleTabelleneIEnFilTilSkatteetatenNo.txt`, 2026, 1 063 799 rows) row
-//! for row; a deterministic sample is vendored in docs/lonn/ for CI.
+//! `github.com/Skatteetaten/trekktabell` (Java, `trekkrutine2026` and
+//! `trekkrutine2027`), which IS the definition of the tables: Skatteetaten
+//! generates the published table file from it. Verified against that file
+//! (`alleTabelleneIEnFilTilSkatteetatenNo.txt`: 1 063 799 rows for 2026,
+//! 1 062 901 for 2027) row for row; a deterministic sample per year is
+//! vendored in docs/lonn/ for CI.
 //!
 //! **This module computes with `f64`, deliberately.** regnmed never uses
 //! floats for money, but here the authority's routine is defined in IEEE
@@ -59,36 +60,42 @@ impl Period {
         .find(|p| p.code() == code)
     }
 
-    /// (inntektsperiode, trekkperiode, inntektsperiode standardfradrag,
-    /// trekkperiode standardfradrag, avrunding) -- `Periode.java`, with the
-    /// same expressions so the doubles come out bit-identical.
-    fn params(self) -> (f64, f64, f64, f64, i64) {
+    /// The width of a table row in kroner (`avrunding`).
+    fn step(self) -> i64 {
         match self {
-            Self::Month => (12.12, 10.5, 12.0, 10.5, 100),
-            Self::TwoWeeks => (26.26, 23.0, 26.0, 23.0, 50),
-            Self::Week => (52.52, 46.0, 52.0, 46.0, 20),
-            Self::FourDays => (60.60, (60.0 * 46.0) / 52.0, 91.0, (91.0 * 10.5) / 12.0, 20),
-            Self::ThreeDays => (
-                80.80,
-                (80.0 * 46.0) / 52.0,
-                122.0,
-                (122.0 * 10.5) / 12.0,
-                20,
-            ),
-            Self::TwoDays => (
-                121.20,
-                (120.0 * 46.0) / 52.0,
-                183.0,
-                (183.0 * 10.5) / 12.0,
-                20,
-            ),
-            Self::OneDay => (
-                242.40,
-                (240.0 * 46.0) / 52.0,
-                365.0,
-                (365.0 * 10.5) / 12.0,
-                20,
-            ),
+            Self::Month => 100,
+            Self::TwoWeeks => 50,
+            _ => 20,
+        }
+    }
+
+    /// (inntektsperiode, trekkperiode, inntektsperiode standardfradrag,
+    /// trekkperiode standardfradrag) -- `Periode.java` for 2026, with the
+    /// same expressions so the doubles come out bit-identical.
+    fn factors_2026(self) -> (f64, f64, f64, f64) {
+        match self {
+            Self::Month => (12.12, 10.5, 12.0, 10.5),
+            Self::TwoWeeks => (26.26, 23.0, 26.0, 23.0),
+            Self::Week => (52.52, 46.0, 52.0, 46.0),
+            Self::FourDays => (60.60, (60.0 * 46.0) / 52.0, 91.0, (91.0 * 10.5) / 12.0),
+            Self::ThreeDays => (80.80, (80.0 * 46.0) / 52.0, 122.0, (122.0 * 10.5) / 12.0),
+            Self::TwoDays => (121.20, (120.0 * 46.0) / 52.0, 183.0, (183.0 * 10.5) / 12.0),
+            Self::OneDay => (242.40, (240.0 * 46.0) / 52.0, 365.0, (365.0 * 10.5) / 12.0),
+        }
+    }
+
+    /// The same four for 2027, when `TrekkperiodeBeregner.java` started to
+    /// compute them. It rounds them to three decimals so that a port can hold
+    /// them as a table; these are the ones in Skatteetaten's Readme.
+    fn factors_2027(self) -> (f64, f64, f64, f64) {
+        match self {
+            Self::Month => (12.144, 10.5, 12.0, 10.5),
+            Self::TwoWeeks => (26.312, 22.75, 26.0, 22.75),
+            Self::Week => (52.624, 45.5, 52.0, 45.5),
+            Self::FourDays => (65.78, 56.875, 65.0, 56.875),
+            Self::ThreeDays => (87.707, 75.833, 86.667, 75.833),
+            Self::TwoDays => (131.56, 113.75, 130.0, 113.75),
+            Self::OneDay => (263.12, 227.5, 260.0, 227.5),
         }
     }
 }
@@ -192,6 +199,10 @@ impl std::fmt::Display for TableError {
 
 /// `Konstanter.java` for one income year.
 struct Constants {
+    factors: fn(Period) -> (f64, f64, f64, f64),
+    /// `percent` of an amount, with the year's order of operations: the two
+    /// round apart by a krone now and then.
+    share: fn(f64, f64) -> f64,
     personal_allowance: i64,
     personal_allowance_finnmark: i64,
     steps: [i64; 5],
@@ -214,6 +225,8 @@ struct Constants {
 }
 
 const Y2026: Constants = Constants {
+    factors: Period::factors_2026,
+    share: |amount, percent| amount * percent / 100.0,
     personal_allowance: 114_540,
     personal_allowance_finnmark: 159_540,
     steps: [226_100, 318_300, 725_050, 980_100, 1_467_200],
@@ -235,9 +248,36 @@ const Y2026: Constants = Constants {
     seafarer_percent: 30.0,
 };
 
+const Y2027: Constants = Constants {
+    factors: Period::factors_2027,
+    share: |amount, percent| amount * (percent / 100.0),
+    personal_allowance: 121_155,
+    personal_allowance_finnmark: 166_155,
+    steps: [235_150, 331_050, 754_050, 1_019_300, 1_525_900],
+    step_percent: [1.7, 4.0, 13.7, 16.9, 17.9],
+    // One rate since 2027 (`SKATT_ALMINNELIG_INNTEKT_*`), rounded once. In
+    // 2026 the two parts were rounded apart, which can differ by a krone.
+    common_tax: 22.0,
+    common_tax_finnmark: 18.5,
+    municipal_tax: 0.0,
+    ss_exempt: 99_650,
+    ss_percent: 25.0,
+    ss_low: 5.1,
+    ss_high: 7.5,
+    max_minimum_deduction: 87_604,
+    minimum_deduction_percent: 40.48,
+    max_minimum_deduction_seafarer: 99_550,
+    minimum_deduction_percent_seafarer: 46.0,
+    max_standard_deduction: 40_000,
+    standard_deduction_percent: 10.0,
+    max_seafarer_deduction: 88_600,
+    seafarer_percent: 30.0,
+};
+
 fn constants(year: i32) -> Result<&'static Constants, TableError> {
     match year {
         2026 => Ok(&Y2026),
+        2027 => Ok(&Y2027),
         _ => Err(TableError::UnsupportedYear(year)),
     }
 }
@@ -262,8 +302,9 @@ pub fn withholding_kr(
 ) -> Result<i64, TableError> {
     let c = constants(year)?;
     let table = Table::lookup(number).ok_or(TableError::UnknownTable(number))?;
-    let (income_period, withholding_period, income_period_std, withholding_period_std, step) =
-        period.params();
+    let (income_period, withholding_period, income_period_std, withholding_period_std) =
+        (c.factors)(period);
+    let step = period.step();
     let ordinary = table.kind == Kind::Ordinary;
 
     let rounded_basis = (basis_kr / step * step) + (step / 2);
@@ -290,7 +331,7 @@ pub fn withholding_kr(
     let person_income_f = person_income as f64;
 
     let municipal = if ordinary_income > 0.0 {
-        java_round(ordinary_income * c.municipal_tax / 100.0)
+        java_round((c.share)(ordinary_income, c.municipal_tax))
     } else {
         0
     };
@@ -302,7 +343,7 @@ pub fn withholding_kr(
         } else {
             c.common_tax
         };
-        java_round(ordinary_income * rate / 100.0)
+        java_round((c.share)(ordinary_income, rate))
     };
     let tax = municipal
         + common
@@ -334,9 +375,9 @@ fn minimum_deduction(c: &Constants, table: &Table, income: i64) -> i64 {
     } else {
         (c.minimum_deduction_percent, c.max_minimum_deduction)
     };
-    // The minimum and lønnsfradrag floors are 0 in 2026, so only the cap
-    // and the income itself bind.
-    java_round((income as f64 * percent) / 100.0)
+    // The minimum and lønnsfradrag floors are 0 in 2026 and gone in 2027,
+    // so only the cap and the income itself bind.
+    java_round((c.share)(income as f64, percent))
         .min(max)
         .max(0)
         .min(income)
@@ -346,33 +387,33 @@ fn standard_deduction(c: &Constants, table: &Table, income: i64) -> i64 {
     if !table.standard_deduction() {
         return 0;
     }
-    java_round((income as f64 * c.standard_deduction_percent) / 100.0).min(c.max_standard_deduction)
+    java_round((c.share)(income as f64, c.standard_deduction_percent)).min(c.max_standard_deduction)
 }
 
 fn seafarer_deduction(c: &Constants, table: &Table, income: i64) -> i64 {
     if table.kind != Kind::Seafarer {
         return 0;
     }
-    java_round((income as f64 * c.seafarer_percent) / 100.0).min(c.max_seafarer_deduction)
+    java_round((c.share)(income as f64, c.seafarer_percent)).min(c.max_seafarer_deduction)
 }
 
 /// Trinnskatt, summed in the same order as `Skatteberegning.java`.
 fn step_tax(c: &Constants, income: f64) -> i64 {
     let s = c.steps.map(|v| v as f64);
     let p = c.step_percent;
-    let band = |i: usize| (s[i + 1] - s[i]) * p[i] / 100.0;
+    let band = |i: usize| (c.share)(s[i + 1] - s[i], p[i]);
     if income < s[0] {
         0
     } else if income < s[1] {
-        java_round((income - s[0]) * p[0] / 100.0)
+        java_round((c.share)(income - s[0], p[0]))
     } else if income < s[2] {
-        java_round(band(0) + (income - s[1]) * p[1] / 100.0)
+        java_round(band(0) + (c.share)(income - s[1], p[1]))
     } else if income < s[3] {
-        java_round(band(0) + band(1) + (income - s[2]) * p[2] / 100.0)
+        java_round(band(0) + band(1) + (c.share)(income - s[2], p[2]))
     } else if income < s[4] {
-        java_round(band(0) + band(1) + band(2) + (income - s[3]) * p[3] / 100.0)
+        java_round(band(0) + band(1) + band(2) + (c.share)(income - s[3], p[3]))
     } else {
-        java_round(band(0) + band(1) + band(2) + band(3) + (income - s[4]) * p[4] / 100.0)
+        java_round(band(0) + band(1) + band(2) + band(3) + (c.share)(income - s[4], p[4]))
     }
 }
 
@@ -386,14 +427,9 @@ fn social_security(c: &Constants, table: &Table, income: f64) -> i64 {
     } else {
         c.ss_high
     };
-    // The opptrappingsgrense: below it, 25 % of what exceeds the exempt
-    // amount; above it, the full rate on everything.
-    let limit = java_round((exempt * c.ss_percent) / (c.ss_percent - rate)) as f64;
-    if income > limit {
-        java_round(income * rate / 100.0)
-    } else {
-        java_round((income - exempt) * c.ss_percent / 100.0)
-    }
+    // Opptrapping: 25 % of what exceeds the exempt amount, until the full
+    // rate on everything is lower.
+    java_round((c.share)(income, rate).min((c.share)(income - exempt, c.ss_percent)))
 }
 
 #[cfg(test)]
@@ -402,33 +438,44 @@ mod tests {
 
     /// One row of Skatteetaten's file: table(4) period(1) type(1)
     /// trekkgrunnlag(6) trekk(6).
-    fn check_row(line: &str) {
+    fn check_row(year: i32, line: &str) {
         let n: i32 = line[0..4].parse().unwrap();
         let period = Period::from_code(line[4..5].parse().unwrap()).unwrap();
         let basis: i64 = line[6..12].parse().unwrap();
         let expected: i64 = line[12..18].parse().unwrap();
         assert_eq!(
-            withholding_kr(2026, n, period, basis),
+            withholding_kr(year, n, period, basis),
             Ok(expected),
-            "tabell {n} periode {period:?} grunnlag {basis}"
+            "{year} tabell {n} periode {period:?} grunnlag {basis}"
         );
     }
 
-    /// Every 211th row of Skatteetaten's 2026 file, plus its first and
-    /// last row (docs/lonn/trekktabell-2026-utvalg.txt).
+    /// Every 211th row of Skatteetaten's file for the year, plus its first
+    /// and last row (docs/lonn/trekktabell-<year>-utvalg.txt).
     #[test]
     fn matches_skatteetatens_published_tables() {
-        let sample = include_str!("../../../docs/lonn/trekktabell-2026-utvalg.txt");
-        let mut rows = 0;
-        for line in sample.lines().filter(|l| !l.is_empty()) {
-            check_row(line);
-            rows += 1;
+        for (year, sample) in [
+            (
+                2026,
+                include_str!("../../../docs/lonn/trekktabell-2026-utvalg.txt"),
+            ),
+            (
+                2027,
+                include_str!("../../../docs/lonn/trekktabell-2027-utvalg.txt"),
+            ),
+        ] {
+            let mut rows = 0;
+            for line in sample.lines().filter(|l| !l.is_empty()) {
+                check_row(year, line);
+                rows += 1;
+            }
+            assert!(rows > 5000, "{year}: {rows}");
         }
-        assert!(rows > 5000, "{rows}");
     }
 
     /// The whole file, when it is at hand. Never in CI (21 MB):
     ///
+    ///     TREKKTABELL_AAR=2027 \
     ///     TREKKTABELL_FILE=…/alleTabelleneIEnFilTilSkatteetatenNo.txt \
     ///       cargo test -p regnmed-core withholding_table -- --nocapture
     #[test]
@@ -436,14 +483,15 @@ mod tests {
         let Ok(path) = std::env::var("TREKKTABELL_FILE") else {
             return;
         };
+        let year = std::env::var("TREKKTABELL_AAR").unwrap().parse().unwrap();
         let file = std::fs::read_to_string(path).unwrap();
         let mut rows = 0;
         for line in file.lines().filter(|l| !l.trim().is_empty()) {
-            check_row(line.trim_end());
+            check_row(year, line.trim_end());
             rows += 1;
         }
-        println!("{rows} rows match");
-        assert_eq!(rows, 1_063_799);
+        println!("{year}: {rows} rows match");
+        assert!(rows > 1_000_000);
     }
 
     #[test]
