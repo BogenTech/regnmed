@@ -8,6 +8,7 @@ use axum::extract::Query;
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
+use chrono::Datelike;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -353,4 +354,15 @@ async fn setting_withholding_by_hand_answers_a_card_that_was_not_applied() {
         .await
         .unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
+
+    // Next year nobody has fetched a card or touched the withholding yet.
+    let next = chrono::Utc::now().year() + 1;
+    let warnings = regnmed_db::tax_card::unapplied_warnings(&state.pool, company, next, &employees)
+        .await
+        .unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains(&format!("skattekortet for {next} er ikke hentet")),
+        "{warnings:?}"
+    );
 }
