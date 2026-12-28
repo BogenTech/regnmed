@@ -15,11 +15,11 @@ Lønn finner du i menyen under **Lønn**. Les denne siden først: lønn i regnme
 - feriepenger, med avsetning og avgift på avsetningen
 - lønnsslipp som PDF
 - pensjonsinnretning og arbeidsgiveravgift av pensjonspremie i a-meldingen
+- retting av en feil lønnskjøring, også i a-meldingen
 - a-melding som lages og valideres mot Skatteetatens skjema, og som kan sendes
 
 ## Hva som ikke virker ennå
 
-- **Erstatningsmelding ved korrigering.** En korrigert lønnskjøring er et reverserende bilag og en ny kjøring i hovedboken. Hvordan det skal se ut i a-meldingen er ikke bygget.
 - **Sone Ia.** Se under «Arbeidsgiveravgift».
 - **Endringsbestilling av skattekort.** I dag henter du kortet på nytt med en knapp.
 
@@ -67,9 +67,24 @@ Under **Kjør lønn** velger du måned og ser en beregning før noe bokføres (�
 
 Netto bokføres som skyldig lønn, ikke som bank. Selve utbetalingen gjør du som en betalingsliste (se Bank → Betalinger). Lønnskjøring og utbetaling er to atskilte, sporbare handlinger.
 
-Samme måned kan ikke kjøres to ganger. En feil rettes med et reverserende bilag og en ny kjøring, som ellers i hovedboken.
+Samme måned kan ikke kjøres to ganger. Er noe feil, retter du kjøringen.
 
 Hvis selskapet ble opprettet før 11. november 2026 og mangler noen av lønnskontoene, nekter regnmed kjøringen før noe bokføres og sier hvilke kontoer som mangler. Legg dem til under Hovedbok → Kontoplan.
+
+### Rett en feil lønnskjøring
+
+En bokført kjøring kan ikke endres. Du tilbakefører den og kjører måneden på nytt:
+
+1. Trykk **Rett** på kjøringen under **Lønnskjøringer og a-melding**, og skriv hva som var feil. Hele kjøringen tilbakeføres med et nytt bilag.
+2. Rett det som var årsaken, for eksempel skattekortet eller månedslønnen til den ansatte.
+3. Kjør lønnen på nytt under **Kjør lønn**. Måneden og utbetalingsdatoen er fylt ut. Godkjent kjøregodtgjørelse og diett kommer med igjen.
+4. Hadde du sendt a-meldingen, står måneden øverst under **Lønnskjøringer og a-melding**. Trykk **Åpne a-meldingen** og send den. Den nye erstatter den gamle.
+
+Skulle måneden ikke hatt noen lønn, hopper du over punkt 3.
+
+Har du alt betalt ut lønnen, viser forhåndsvisningen forskjellen mellom den gamle og den nye. Den må du betale ut eller kreve tilbake. Gi den ansatte den nye lønnsslippen.
+
+Lønnskjøringer for senere måneder regnes ikke om. Se over dem hvis feilen påvirket trekket i desember eller et frikort med beløpsgrense. Leverte du a-meldingen som fil et annet sted enn i regnmed, må du også rette den der.
 
 ## Trekk
 

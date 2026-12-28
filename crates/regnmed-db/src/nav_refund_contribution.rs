@@ -123,7 +123,7 @@ pub(crate) async fn settle(
         "select r.id, r.sone, r.utbetalt_dato, r.aga_ore,
                 (select coalesce(sum(l.brutto_ore + l.feriepenger_ore + l.taxable_allowance_ore), 0)
                    from payroll_line l where l.run_id = r.id)::bigint as basis_ore
-           from payroll_run r
+           from active_payroll_run r
           where r.company_id = $1 and date_trunc('month', r.utbetalt_dato)::date = $2
           order by (r.id is not distinct from $3) desc, r.created_at, r.id limit 1",
     )
@@ -142,14 +142,19 @@ pub(crate) async fn settle(
         ),
         None => {
             let zone: Option<String> = sqlx::query_scalar(
-                "select sone from payroll_run where company_id = $1 and utbetalt_dato < $2
+                "select sone from active_payroll_run where company_id = $1 and utbetalt_dato < $2
                   order by utbetalt_dato desc, created_at desc limit 1",
             )
             .bind(company_id)
             .bind(month)
             .fetch_optional(&mut **tx)
             .await?;
-            let Some(zone) = zone else { return Ok(0) };
+            // The company's only run was reversed: what is booked is still in
+            // its zone.
+            let booked_zone = before.as_ref().map(|b| b.zone.slug().to_string());
+            let Some(zone) = zone.or(booked_zone) else {
+                return Ok(0);
+            };
             (None, zone, month, 0, 0)
         }
     };
@@ -288,7 +293,7 @@ pub async fn settle_open(pool: &PgPool, company_id: Uuid, by: &str) -> Result<Ve
                 select c.deduction_ore from nav_refund_contribution c
                  where c.company_id = $1 and c.month = r.month
                  order by c.created_at desc limit 1), 0)
-            and exists (select 1 from payroll_run p
+            and exists (select 1 from active_payroll_run p
                          where p.company_id = $1 and p.utbetalt_dato < r.month + interval '1 month')
           order by r.month",
     )

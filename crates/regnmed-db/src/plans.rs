@@ -472,6 +472,7 @@ pub async fn usage(pool: &PgPool, company_id: Uuid, fiscal_year: i32) -> Result<
                 and not exists (select 1 from asset_depreciation x where x.voucher_id = v.id)
                 and not exists (select 1 from periodisering_run x where x.voucher_id = v.id)
                 and not exists (select 1 from payroll_run x where x.voucher_id = v.id)
+                and not exists (select 1 from payroll_reversal x where x.voucher_id = v.id)
                 and not exists (select 1 from invoice_reminder x where x.voucher_id = v.id)
                 and not exists (select 1 from arsavslutning x where x.voucher_id = v.id)) vouchers,
             (select count(*) from employee

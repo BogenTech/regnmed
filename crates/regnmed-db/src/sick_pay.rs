@@ -55,7 +55,7 @@ pub async fn income_basis(
                 extract(month from r.utbetalt_dato)::int as month,
                 sum(l.brutto_ore)::bigint as pay_ore,
                 bool_or(l.feriepenger_ore <> 0) as holiday_pay
-           from payroll_line l join payroll_run r on r.id = l.run_id
+           from payroll_line l join active_payroll_run r on r.id = l.run_id
           where r.company_id = $1 and l.employee_id = $2
             and r.utbetalt_dato >= $3 and r.utbetalt_dato < $4
           group by 1, 2",

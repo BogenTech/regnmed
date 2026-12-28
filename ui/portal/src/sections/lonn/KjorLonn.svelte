@@ -9,7 +9,7 @@
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
   import { AGA_SONER, MANEDER } from "./konstanter.js";
-  import { leavesBeforeNextPayday, nextPeriod, startingZone } from "./periode.js";
+  import { leavesBeforeNextPayday, nextPeriod, startingZone, waitingRun } from "./periode.js";
   import { untrack } from "svelte";
 
   let { companyId, ansatte, kjoringer, onDone } = $props();
@@ -19,15 +19,17 @@
   let start = untrack(() => nextPeriod(kjoringer, iDag));
   // Last year for a late December run; next year for January's run once
   // December is done.
-  const AAR = [iAar - 1, iAar, iAar + 1];
+  const AAR = [...new Set([start.year, iAar - 1, iAar, iAar + 1])].sort();
+  let waiting = $derived(waitingRun(kjoringer));
 
   let year = $state(start.year);
   let maned = $state(start.month);
-  let dato = $state(iDag);
+  // A corrected run was paid when the reversed one was.
+  let dato = $state(untrack(() => waitingRun(kjoringer)?.utbetalt_dato ?? iDag));
   let sone = $state(untrack(() => startingZone(kjoringer)));
 
   let kjort = $derived(
-    new Set(kjoringer.filter((k) => k.ar === year).map((k) => k.maned)),
+    new Set(kjoringer.filter((k) => k.ar === year && !k.tilbakefort).map((k) => k.maned)),
   );
 
   const krTekst = (ore) => (ore == null ? "" : (ore / 100).toFixed(2).replace(".", ","));
@@ -160,8 +162,12 @@
       forhand = null;
       // Straight on to the next month, so the form never sits on one
       // that has just been run.
-      const neste = nextPeriod([{ ar: year, maned }], iDag);
+      const neste = nextPeriod(
+        [...kjoringer.filter((k) => !k.tilbakefort), { ar: year, maned }],
+        iDag,
+      );
       if (AAR.includes(neste.year)) [year, maned] = [neste.year, neste.month];
+      if (svar.kjoring.erstatter_kjoring) dato = iDag;
       onDone();
     } catch (error) {
       toast(error.message, false);
@@ -232,12 +238,18 @@
     {#if !sone}
       <p id="aga-sone-hjelp" class="text-sm text-warning mb-2">
         Velg arbeidsgiveravgiftssone før du går videre. Sonen følger normalt kommunen underenheten
-        er registrert i, og en feil sone kan bare rettes med et reverserende bilag og en ny kjøring.
+        er registrert i, og en feil sone kan bare rettes ved å tilbakeføre kjøringen og kjøre på nytt.
+      </p>
+    {/if}
+    {#if waiting && waiting.ar === year && waiting.maned === maned}
+      <p role="status" class="alert alert-info alert-soft text-sm mb-2">
+        Lønn for {periode} er tilbakeført. Kjør den på nytt med riktige tall.
       </p>
     {/if}
     {#if kjort.has(maned)}
       <p role="alert" class="text-sm text-warning mb-2">
-        Lønn for {periode} er allerede kjørt. En retting er et reverserende bilag og en ny kjøring.
+        Lønn for {periode} er allerede kjørt. Er noe feil, velger du «Rett» på kjøringen under
+        «Lønnskjøringer og a-melding».
       </p>
     {/if}
 
@@ -347,7 +359,7 @@
           En kjøring blir <b>ett bilag</b>: lønn, forskuddstrekk, netto til utbetaling,
           feriepengeavsetning og arbeidsgiveravgift i én transaksjon. Netto føres mot
           <b>2930 Skyldig lønn</b> — selve utbetalingen gjøres i betalingslisten. En måned kan bare
-          kjøres én gang; en retting er et reverserende bilag og en ny kjøring.
+          ha én gjeldende kjøring. Er den feil, tilbakefører du den og kjører på nytt.
         </p>
         <p>
           Arbeidsgiveravgift på feriepenger som er avsatt, men ikke utbetalt, kostnadsføres når de
@@ -372,6 +384,7 @@
 
     {#if gyldig}
       {@const s = forhand.svar}
+      {@const rettes = kjoringer.find((k) => k.id === s.kjoring.erstatter_kjoring)}
       <section class="border border-base-300 rounded-box p-3 mb-3" aria-label="Forhåndsvisning">
         <h3 class="font-semibold mb-2">Dette bokføres for {periode}</h3>
         <div class="overflow-x-auto">
@@ -443,6 +456,18 @@
             <p class="text-xs opacity-70 mt-1">Føres på konto {s.trekkpalegg_konto} som leverandørpost og betales fra betalingslisten.</p>
           {/if}
         {/if}
+        {#if rettes}
+          {@const mer = s.kjoring.netto_ore - rettes.netto_ore}
+          <p class="text-sm mt-3">
+            Den tilbakeførte kjøringen hadde {kr(rettes.netto_ore)} i netto.
+            {#if mer}
+              Er den alt betalt ut,
+              {mer > 0 ? `skal det betales ut ${kr(mer)} til.` : `er det betalt ut ${kr(-mer)} for mye.`}
+            {:else}
+              Det er det samme som nå.
+            {/if}
+          </p>
+        {/if}
         {#if s.advarsler?.length}
           <div role="alert" class="alert alert-warning alert-soft mt-3">
             <ul class="list-disc ml-4 text-sm">
@@ -461,7 +486,7 @@
           <button class="btn btn-ghost btn-sm" onclick={() => (forhand = null)}>Endre</button>
         </div>
         <p class="text-xs opacity-70 mt-2">
-          Et bokført bilag kan ikke endres — en retting er et reverserende bilag og en ny kjøring.
+          En bokført kjøring kan ikke endres, bare tilbakeføres og kjøres på nytt.
         </p>
       </section>
     {:else}

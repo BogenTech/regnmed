@@ -186,6 +186,7 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
     ("lonn", "employee_link_change", Company),
     ("lonn", "employee_withholding_change", Company),
     ("lonn", "payroll_run", Company),
+    ("lonn", "payroll_reversal", Company),
     ("lonn", "payroll_line", Of("run_id", "payroll_run")),
     ("lonn", "payroll_expense", Of("run_id", "payroll_run")),
     ("lonn", "payroll_travel", Of("run_id", "payroll_run")),

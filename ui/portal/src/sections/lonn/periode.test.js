@@ -6,6 +6,7 @@ import {
   slipFilename,
   startingZone,
   statementFilename,
+  waitingRun,
 } from "./periode.js";
 
 test("the form offers the month after the latest run", () => {
@@ -18,6 +19,20 @@ test("the form offers the month after the latest run", () => {
 
 test("December rolls over into January of the next year", () => {
   assert.deepEqual(nextPeriod([{ ar: 2025, maned: 12 }], "2026-01-10"), { year: 2026, month: 1 });
+});
+
+test("a reversed month comes first, until a run has taken over for it", () => {
+  const runs = [
+    { id: "b", ar: 2026, maned: 11, sone: "I" },
+    { id: "a", ar: 2026, maned: 10, sone: "IV", utbetalt_dato: "2026-10-25", tilbakefort: {} },
+  ];
+  assert.deepEqual(nextPeriod(runs, "2026-12-01"), { year: 2026, month: 10 });
+  assert.equal(waitingRun(runs).id, "a");
+  assert.equal(startingZone([runs[1]]), "");
+
+  const corrected = [...runs, { id: "c", ar: 2026, maned: 10, sone: "I", erstatter_kjoring: "a" }];
+  assert.equal(waitingRun(corrected), null);
+  assert.deepEqual(nextPeriod(corrected, "2026-12-01"), { year: 2026, month: 12 });
 });
 
 test("with no run yet, the current month", () => {

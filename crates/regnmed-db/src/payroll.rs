@@ -621,6 +621,10 @@ pub struct PayrollRun {
     pub zone: String,
     pub sum: PayrollTotals,
     pub voucher_id: Uuid,
+    /// Set when the run was undone. It counts in nothing after that.
+    pub reversal: Option<RunReversal>,
+    /// The reversed run for the same month this one took over for.
+    pub replaces_run_id: Option<Uuid>,
     pub lines: Vec<Lonnslinje>,
     /// (employee_id, navn) for the run's lines — enough for the portal
     /// to offer a payslip per person without asking again.
@@ -634,6 +638,18 @@ pub struct PayrollRun {
     /// Things worth saying out loud about the run. Never fatal — a
     /// payroll run that balances is still a valid payroll run.
     pub warnings: Vec<String>,
+}
+
+/// How a run was undone (docs/lonn.md «Rette en lønnskjøring»).
+#[derive(Debug, Clone)]
+pub struct RunReversal {
+    pub voucher_id: Uuid,
+    pub note: String,
+    pub created_by: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    /// Skatteetaten still counts the a-melding this run sent: the
+    /// correction has not been reported.
+    pub still_reported: bool,
 }
 
 /// One employee's line in a run.
@@ -703,7 +719,7 @@ async fn feriepengehistorikk(
                 coalesce(sum(l.feriepengeavsetning_ore - l.feriepenger_ore), 0)::bigint as skyldig,
                 coalesce(sum(l.aga_feriepenger_ore), 0)::bigint as avsatt
          from payroll_line l
-         join payroll_run r on r.id = l.run_id
+         join active_payroll_run r on r.id = l.run_id
          where r.company_id = $1
          group by l.employee_id",
     )
@@ -743,7 +759,7 @@ async fn earning_year_totals(
                 coalesce(sum(l.brutto_ore) filter (where line.rate = any($3)), 0)::bigint
                     as without_addition
          from payroll_line l
-         join payroll_run r on r.id = l.run_id
+         join active_payroll_run r on r.id = l.run_id
          join employee e on e.id = l.employee_id
          cross join lateral (
              select coalesce(l.holiday_pay_bp, e.legacy_holiday_pay_bp, e.feriepenger_bp)::bigint
@@ -791,7 +807,7 @@ async fn holiday_pay_years(
                     + case when l.holiday_pay_exempt then l.feriepenger_ore else 0 end
                 )::bigint as own_year
          from payroll_line l
-         join payroll_run r on r.id = l.run_id
+         join active_payroll_run r on r.id = l.run_id
          join employee e on e.id = l.employee_id
          where r.company_id = $1
          group by l.employee_id, 2, 3",
@@ -865,7 +881,7 @@ async fn december_history(
                         and r.utbetalt_dato >= make_date($3, 1, 1)
                         and r.utbetalt_dato < make_date($3 + 1, 1, 1)) as given
          from payroll_line l
-         join payroll_run r on r.id = l.run_id
+         join active_payroll_run r on r.id = l.run_id
          cross join lateral (
              select r.ar = $2 and r.maned < 12 and l.brutto_ore > 0 and l.feriepenger_ore = 0
                  as counted
@@ -1177,8 +1193,11 @@ pub async fn preview_payroll(
         "lønn for {month:02}/{year} er allerede kjørt"
     );
     // Nor would it pass the posting's period lock; say so now rather
-    // than after the person has read and accepted the figures.
-    if let Some(lock) = crate::period::current_period_lock(pool, company_id).await? {
+    // than after the person has read and accepted the figures. A corrected
+    // run is booked in the first open period instead, as its reversal was.
+    if replaced_run(pool, company_id, year, month).await?.is_none()
+        && let Some(lock) = crate::period::current_period_lock(pool, company_id).await?
+    {
         ensure!(
             paid_date > lock,
             "regnskapsperioden er låst til og med {lock}, så lønn med utbetalingsdato \
@@ -2125,8 +2144,9 @@ async fn payroll_run(
         if missing.len() == 1 { "den" } else { "dem" }
     );
 
-    let (run_id, voucher_id) = if preview {
-        (Uuid::nil(), Uuid::nil())
+    let (run_id, voucher_id, replaces) = if preview {
+        let replaces = replaced_run(pool, company_id, year, month).await?;
+        (Uuid::nil(), Uuid::nil(), replaces)
     } else {
         let mut tx = pool.begin().await?;
         // The accruals were computed from these totals, so a run that landed
@@ -2179,6 +2199,11 @@ async fn payroll_run(
                 .await?,
             );
         }
+        let replaces = replaced_run(&mut *tx, company_id, year, month).await?;
+        if replaces.is_some() {
+            draft.voucher_date = crate::period::open_date(&mut tx, company_id, paid_date).await?;
+            draft.description.push_str(" (rettet)");
+        }
         let posted = post_voucher_in(&mut tx, company_id, &draft, created_by).await?;
         for (&line, (_, _, _, kid, due)) in payee_lines.iter().zip(&payees) {
             let entry_id: Uuid =
@@ -2204,8 +2229,8 @@ async fn payroll_run(
              (id, company_id, ar, maned, utbetalt_dato, sone, brutto_ore,
               feriepenger_utbetalt_ore, forskuddstrekk_ore, netto_ore,
               feriepengeavsetning_ore, aga_ore, aga_feriepenger_ore, voucher_id, created_by,
-              allowance_ore)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+              allowance_ore, replaces_run_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
         )
         .bind(run_id)
         .bind(company_id)
@@ -2223,6 +2248,7 @@ async fn payroll_run(
         .bind(posted.id)
         .bind(created_by)
         .bind(sum.allowance_ore)
+        .bind(replaces)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
@@ -2378,7 +2404,7 @@ async fn payroll_run(
         crate::nav_refund_contribution::settle(&mut tx, pool, company_id, paid_date, created_by)
             .await?;
         tx.commit().await?;
-        (run_id, posted.id)
+        (run_id, posted.id, replaces)
     };
 
     let employees: Vec<(Uuid, String)> = lines
@@ -2412,6 +2438,8 @@ async fn payroll_run(
         zone: zone_slug.to_string(),
         sum,
         voucher_id,
+        reversal: None,
+        replaces_run_id: replaces,
         employees,
         lines,
         warnings,
@@ -2454,6 +2482,104 @@ fn kroner(ore: i64) -> String {
     format!("{},{:02}", ore / 100, (ore % 100).abs())
 }
 
+/// The reversed run for a month that no run has taken over for yet: the
+/// one the month's next run corrects.
+async fn replaced_run(
+    executor: impl sqlx::PgExecutor<'_>,
+    company_id: Uuid,
+    year: i32,
+    month: u32,
+) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "select r.id from payroll_run r join payroll_reversal v on v.run_id = r.id
+          where r.company_id = $1 and r.ar = $2 and r.maned = $3
+            and not exists (select 1 from payroll_run n where n.replaces_run_id = r.id)",
+    )
+    .bind(company_id)
+    .bind(year)
+    .bind(month as i32)
+    .fetch_optional(executor)
+    .await?)
+}
+
+/// Undoes a payroll run (docs/lonn.md «Rette en lønnskjøring»): its voucher
+/// is mirrored, the claims it paid are due again, the month's change for a
+/// refund from Nav or a pension premium is settled without it, and from then
+/// on it counts in no sum. The month can then be run again. In one
+/// transaction; nothing already stored is changed.
+///
+/// Later runs are not recomputed: their figures were what was paid. The
+/// accrued avgift on holiday pay targets a balance, so the next run evens it
+/// out by itself.
+pub async fn reverse_payroll_run(
+    pool: &PgPool,
+    company_id: Uuid,
+    run_id: Uuid,
+    note: &str,
+    created_by: &str,
+) -> Result<crate::Reversal> {
+    let note = note.trim();
+    ensure!(!note.is_empty(), "skriv hvorfor kjøringen tilbakeføres");
+    let mut tx = pool.begin().await?;
+    // The lock every run takes, so none is computed from a half-undone month.
+    sqlx::query("select 1 from company where id = $1 for no key update")
+        .bind(company_id)
+        .execute(&mut *tx)
+        .await?;
+    let run = sqlx::query(
+        "select r.voucher_id, r.utbetalt_dato, v.voucher_date,
+                exists (select 1 from payroll_reversal x where x.run_id = r.id) as reversed
+           from payroll_run r join voucher v on v.id = r.voucher_id
+          where r.id = $1 and r.company_id = $2",
+    )
+    .bind(run_id)
+    .bind(company_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .context("ukjent lønnskjøring")?;
+    ensure!(
+        !run.get::<bool, _>("reversed"),
+        "lønnskjøringen er allerede tilbakeført"
+    );
+    let voucher_id: Uuid = run.get("voucher_id");
+    let date = crate::period::open_date(&mut tx, company_id, run.get("voucher_date")).await?;
+    let reversal = crate::chart_of_accounts::reverse_voucher_in(
+        &mut tx, company_id, voucher_id, date, created_by, true,
+    )
+    .await?;
+    sqlx::query(
+        "insert into payroll_reversal (id, company_id, run_id, voucher_id, note, created_by)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_id)
+    .bind(run_id)
+    .bind(reversal.posted.id)
+    .bind(note)
+    .bind(created_by)
+    .execute(&mut *tx)
+    .await?;
+    // Kjøregodtgjørelse and diett the run paid go out with the next one.
+    sqlx::query(
+        "update expense set status = 'godkjent', utbetalt_voucher_id = null, utbetalt_at = null
+          where company_id = $1 and utbetalt_voucher_id = $2",
+    )
+    .bind(company_id)
+    .bind(voucher_id)
+    .execute(&mut *tx)
+    .await?;
+    crate::nav_refund_contribution::settle(
+        &mut tx,
+        pool,
+        company_id,
+        run.get("utbetalt_dato"),
+        created_by,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(reversal)
+}
+
 pub async fn list_kjoringer(
     pool: &PgPool,
     company_id: Uuid,
@@ -2462,10 +2588,11 @@ pub async fn list_kjoringer(
     let rows = sqlx::query(
         "select id, ar, maned, utbetalt_dato, sone, brutto_ore,
                 feriepenger_utbetalt_ore, forskuddstrekk_ore, netto_ore,
-                feriepengeavsetning_ore, aga_ore, aga_feriepenger_ore, voucher_id, allowance_ore
+                feriepengeavsetning_ore, aga_ore, aga_feriepenger_ore, voucher_id, allowance_ore,
+                replaces_run_id
          from payroll_run
          where company_id = $1 and ($2::int is null or ar = $2)
-         order by ar desc, maned desc",
+         order by ar desc, maned desc, created_at desc",
     )
     .bind(company_id)
     .bind(year)
@@ -2490,6 +2617,8 @@ pub async fn list_kjoringer(
                 employer_contribution_holiday_pay_ore: r.get("aga_feriepenger_ore"),
             },
             voucher_id: r.get("voucher_id"),
+            reversal: None,
+            replaces_run_id: r.get("replaces_run_id"),
             lines: Vec::new(),
             employees: Vec::new(),
             warnings: Vec::new(),
@@ -2498,9 +2627,31 @@ pub async fn list_kjoringer(
         })
         .collect::<Vec<_>>();
 
+    let reversals = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select v.run_id, v.voucher_id, v.note, v.created_by, v.created_at,
+                exists (select 1 from amelding_submission s
+                         where s.run_id = v.run_id and {}
+                           and jsonb_path_exists(s.body::jsonb, '$.**.inntekt[*]'))
+                    as still_reported
+           from payroll_reversal v where v.company_id = $1",
+        crate::amelding_submission::holds("s")
+    )))
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
     // Who took part in each run, so the portal can offer a payslip per
     // person without another call.
     for run in &mut out {
+        run.reversal = reversals
+            .iter()
+            .find(|v| v.get::<Uuid, _>("run_id") == run.id)
+            .map(|v| RunReversal {
+                voucher_id: v.get("voucher_id"),
+                note: v.get("note"),
+                created_by: v.get("created_by"),
+                created_at: v.get("created_at"),
+                still_reported: v.get("still_reported"),
+            });
         let lines = sqlx::query(
             "select l.employee_id, e.navn from payroll_line l
              join employee e on e.id = l.employee_id
@@ -2520,7 +2671,7 @@ pub async fn list_kjoringer(
 /// Guard used by the API before offering a run: which months already ran.
 pub async fn kjort_maned(pool: &PgPool, company_id: Uuid, year: i32, month: u32) -> Result<bool> {
     let n: i64 = sqlx::query_scalar(
-        "select count(*) from payroll_run where company_id = $1 and ar = $2 and maned = $3",
+        "select count(*) from active_payroll_run where company_id = $1 and ar = $2 and maned = $3",
     )
     .bind(company_id)
     .bind(year)
@@ -2549,6 +2700,7 @@ pub async fn payslip(
 
     let row = sqlx::query(
         "select r.ar, r.maned, r.utbetalt_dato,
+                exists (select 1 from payroll_reversal v where v.run_id = r.id) as reversed,
                 l.brutto_ore, l.feriepenger_ore, l.trekkgrunnlag_ore,
                 l.forskuddstrekk_ore, l.netto_ore, l.feriepengeavsetning_ore,
                 l.halv_trekk, l.withholding_method, l.allowance_ore, l.taxable_allowance_ore,
@@ -2585,6 +2737,11 @@ pub async fn payslip(
          join payroll_run r on r.id = l.run_id
          join payroll_run slip on slip.id = $3
          where r.company_id = $1 and l.employee_id = $2
+           -- A reversed run's own slip still adds up to itself, not to the
+           -- run that took over for it.
+           and (r.id = slip.id
+                or ((r.ar, r.maned) <> (slip.ar, slip.maned)
+                    and exists (select 1 from active_payroll_run a where a.id = r.id)))
            and r.utbetalt_dato >= date_trunc('year', slip.utbetalt_dato)::date
            and (r.utbetalt_dato, r.ar, r.maned) <= (slip.utbetalt_dato, slip.ar, slip.maned)",
     )
@@ -2656,6 +2813,7 @@ pub async fn payslip(
         withholding_ore: row.get("forskuddstrekk_ore"),
         withholding_method: row.get("withholding_method"),
         half_withholding: row.get("halv_trekk"),
+        reversed: row.get("reversed"),
         tax_free_allowance_ore: row.get::<i64, _>("allowance_ore") - taxable_allowance,
         deductions,
         net_ore: row.get("netto_ore"),
@@ -2970,9 +3128,9 @@ pub async fn amelding_for_run(
     use regnmed_core::amelding::{Income, IncomeKind, Melding, Recipient};
 
     let run = sqlx::query(
-        "select utbetalt_dato, sone, aga_ore from payroll_run
- \
-         where id = $1 and company_id = $2",
+        "select utbetalt_dato, sone, aga_ore,
+                exists (select 1 from payroll_reversal v where v.run_id = r.id) as reversed
+           from payroll_run r where id = $1 and company_id = $2",
     )
     .bind(run_id)
     .bind(company_id)
@@ -2985,6 +3143,14 @@ pub async fn amelding_for_run(
         .with_context(|| format!("ukjent arbeidsgiveravgiftssone «{zone_slug}»"))?;
 
     let mut hindrances = Vec::new();
+    // A reversed run has no pay left to report, only what it sent to take
+    // back.
+    let reversed: bool = run.get("reversed");
+    if reversed {
+        hindrances.extend(
+            crate::amelding_submission::reversed_run_hindrance(pool, company_id, run_id).await?,
+        );
+    }
     let rate_bp =
         regnmed_core::rates::value_on(&rates(pool).await?, &zone.rate_domain(), paid_date)
             .unwrap_or_else(|| {
@@ -3001,9 +3167,10 @@ pub async fn amelding_for_run(
     let lines = sqlx::query(
         "select employee_id, brutto_ore, feriepenger_ore, forskuddstrekk_ore, pay_kind
  \
-         from payroll_line where run_id = $1",
+         from payroll_line where run_id = $1 and not $2",
     )
     .bind(run_id)
+    .bind(reversed)
     .fetch_all(pool)
     .await?;
 
@@ -3083,6 +3250,25 @@ pub async fn amelding_for_run(
             .await?
             .filter(|r| r.run_id == Some(run_id))
     };
+    let replaces_message_id = crate::amelding_submission::standing(
+        &mut *pool.acquire().await?,
+        company_id,
+        crate::amelding_submission::Source::Run(run_id),
+    )
+    .await?;
+    if reversed {
+        // Everyone in it may have left: it is still their virksomhet.
+        business_units.extend(
+            sqlx::query_scalar::<_, String>(
+                "select distinct e.business_unit_orgnumber
+                   from payroll_line l join employee e on e.id = l.employee_id
+                  where l.run_id = $1 and e.business_unit_orgnumber is not null",
+            )
+            .bind(run_id)
+            .fetch_all(pool)
+            .await?,
+        );
+    }
     let paid: std::collections::HashSet<Uuid> =
         lines.iter().map(|l| l.get("employee_id")).collect();
     add_unpaid_employments(
@@ -3102,18 +3288,23 @@ pub async fn amelding_for_run(
 
     Ok(AmeldingDraft {
         melding: Melding {
+            // Both are set again by the submission before anything is sent; a
+            // file uploaded by hand needs the one it replaces.
             message_id: run_id.to_string(),
-            replaces_message_id: None,
+            replaces_message_id,
             delivered_at,
             source_system: "regnmed".into(),
             orgnumber: company_orgnumber(pool, company_id).await?,
             business_orgnumber: business_units.into_iter().next(),
             month: month_start,
-            payment_date: Some(paid_date),
+            payment_date: (!reversed).then_some(paid_date),
             zone,
             employer_contribution_rate_bp: rate_bp,
-            employer_contribution_ore: run.get::<i64, _>("aga_ore")
-                + refund.as_ref().map_or(0, |r| r.contribution_ore),
+            employer_contribution_ore: if reversed {
+                0
+            } else {
+                run.get::<i64, _>("aga_ore")
+            } + refund.as_ref().map_or(0, |r| r.contribution_ore),
             refund_deduction_ore: refund.as_ref().map_or(0, |r| r.deduction_ore),
             pension_premium_ore: refund.as_ref().map_or(0, |r| r.pension_ore),
             pension_providers: crate::pension::providers(pool, company_id, month_start).await?,
@@ -3249,7 +3440,7 @@ pub async fn amelding_for_month(
         .and_then(|d| d.pred_opt())
         .context("ugyldig måned")?;
     let run: Option<NaiveDate> = sqlx::query_scalar(
-        "select utbetalt_dato from payroll_run
+        "select utbetalt_dato from active_payroll_run
          where company_id = $1 and utbetalt_dato between $2 and $3
          order by utbetalt_dato limit 1",
     )
@@ -3300,7 +3491,7 @@ pub async fn amelding_for_month(
     };
     if refund.as_ref().map_or(0, |r| r.deduction_ore) != deduction {
         let ran_before: bool = sqlx::query_scalar(
-            "select exists (select 1 from payroll_run
+            "select exists (select 1 from active_payroll_run
                              where company_id = $1 and utbetalt_dato < $2)",
         )
         .bind(company_id)
@@ -3332,7 +3523,7 @@ pub async fn amelding_for_month(
                 "select distinct e.business_unit_orgnumber
                    from payroll_line l join employee e on e.id = l.employee_id
                   where e.business_unit_orgnumber is not null
-                    and l.run_id = (select id from payroll_run
+                    and l.run_id = (select id from active_payroll_run
                                      where company_id = $1 and utbetalt_dato < $2
                                      order by utbetalt_dato desc, created_at desc limit 1)",
             )
@@ -3529,7 +3720,7 @@ async fn paid_this_year(
 ) -> Result<i64> {
     Ok(sqlx::query_scalar(
         "select coalesce(sum(l.brutto_ore + l.feriepenger_ore + l.taxable_allowance_ore), 0)::bigint
-           from payroll_line l join payroll_run r on r.id = l.run_id
+           from payroll_line l join active_payroll_run r on r.id = l.run_id
           where r.company_id = $1 and l.employee_id = $2
             and extract(year from r.utbetalt_dato) = $3",
     )

@@ -86,6 +86,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | GET | `/companies/{company_id}/payroll/{run_id}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/{run_id}/amelding/submissions` | — |
 | POST | `/companies/{company_id}/payroll/{run_id}/amelding/submissions/{submission_id}/feedback` | — |
+| POST | `/companies/{company_id}/payroll/{run_id}/reverse` | `LONN_KJOR` |
 | GET | `/companies/{company_id}/payroll/{run_id}/slip/{employee_id}` | `LONNSSLIPP_LES_EGEN`, `LONNSSLIPP_LES_ALLE` |
 | GET | `/companies/{company_id}/tax-cards` | `LONN_LES` |
 | POST | `/companies/{company_id}/tax-cards` | `LONN_SKRIV` |

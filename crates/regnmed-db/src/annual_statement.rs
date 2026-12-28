@@ -148,7 +148,7 @@ async fn counted(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Vec<Count
         .for_each(|f| collect_rejected(f, &mut rejected));
 
     let rows = sqlx::query(
-        "select s.run_id, s.melding_id, s.period, s.body
+        "select s.run_id, s.melding_id, s.replaces_melding_id, s.period, s.body
          from amelding_submission s
          where s.company_id = $1 and s.period between $2 and $3
            and exists (select 1 from amelding_submission_event r
@@ -163,10 +163,15 @@ async fn counted(pool: &PgPool, company_id: Uuid, year: i32) -> Result<Vec<Count
     // (run, period) -> the newest standing melding; ascending order, so the
     // last write wins.
     let mut standing: Vec<((Option<Uuid>, String), Counted)> = Vec::new();
-    for r in rows
-        .iter()
-        .filter(|r| !rejected.contains(&r.get::<String, _>("melding_id")))
-    {
+    let held = || {
+        rows.iter()
+            .filter(|r| !rejected.contains(&r.get::<String, _>("melding_id")))
+    };
+    // A corrected run's melding replaces the reversed run's.
+    let replaced: HashSet<String> = held()
+        .filter_map(|r| r.get::<Option<String>, _>("replaces_melding_id"))
+        .collect();
+    for r in held().filter(|r| !replaced.contains(&r.get::<String, _>("melding_id"))) {
         let c = Counted {
             run_id: r.get("run_id"),
             period: r.get("period"),
@@ -197,6 +202,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
     let settings = crate::company_settings(pool, company_id).await?;
 
     let mut by_employee: HashMap<Uuid, Statement> = HashMap::new();
+    let mut runs_with_pay: Vec<Uuid> = Vec::new();
     for m in &meldinger {
         let body: serde_json::Value = serde_json::from_str(&m.body)?;
         // The payer as reported, not as the company is named today.
@@ -208,6 +214,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
             if r.income.is_empty() && r.withholding_kr == 0 && r.garnishments.is_empty() {
                 continue; // the arbeidsforhold alone: nothing to state
             }
+            runs_with_pay.extend(m.run_id);
             let employee_id: Uuid = r
                 .employment_id
                 .parse()
@@ -229,7 +236,7 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
     let employees = sqlx::query(
         "select e.id, e.navn, p.email, e.ansatt_til < current_date as has_left,
                 (select coalesce(sum(l.brutto_ore), 0)::bigint
-                   from payroll_line l join payroll_run r on r.id = l.run_id
+                   from payroll_line l join active_payroll_run r on r.id = l.run_id
                   where l.employee_id = e.id
                     and r.utbetalt_dato >= make_date($3, 1, 1)
                     and r.utbetalt_dato < make_date($3 + 1, 1, 1)) as holiday_basis
@@ -287,14 +294,18 @@ pub async fn year(pool: &PgPool, company_id: Uuid, year: i32) -> Result<YearStat
 
     let reported_runs: Vec<Uuid> = meldinger.iter().filter_map(|m| m.run_id).collect();
     let unreported_runs = sqlx::query_scalar(
-        "select utbetalt_dato from payroll_run
-         where company_id = $1 and not (id = any($3))
-           and utbetalt_dato >= make_date($2, 1, 1) and utbetalt_dato < make_date($2 + 1, 1, 1)
-         order by utbetalt_dato",
+        "select r.utbetalt_dato from payroll_run r
+         where r.company_id = $1
+           and (case when exists (select 1 from payroll_reversal v where v.run_id = r.id)
+                     then r.id = any($4) else not (r.id = any($3)) end)
+           and r.utbetalt_dato >= make_date($2, 1, 1) and r.utbetalt_dato < make_date($2 + 1, 1, 1)
+         order by r.utbetalt_dato",
     )
     .bind(company_id)
     .bind(year)
     .bind(&reported_runs)
+    // A reversed run whose pay still counts: the correction is not sent.
+    .bind(&runs_with_pay)
     .fetch_all(pool)
     .await?;
     Ok(YearStatements {

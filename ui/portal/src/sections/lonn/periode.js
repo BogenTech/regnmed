@@ -3,13 +3,21 @@
 // The month after the latest run — payroll is run month by month, so that
 // is the next one due. With no run yet, the current month. A form that
 // opened on «januar» in November was one click from booking the wrong
-// month.
+// month. A month whose run was reversed is owed a new one, so it goes first.
 export function nextPeriod(runs, todayIso) {
-  const latest = latestRun(runs);
+  const waiting = waitingRun(runs);
+  if (waiting) return { year: waiting.ar, month: waiting.maned };
+  const latest = latestRun(runs.filter((k) => !k.tilbakefort));
   if (!latest) return { year: Number(todayIso.slice(0, 4)), month: Number(todayIso.slice(5, 7)) };
   return latest.maned === 12
     ? { year: latest.ar + 1, month: 1 }
     : { year: latest.ar, month: latest.maned + 1 };
+}
+
+// The latest reversed run that no run has taken over for.
+export function waitingRun(runs) {
+  const replaced = new Set(runs.map((k) => k.erstatter_kjoring));
+  return latestRun(runs.filter((k) => k.tilbakefort && !replaced.has(k.id)));
 }
 
 function latestRun(runs) {
@@ -20,9 +28,10 @@ function latestRun(runs) {
 }
 
 // The latest run's zone, or none: a guessed zone on a first run would post
-// the wrong employer contribution to an append-only ledger.
+// the wrong employer contribution to an append-only ledger. A reversed run
+// says nothing: its zone may be what was wrong.
 export function startingZone(runs) {
-  return latestRun(runs)?.sone ?? "";
+  return latestRun(runs.filter((k) => !k.tilbakefort))?.sone ?? "";
 }
 
 // Whether this is the last monthly payday before the employee leaves, when
