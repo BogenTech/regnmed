@@ -128,10 +128,10 @@ mot det ekte registeret, og flyten dekkes av integrasjonstesten.
 
 ## Firm membership (byråmedlemmer, #78)
 
-A firm member reaches **every client of the firm** through the
-engagements (the access model resolves `firm_member → engagement →
-company` live), so letting someone into the byrå is letting them into
-its client portfolio. That shapes every rule here:
+A firm member reaches **the firm's clients** through the engagements
+(the access model resolves `firm_member → engagement → company` live):
+all of them, or the ones an admin chose. Letting someone into the byrå
+is letting them into client books. That shapes every rule here:
 
 - **First come, first served — then the gate closes.** Registration
   (`POST /firms`) refuses an orgnr that is already a firm; it used to be
@@ -157,13 +157,41 @@ its client portfolio. That shapes every rule here:
 - **`firm_member_change` is the insert-only trail** of who let whom in
   (`registrering`/`invitasjon`/`admin`), the question a revisor asks.
 
-Per-client assignment (which ansatte see which clients) is deliberately
-not built: every active member sees every client, which is right for the
-small byråer we onboard first. When a pilot byrå needs narrower scopes,
-that becomes an explicit follow-up — the schema does not have to change
-for it (a scoping table composes on top).
+### Klienter per ansatt (migrasjon 0160)
+
+En ansatt arbeider med **alle** byråets klienter eller **bare de en
+administrator velger**. Valget står i `firm_member.client_ids`: `null` er
+alle, også dem som kommer senere; en liste er bare dem, så en ny klient
+er lukket for den ansatte til noen legger den til. Eksisterende
+medlemmer beholder alle.
+
+- **Regelen står ett sted:** visningen `firm_member_engagement` i
+  databasen, og `firm_client_access` som er den samme for oppdrag som
+  gjelder i dag. Tilgangsoppslaget, klientens egen medlemsliste, byråets
+  klientliste, arbeidskøen, fakturaoversikten, meldinger, gruppene og
+  valget av Altinn-vei leser derfra. En ny vei fra byrå til klient skal
+  også gjøre det.
+- **En administrator når alltid alle**, og kan ikke begrenses. Får en
+  begrenset ansatt rollen, spør portalen først. Tas rollen bort igjen,
+  gjelder den gamle listen.
+- **Fra første innlogging:** invitasjonen bærer valget, så ingen er inne
+  hos alle klientene fram til noen husker å begrense dem.
+- **Virker straks,** begge veier, siden tilgangen løses ved hvert kall.
+  En personlig agent følger personen den handler for.
+- **Kontaktpersonen for en klient** må arbeide med klienten. Mister
+  kontakten klienten, er byråets administratorer kontakt igjen.
+- **Sporet:** `firm_member_change` får en `klienter_endret`-rad med
+  listen før og etter og hvem som endret den.
+- Et selskap som ikke er klient, kan ikke velges. Avsluttes et oppdrag og
+  det samme selskapet senere kommer tilbake, når de som sto på listen,
+  det igjen.
+- **Dette skjules ikke:** byråets forespørsler og klientinvitasjoner,
+  med navn, organisasjonsnummer, melding og kontaktens e-postadresse.
+  De kan alle i byrået se. Ingenting fra regnskapet står der.
 
 Endpoints: `GET/PUT/DELETE /firms/{fid}/access…`,
+`PUT /firms/{fid}/access/{person_id}/clients`
+(`{alle_klienter, klienter}`),
 `GET/POST/DELETE /firms/{fid}/invitations…` (+ `/resend`). Portal: the
 Medlemmer card in the Byrå view, visible to admins.
 
@@ -395,6 +423,12 @@ straks.
   engagement decisions (with the 400-vs-404 bogus-id probe pinning that
   the status comes from the guard), last-admin demotion/deactivation
   refused, the change trail, and a revoked invitation granting nothing.
+  `an_ansatt_can_be_limited_to_chosen_clients`: an ansatt invited to one
+  client gets only that one in `/me`, the books, the client list, the work
+  queue, billing and the client's own member list (seen to fail with the
+  rule removed from the view); a later client stays closed; the contact and
+  the chat groups follow; a foreign company, a limited admin and an ansatt
+  widening their own access are refused; the trail has before and after.
 
 Browser-verified against the **live** Enhetsregisteret: lookup of
 974760673 showed the registry facts in the portal, and onboarding

@@ -74,3 +74,16 @@ export function etterArbeid(klienter, arbeidPer) {
       frist(a).localeCompare(frist(b)) || mengde(b) - mengde(a) || a.company.localeCompare(b.company, "nb"),
   );
 }
+
+// Which clients a member works with (migration 0160). `klienter` is null
+// for all of them; an admin always reaches all, whatever is stored.
+export const alleKlienter = (m) => m.rolle === "admin" || !m.klienter;
+export const naarKlient = (m, companyId) => alleKlienter(m) || m.klienter.includes(companyId);
+
+// `aktive` are the firm's active clients: an ended one still in a
+// member's list is not counted, since it gives nothing.
+export function klientOmfang(m, aktive) {
+  if (alleKlienter(m)) return "Alle klienter";
+  const antall = aktive.filter((e) => m.klienter.includes(e.company_id)).length;
+  return antall ? antall + " av " + aktive.length + " klienter" : "Ingen klienter";
+}

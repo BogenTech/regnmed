@@ -628,7 +628,7 @@ begge roller og på alle veiene som kan gi tilgang:
 | Vei | Håndhevet i |
 | --- | --- |
 | Nytt medlemskap eller ny rolle i et selskap | `platform::platform_assign_company` |
-| Nytt medlemskap eller ny rolle i et byrå (åpner alle byråets klienter) | `platform::platform_assign_firm` |
+| Nytt medlemskap eller ny rolle i et byrå (åpner byråets klienter) | `platform::platform_assign_firm` |
 | Gjenoppretting av eget deaktivert medlemskap | `members::set_active` når kilden er `plattform` |
 | Plattformrolle til seg selv, også forlengelse av egen utløpsdato | `platform::grant_platform_role` |
 

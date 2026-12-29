@@ -409,6 +409,7 @@ støttetilgang (docs/auth.md §8).
 | `/firms/{firm_id}/access` | GET |
 | `/firms/{firm_id}/access/history` | GET |
 | `/firms/{firm_id}/access/{person_id}` | PUT DELETE |
+| `/firms/{firm_id}/access/{person_id}/clients` | PUT |
 | `/firms/{firm_id}/access/{person_id}/restore` | POST |
 | `/firms/{firm_id}/billing` | GET PUT |
 | `/firms/{firm_id}/billing/clients/{company_id}` | POST |

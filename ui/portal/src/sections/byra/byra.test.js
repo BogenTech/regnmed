@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { omfangNavn, delKlienter } from "./byra.js";
+import { omfangNavn, delKlienter, klientOmfang, naarKlient } from "./byra.js";
 
 test("omfangNavn names what an engagement covers", () => {
   assert.equal(omfangNavn("bokforing"), "Regnskapsføring");
@@ -83,4 +83,14 @@ test("etterArbeid: nearest deadline, then most waiting, then name", () => {
     (x) => x.company,
   );
   assert.deepEqual(navn, ["Beta", "Alfa", "Delta", "Cæsar", "Eple"]);
+});
+
+test("klientOmfang: null is all, a list is only those, an admin is always all", () => {
+  const aktive = [{ company_id: "a" }, { company_id: "b" }, { company_id: "c" }];
+  assert.equal(klientOmfang({ rolle: "ansatt", klienter: null }, aktive), "Alle klienter");
+  assert.equal(klientOmfang({ rolle: "ansatt", klienter: ["a", "ended"] }, aktive), "1 av 3 klienter");
+  assert.equal(klientOmfang({ rolle: "ansatt", klienter: [] }, aktive), "Ingen klienter");
+  assert.equal(klientOmfang({ rolle: "admin", klienter: ["a"] }, aktive), "Alle klienter");
+  assert.equal(naarKlient({ rolle: "ansatt", klienter: ["a"] }, "b"), false);
+  assert.equal(naarKlient({ rolle: "admin", klienter: ["a"] }, "b"), true);
 });

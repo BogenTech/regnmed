@@ -7,6 +7,7 @@
   // docs/auth.md §8), and a firm this person is not in is said plainly
   // instead of spinning. A failed request offers a retry.
   import { api } from "../../lib/api.js";
+  import { today } from "../../lib/format.js";
   import UserMenu from "../../components/UserMenu.svelte";
   import LoadError from "../../components/LoadError.svelte";
   import PlattformInnsyn from "../brukere/PlattformInnsyn.svelte";
@@ -17,6 +18,7 @@
   import Medlemmer from "./Medlemmer.svelte";
   import AltinnKlienter from "./AltinnKlienter.svelte";
   import KlientAbonnement from "./KlientAbonnement.svelte";
+  import { delKlienter } from "./byra.js";
 
   let { firmId } = $props();
 
@@ -50,6 +52,10 @@
         admin,
         pending: requests.requests.filter((r) => r.status === "pending"),
         clients: clients.clients,
+        // One row per company, for choosing which ones an ansatt works with.
+        aktive: [
+          ...new Map(delKlienter(clients.clients, today()).aktive.map((e) => [e.company_id, e])).values(),
+        ],
         medlemmer: access?.medlemmer || [],
         invitasjoner: invitations?.invitasjoner || [],
         innsyn: innsyn?.innsyn || null,
@@ -114,6 +120,7 @@
         {firmId}
         medlemmer={data.medlemmer}
         invitasjoner={data.invitasjoner}
+        klienter={data.aktive}
         onDone={load}
       />
       {#if data.firm.kind === "regnskap"}<AltinnKlienter {firmId} />{/if}

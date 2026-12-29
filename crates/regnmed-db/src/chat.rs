@@ -78,9 +78,6 @@ pub async fn contacts(pool: &PgPool, me: Uuid) -> Result<Vec<Contact>> {
     let rows = sqlx::query(
         "with mc as (select company_id from company_member where person_id = $1 and active),
               mf as (select firm_id from firm_member where person_id = $1 and active),
-              eng as (select id, firm_id, company_id from engagement
-                      where valid_from <= current_date
-                        and (valid_to is null or valid_to > current_date)),
               agents as (select g.company_id, i.person_id
                          from integration_grant g
                          join integration i on i.id = g.integration_id
@@ -95,28 +92,30 @@ pub async fn contacts(pool: &PgPool, me: Uuid) -> Result<Vec<Contact>> {
                   from agents a join mc using (company_id)
                   union all
                   -- The byrå's chosen contacts, or its admins until it chose.
-                  select fm.person_id, 'accountant', e.company_id, e.firm_id
-                  from eng e join mc using (company_id)
-                  join firm_member fm on fm.firm_id = e.firm_id and fm.active
-                  left join engagement_contact ec on ec.engagement_id = e.id
-                  -- A chosen contact who has left the byrå counts as none chosen.
-                  where case when exists (select 1 from firm_member x
-                                          where x.firm_id = e.firm_id and x.active
+                  select fa.person_id, 'accountant', fa.company_id, fa.firm_id
+                  from firm_client_access fa join mc using (company_id)
+                  left join engagement_contact ec on ec.engagement_id = fa.engagement_id
+                  -- A chosen contact who has left the byrå, or no longer
+                  -- works with this client, counts as none chosen.
+                  where case when exists (select 1 from firm_client_access x
+                                          where x.engagement_id = fa.engagement_id
                                             and x.person_id = any (ec.person_ids))
-                             then fm.person_id = any (ec.person_ids)
-                             else fm.role = 'admin' end
+                             then fa.person_id = any (ec.person_ids)
+                             else fa.firm_role = 'admin' end
                   union all
                   select fm.person_id, 'firm_colleague', null, fm.firm_id
                   from firm_member fm join mf using (firm_id)
                   where fm.active
                   union all
-                  select cm.person_id, 'client', e.company_id, e.firm_id
-                  from eng e join mf using (firm_id)
-                  join company_member cm on cm.company_id = e.company_id and cm.active
+                  select cm.person_id, 'client', fa.company_id, fa.firm_id
+                  from firm_client_access fa
+                  join company_member cm on cm.company_id = fa.company_id and cm.active
+                  where fa.person_id = $1
                   union all
-                  select a.person_id, 'agent', e.company_id, e.firm_id
-                  from eng e join mf using (firm_id)
-                  join agents a on a.company_id = e.company_id
+                  select a.person_id, 'agent', fa.company_id, fa.firm_id
+                  from firm_client_access fa
+                  join agents a on a.company_id = fa.company_id
+                  where fa.person_id = $1
               )
          select r.person_id, r.via, r.company_id, c.name as company_name,
                 r.firm_id, f.name as firm_name,
@@ -954,7 +953,7 @@ pub async fn firm_contacts(pool: &PgPool, firm: Uuid) -> Result<HashMap<Uuid, Ve
 }
 
 /// Chooses who a client writes to. Every person must be an active member
-/// of the byrå; an empty list means "the admins" again.
+/// of the byrå who works with the client; an empty list means "the admins" again.
 pub async fn set_firm_contacts(
     pool: &PgPool,
     firm: Uuid,
@@ -974,15 +973,16 @@ pub async fn set_firm_contacts(
     unique.sort();
     unique.dedup();
     let members: i64 = sqlx::query_scalar(
-        "select count(*) from firm_member where firm_id = $1 and active and person_id = any ($2)",
+        "select count(*) from firm_member_engagement
+         where engagement_id = $1 and person_id = any ($2)",
     )
-    .bind(firm)
+    .bind(engagement)
     .bind(&unique)
     .fetch_one(pool)
     .await?;
     ensure!(
         members as usize == unique.len(),
-        "en kontaktperson må være aktivt medlem av byrået"
+        "en kontaktperson må være aktivt medlem av byrået og ha tilgang til klienten"
     );
     sqlx::query(
         "insert into engagement_contact (engagement_id, person_ids, set_by) values ($1, $2, $3)
@@ -1007,8 +1007,8 @@ const IN_GROUP: &str = "coalesce((select g.kind from chat_group_change g
      order by g.created_at desc, g.id desc limit 1), 'added') = 'added'";
 
 /// Everyone who works on `company` today: its active members, its agents
-/// with an active grant, and the active people of every byrå with an
-/// active engagement. A group in the company is among these and only
+/// with an active grant, and the people of every byrå with an active
+/// engagement who work with it. A group in the company is among these and only
 /// these; whoever falls out of the set stops seeing the group.
 pub async fn works_on(pool: &PgPool, company: Uuid) -> Result<Vec<Uuid>> {
     Ok(sqlx::query_scalar(
@@ -1018,10 +1018,7 @@ pub async fn works_on(pool: &PgPool, company: Uuid) -> Result<Vec<Uuid>> {
          where g.company_id = $1 and g.valid_from <= current_date
            and (g.valid_to is null or g.valid_to > current_date)
          union
-         select fm.person_id from engagement e
-         join firm_member fm on fm.firm_id = e.firm_id and fm.active
-         where e.company_id = $1 and e.valid_from <= current_date
-           and (e.valid_to is null or e.valid_to > current_date)",
+         select person_id from firm_client_access where company_id = $1",
     )
     .bind(company)
     .fetch_all(pool)
@@ -1390,9 +1387,8 @@ pub struct Waiting {
 pub async fn firm_queue(pool: &PgPool, me: Uuid, firm: Uuid) -> Result<Vec<Waiting>> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "with fp as (select person_id from firm_member where firm_id = $2 and active),
-              clients as (select company_id from engagement
-                          where firm_id = $2 and valid_from <= current_date
-                            and (valid_to is null or valid_to > current_date)),
+              clients as (select company_id from firm_client_access
+                          where firm_id = $2 and person_id = $1),
               convs as (
                   select c.id, null::uuid as company_id, null::text as name,
                          other.person_id as other, mine.read_until
