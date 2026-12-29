@@ -78,6 +78,12 @@ transaksjon:
 3. Den enveise statusovergangen, med mellomregningskontoen lagret så
    utbetalingen debiterer samme konto.
 
+Et nytt selskap har verken 2910 eller kostnadskontoene som foreslås
+(7790 utlegg, 7100 kjøring, 7150 diett). Mangler selskapet kontoen,
+legges den til i kontoplanen i samme transaksjon som bilaget. Det samme
+gjelder en konto fra Skatteetatens standardliste. Et annet ukjent
+kontonummer nektes, og en deaktivert konto blir ikke aktivert igjen.
+
 ### Flere mva-satser på én kvittering
 
 Mat til 15 % og andre varer til 25 % på samme kvittering godkjennes med
@@ -706,6 +712,10 @@ originalbilaget sendt med fakturaen ved viderefakturering som utlegg.
   beslutninger (også ulovlige overganger direkte i SQL), kjøring med
   trekkpliktig-varsel og høy feil utenfor satsdekning, avvisning
   krever begrunnelse, utbetaling mot bank, kjedeverifikasjon.
+- `crates/regnmed-api/tests/grupper/expenses.rs::a_new_company_can_approve_its_first_claims`
+  — utlegg, kjøring og diett godkjent i et nyopprettet selskap uten 2910,
+  7790, 7100 og 7150 (sett feile); et ukjent kontonummer og en deaktivert
+  konto nektes, og kravet står fortsatt til godkjenning.
 - `crates/regnmed-api/tests/grupper/access.rs`
   (`an_employee_may_do_their_own`) — ansatt åpner sitt eget krav,
   får 404 på en kollegas.
