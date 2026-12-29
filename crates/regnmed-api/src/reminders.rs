@@ -126,6 +126,7 @@ fn result_json(r: &regnmed_db::ReminderResult) -> serde_json::Value {
         "gebyr_ore": r.fee_ore,
         "maks_gebyr_ore": r.max_fee_ore,
         "rente_ore": r.interest_ore,
+        "tidligere_krevd_ore": r.earlier_claims_ore,
         "total_ore": r.total_ore,
         "kid": r.kid,
         "document": r.document,

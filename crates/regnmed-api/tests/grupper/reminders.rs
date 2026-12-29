@@ -344,3 +344,145 @@ async fn reminder_ladder_with_legal_guardrails() {
         .await;
     assert!(tampering.is_err(), "invoice_reminder must be append-only");
 }
+
+/// A company straight from onboarding demands payment twice with interest:
+/// the accounts are added, each day bears interest once, and the second
+/// letter carries what the first one claimed until it is paid.
+#[tokio::test]
+async fn interest_is_claimed_once_per_day_and_earlier_claims_follow_along() {
+    use regnmed_core::reminders::late_payment_interest;
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Kari"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::onboard_company(
+        &state.pool,
+        &unique_orgnumber(),
+        "Nystartet AS",
+        person,
+        &regnmed_db::RegistryFacts::default(),
+    )
+    .await
+    .unwrap()
+    .company_id;
+    make_invoiceable(&state.pool, company).await;
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Sen Betaler AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Kari");
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no, "invoice_date": "2026-01-10", "due_date": "2026-01-24",
+                "lines": [{ "description": "Arbeid", "unit_price_ore": 10_000_00, "vat_code": "3" }],
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    let invoice_id = issued["invoice_id"].as_str().unwrap();
+    let uri = format!("/companies/{company}/invoices/{invoice_id}/reminders");
+    let demand = |step: &'static str, sent: &'static str, deadline: &'static str, fee: i64| {
+        let (state, uri, token) = (&state, &uri, &token);
+        async move {
+            let body = serde_json::json!({
+                "steg": step, "sent_date": sent, "frist_date": deadline,
+                "gebyr_ore": fee, "med_rente": true,
+            });
+            let (status, made) = request(state, "POST", uri, token, Some(body.to_string())).await;
+            assert_eq!(status, StatusCode::OK, "{step}: {made}");
+            made
+        }
+    };
+    let date = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+    let rates = regnmed_db::load_rates(&state.pool).await.unwrap();
+    let interest = |from, to| {
+        late_payment_interest(12_500_00, from, to, &rates)
+            .unwrap()
+            .sum_ore
+    };
+
+    let first = demand("purring", "2026-02-10", "2026-02-24", 3800).await;
+    let first_interest = interest(date(1, 24), date(2, 10));
+    assert_eq!(first["rente_ore"], first_interest);
+    assert_eq!(first["tidligere_krevd_ore"], 0);
+
+    let second = demand("inkassovarsel", "2026-02-25", "2026-03-11", 0).await;
+    let second_interest = interest(date(2, 10), date(2, 25));
+    assert_eq!(second["rente_ore"], second_interest);
+    assert_eq!(second["tidligere_krevd_ore"], 3800 + first_interest);
+    let total = 12_500_00 + 3800 + first_interest + second_interest;
+    assert_eq!(second["total_ore"], total);
+    let document = second["document"].as_str().unwrap();
+    let kr = format!("{},{:02} kr", total / 100, total % 100);
+    assert!(document.contains(&kr), "{kr} in {document}");
+    let booked: i64 = sqlx::query_scalar(
+        "select -sum(e.amount_ore)::bigint from entry e join account a on a.id = e.account_id
+         where a.company_id = $1 and a.number = '8050'",
+    )
+    .bind(company)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(booked, first_interest + second_interest);
+
+    // The customer pays what the first letter claimed on top: it is gone
+    // from the next letter.
+    let paid = 3800 + first_interest;
+    let draft = |amount: i64| regnmed_core::voucher::EntryDraft {
+        account_number: if amount > 0 { "1920" } else { "1500" }.into(),
+        amount: regnmed_core::Ore(amount),
+        vat_code: None,
+        description: None,
+        party_no: (amount < 0).then(|| party_no.clone()),
+        department: None,
+        project: None,
+        currency: None,
+    };
+    let payment = regnmed_db::post_voucher(
+        &state.pool,
+        company,
+        &regnmed_core::voucher::VoucherDraft {
+            journal_code: "GL".into(),
+            voucher_date: date(2, 26),
+            description: "Innbetaling".into(),
+            reverses: None,
+            entries: vec![draft(paid), draft(-paid)],
+        },
+        "Kari",
+    )
+    .await
+    .unwrap();
+    let entry = |voucher: Uuid| {
+        sqlx::query_scalar::<_, Uuid>(
+            "select id from entry where voucher_id = $1 and party_id is not null",
+        )
+        .bind(voucher)
+        .fetch_one(&state.pool)
+    };
+    let claim: Uuid = sqlx::query_scalar("select voucher_id from invoice_reminder where id = $1")
+        .bind(Uuid::parse_str(first["reminder_id"].as_str().unwrap()).unwrap())
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    let (claim, payment) = (
+        entry(claim).await.unwrap(),
+        entry(payment.id).await.unwrap(),
+    );
+    regnmed_db::match_items(&state.pool, company, claim, payment, paid, "Kari")
+        .await
+        .unwrap();
+    let third = demand("inkassovarsel", "2026-03-12", "2026-03-26", 0).await;
+    assert_eq!(third["tidligere_krevd_ore"], second_interest);
+}

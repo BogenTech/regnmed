@@ -262,13 +262,6 @@ pub async fn purr(
     } else {
         0
     };
-    // The claim voucher needs its accounts; the operating company's starter
-    // kontoplan does not include them. Idempotent, like fakturer_maned's
-    // own ensures.
-    if fee_ore > 0 || next.with_interest {
-        crate::ensure_account(pool, drift, "3950", "Annen driftsrelatert inntekt").await?;
-        crate::ensure_account(pool, drift, "8050", "Annen renteinntekt").await?;
-    }
     let draft = ReminderDraft {
         step: next.step.as_str().into(),
         sent_date: Some(today),

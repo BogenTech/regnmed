@@ -30,8 +30,10 @@ Etter et strengere steg kan du ikke gå tilbake til et mildere.
 I skjemaet velger du **Steg** og **Betalingsfrist**, og kan huke av for:
 
 - **Purregebyr (maks-sats)**. Taket er satsen som gjelder på sendedatoen, hentet fra satsregisteret med kilde.
-- **Krev forsinkelsesrente**. Renten løper fra dagen etter forfall, faktiske dager delt på 365, og deles opp på tvers av de halvårlige rentesatsene. Hver periode rundes for seg, så spesifikasjonen i dokumentet summerer nøyaktig til totalen.
+- **Krev forsinkelsesrente**. Renten løper fra dagen etter forfall, faktiske dager delt på 365, og deles opp på tvers av de halvårlige rentesatsene. Hver periode rundes for seg, så spesifikasjonen i dokumentet summerer nøyaktig til totalen. Har et tidligere steg krevd rente, løper den nye renten fra dagen etter det.
 - **Næringsdrivende skyldner (standardkompensasjon)**. Mot næringsdrivende gjelder standardkompensasjon i stedet for det vanlige gebyrtaket.
+
+Gebyr og rente fra tidligere steg som ikke er betalt, står på en egen linje i brevet og er med i «Å betale».
 
 Trykk **Forhåndsvis** først. Du ser teksten og beløpet som blir registrert. Endrer du et valg etter forhåndsvisningen, forkastes den, og du må forhåndsvise på nytt før «Registrer». Etter registrering tilbys «Send til kunde» (eller «Senere»).
 

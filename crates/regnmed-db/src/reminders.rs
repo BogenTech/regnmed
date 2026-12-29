@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::ledger::post_voucher_in;
 use crate::rates::load_rates;
+use crate::subledger::ensure_standard_account;
 
 #[derive(Debug)]
 pub struct OverdueInvoice {
@@ -118,6 +119,8 @@ pub struct ReminderResult {
     pub fee_ore: i64,
     pub max_fee_ore: i64,
     pub interest_ore: i64,
+    /// Fees and interest from earlier steps, not paid yet.
+    pub earlier_claims_ore: i64,
     pub total_ore: i64,
     pub kid: String,
     pub document: String,
@@ -141,6 +144,9 @@ struct InvoiceFacts {
     receivable_account: String,
     remaining_ore: i64,
     history: Vec<PreviousStep>,
+    /// The last day an earlier step already claimed interest for.
+    interest_claimed_to: Option<NaiveDate>,
+    earlier_claims_ore: i64,
 }
 
 async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Result<InvoiceFacts> {
@@ -187,6 +193,21 @@ async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Res
         })
         .collect::<Result<Vec<_>>>()?;
 
+    let earlier = sqlx::query(
+        "select max(r.sent_date) filter (where r.rente_ore > 0) as interest_to,
+                coalesce(sum(e.amount_ore
+                    - coalesce((select sum(m.amount_ore) from reskontro_match m
+                                where m.entry_a = e.id), 0)
+                    + coalesce((select sum(m.amount_ore) from reskontro_match m
+                                where m.entry_b = e.id), 0)), 0)::bigint as open_ore
+         from invoice_reminder r
+         join entry e on e.voucher_id = r.voucher_id and e.party_id is not null
+         where r.invoice_id = $1",
+    )
+    .bind(invoice_id)
+    .fetch_one(pool)
+    .await?;
+
     Ok(InvoiceFacts {
         language: regnmed_core::language::Language::parse(row.get("language"))
             .context("invoice has an unknown language")?,
@@ -203,6 +224,8 @@ async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Res
         receivable_account: row.get("receivable_account"),
         remaining_ore: row.get("remaining_ore"),
         history,
+        interest_claimed_to: earlier.get("interest_to"),
+        earlier_claims_ore: earlier.get("open_ore"),
     })
 }
 
@@ -252,7 +275,9 @@ async fn prepare(
     let max_fee_ore = value_on(&rates, fee_domain, sent_date).unwrap_or(0);
 
     let interest = if draft.with_interest {
-        late_payment_interest(facts.remaining_ore, facts.due_date, sent_date, &rates)?
+        // An earlier step has already booked the interest up to its date.
+        let from = facts.interest_claimed_to.unwrap_or(facts.due_date);
+        late_payment_interest(facts.remaining_ore, from, sent_date, &rates)?
     } else {
         InterestCalculation {
             periods: vec![],
@@ -281,6 +306,7 @@ async fn prepare(
         sent_date,
         grace_date: draft.grace_date,
         remaining_amount_ore: facts.remaining_ore,
+        earlier_claims_ore: facts.earlier_claims_ore,
         interest: interest.clone(),
         fee_ore: draft.fee_ore,
         kid: facts.kid_agreement.then(|| facts.kid.clone()),
@@ -306,7 +332,11 @@ fn result_of(p: &PreparedReminder, draft: &ReminderDraft) -> ReminderResult {
         fee_ore: draft.fee_ore,
         max_fee_ore: p.max_fee_ore,
         interest_ore: p.interest.sum_ore,
-        total_ore: p.facts.remaining_ore + draft.fee_ore + p.interest.sum_ore,
+        earlier_claims_ore: p.facts.earlier_claims_ore,
+        total_ore: p.facts.remaining_ore
+            + p.facts.earlier_claims_ore
+            + draft.fee_ore
+            + p.interest.sum_ore,
         kid: p.facts.kid.clone(),
         document: p.document.clone(),
         voucher: None,
@@ -355,6 +385,14 @@ pub async fn create_reminder(
         "det er nettopp registrert en purring på fakturaen. Se historikken før du sender en ny"
     );
     let posted = if krav_ore > 0 {
+        for (account, claimed) in [
+            (&draft.fee_account, draft.fee_ore),
+            (&draft.interest_account, prepared.interest.sum_ore),
+        ] {
+            if claimed > 0 {
+                ensure_standard_account(&mut tx, company_id, account).await?;
+            }
+        }
         let voucher = build_claim_voucher(
             &prepared.facts.journal_code,
             prepared.sent_date,

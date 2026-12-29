@@ -429,8 +429,6 @@ async fn take_step(
         Some(id) => id,
         None => {
             let fee_ore = if item.step == Step::Demand {
-                crate::ensure_account(pool, company_id, "3950", "Annen driftsrelatert inntekt")
-                    .await?;
                 max_fee_ore(pool, today).await?
             } else {
                 0
