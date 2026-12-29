@@ -11,7 +11,7 @@ Under **Utlegg** legger ansatte og eiere inn det de har lagt ut privat, og får 
 
 1. **Utkast.** Ta bilde av kvitteringen med én gang og lagre utkastet («Lagre utkast»). Detaljene kan fylles ut senere, også fra en annen enhet. Bildet kan roteres eller beskjæres («Roter eller beskjær»). Et utkast kan endres fritt, og er bare synlig for den det gjelder og den som registrerte det.
 2. **Innsending.** Regnmed leser kvitteringen og foreslår dato, beløp og hvem som ble betalt. Det du selv har skrevet overskrives aldri. Forslagene sier hvorfor de ble foreslått. Ved innsending sier regnmed hva som mangler (dato, vedlegg, fra og til for kjøring).
-3. **Godkjenning.** Den som har rettigheten godkjenner («Godkjenn og bokfør») eller avviser («Avvis kravet», med begrunnelse). Godkjenning bokfører kostnaden, trekker ut inngående mva etter riktig sats på dato, og legger kvitteringen ved bilaget.
+3. **Godkjenning.** Den som har rettigheten godkjenner («Godkjenn og bokfør») eller avviser («Avvis kravet», med begrunnelse). Godkjenning bokfører kostnaden, trekker ut inngående mva etter riktig sats på dato, og legger kvitteringen ved bilaget. Har kvitteringen flere mva-satser, for eksempel mat og andre varer, velger du «Flere satser» og skriver beløpet med mva for hver sats. Resten føres uten fradrag.
 4. **Utbetaling.** Kravet utbetales («Bokfør utbetalingen»), eller følger med lønnen.
 
 Fra innsending kan innholdet ikke endres. Beslutninger er enveis, og et avvist krav står i historikken med begrunnelsen. Utkast slettes ikke, de forkastes («Forkast»).
@@ -36,5 +36,4 @@ Reiseregning («Reise med diett») dekker diett, overnatting, bompenger, ferje, 
 
 ## Hva regnmed ikke gjør
 
-- Mva fordelt på flere satser på én kvittering er ikke bygget. Kravet bærer én mva-kode, valgt av den som godkjenner.
 - Viderefakturering lagres på kravet og krever prosjekt. Selve faktureringen er et eget steg.

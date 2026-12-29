@@ -78,6 +78,18 @@ transaksjon:
 3. Den enveise statusovergangen, med mellomregningskontoen lagret så
    utbetalingen debiterer samme konto.
 
+### Flere mva-satser på én kvittering
+
+Mat til 15 % og andre varer til 25 % på samme kvittering godkjennes med
+`mva_fordeling: [{mva_kode, belop_ore}]` i stedet for `mva_kode`.
+Beløpene er med mva, og en del uten kode føres uten fradrag. Delene må
+summere til kvitteringens beløp på øret, og hver del må være over 0 kr;
+ellers nektes hele godkjenningen. Bilaget får én kostnadslinje per del,
+med sin mva-kode, og én linje på 2710 per del med fradrag, så
+mva-spesifikasjonen får grunnlaget per sats. Alle delene står på samme
+kostnadskonto. I portalen skriver den som godkjenner beløpet for hver
+sats, og resten føres uten fradrag.
+
 ### Kvitteringen leses
 
 Når et utkast har en kvittering, leser serveren den og fyller ut feltene
@@ -99,9 +111,8 @@ Reglene:
   også gamle utkast.
 - Samme tilgang som kvitteringen: et utkast er bare innsenderens og
   den som registrerte det; for alle andre finnes det ikke (404).
-- Mva leses, men vises ikke for innsenderen: kravet bærer én mva-kode,
-  og den velges av den som godkjenner. Mva fordelt på flere satser per
-  kvittering er ennå ikke bygget.
+- Mva leses, men vises ikke for innsenderen: mva-kodene velges av den
+  som godkjenner, også når kvitteringen har flere satser.
 
 ## Kjøregodtgjørelse
 
@@ -487,7 +498,8 @@ låses av fakturaen i samme transaksjon (`expense_invoice`, migrasjon
 
 - **`resale` — videresalg.** Kostnaden er selskapets, og å fakturere
   den er et salg: linjen er kostnaden godkjenningen bokførte (etter
-  fradrag for inngående mva), på 3000 med kode 3 (25 %) som timene. Et
+  fradrag for inngående mva, summen av delene når kvitteringen har flere
+  mva-satser), på 3000 med kode 3 (25 %) som timene. Et
   selskap som ikke er mva-registrert på fakturadatoen får kode 7 og
   ingen mva (mval. § 15-11; samme regel som andre avledede linjer,
   `settings`). Kjøregodtgjørelse kan bare viderefaktureres slik.
@@ -555,7 +567,7 @@ Direkte innsending (som før, for integrasjoner):
   den trekkfrie satsen den dagen (400 utenfor satsregisterets dekning)
 - `POST /companies/{id}/expenses/kjoring`
 - `GET  /companies/{id}/expenses/{eid}/receipt` (hash-sjekket)
-- `POST /companies/{id}/expenses/{eid}/approve` (konto/mva_kode/motkonto valgfritt)
+- `POST /companies/{id}/expenses/{eid}/approve` (konto/mva_kode/mva_fordeling/motkonto valgfritt)
 - `POST /companies/{id}/expenses/{eid}/reject` (note påkrevd)
 - `POST /companies/{id}/expenses/{eid}/pay`
 
@@ -579,8 +591,9 @@ attestering på tilbys ikke godkjenning av eget krav; etter godkjenning
 eller avvisning går siden til neste krav som venter (ikke ens egne når
 attestering er på).
 
-Bevisst utenfor så langt: KI-lesing av kvitteringen (agent-fasen), mva fordelt på flere satser
-per kvittering, utlegg (kvitteringer) utbetalt med lønnen, og
+Bevisst utenfor så langt: KI-lesing av kvitteringen (agent-fasen),
+forslag til fordelingen på mva-satser, flere kostnadskontoer på én
+kvittering, utlegg (kvitteringer) utbetalt med lønnen, og
 originalbilaget sendt med fakturaen ved viderefakturering som utlegg.
 
 ## Where it is tested
@@ -630,7 +643,10 @@ originalbilaget sendt med fakturaen ved viderefakturering som utlegg.
   1579 uten mva (1579 i null), utlegg nektet for et krav med
   mva-fradrag, prosjektets kunde som forslag, bare én gang (sett
   feile), og uten mva (kode 7) etter at selskapet er ute av
-  mva-registeret (sett feile).
+  mva-registeret (sett feile). Samme test godkjenner en kvittering med 15 %,
+  25 % og en del uten fradrag: linjene på bilaget, en fordeling som ikke
+  summerer, en del på 0 kr og begge måter å oppgi mva på nektes, og
+  videresalget tar med alle delene (sett feile).
 
 - `crates/regnmed-api/tests/grupper/agent.rs::an_agent_files_a_claim_and_a_human_decides_it`
   — en `bokforing`-agent finner den ansatte, gjør en kvittering i

@@ -515,8 +515,8 @@ pub async fn suggestion(
         reasons.push(json!({ "field": "description", "why": why }));
     }
     // The inbox's warnings speak of the inbox's form: a missing supplier
-    // and VAT on several rates are the approver's concern (the claim
-    // carries one VAT code, chosen at approval), not the claimant's.
+    // and VAT on several rates are the approver's concern (the split is
+    // made at approval), not the claimant's.
     let warnings: Vec<String> = f
         .warnings
         .into_iter()
@@ -534,6 +534,16 @@ pub async fn suggestion(
     })))
 }
 
+#[derive(Deserialize)]
+pub struct VatShareRequest {
+    /// Absent: no deduction for this part.
+    #[serde(rename = "mva_kode")]
+    vat_code: Option<String>,
+    /// Paid at this rate, VAT included.
+    #[serde(rename = "belop_ore")]
+    gross_ore: i64,
+}
+
 #[derive(Deserialize, Default)]
 pub struct ApproveRequest {
     /// Kostnadskonto; defaults: utlegg 7790, kjøring 7100.
@@ -542,6 +552,10 @@ pub struct ApproveRequest {
     /// SAF-T code for inngående mva on utlegg (e.g. "1").
     #[serde(rename = "mva_kode")]
     vat_code: Option<String>,
+    /// Instead of `mva_kode`, a receipt with several VAT rates: the parts
+    /// must add up to the claim's amount.
+    #[serde(default, rename = "mva_fordeling")]
+    vat_split: Vec<VatShareRequest>,
     /// Inngående mva-konto, default 2710.
     #[serde(rename = "mva_konto")]
     vat_account: Option<String>,
@@ -569,6 +583,14 @@ pub async fn approve(
         Some("kjoring") => "7100",
         _ => "7790",
     };
+    let vat_split: Vec<_> = request
+        .vat_split
+        .into_iter()
+        .map(|s| regnmed_db::VatShare {
+            vat_code: s.vat_code,
+            gross_ore: s.gross_ore,
+        })
+        .collect();
     let decided_by = person.display();
     let approved = regnmed_db::approve_expense(
         &state.pool,
@@ -576,6 +598,7 @@ pub async fn approve(
         expense_id,
         request.account.as_deref().unwrap_or(default_account),
         request.vat_code.as_deref(),
+        &vat_split,
         request.vat_account.as_deref().unwrap_or("2710"),
         request.contra_account.as_deref().unwrap_or("2910"),
         decided_by,

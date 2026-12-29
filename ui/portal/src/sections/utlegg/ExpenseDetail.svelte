@@ -5,7 +5,7 @@
   // rejection the page goes straight to the next waiting claim.
   import { api, post } from "../../lib/api.js";
   import Traad from "../../components/Traad.svelte";
-  import { kr, formatDate, today } from "../../lib/format.js";
+  import { kr, parseKr, formatDate, today } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
   import { skjema, sporsmal } from "../../lib/dialog.svelte.js";
   import { download } from "../../lib/download.js";
@@ -13,7 +13,7 @@
   import { previewOf } from "../../lib/preview.js";
   import KontoVelger from "../../components/KontoVelger.svelte";
   import { INPUT_VAT, splitGross } from "../bilag/bookingMath.js";
-  import { statusOf, REPRESENTATION_ACCOUNTS, vehicleName, lodgingName, DAY_KIND } from "./expenseMath.js";
+  import { statusOf, vatShares, REPRESENTATION_ACCOUNTS, vehicleName, lodgingName, DAY_KIND } from "./expenseMath.js";
   import DraftForm from "./DraftForm.svelte";
   import TravelForm from "./TravelForm.svelte";
   import RouteMap from "../../components/RouteMap.svelte";
@@ -34,7 +34,13 @@
     new Date(iso + "Z").toLocaleString("nb-NO", { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const meals = (l) => [l.breakfast && "frokost", l.lunch && "lunsj", l.dinner && "middag"].filter(Boolean).join(", ");
 
-  const VAT_CHOICES = [["", "Ingen fradrag"], ...["1", "11", "13"].map((c) => [c, c + " — " + INPUT_VAT[c].label])];
+  const VAT_CODES = ["1", "11", "13"];
+  const SEVERAL = "flere";
+  const VAT_CHOICES = [
+    ["", "Ingen fradrag"],
+    ...VAT_CODES.map((c) => [c, c + " — " + INPUT_VAT[c].label]),
+    [SEVERAL, "Flere satser"],
+  ];
 
   const base = $derived("/companies/" + companyId + "/expenses");
   const list = $derived("#/c/" + companyId + "/utlegg");
@@ -45,6 +51,7 @@
   let accounts = $state({ kontoer: [], standard: [] });
   let account = $state("");
   let vatCode = $state("");
+  let perRate = $state({ 1: "", 11: "", 13: "" });
   let busy = $state(false);
   let policyActive = $state(false);
 
@@ -112,15 +119,36 @@
     [...accounts.kontoer, ...accounts.standard].find((k) => k.number === account.trim())?.name,
   );
 
+  // The receipt split by rate; null while an amount cannot be read.
+  let split = $derived.by(() => {
+    if (!e || vatCode !== SEVERAL) return null;
+    try {
+      const ore = Object.fromEntries(VAT_CODES.map((c) => [c, perRate[c].trim() ? parseKr(perRate[c]) : null]));
+      return vatShares(ore, e.belop_ore);
+    } catch {
+      return null;
+    }
+  });
+  let splitError = $derived.by(() => {
+    if (vatCode !== SEVERAL || VAT_CODES.every((c) => !perRate[c].trim())) return null;
+    if (!split) return "Skriv beløpene som tall, for eksempel 115,00.";
+    if (split.rest < 0) return "Beløpene er " + kr(-split.rest) + " kr mer enn kvitteringen.";
+    return split.ok ? null : "Beløpene må være over 0 kr.";
+  });
+  let splitReady = $derived(vatCode !== SEVERAL || (!!split?.ok && split.shares.some((s) => s.mva_kode)));
+
   // What approval will post, in the reader's terms. The server computes
   // the VAT with the rate valid on the claim's date; for these codes that
   // equals today's.
   let lines = $derived.by(() => {
     if (!e) return [];
-    const rate = e.kind === "utlegg" && vatCode ? INPUT_VAT[vatCode].bp : 0;
-    const { base: net, vat } = splitGross(e.belop_ore, rate);
-    const out = [{ account: account || "?", text: accountName || "Kostnad", debit: rate ? net : e.belop_ore }];
-    if (rate) out.push({ account: "2710", text: "Inngående mva", debit: vat });
+    const whole = [{ mva_kode: vatCode === SEVERAL ? "" : vatCode, belop_ore: e.belop_ore }];
+    const parts = (split?.ok ? split.shares : whole).map((s) => {
+      const { bp, label } = INPUT_VAT[s.mva_kode || ""];
+      return { ...splitGross(s.belop_ore, bp), bp, note: split ? ", " + label.toLowerCase() : "" };
+    });
+    const out = parts.map((p) => ({ account: account || "?", text: (accountName || "Kostnad") + p.note, debit: p.base }));
+    out.push(...parts.filter((p) => p.bp).map((p) => ({ account: "2710", text: "Inngående mva" + p.note, debit: p.vat })));
     out.push(
       e.company_card_id
         ? { account: e.card_account, text: "Betalt med " + e.card_label, credit: e.belop_ore }
@@ -146,7 +174,7 @@
 
   async function approve(event) {
     event.preventDefault();
-    if (busy || !account.trim()) return;
+    if (busy || !account.trim() || !splitReady) return;
     busy = true;
     try {
       const nr = account.trim();
@@ -156,7 +184,7 @@
       }
       const r = await post(base + "/" + expenseId + "/approve", {
         konto: nr,
-        ...(e.kind === "utlegg" && vatCode ? { mva_kode: vatCode } : {}),
+        ...(split ? { mva_fordeling: split.shares } : vatCode ? { mva_kode: vatCode } : {}),
       });
       toast("Godkjent og bokført som bilag " + r.voucher, true);
       if (r.warning) toast(r.warning, false);
@@ -439,6 +467,26 @@
                 </label>
               {/if}
             </div>
+            {#if vatCode === SEVERAL}
+              <fieldset class="grid gap-2">
+                <legend class="fieldset-legend">Beløp per mva-sats, med mva</legend>
+                <div class="grid gap-3 grid-cols-3">
+                  {#each VAT_CODES as c (c)}
+                    <label class="fieldset py-0">
+                      <span class="label">{INPUT_VAT[c].label}</span>
+                      <input class="input w-full text-right tabular-nums" inputmode="decimal" autocomplete="off" bind:value={perRate[c]}
+                        aria-invalid={!!splitError} aria-describedby="fordeling-status" />
+                    </label>
+                  {/each}
+                </div>
+                <p id="fordeling-status" class="text-sm {splitError ? 'text-error' : 'opacity-70'}" role="status">
+                  {#if splitError}{splitError}
+                  {:else if !splitReady}Skriv beløpet for minst én sats.
+                  {:else if split?.rest > 0}Resten, {kr(split.rest)} kr, føres uten fradrag.
+                  {:else}Hele kvitteringen er fordelt.{/if}
+                </p>
+              </fieldset>
+            {/if}
             {#if representation}
               <div class="alert alert-warning alert-soft text-sm" role="status">
                 <span>Mva på representasjon gir ikke fradrag (mval. § 8-3). Velg «Ingen fradrag» om dette er representasjon.</span>
@@ -448,7 +496,7 @@
               <caption class="text-left text-sm opacity-70 pb-1">Dette bokføres</caption>
               <thead><tr><th scope="col">Konto</th><th scope="col" class="text-right">Debet</th><th scope="col" class="text-right">Kredit</th></tr></thead>
               <tbody>
-                {#each lines as l (l.account + l.text)}
+                {#each lines as l, i (i)}
                   <tr>
                     <td><span class="font-mono">{l.account}</span> <span class="opacity-70">{l.text}</span></td>
                     <td class="text-right tabular-nums">{l.debit ? kr(l.debit) : ""}</td>
@@ -458,7 +506,7 @@
               </tbody>
             </table>
             <div class="flex flex-wrap gap-2">
-              <button class="btn btn-primary" type="submit" disabled={busy || !account.trim()}>
+              <button class="btn btn-primary" type="submit" disabled={busy || !account.trim() || !splitReady}>
                 {#if busy}<span class="loading loading-spinner loading-sm"></span>{/if}
                 Godkjenn og bokfør
               </button>

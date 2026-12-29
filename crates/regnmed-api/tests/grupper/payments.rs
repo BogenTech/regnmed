@@ -593,6 +593,7 @@ async fn receipt_claims_are_paid_from_the_payment_list() {
         claim,
         "6800",
         None,
+        &[],
         "2710",
         "2910",
         "Kari Utlegg",

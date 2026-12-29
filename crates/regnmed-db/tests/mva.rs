@@ -570,6 +570,7 @@ async fn an_unregistered_company_cannot_deduct_input_vat_on_an_expense() {
         krav,
         "6420",
         Some("1"),
+        &[],
         "2710",
         "2910",
         "test",
@@ -585,7 +586,16 @@ async fn an_unregistered_company_cannot_deduct_input_vat_on_an_expense() {
     // Without a code the claim posts at its gross amount: the VAT is a
     // real cost, so it belongs on the cost account.
     regnmed_db::approve_expense(
-        &pool, company, krav, "6420", None, "2710", "2910", "test", person,
+        &pool,
+        company,
+        krav,
+        "6420",
+        None,
+        &[],
+        "2710",
+        "2910",
+        "test",
+        person,
     )
     .await
     .expect("approval without a vat code must still work");
