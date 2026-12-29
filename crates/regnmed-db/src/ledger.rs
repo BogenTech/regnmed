@@ -374,7 +374,7 @@ pub async fn post_voucher_in(
                 .await?
                 .with_context(|| {
                     format!(
-                        "entry line {}: no active account {} for this company",
+                        "linje {}: konto {} finnes ikke i kontoplanen, eller er ikke aktiv",
                         i + 1,
                         entry.account_number
                     )

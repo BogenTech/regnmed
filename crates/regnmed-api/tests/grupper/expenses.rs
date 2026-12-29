@@ -2404,3 +2404,131 @@ async fn company_card_purchases_are_documented_not_reimbursed() {
         "{refused}"
     );
 }
+
+/// A company straight from onboarding has neither 2910 nor the suggested
+/// cost accounts: the first approval of each kind adds them. A number
+/// regnmed has no name for, and a deactivated account, are still refused.
+#[tokio::test]
+async fn a_new_company_can_approve_its_first_claims() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Ny Gründer"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::onboard_company(
+        &state.pool,
+        &unique_orgnumber(),
+        "Nystartet AS",
+        person,
+        &regnmed_db::RegistryFacts::default(),
+    )
+    .await
+    .unwrap()
+    .company_id;
+    let token = idp.token(&sub, "Ny Gründer");
+
+    let at = |hour| {
+        chrono::NaiveDate::from_ymd_opt(2026, 8, 4)
+            .unwrap()
+            .and_hms_opt(hour, 0, 0)
+    };
+    let claim = |kind: &'static str| {
+        let state = &state;
+        async move {
+            let draft = match kind {
+                "reise" => regnmed_db::ExpenseDraft {
+                    departure_at: at(8),
+                    return_at: at(20),
+                    destination: Some("Bergen".into()),
+                    over_15_km: true,
+                    travel_days: vec![regnmed_db::travel::TravelDayDraft {
+                        place: "NO".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                "kjoring" => regnmed_db::ExpenseDraft {
+                    km: Some(100),
+                    route_from: Some("Oslo".into()),
+                    route_to: Some("Drammen".into()),
+                    ..Default::default()
+                },
+                _ => regnmed_db::ExpenseDraft {
+                    amount_ore: Some(100_00),
+                    ..Default::default()
+                },
+            };
+            let receipt = format!("kvittering {}", Uuid::new_v4());
+            let id = regnmed_db::create_draft(
+                &state.pool,
+                company,
+                person,
+                person,
+                kind,
+                None,
+                &regnmed_db::ExpenseDraft {
+                    date: at(8).map(|t| t.date()),
+                    description: "Første krav".into(),
+                    ..draft
+                },
+                (kind == "utlegg").then(|| regnmed_db::Receipt {
+                    filename: "k.txt",
+                    content_type: "text/plain",
+                    content: receipt.as_bytes(),
+                }),
+                "Ny Gründer",
+            )
+            .await
+            .unwrap();
+            regnmed_db::submit_expense(&state.pool, company, id)
+                .await
+                .unwrap();
+            id
+        }
+    };
+    let approve = |id: Uuid, body: serde_json::Value| {
+        let (state, token) = (&state, &token);
+        async move {
+            let uri = format!("/companies/{company}/expenses/{id}/approve");
+            request(state, "POST", &uri, token, Some(body.to_string())).await
+        }
+    };
+
+    for (kind, account) in [("utlegg", "7790"), ("kjoring", "7100"), ("reise", "7150")] {
+        let owed = balance(&state, company, "2910").await;
+        let id = claim(kind).await;
+        let (status, approved) = approve(id, serde_json::json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{kind}: {approved}");
+        let cost = balance(&state, company, account).await;
+        assert!(cost > 0, "{kind}");
+        assert_eq!(
+            balance(&state, company, "2910").await,
+            owed - cost,
+            "{kind}"
+        );
+    }
+
+    let id = claim("utlegg").await;
+    sqlx::query("update account set active = false where company_id = $1 and number = '7790'")
+        .bind(company)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    for body in [
+        serde_json::json!({ "konto": "7999" }),
+        serde_json::json!({}),
+    ] {
+        let (status, refused) = approve(id, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused.to_string().contains("kontoplanen"), "{refused}");
+    }
+    let status: String = sqlx::query_scalar("select status from expense where id = $1")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "innsendt");
+}

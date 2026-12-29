@@ -1315,6 +1315,38 @@ pub struct VatShare {
     pub gross_ore: i64,
 }
 
+/// The cost accounts approval suggests, none of them in Skatteetaten's
+/// standard list.
+const DEFAULT_COST_ACCOUNTS: &[(&str, &str)] = &[
+    ("7100", "Bilgodtgjørelse"),
+    ("7150", "Diettkostnad"),
+    ("7790", "Annen kostnad"),
+];
+
+/// A new company has neither the suggested cost accounts nor 2910, so
+/// they become its own at the first approval, as a standard account does.
+/// A deactivated account stays deactivated, and the posting refuses it.
+async fn ensure_approval_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    number: &str,
+) -> Result<()> {
+    let Some((_, name)) = DEFAULT_COST_ACCOUNTS.iter().find(|(n, _)| *n == number) else {
+        return crate::subledger::ensure_standard_account(tx, company_id, number).await;
+    };
+    sqlx::query(
+        "insert into account (id, company_id, number, name) values ($1, $2, $3, $4)
+         on conflict (company_id, number) do nothing",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_id)
+    .bind(number)
+    .bind(name)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Approves a claim in ONE transaction: the kostnad voucher (utlegg:
 /// netto + eventuell inngående mva mot brutto; kjøring: hele beløpet),
 /// one cost line per part when the receipt is split by rate (`vat_split`,
@@ -1603,6 +1635,9 @@ pub async fn approve_expense(
         entries,
     };
     draft.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+    for number in [account, contra_account] {
+        ensure_approval_account(&mut tx, company_id, number).await?;
+    }
     let posted = post_voucher_in(&mut tx, company_id, &draft, decided_by).await?;
 
     if kind == "utlegg" {

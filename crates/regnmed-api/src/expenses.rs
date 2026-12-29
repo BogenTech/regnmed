@@ -546,7 +546,9 @@ pub struct VatShareRequest {
 
 #[derive(Deserialize, Default)]
 pub struct ApproveRequest {
-    /// Kostnadskonto; defaults: utlegg 7790, kjøring 7100.
+    /// Kostnadskonto; defaults: utlegg 7790, kjøring 7100, reise 7150.
+    /// The defaults and the standard accounts are added to the company's
+    /// kontoplan when it does not have them.
     #[serde(rename = "konto")]
     account: Option<String>,
     /// SAF-T code for inngående mva on utlegg (e.g. "1").
@@ -581,6 +583,7 @@ pub async fn approve(
             .map_err(anyhow::Error::from)?;
     let default_account = match kind.as_deref() {
         Some("kjoring") => "7100",
+        Some("reise") => "7150",
         _ => "7790",
     };
     let vat_split: Vec<_> = request
