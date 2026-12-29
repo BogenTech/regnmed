@@ -692,6 +692,7 @@ async fn a_voucher_is_corrected_by_a_linked_reversal() {
         expense,
         "7100",
         None,
+        &[],
         "2710",
         "2910",
         "test",

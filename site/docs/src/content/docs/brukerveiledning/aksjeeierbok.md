@@ -39,8 +39,8 @@ Fanen **Aksjonærregisteroppgaven** lager hovedskjema (RF-1086) og ett underskje
 **Regnmed leverer bare transaksjonstyper det er sikkert på.** Skatteetaten har ikke publisert hele kodelisten for transaksjonstyper. En feil type flyter videre inn i aksjonærens egen skatteoppgave og endrer inngangsverdi og skjermingsgrunnlag. Regnmed leverer derfor bare de verifiserte kodene, og **nekter høylytt** for resten i stedet for å gjette. Forhåndsvisningen viser fortsatt tallene og forteller hva som hindrer innsending.
 :::
 
-Innsendingen er bygget og prøvd mot Skatteetatens testmiljø, der en oppgave er blitt godkjent. Regnmed lagrer det som sendes før det sendes, og kvitteringen med forsendelses-id står på innsendingen for alltid. Svaret fra Skatteetaten hentes med en knapp. For at innsending skal virke må selskapet ha godtatt kundevilkårene.
+Innsendingen er bygget og prøvd mot Skatteetatens testmiljø, der en oppgave er blitt godkjent. Regnmed lagrer det som sendes før det sendes, og kvitteringen med forsendelses-id står på innsendingen for alltid. Svaret fra Skatteetaten kommer av seg selv, og du kan også hente det med «Hent svar fra Skatteetaten». For at innsending skal virke må selskapet ha godtatt kundevilkårene.
 
-Ikke bygget ennå: korrigering av en levert oppgave, og automatisk henting av svaret. Regnmed nekter en ny innsending for et år som allerede er levert.
+Er noe feil i en levert oppgave, retter du aksjeeierboken og velger «Send korrigert oppgave». Skatteetaten har ingen egen rettingsvei, så en korrigering er en ny, komplett oppgave for samme år. Den kan sendes når Skatteetaten har svart på den forrige, og bare når noe faktisk er endret.
 
 Se også [Teknisk dokumentasjon: Aksjeeierbok](/teknisk/aksjonaer/).

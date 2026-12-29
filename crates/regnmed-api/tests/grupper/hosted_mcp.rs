@@ -468,7 +468,16 @@ async fn a_person_cannot_approve_what_their_own_agent_did() {
         .await
         .unwrap();
         let answer = regnmed_db::approve_expense(
-            pool, s.company, claim, "6300", None, "2710", "2910", "test", approver,
+            pool,
+            s.company,
+            claim,
+            "6300",
+            None,
+            &[],
+            "2710",
+            "2910",
+            "test",
+            approver,
         )
         .await;
         let refused_as_own = matches!(&answer, Err(e) if own_work(e));

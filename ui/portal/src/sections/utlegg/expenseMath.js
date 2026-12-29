@@ -42,6 +42,18 @@ export function parseKm(text) {
 // accountant's.
 export const REPRESENTATION_ACCOUNTS = ["7350", "7370"];
 
+// A receipt with several VAT rates: what was typed per VAT code (VAT
+// included), and the rest without a deduction — so the parts always are
+// the whole receipt. `amounts` holds øre, null for a field left empty.
+export function vatShares(amounts, totalOre) {
+  const shares = Object.entries(amounts)
+    .filter(([, ore]) => ore)
+    .map(([code, ore]) => ({ mva_kode: code, belop_ore: ore }));
+  const rest = totalOre - shares.reduce((sum, s) => sum + s.belop_ore, 0);
+  if (rest > 0) shares.push({ belop_ore: rest });
+  return { shares, rest, ok: rest >= 0 && shares.every((s) => s.belop_ore > 0) };
+}
+
 // The vehicles the rate register pays (særavtale reise i Norge § 3). A
 // car is paid the same whatever it runs on; zero-emission is kept because
 // tolls are not.

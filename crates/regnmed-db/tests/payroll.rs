@@ -3612,7 +3612,16 @@ async fn approved_mileage(
     .await
     .unwrap();
     regnmed_db::approve_expense(
-        pool, company, id, "7100", None, "2710", "2910", "Test", person,
+        pool,
+        company,
+        id,
+        "7100",
+        None,
+        &[],
+        "2710",
+        "2910",
+        "Test",
+        person,
     )
     .await
     .unwrap();
@@ -3786,7 +3795,16 @@ async fn approved_trip(
     .unwrap();
     regnmed_db::submit_expense(pool, company, id).await.unwrap();
     regnmed_db::approve_expense(
-        pool, company, id, "7150", None, "2710", "2910", "Test", person,
+        pool,
+        company,
+        id,
+        "7150",
+        None,
+        &[],
+        "2710",
+        "2910",
+        "Test",
+        person,
     )
     .await
     .unwrap();

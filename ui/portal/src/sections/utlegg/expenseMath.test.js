@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mileage, nights, parseKm } from "./expenseMath.js";
+import { mileage, nights, parseKm, vatShares } from "./expenseMath.js";
 
 test("mileage matches the core: 120 km at 5,30 with 3,50 tax-free", () => {
   assert.deepEqual(mileage(120, 530, 350), { amount: 63600, taxFree: 42000, taxable: 21600 });
@@ -26,4 +26,18 @@ test("the døgn with a night follow the core's rule", () => {
   // The night between the 28th and 29th of March changes the clocks, and
   // still counts as a whole døgn.
   assert.deepEqual(nights("2026-03-28T08:00", "2026-03-29T08:00", true, 1), [true]);
+});
+
+test("a receipt split by VAT rate is always the whole receipt", () => {
+  const food = { mva_kode: "11", belop_ore: 11500 };
+  const goods = { mva_kode: "1", belop_ore: 12500 };
+  // The rest is booked without a deduction.
+  assert.deepEqual(vatShares({ 1: 12500, 11: 11500, 13: null }, 30000), {
+    shares: [goods, food, { belop_ore: 6000 }],
+    rest: 6000,
+    ok: true,
+  });
+  assert.deepEqual(vatShares({ 1: 12500, 11: 11500, 13: null }, 24000).shares, [goods, food]);
+  assert.equal(vatShares({ 1: 12500, 11: 11500, 13: null }, 20000).ok, false);
+  assert.equal(vatShares({ 1: -100, 11: 11500, 13: null }, 20000).ok, false);
 });

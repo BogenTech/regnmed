@@ -1307,8 +1307,18 @@ pub struct ApprovedExpense {
     pub warning: Option<String>,
 }
 
+/// One part of a receipt with several VAT rates: what was paid at this
+/// rate, VAT included. No code: no deduction for this part.
+#[derive(Debug, Clone)]
+pub struct VatShare {
+    pub vat_code: Option<String>,
+    pub gross_ore: i64,
+}
+
 /// Approves a claim in ONE transaction: the kostnad voucher (utlegg:
 /// netto + eventuell inngående mva mot brutto; kjøring: hele beløpet),
+/// one cost line per part when the receipt is split by rate (`vat_split`,
+/// instead of `vat_code`; empty: the whole amount has `vat_code`),
 /// kredit mellomregning, the receipt copied onto the voucher as an
 /// attachment, and the one-way status flip. Rows lock FOR UPDATE so a
 /// claim can never be approved twice.
@@ -1319,6 +1329,7 @@ pub async fn approve_expense(
     expense_id: Uuid,
     account: &str,
     vat_code: Option<&str>,
+    vat_split: &[VatShare],
     vat_account: &str,
     contra_account: &str,
     decided_by: &str,
@@ -1386,49 +1397,84 @@ pub async fn approve_expense(
             // Deducting input VAT needs the registration too (#99) —
             // otherwise approval quietly books a deduction the company
             // has no right to, and the cost comes out too low.
-            if vat_code.is_some_and(crate::settings::requires_vat_registration) {
+            let shares: Vec<(Option<&str>, i64)> = if vat_split.is_empty() {
+                vec![(vat_code, amount)]
+            } else {
+                ensure!(
+                    vat_code.is_none(),
+                    "oppgi enten én mva-kode eller en fordeling på flere satser, ikke begge"
+                );
+                ensure!(
+                    vat_split.iter().all(|s| s.gross_ore > 0),
+                    "hver del av fordelingen må være over 0 kr"
+                );
+                let sum = vat_split
+                    .iter()
+                    .try_fold(0i64, |sum, s| sum.checked_add(s.gross_ore));
+                ensure!(
+                    sum == Some(amount),
+                    "fordelingen på mva-satser må summere til kvitteringens beløp, {} kr",
+                    Ore(amount)
+                );
+                vat_split
+                    .iter()
+                    .map(|s| (s.vat_code.as_deref(), s.gross_ore))
+                    .collect()
+            };
+            if shares
+                .iter()
+                .any(|(code, _)| code.is_some_and(crate::settings::requires_vat_registration))
+            {
                 crate::settings::require_vat_registered(pool, company_id, date).await?;
             }
-            let (net, vat) = match vat_code {
-                Some(code) => {
-                    let rate_class: String =
-                        sqlx::query_scalar("select rate_class from vat_code where code = $1")
-                            .bind(code)
-                            .fetch_optional(pool)
-                            .await?
-                            .with_context(|| format!("unknown vat code {code}"))?;
-                    let rates = load_vat_rates(pool).await?;
-                    let rate_bp = rate_on(&rates, &rate_class, date)
-                        .with_context(|| format!("no rate for {date}"))?;
-                    split_gross(amount, rate_bp)
-                }
-                None => (amount, 0),
-            };
-            entries.push(EntryDraft {
-                account_number: account.to_string(),
-                amount: Ore(net),
-                vat_code: vat_code.map(str::to_string),
-                description: Some(description.clone()),
-                party_no: None,
-                department: department.clone(),
-                project: project.clone(),
-                currency: None,
-            });
-            if vat != 0 {
+            let mut vat_entries = Vec::new();
+            for (code, gross) in shares {
+                let (net, vat) = match code {
+                    Some(code) => {
+                        let rate_class: String =
+                            sqlx::query_scalar("select rate_class from vat_code where code = $1")
+                                .bind(code)
+                                .fetch_optional(pool)
+                                .await?
+                                .with_context(|| format!("unknown vat code {code}"))?;
+                        let rates = load_vat_rates(pool).await?;
+                        let rate_bp = rate_on(&rates, &rate_class, date)
+                            .with_context(|| format!("no rate for {date}"))?;
+                        split_gross(gross, rate_bp)
+                    }
+                    None => (gross, 0),
+                };
                 entries.push(EntryDraft {
-                    account_number: vat_account.to_string(),
-                    amount: Ore(vat),
-                    vat_code: None,
-                    description: Some("Inngående mva".into()),
+                    account_number: account.to_string(),
+                    amount: Ore(net),
+                    vat_code: code.map(str::to_string),
+                    description: Some(description.clone()),
                     party_no: None,
-                    department: None,
-                    project: None,
+                    department: department.clone(),
+                    project: project.clone(),
                     currency: None,
                 });
+                if vat != 0 {
+                    vat_entries.push(EntryDraft {
+                        account_number: vat_account.to_string(),
+                        amount: Ore(vat),
+                        vat_code: None,
+                        description: Some("Inngående mva".into()),
+                        party_no: None,
+                        department: None,
+                        project: None,
+                        currency: None,
+                    });
+                }
             }
+            // The cost lines come first: rebilling finds them by line 1.
+            entries.append(&mut vat_entries);
         }
         "reise" => {
-            ensure!(vat_code.is_none(), "diett har ingen mva");
+            ensure!(
+                vat_code.is_none() && vat_split.is_empty(),
+                "diett har ingen mva"
+            );
             // The reiseregning's essentials on the posting: where, when,
             // how many døgn — the documentation that keeps it trekkfri.
             let departure: chrono::NaiveDateTime = expense.get("departure_at");
@@ -1465,7 +1511,10 @@ pub async fn approve_expense(
             }
         }
         _ => {
-            ensure!(vat_code.is_none(), "kjøregodtgjørelse har ingen mva");
+            ensure!(
+                vat_code.is_none() && vat_split.is_empty(),
+                "kjøregodtgjørelse har ingen mva"
+            );
             let km: i64 = expense.get::<Option<i64>, _>("km").unwrap_or(0);
             let rate: i64 = expense
                 .get::<Option<i64>, _>("sats_ore_per_km")
@@ -1889,6 +1938,17 @@ pub struct Rebill {
     pub treatment: RebillAs,
 }
 
+/// What an approved claim `x` cost, net of any input VAT deducted, and the
+/// account `a` it is on. approve_expense writes the cost first, so line 1
+/// names the account; a receipt split by VAT rate has several such lines.
+const COST_LINES: &str = "join entry e on e.voucher_id = x.voucher_id and e.line_no = 1
+         join account a on a.id = e.account_id
+         join lateral (select sum(c.amount_ore)::bigint as cost_ore,
+                              bool_or(c.vat_code is not null) as has_vat
+                       from entry c
+                       where c.voucher_id = x.voucher_id and c.account_id = e.account_id
+                         and c.amount_ore > 0) cost on true";
+
 /// The invoice lines for the chosen claims, and the latest claim date
 /// (the delivery date must not precede what it bills). Every claim must
 /// be approved, billable and not rebilled before — anything else fails
@@ -1911,18 +1971,14 @@ pub(crate) async fn rebill_lines(
         ids.len() == ids.iter().collect::<std::collections::HashSet<_>>().len(),
         "samme utleggskrav er valgt to ganger"
     );
-    // The approval's first line is the cost (approve_expense writes it
-    // first): net of any input VAT deducted, on the account it chose.
-    let rows = sqlx::query(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select x.id, x.kind, x.dato, x.beskrivelse, x.belop_ore, x.status, x.billable,
-                x.project, x.department, a.number as account, e.amount_ore as cost_ore,
-                e.vat_code as cost_vat,
+                x.project, x.department, a.number as account, cost.cost_ore, cost.has_vat,
                 exists (select 1 from expense_invoice r where r.expense_id = x.id) as rebilled
          from expense x
-         join entry e on e.voucher_id = x.voucher_id and e.line_no = 1
-         join account a on a.id = e.account_id
-         where x.company_id = $1 and x.id = any($2)",
-    )
+         {COST_LINES}
+         where x.company_id = $1 and x.id = any($2)"
+    )))
     .bind(company_id)
     .bind(&ids)
     .fetch_all(pool)
@@ -1981,7 +2037,7 @@ pub(crate) async fn rebill_lines(
                      viderefaktureres som videresalg"
                 );
                 ensure!(
-                    r.get::<Option<String>, _>("cost_vat").is_none()
+                    !r.get::<bool, _>("has_vat")
                         && r.get::<i64, _>("cost_ore") == r.get::<i64, _>("belop_ore"),
                     "«{what}» ble godkjent med fradrag for inngående mva, og et utlegg for kunden \
                      har ingen mva hos oss — fakturer det som videresalg"
@@ -2065,23 +2121,22 @@ pub struct BillableExpense {
 
 /// Approved billable claims not yet rebilled, oldest first.
 pub async fn billable_expenses(pool: &PgPool, company_id: Uuid) -> Result<Vec<BillableExpense>> {
-    let rows = sqlx::query(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select x.id, x.kind, x.dato, x.beskrivelse, x.belop_ore, x.project,
-                coalesce(p.name, '') as claimant, e.amount_ore as cost_ore,
-                e.vat_code is null and e.amount_ore = x.belop_ore and a.number like '1%'
+                coalesce(p.name, '') as claimant, cost.cost_ore,
+                not cost.has_vat and cost.cost_ore = x.belop_ore and a.number like '1%'
                     and x.kind = 'utlegg' as can_disburse,
                 party.party_no, party.name as party_name
          from expense x
-         join entry e on e.voucher_id = x.voucher_id and e.line_no = 1
-         join account a on a.id = e.account_id
+         {COST_LINES}
          left join person p on p.id = x.person_id
          left join dimension d on d.company_id = x.company_id and d.kind = 'prosjekt'
                               and d.code = x.project
          left join party on party.id = d.party_id
          where x.company_id = $1 and x.billable and x.status in ('godkjent', 'utbetalt')
            and not exists (select 1 from expense_invoice r where r.expense_id = x.id)
-         order by x.dato, x.id",
-    )
+         order by x.dato, x.id"
+    )))
     .bind(company_id)
     .fetch_all(pool)
     .await?;

@@ -1433,6 +1433,7 @@ async fn billable_claims_are_rebilled_once() {
         hotel,
         "7140",
         Some("1"),
+        &[],
         "2710",
         "2910",
         "PL",
@@ -1447,6 +1448,7 @@ async fn billable_claims_are_rebilled_once() {
         ticket,
         "1579",
         None,
+        &[],
         "2710",
         "2910",
         "PL",
@@ -1461,6 +1463,7 @@ async fn billable_claims_are_rebilled_once() {
         trip,
         "7100",
         None,
+        &[],
         "2710",
         "2910",
         "PL",
@@ -1470,6 +1473,68 @@ async fn billable_claims_are_rebilled_once() {
     .unwrap();
 
     let token = idp.token(&sub, "Prosjekt Leder");
+
+    // One receipt, several VAT rates: 115 kr food, 125 kr other goods and
+    // 60 kr without a deduction. The parts must be the whole receipt.
+    let shop = claim("utlegg", 6, "Handel til kunden", Some(300_00), None).await;
+    let approve = |body: serde_json::Value| {
+        let (state, token) = (&state, &token);
+        async move {
+            let path = format!("/companies/{company}/expenses/{shop}/approve");
+            request(state, "POST", &path, token, Some(body.to_string())).await
+        }
+    };
+    let food = serde_json::json!({ "mva_kode": "11", "belop_ore": 115_00 });
+    let goods = serde_json::json!({ "mva_kode": "1", "belop_ore": 125_00 });
+    let rest = serde_json::json!({ "belop_ore": 60_00 });
+    for (wrong, says) in [
+        (
+            serde_json::json!({ "konto": "7140", "mva_fordeling": [food, goods] }),
+            "summere",
+        ),
+        (
+            serde_json::json!({ "konto": "7140", "mva_kode": "1", "mva_fordeling": [food, goods, rest] }),
+            "ikke begge",
+        ),
+        (
+            serde_json::json!({ "konto": "7140", "mva_fordeling": [
+                food, goods, rest, { "belop_ore": 0 }] }),
+            "over 0",
+        ),
+    ] {
+        let (status, refused) = approve(wrong).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused.to_string().contains(says), "{refused}");
+    }
+    let before = (
+        balance(&state, company, "7140").await,
+        balance(&state, company, "2710").await,
+    );
+    let (status, approved) =
+        approve(serde_json::json!({ "konto": "7140", "mva_fordeling": [food, goods, rest] })).await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert_eq!(balance(&state, company, "7140").await - before.0, 260_00);
+    assert_eq!(balance(&state, company, "2710").await - before.1, 40_00);
+    let posted: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "select e.amount_ore, e.vat_code from entry e
+         join expense x on x.voucher_id = e.voucher_id where x.id = $1 order by e.line_no",
+    )
+    .bind(shop)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        posted,
+        [
+            (100_00, Some("11".into())),
+            (100_00, Some("1".into())),
+            (60_00, None),
+            (15_00, None),
+            (25_00, None),
+            (-300_00, None),
+        ]
+    );
+
     let (status, billable) = request(
         &state,
         "GET",
@@ -1480,7 +1545,7 @@ async fn billable_claims_are_rebilled_once() {
     .await;
     assert_eq!(status, StatusCode::OK, "body: {billable}");
     let listed = billable["expenses"].as_array().unwrap();
-    assert_eq!(listed.len(), 3);
+    assert_eq!(listed.len(), 4);
     let of = |id: Uuid| {
         listed
             .iter()
@@ -1498,6 +1563,8 @@ async fn billable_claims_are_rebilled_once() {
         "the project's customer"
     );
     assert_eq!(of(hotel)["can_disburse"], false);
+    assert_eq!(of(shop)["cost_ore"], 260_00, "every part of the receipt");
+    assert_eq!(of(shop)["can_disburse"], false);
     assert_eq!(of(ticket)["can_disburse"], true);
     assert_eq!(of(trip)["can_disburse"], false);
 
@@ -1532,12 +1599,13 @@ async fn billable_claims_are_rebilled_once() {
         { "expense_id": hotel, "treatment": "resale" },
         { "expense_id": ticket, "treatment": "disbursement" },
         { "expense_id": trip, "treatment": "resale" },
+        { "expense_id": shop, "treatment": "resale" },
     ]))
     .await;
     assert_eq!(status, StatusCode::OK, "body: {issued}");
-    // 1 000 + 636 kr resold with 25 % VAT, 500 kr passed on without.
-    assert_eq!(issued["net_ore"], 1_000_00 + 636_00 + 500_00);
-    assert_eq!(issued["vat_ore"], 250_00 + 159_00);
+    // 1 000 + 636 + 260 kr resold with 25 % VAT, 500 kr passed on without.
+    assert_eq!(issued["net_ore"], 1_000_00 + 636_00 + 260_00 + 500_00);
+    assert_eq!(issued["vat_ore"], 250_00 + 159_00 + 65_00);
     assert_eq!(
         balance(&state, company, "1579").await,
         0,
@@ -1584,6 +1652,7 @@ async fn billable_claims_are_rebilled_once() {
         late,
         "7100",
         None,
+        &[],
         "2710",
         "2910",
         "PL",
