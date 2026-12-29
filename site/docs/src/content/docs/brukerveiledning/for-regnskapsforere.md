@@ -48,9 +48,18 @@ Under **Medlemmer** i byråvisningen inviterer en admin medarbeidere på e-posta
 
 - `admin` styrer byrået: medlemmer, invitasjoner og avgjørelser om oppdrag.
 - `ansatt` arbeider i byrået: ser forespørsler og klienter, men avgjør ingenting.
-- Hver aktive medarbeider kommer til **alle** byråets klienter. Å slippe noen inn i byrået er å slippe dem inn i porteføljen. Tilgang per klient finnes ikke ennå.
+- En `admin` kommer til alle byråets klienter. En `ansatt` kommer til alle, eller bare til klientene du velger.
 - Byrået kan aldri miste sin siste aktive admin.
 - Medlemmer deaktiveres, aldri slettes, og det står i en logg hvem som slapp hvem inn.
+
+### Velg klienter for en ansatt
+
+Du velger klienter når du inviterer, eller senere: klikk på «Alle klienter» under navnet i **Medlemmer**.
+
+- **Alle klienter, også nye:** den ansatte kommer til alt byrået har, og til klienter dere får senere.
+- **Bare de jeg velger:** kryss av klientene. De andre er borte for den ansatte: i klientlisten, i regnskapet og i meldinger. En ny klient må du legge til selv.
+
+Endringen virker med en gang. Forespørsler og klientinvitasjoner, med navn og e-postadresse, kan alle i byrået fortsatt se.
 
 ## Meldinger
 

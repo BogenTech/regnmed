@@ -3,6 +3,7 @@
 //! - GET    /firms/{fid}/access                 members of the firm
 //! - PUT    /firms/{fid}/access/{person_id}     change role
 //! - DELETE /firms/{fid}/access/{person_id}     deactivate
+//! - PUT    /firms/{fid}/access/{person_id}/clients  which clients they work with
 //! - POST   /firms/{fid}/access/{person_id}/restore
 //! - GET    /firms/{fid}/access/history         who let whom in
 //! - GET    /firms/{fid}/invitations            open invitations
@@ -11,7 +12,7 @@
 //! - POST   /firms/{fid}/invitations/{iid}/resend
 //!
 //! Everything requires an ACTIVE ADMIN of the firm — a firm member
-//! reaches every client of the firm, so membership is portfolio access.
+//! reaches the firm's clients, so membership is portfolio access.
 //! Non-admins (and strangers) get 404, never 403: the firm's existence
 //! is not theirs to probe.
 
@@ -50,6 +51,8 @@ pub async fn list_access(
             "epost": m.email,
             "rolle": m.role,
             "aktiv": m.active,
+            // null = every client, also the ones that come later.
+            "klienter": m.clients,
         })).collect::<Vec<_>>(),
     })))
 }
@@ -72,6 +75,45 @@ pub async fn set_role(
         firm_id,
         person_id,
         &request.role,
+        person.person_id,
+    )
+    .await
+    .map_err(ApiError::domain)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Which clients a member or an invitee works with. `alle_klienter` is
+/// said outright: a forgotten list must never mean «all of them».
+fn chosen_clients(all: bool, clients: &[Uuid]) -> Result<Option<&[Uuid]>, ApiError> {
+    match (all, clients) {
+        (true, []) => Ok(None),
+        (true, _) => Err(ApiError::BadRequest(
+            "velg enten alle klienter eller en liste, ikke begge".into(),
+        )),
+        (false, ids) => Ok(Some(ids)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ClientsRequest {
+    #[serde(rename = "alle_klienter")]
+    all_clients: bool,
+    #[serde(rename = "klienter", default)]
+    clients: Vec<Uuid>,
+}
+
+pub async fn set_clients(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((firm_id, person_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<ClientsRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_firm_admin(&state, person.person_id, firm_id).await?;
+    regnmed_db::firm_members::set_clients(
+        &state.pool,
+        firm_id,
+        person_id,
+        chosen_clients(request.all_clients, &request.clients)?,
         person.person_id,
     )
     .await
@@ -116,6 +158,9 @@ pub async fn access_history(
             "endring": e.change,
             "fra_rolle": e.from_role,
             "til_rolle": e.to_role,
+            // Names, only on klienter_endret; null there = all clients.
+            "fra_klienter": e.from_clients,
+            "til_klienter": e.to_clients,
             "utfort_av": e.performed_by,
             "kilde": e.source,
             "tidspunkt": e.created_at.to_rfc3339(),
@@ -135,6 +180,7 @@ pub async fn list_invitations(
             "id": i.id,
             "epost": i.email,
             "rolle": i.role,
+            "klienter": i.clients,
             "invitert_av": i.invited_by,
             "tidspunkt": i.created_at.to_rfc3339(),
             "sist_sendt": i.sist_sendt.map(|t| t.to_rfc3339()),
@@ -148,6 +194,11 @@ pub struct InviteRequest {
     email: String,
     #[serde(rename = "rolle")]
     role: String,
+    /// Absent = all clients, unless `klienter` is given.
+    #[serde(rename = "alle_klienter")]
+    all_clients: Option<bool>,
+    #[serde(rename = "klienter")]
+    clients: Option<Vec<Uuid>>,
 }
 
 /// Invites an e-mail address into the firm. As on the company side, the
@@ -166,6 +217,10 @@ pub async fn invite(
         firm_id,
         &request.email,
         &request.role,
+        chosen_clients(
+            request.all_clients.unwrap_or(request.clients.is_none()),
+            request.clients.as_deref().unwrap_or_default(),
+        )?,
         person.person_id,
     )
     .await

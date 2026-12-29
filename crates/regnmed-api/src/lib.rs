@@ -493,6 +493,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::put(firm_members::set_role).delete(firm_members::revoke_access),
         )
         .route(
+            "/firms/{firm_id}/access/{person_id}/clients",
+            axum::routing::put(firm_members::set_clients),
+        )
+        .route(
             "/firms/{firm_id}/access/{person_id}/restore",
             axum::routing::post(firm_members::restore_access),
         )

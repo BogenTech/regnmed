@@ -862,8 +862,8 @@ pub async fn take_payment_back(
 // The firm's side (#423): pay for clients, one invoice a month.
 // ---------------------------------------------------------------------
 
-/// The firm's clients and who pays for each, plus where the firm's invoice
-/// goes. Members see it; changes are firm-admin territory.
+/// The firm's clients the caller works with and who pays for each, plus
+/// where the firm's invoice goes. Members see it; changes are firm-admin territory.
 pub async fn firm_billing(
     State(state): State<AppState>,
     person: AuthPerson,
@@ -874,7 +874,14 @@ pub async fn firm_billing(
     }
     let today = chrono::Utc::now().date_naive();
     let contact = regnmed_db::firm_billing::billing_contact(&state.pool, firm_id).await?;
-    let clients = regnmed_db::firm_billing::clients(&state.pool, firm_id, today).await?;
+    let mine: std::collections::HashSet<Uuid> =
+        regnmed_db::firm_clients(&state.pool, firm_id, person.person_id)
+            .await?
+            .into_iter()
+            .map(|e| e.company_id)
+            .collect();
+    let mut clients = regnmed_db::firm_billing::clients(&state.pool, firm_id, today).await?;
+    clients.retain(|c| mine.contains(&c.company_id));
     let mut rows = Vec::with_capacity(clients.len());
     for c in &clients {
         let status = regnmed_db::subscription::status_for(&state.pool, c.company_id).await?;

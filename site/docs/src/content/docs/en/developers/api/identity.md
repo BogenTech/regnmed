@@ -54,6 +54,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/firms/{firm_id}/access/history` | — |
 | DELETE | `/firms/{firm_id}/access/{person_id}` | — |
 | PUT | `/firms/{firm_id}/access/{person_id}` | — |
+| PUT | `/firms/{firm_id}/access/{person_id}/clients` | — |
 | POST | `/firms/{firm_id}/access/{person_id}/restore` | — |
 | GET | `/firms/{firm_id}/altinn/client-system-user` | — |
 | POST | `/firms/{firm_id}/altinn/client-system-user` | — |

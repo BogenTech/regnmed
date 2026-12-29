@@ -219,7 +219,8 @@ pub async fn company_roles(
 }
 
 /// Every company the person may act for: direct memberships, plus firm
-/// memberships routed through engagements that are active today. An
+/// memberships routed through engagements that are active today, for the
+/// clients the member works with (all of them unless limited). An
 /// engagement grants the role it carries (#419, migration 0124): for
 /// 'regnskap' what the company agreed to — 'bokforing' unless it chose
 /// less, e.g. 'lonn'; 'revisjon' always 'revisor' — read-only like 'les',
@@ -258,17 +259,14 @@ pub async fn company_access_for_person(
          union all
 
          select c.id as company_id, c.orgnr, c.name, c.orgform,
-                e.role as access,
+                fa.role as access,
                 f.name as via
-         from firm_member fm
-         join firm f on f.id = fm.firm_id
-         join engagement e on e.firm_id = fm.firm_id
-         join company c on c.id = e.company_id
-         where fm.person_id = (select person_id from caller) and fm.active
-           and e.valid_from <= current_date
-           -- valid_to is the date the oppdrag ended (exclusive): ending an
-           -- engagement revokes access immediately, on the same day.
-           and (e.valid_to is null or e.valid_to > current_date)
+         -- The view holds the rule (migration 0160): an active member, an
+         -- engagement in force today, and a client the member works with.
+         from firm_client_access fa
+         join firm f on f.id = fa.firm_id
+         join company c on c.id = fa.company_id
+         where fa.person_id = (select person_id from caller)
 
          union all
 

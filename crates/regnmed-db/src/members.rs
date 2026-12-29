@@ -74,18 +74,14 @@ pub async fn list_members(pool: &PgPool, company_id: Uuid) -> Result<Vec<Member>
          union all
 
          select p.id, coalesce(p.name, p.oidc_sub), p.email,
-                e.role,
+                fa.role,
                 true,
                 f.name,
                 false
-         from firm_member fm
-         join firm f on f.id = fm.firm_id
-         join engagement e on e.firm_id = fm.firm_id
-         join person p on p.id = fm.person_id
-         where e.company_id = $1
-           and fm.active
-           and e.valid_from <= current_date
-           and (e.valid_to is null or e.valid_to > current_date)
+         from firm_client_access fa
+         join firm f on f.id = fa.firm_id
+         join person p on p.id = fa.person_id
+         where fa.company_id = $1
 
          order by 2",
     )

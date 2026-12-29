@@ -222,8 +222,8 @@ async fn choose(pool: &PgPool, company_id: Uuid, acting: Acting) -> Result<Route
               and e.valid_from <= current_date
               and (e.valid_to is null or e.valid_to > current_date)
               and ($2::uuid is null or exists (
-                    select 1 from firm_member fm
-                    where fm.firm_id = f.id and fm.person_id = $2 and fm.active))
+                    select 1 from firm_client_access fa
+                    where fa.engagement_id = e.id and fa.person_id = $2))
             order by f.orgnr
             limit 1) as firm",
     )

@@ -10,7 +10,7 @@
   import { api, send } from "../../lib/api.js";
   import { toast } from "../../lib/toast.svelte.js";
   import Card from "../../components/Card.svelte";
-  import { omfangNavn, delKlienter, arbeid, etterArbeid } from "./byra.js";
+  import { omfangNavn, delKlienter, arbeid, etterArbeid, naarKlient } from "./byra.js";
 
   let { firmId, clients, contacts = {}, admin = false, medlemmer = [], onDone } = $props();
 
@@ -30,17 +30,20 @@
   let aktiveListe = $derived(
     sortering === "arbeid" && arbeidPer ? etterArbeid(delt.aktive, arbeidPer) : delt.aktive,
   );
-  const aktive = $derived(medlemmer.filter((m) => m.aktiv));
+  // Who can be the contact: an active member who works with the client. A
+  // chosen one who no longer does counts as not chosen, as on the server.
+  const kandidater = (e) => medlemmer.filter((m) => m.aktiv && naarKlient(m, e.company_id));
 
   function kontakt(e) {
     const valgt = contacts[e.engagement_id] || [];
-    if (!valgt.length) return "byråets administratorer";
-    const navn = valgt.map((id) => medlemmer.find((m) => m.person_id === id)?.navn).filter(Boolean);
-    return navn.length ? navn.join(", ") : valgt.length + " valgt";
+    if (valgt.length && !admin) return valgt.length + " valgt";
+    const navn = kandidater(e).filter((m) => valgt.includes(m.person_id)).map((m) => m.navn);
+    return navn.length ? navn.join(", ") : "byråets administratorer";
   }
 
   async function velg(e, personId, på) {
-    const valgt = new Set(contacts[e.engagement_id] || []);
+    const mulige = kandidater(e).map((m) => m.person_id);
+    const valgt = new Set((contacts[e.engagement_id] || []).filter((id) => mulige.includes(id)));
     if (på) valgt.add(personId);
     else valgt.delete(personId);
     try {
@@ -124,7 +127,7 @@
                 <details class="w-full sm:w-auto">
                   <summary class="link">endre</summary>
                   <ul class="menu menu-sm bg-base-200 rounded-box w-60 mt-1">
-                    {#each aktive as m (m.person_id)}
+                    {#each kandidater(e) as m (m.person_id)}
                       <li>
                         <label class="flex gap-2">
                           <input

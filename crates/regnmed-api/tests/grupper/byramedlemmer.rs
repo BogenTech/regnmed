@@ -346,3 +346,211 @@ async fn byra_members_are_invited_never_coregistered() {
     let (_, mine) = request(&state, "GET", "/firms/mine", &tredje_token, None).await;
     assert_eq!(mine["firms"].as_array().unwrap().len(), 0);
 }
+
+/// An ansatt can be limited to chosen clients (migration 0160): the others
+/// are strangers' companies everywhere — `/me`, the books, the firm's own
+/// lists, and the client's list of who has access — and work again when an
+/// admin widens the choice.
+#[tokio::test]
+async fn an_ansatt_can_be_limited_to_chosen_clients() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let pool = &state.pool;
+    let login = |name: &str| {
+        let sub = format!("test|{}", Uuid::new_v4());
+        (idp.token(&sub, name), sub)
+    };
+    let (admin_token, admin_sub) = login("Admin Ada");
+    let admin = regnmed_db::ensure_person(pool, &admin_sub, None, Some(&email_for(&admin_sub)))
+        .await
+        .unwrap();
+    let firm = regnmed_db::ensure_firm(pool, &unique_orgnumber(), "UTVALG AS", "regnskap")
+        .await
+        .unwrap();
+    regnmed_db::ensure_firm_member(pool, firm, admin, "admin")
+        .await
+        .unwrap();
+    let client = async |name: &str| {
+        let id = regnmed_db::create_company(pool, &unique_orgnumber(), name)
+            .await
+            .unwrap();
+        regnmed_db::ensure_engagement(pool, firm, id, "regnskap")
+            .await
+            .unwrap();
+        id
+    };
+    let (a, b) = (client("KLIENT A").await, client("KLIENT B").await);
+    let stranger = regnmed_db::create_company(pool, &unique_orgnumber(), "FREMMED")
+        .await
+        .unwrap();
+
+    let invitations = format!("/firms/{firm}/invitations");
+    let (ansatt_token, ansatt_sub) = login("Ansatt Atle");
+    let invite = |clients: serde_json::Value, role: &str| serde_json::json!({ "epost": email_for(&ansatt_sub), "rolle": role, "klienter": clients });
+    // A company that is not a client, and a limited admin, are refused.
+    for body in [
+        invite(serde_json::json!([a, stranger]), "ansatt"),
+        invite(serde_json::json!([a]), "admin"),
+    ] {
+        let (status, body) = request(&state, "POST", &invitations, &admin_token, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    // Invited to A only: limited from the first login, not from the moment
+    // an admin remembers to narrow it.
+    let body = invite(serde_json::json!([a]), "ansatt");
+    let (status, body) = request(&state, "POST", &invitations, &admin_token, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ids = |v: &serde_json::Value, list: &str| -> Vec<String> {
+        let mut out: Vec<String> = v[list]
+            .as_array()
+            .unwrap_or_else(|| panic!("no {list} in {v}"))
+            .iter()
+            .map(|c| c["company_id"].as_str().unwrap().to_string())
+            .collect();
+        out.sort();
+        out
+    };
+    let sorted = |ids: &[Uuid]| {
+        let mut out: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+        out.sort();
+        out
+    };
+    // Everything the ansatt can ask, against the clients it should show.
+    let reaches = async |expected: &[Uuid]| {
+        let (_, me) = request(&state, "GET", "/me", &ansatt_token, None).await;
+        assert_eq!(ids(&me, "companies"), sorted(expected), "/me");
+        for (path, list) in [
+            ("clients", "clients"),
+            ("clients/work", "clients"),
+            ("billing", "klienter"),
+        ] {
+            let uri = format!("/firms/{firm}/{path}");
+            let (status, body) = request(&state, "GET", &uri, &ansatt_token, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+            assert_eq!(ids(&body, list), sorted(expected), "{uri}");
+        }
+        for company in [a, b] {
+            let uri = format!("/companies/{company}/accounts");
+            let (status, _) = request(&state, "GET", &uri, &ansatt_token, None).await;
+            let open = expected.contains(&company);
+            let want = if open {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(status, want, "{uri}");
+            // The client's own list of who has access agrees.
+            let listed = regnmed_db::members::list_members(pool, company)
+                .await
+                .unwrap()
+                .iter()
+                .any(|m| m.name == "Ansatt Atle");
+            assert_eq!(listed, open, "member list of {company}");
+        }
+    };
+    reaches(&[a]).await;
+
+    // A client that comes later is not reached until somebody adds it, and
+    // the admin reaches all three.
+    let c = client("KLIENT C").await;
+    reaches(&[a]).await;
+    let (_, me) = request(&state, "GET", "/me", &admin_token, None).await;
+    assert_eq!(ids(&me, "companies"), sorted(&[a, b, c]));
+
+    let ansatt: Uuid = sqlx::query_scalar("select id from person where oidc_sub = $1")
+        .bind(&ansatt_sub)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    // Only a member who works with a client can be the one it writes to.
+    let engagement = |company: Uuid| {
+        sqlx::query_scalar::<_, Uuid>("select id from engagement where company_id = $1")
+            .bind(company)
+            .fetch_one(pool)
+    };
+    for (company, want) in [(a, StatusCode::OK), (b, StatusCode::BAD_REQUEST)] {
+        let e = engagement(company).await.unwrap();
+        let (status, body) = request(
+            &state,
+            "PUT",
+            &format!("/firms/{firm}/engagements/{e}/contacts"),
+            &admin_token,
+            Some(serde_json::json!({ "person_ids": [ansatt] })),
+        )
+        .await;
+        assert_eq!(status, want, "{body}");
+    }
+    // The people a client of A can write to: the chosen contact, until the
+    // contact no longer works with A. Then the byrå's admins again.
+    let customer = regnmed_db::ensure_person(pool, &login("Kunde Kari").1, None, None)
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(pool, a, customer, "admin")
+        .await
+        .unwrap();
+    let accountants = async || -> Vec<Uuid> {
+        regnmed_db::chat::contacts(pool, customer)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|c| c.links.iter().any(|l| l.via == "accountant"))
+            .map(|c| c.person_id)
+            .collect()
+    };
+    assert_eq!(accountants().await, [ansatt]);
+
+    let uri = format!("/firms/{firm}/access/{ansatt}/clients");
+    let set = async |token: &str, body: serde_json::Value| {
+        request(&state, "PUT", &uri, token, Some(body)).await.0
+    };
+    let only_b = serde_json::json!({ "alle_klienter": false, "klienter": [b] });
+    assert_eq!(
+        set(&ansatt_token, only_b.clone()).await,
+        StatusCode::NOT_FOUND,
+        "an ansatt cannot widen their own access"
+    );
+    assert_eq!(set(&admin_token, only_b).await, StatusCode::OK);
+    reaches(&[b]).await;
+    assert_eq!(accountants().await, [admin]);
+    let works_on_a = regnmed_db::chat::works_on(pool, a).await.unwrap();
+    assert!(!works_on_a.contains(&ansatt), "out of A's chat groups");
+
+    let both = serde_json::json!({ "alle_klienter": true, "klienter": [a] });
+    assert_eq!(set(&admin_token, both).await, StatusCode::BAD_REQUEST);
+    let foreign = serde_json::json!({ "alle_klienter": false, "klienter": [stranger] });
+    assert_eq!(set(&admin_token, foreign).await, StatusCode::BAD_REQUEST);
+    let all = serde_json::json!({ "alle_klienter": true });
+    assert_eq!(set(&admin_token, all).await, StatusCode::OK);
+    reaches(&[a, b, c]).await;
+
+    let (_, history) = request(
+        &state,
+        "GET",
+        &format!("/firms/{firm}/access/history"),
+        &admin_token,
+        None,
+    )
+    .await;
+    let trail: Vec<_> = history["endringer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["endring"] == "klienter_endret")
+        .map(|e| (e["fra_klienter"].clone(), e["til_klienter"].clone()))
+        .collect();
+    let null = serde_json::Value::Null;
+    assert_eq!(
+        trail,
+        [
+            (serde_json::json!(["KLIENT B"]), null.clone()),
+            (
+                serde_json::json!(["KLIENT A"]),
+                serde_json::json!(["KLIENT B"])
+            ),
+            (null, serde_json::json!(["KLIENT A"])),
+        ],
+        "newest first"
+    );
+}

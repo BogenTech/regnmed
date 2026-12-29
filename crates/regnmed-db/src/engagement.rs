@@ -329,8 +329,22 @@ pub async fn company_engagements(pool: &PgPool, company_id: Uuid) -> Result<Vec<
     engagements(pool, "e.company_id = $1", company_id).await
 }
 
-pub async fn firm_clients(pool: &PgPool, firm_id: Uuid) -> Result<Vec<EngagementRow>> {
-    engagements(pool, "e.firm_id = $1", firm_id).await
+/// The firm's clients that `person_id` works with, ended ones included.
+pub async fn firm_clients(
+    pool: &PgPool,
+    firm_id: Uuid,
+    person_id: Uuid,
+) -> Result<Vec<EngagementRow>> {
+    let mut rows = engagements(pool, "e.firm_id = $1", firm_id).await?;
+    let mine: Vec<Uuid> = sqlx::query_scalar(
+        "select engagement_id from firm_member_engagement where firm_id = $1 and person_id = $2",
+    )
+    .bind(firm_id)
+    .bind(person_id)
+    .fetch_all(pool)
+    .await?;
+    rows.retain(|r| mine.contains(&r.engagement_id));
+    Ok(rows)
 }
 
 async fn engagements(pool: &PgPool, filter: &str, id: Uuid) -> Result<Vec<EngagementRow>> {

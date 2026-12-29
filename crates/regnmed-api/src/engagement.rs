@@ -176,7 +176,7 @@ pub async fn firm_clients(
     Path(firm_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_firm_member(&state, person.person_id, firm_id).await?;
-    let clients = regnmed_db::firm_clients(&state.pool, firm_id).await?;
+    let clients = regnmed_db::firm_clients(&state.pool, firm_id, person.person_id).await?;
     Ok(Json(json!({ "clients": engagement_rows(&clients) })))
 }
 
@@ -197,7 +197,7 @@ pub async fn firm_client_work(
         .fetch_one(&state.pool)
         .await
         .map_err(anyhow::Error::from)?;
-    let clients: Vec<_> = regnmed_db::firm_clients(&state.pool, firm_id)
+    let clients: Vec<_> = regnmed_db::firm_clients(&state.pool, firm_id, person.person_id)
         .await?
         .into_iter()
         .filter(|e| e.valid_to.is_none_or(|to| to > today))

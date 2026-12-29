@@ -29,9 +29,10 @@ radene som avgjør tilgang til regnskapet:
 - **Byråets kontaktperson** velges per oppdrag av byråets administrator
   (Byrå → Klienter → «Kontakt for kunden»), lagret i
   `engagement_contact`. Til noen er valgt — og når ingen av de valgte
-  lenger er aktive medlemmer — er byråets administratorer kontakten, så
-  et oppdrag aldri står uten noen å skrive til. Bare aktive medlemmer av
-  byrået kan velges.
+  lenger er aktive medlemmer som arbeider med klienten — er byråets
+  administratorer kontakten, så et oppdrag aldri står uten noen å skrive
+  til. Bare aktive medlemmer av byrået som arbeider med klienten kan
+  velges (docs/marketplace.md «Klienter per ansatt»).
 - **Lesing krever samme rekkevidde som skriving.** Når et oppdrag eller et
   medlemskap avsluttes, forsvinner samtalen fra begge listene med en gang
   (404, som et selskap man har mistet tilgangen til). Radene står —
