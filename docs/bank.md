@@ -252,8 +252,15 @@ enn å importere halvt.
   `invoice::check_invoice_payment`): beløpet må være positivt og høyst det
   utestående, ingen kreditnota, ingen valutafaktura. Et lavere beløp er en
   delbetaling. Samme faktura kan ikke stå på to linjer, og linjen kan ikke ha
-  mva-kode, for mvaen er ført med fakturaen. Hvilke fakturaer som betales,
-  velger brukeren; det gis ikke noe forslag her.
+  mva-kode, for mvaen er ført med fakturaen.
+- **Forslag til fakturaer** (`suggestInvoices` i portalen): skjemaet fylles ut
+  når to ting stemmer samtidig. Bankteksten eller referansen må nevne
+  fakturaene, med fakturanummer eller KID, eller ellers kundens navn. Og
+  nøyaktig ett utvalg av dem må gi hele beløpet på øret. Beløpet alene er
+  aldri nok, og nevner teksten et fakturanummer, foreslås aldri en annen
+  faktura. Passer flere utvalg, er to kunder nevnt, eller har kunden flere
+  enn tolv åpne fakturaer, foreslås ingenting. Forslaget bokfører aldri noe:
+  brukeren ser fakturaene og trykker selv.
 - **Innbetaling på faktura fra banklinjen (#419 F13)**: en
   innbetaling med fakturaens KID tilbyr «Registrer innbetaling på
   faktura N», og ett klikk bokfører innbetalingen, lukker kundeposten

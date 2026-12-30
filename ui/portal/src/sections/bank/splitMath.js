@@ -22,3 +22,35 @@ export function invoiceAmount(rows, i, totalOre, openOre) {
 export function leftToPlace(rows, totalOre) {
   return totalOre - rowAmounts(rows, totalOre).reduce((sum, v) => sum + (v ?? 0), 0);
 }
+
+const words = (s) => " " + (s || "").toUpperCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+
+// The one set of invoices whose open amounts add up to totalOre. null when
+// none does, and when several do: then only a person can tell.
+// shortcut: at most 12 invoices are tried (4096 sets); past that no answer.
+function onlySet(invoices, totalOre) {
+  if (invoices.length > 12) return null;
+  const hits = [];
+  const walk = (i, left, picked) => {
+    if (left === 0) hits.push(picked);
+    if (left <= 0 || hits.length > 1) return;
+    for (let j = i; j < invoices.length; j++) walk(j + 1, left - invoices[j].remaining_ore, [...picked, invoices[j]]);
+  };
+  walk(0, totalOre, []);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// The invoices a payment most likely covers, [] when the bank line does not
+// say. The line must name them, by invoice number or KID or else by the
+// customer, AND exactly one set of them must add up to the whole payment. An
+// amount alone is never enough. A suggestion: a person posts it.
+export function suggestInvoices(invoices, line) {
+  const text = words(line.description + " " + (line.reference || ""));
+  const named = (s) => s.trim() !== "" && text.includes(s);
+  const numbered = invoices.filter((f) => named(words(String(f.invoice_no))) || named(words(f.kid)));
+  // A line that names invoice 101 is never read as paying another one.
+  if (numbered.length) return onlySet(numbered, line.amount_ore) ?? [];
+  const own = invoices.filter((f) => named(words(f.party_name).replace(/ (AS|ASA|ANS|DA|ENK|KS|NUF|SA) $/, " ")));
+  const oneCustomer = new Set(own.map((f) => f.party_no)).size === 1;
+  return (oneCustomer && onlySet(own, line.amount_ore)) || [];
+}

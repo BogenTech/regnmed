@@ -10,7 +10,7 @@
   import KontoVelger from "../../components/KontoVelger.svelte";
   import { registeredOn } from "../hovedbok/privateMath.js";
   import { INCOME_VAT, PURCHASE_VAT } from "../hovedbok/wizardMath.js";
-  import { invoiceAmount, leftToPlace, rowAmounts } from "./splitMath.js";
+  import { invoiceAmount, leftToPlace, rowAmounts, suggestInvoices } from "./splitMath.js";
 
   let { companyId, line, account, chart, onPosted } = $props();
 
@@ -31,14 +31,28 @@
   let text = $state(line.description || "");
   let busy = $state(false);
   let invoices = $state([]);
+  let suggested = $state(null); // the invoices filled in for the user
 
   // Only money in pays an invoice.
   $effect(() => {
     if (out || !harRett(companyId, "FAKTURA_LES")) return;
     api(base + "/invoices?open=true")
-      .then((r) => (invoices = r.invoices.filter((f) => f.remaining_ore > 0 && !f.is_credit_note)))
+      .then((r) => {
+        invoices = r.invoices.filter((f) => f.remaining_ore > 0 && !f.is_credit_note);
+        prefill();
+      })
       .catch(() => {});
   });
+
+  // Fills in the invoices the line names, unless the user has begun.
+  function prefill() {
+    const [first] = rows;
+    if (rows.length > 1 || first.kind || first.account || first.amount !== null) return;
+    const picked = suggestInvoices(invoices, line);
+    if (!picked.length) return;
+    rows = picked.map((f) => ({ ...newRow(INVOICE), invoice: f.invoice_id, amount: picked.length > 1 ? kr(f.remaining_ore) : null }));
+    suggested = rows.map((r) => r.invoice).join();
+  }
 
   let amounts = $derived(rowAmounts(rows, total));
   let left = $derived(leftToPlace(rows, total));
@@ -126,6 +140,11 @@
 </script>
 
 <form class="grid gap-3" onsubmit={submit}>
+  {#if suggested === rows.map((r) => r.invoice).join()}
+    <p class="text-sm" role="status">
+      Forslag: bankteksten og beløpet passer med {rows.length === 1 ? "denne fakturaen" : "disse fakturaene"}. Se over før du bokfører.
+    </p>
+  {/if}
   {#each rows as r, i (r.key)}
     <div
       class="flex flex-wrap items-end gap-3 {split ? 'border-b border-base-300 pb-3' : ''}"
