@@ -1385,30 +1385,26 @@ pub struct InvoicePayment {
     pub remaining_currency_cent: Option<i64>,
 }
 
-/// [`register_invoice_payment`] inside the caller's transaction, so a
-/// bank line can be posted, settled AND reconciled as one step
-/// (`bank::settle_invoice_from_bank_line`). `note` documents the money
-/// side (the statement line it came from).
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn register_invoice_payment_in(
+/// The receivable a payment is about to settle, checked and locked.
+pub(crate) struct PaidInvoice {
+    pub invoice_no: i64,
+    pub receivable_entry: Uuid,
+    pub receivable_account: String,
+    pub party_no: String,
+    currency: Option<regnmed_core::currency::Currency>,
+    open_cent: Option<i64>,
+}
+
+/// What every payment of an issued invoice must pass, whichever way it is
+/// booked: a positive amount, no credit note, no more than is open.
+pub(crate) async fn check_invoice_payment(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     company_id: Uuid,
     invoice_id: Uuid,
-    payment_date: NaiveDate,
     amount_ore: i64,
     currency_cent: Option<i64>,
-    account: &str,
-    note: Option<String>,
-    created_by: &str,
-) -> Result<InvoicePayment> {
+) -> Result<PaidInvoice> {
     ensure!(amount_ore > 0, "beløpet må være større enn null");
-    // Only where money can actually land: kontanter, bank, clearing.
-    ensure!(
-        account.len() == 4
-            && account.starts_with("19")
-            && account.bytes().all(|b| b.is_ascii_digit()),
-        "innbetalingen må føres på en bank- eller kassekonto (19xx), ikke {account}"
-    );
     let row = sqlx::query(
         "select i.invoice_no, i.receivable_entry_id, i.valuta, i.credits_invoice_id,
                 e.valutabelop_cent, p.id as party_id, p.party_no, a.number as receivable_account
@@ -1454,17 +1450,6 @@ pub(crate) async fn register_invoice_payment_in(
     };
     let receivable_entry: Uuid = row.get("receivable_entry_id");
     let party_id: Uuid = row.get("party_id");
-    let account_exists: bool = sqlx::query_scalar(
-        "select exists (select 1 from account where company_id = $1 and number = $2 and active)",
-    )
-    .bind(company_id)
-    .bind(account)
-    .fetch_one(&mut **tx)
-    .await?;
-    ensure!(
-        account_exists,
-        "konto {account} finnes ikke eller er deaktivert i kontoplanen"
-    );
 
     // Same lock as every other match on this party (subledger::match_items).
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
@@ -1500,9 +1485,81 @@ pub(crate) async fn register_invoice_payment_in(
             regnmed_core::Ore(amount_ore)
         ),
     }
+    Ok(PaidInvoice {
+        invoice_no,
+        receivable_entry,
+        receivable_account: row.get("receivable_account"),
+        party_no: row.get("party_no"),
+        currency,
+        open_cent,
+    })
+}
 
-    let party_no: String = row.get("party_no");
-    let receivable_account: String = row.get("receivable_account");
+/// Closes `amount_ore` of the receivable with the payment's entry.
+pub(crate) async fn match_invoice_payment(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    receivable_entry: Uuid,
+    payment_entry: Uuid,
+    amount_ore: i64,
+    matched_by: &str,
+) -> Result<()> {
+    sqlx::query(
+        "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by)
+         values ($1,$2,$3,$4,$5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(receivable_entry)
+    .bind(payment_entry)
+    .bind(amount_ore)
+    .bind(matched_by)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// [`register_invoice_payment`] inside the caller's transaction, so a
+/// bank line can be posted, settled AND reconciled as one step
+/// (`bank::settle_invoice_from_bank_line`). `note` documents the money
+/// side (the statement line it came from).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn register_invoice_payment_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    payment_date: NaiveDate,
+    amount_ore: i64,
+    currency_cent: Option<i64>,
+    account: &str,
+    note: Option<String>,
+    created_by: &str,
+) -> Result<InvoicePayment> {
+    // Only where money can actually land: kontanter, bank, clearing.
+    ensure!(
+        account.len() == 4
+            && account.starts_with("19")
+            && account.bytes().all(|b| b.is_ascii_digit()),
+        "innbetalingen må føres på en bank- eller kassekonto (19xx), ikke {account}"
+    );
+    let account_exists: bool = sqlx::query_scalar(
+        "select exists (select 1 from account where company_id = $1 and number = $2 and active)",
+    )
+    .bind(company_id)
+    .bind(account)
+    .fetch_one(&mut **tx)
+    .await?;
+    ensure!(
+        account_exists,
+        "konto {account} finnes ikke eller er deaktivert i kontoplanen"
+    );
+
+    let PaidInvoice {
+        invoice_no,
+        receivable_entry,
+        receivable_account,
+        party_no,
+        currency,
+        open_cent,
+    } = check_invoice_payment(tx, company_id, invoice_id, amount_ore, currency_cent).await?;
     let draft = regnmed_core::voucher::VoucherDraft {
         journal_code: "GL".into(),
         voucher_date: payment_date,
@@ -1557,17 +1614,7 @@ pub(crate) async fn register_invoice_payment_in(
         )
         .await?
     } else {
-        sqlx::query(
-            "insert into reskontro_match (id, entry_a, entry_b, amount_ore, matched_by)
-             values ($1,$2,$3,$4,$5)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(receivable_entry)
-        .bind(payment_entry)
-        .bind(amount_ore)
-        .bind(created_by)
-        .execute(&mut **tx)
-        .await?;
+        match_invoice_payment(tx, receivable_entry, payment_entry, amount_ore, created_by).await?;
         0
     };
     let remaining_ore: i64 = sqlx::query_scalar(

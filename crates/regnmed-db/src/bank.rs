@@ -4,6 +4,8 @@
 //! status — where "unmatched" is always computed from the absence of a
 //! match row, never stored state.
 
+use std::collections::HashSet;
+
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
 use regnmed_core::bank::{BankTx, OpenEntry, propose_matches, suggest_entries};
@@ -916,10 +918,17 @@ pub async fn search_open_entries(
     Ok(rows.iter().map(entry_row).collect())
 }
 
-/// One counter account of a bank line. The amount has the bank line's sign:
+/// What one part of a bank line is posted against.
+pub enum BankLineTarget {
+    Account(String),
+    /// An issued invoice the money pays, in full or in part.
+    Invoice(Uuid),
+}
+
+/// One counter side of a bank line. The amount has the bank line's sign:
 /// positive is money in. `None` is the whole line.
 pub struct BankLinePart {
-    pub account: String,
+    pub target: BankLineTarget,
     pub amount_ore: Option<i64>,
     pub vat_code: Option<String>,
 }
@@ -929,6 +938,11 @@ pub struct BankLinePart {
 /// transaction: bank account against each part's account, dated the bank
 /// booking date, the statement line as its documentation. The parts must
 /// add up to the line: a payout of 970 is sales of 1000 and a fee of −30.
+///
+/// A part can also be an issued invoice: one payment for several invoices,
+/// or a payout of invoiced sales. It is posted to the receivable with the
+/// customer as party and matched there, under the same rules as
+/// [`crate::register_invoice_payment`].
 pub async fn post_from_bank_line(
     pool: &PgPool,
     company_id: Uuid,
@@ -962,7 +976,9 @@ pub async fn post_from_bank_line(
     let bank_account: String = line.get("bank_account");
     ensure!(!parts.is_empty(), "velg en konto å føre banklinjen mot");
     ensure!(
-        parts.iter().all(|p| p.account != bank_account),
+        parts
+            .iter()
+            .all(|p| !matches!(&p.target, BankLineTarget::Account(a) if *a == bank_account)),
         "motkontoen kan ikke være bankkontoen selv"
     );
     ensure!(
@@ -979,6 +995,29 @@ pub async fn post_from_bank_line(
         i64::try_from(sum).map_or_else(|_| "for mye".into(), |s| Ore(s).to_string()),
         Ore(amount)
     );
+    let invoices: Vec<Uuid> = parts
+        .iter()
+        .filter_map(|p| match p.target {
+            BankLineTarget::Invoice(id) => Some(id),
+            BankLineTarget::Account(_) => None,
+        })
+        .collect();
+    // The open amount is checked per part, so twice would pass twice.
+    ensure!(
+        invoices.iter().collect::<HashSet<_>>().len() == invoices.len(),
+        "samme faktura står på flere linjer"
+    );
+    // Every customer's lock up front, in one order, so two payments naming
+    // the same customers in opposite order cannot deadlock.
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended(party_id::text, 0))
+         from (select distinct party_id from invoice
+               where company_id = $1 and id = any($2) order by party_id) p",
+    )
+    .bind(company_id)
+    .bind(&invoices)
+    .execute(&mut *tx)
+    .await?;
     let bank_text: String = line.get("description");
     let text = if description.trim().is_empty() {
         bank_text.clone()
@@ -1023,8 +1062,35 @@ pub async fn post_from_bank_line(
     // charges output VAT. Registration is checked by the posting itself.
     let date: NaiveDate = line.get("booking_date");
     let rates = crate::vat::load_vat_rates(pool).await?;
+    let mut paid = Vec::new();
     for part in parts {
         let gross = part.amount_ore.unwrap_or(amount);
+        let account = match &part.target {
+            BankLineTarget::Account(account) => account,
+            BankLineTarget::Invoice(id) => {
+                ensure!(
+                    part.vat_code.is_none(),
+                    "en innbetaling på faktura har ingen mva-kode, mvaen er ført med fakturaen"
+                );
+                let invoice =
+                    crate::invoice::check_invoice_payment(&mut tx, company_id, *id, gross, None)
+                        .await?;
+                let mut counter = entry(
+                    &invoice.receivable_account,
+                    -gross,
+                    Some(format!("Innbetaling faktura {}", invoice.invoice_no)),
+                );
+                counter.party_no = Some(invoice.party_no);
+                // Lines are numbered from 1 in draft order.
+                paid.push((
+                    draft.entries.len() as i32 + 1,
+                    invoice.receivable_entry,
+                    gross,
+                ));
+                draft.entries.push(counter);
+                continue;
+            }
+        };
         let (net, vat, vat_account) = match part.vat_code.as_deref() {
             Some(code) => {
                 let direction = regnmed_core::vat::direction(code);
@@ -1052,7 +1118,7 @@ pub async fn post_from_bank_line(
             }
             None => (-gross, 0, ""),
         };
-        let mut counter = entry(&part.account, net, None);
+        let mut counter = entry(account, net, None);
         counter.vat_code = part.vat_code.clone();
         draft.entries.push(counter);
         if vat != 0 {
@@ -1063,6 +1129,16 @@ pub async fn post_from_bank_line(
     let posted = crate::ledger::post_voucher_in(&mut tx, company_id, &draft, created_by)
         .await
         .context("bokføringen feilet")?;
+    for (line_no, receivable, ore) in paid {
+        let payment: Uuid =
+            sqlx::query_scalar("select id from entry where voucher_id = $1 and line_no = $2")
+                .bind(posted.id)
+                .bind(line_no)
+                .fetch_one(&mut *tx)
+                .await?;
+        crate::invoice::match_invoice_payment(&mut tx, receivable, payment, ore, created_by)
+            .await?;
+    }
     let bank_entry: Uuid = sqlx::query_scalar(
         "select e.id from entry e join account a on a.id = e.account_id
          where e.voucher_id = $1 and a.number = $2",

@@ -242,6 +242,18 @@ enn å importere halvt.
   salgskontoen ville gitt for lav omsetning og for lite utgående mva.
   Banklinjen dokumenterer ikke salget; det gjør oppgjørsrapporten, og
   portalen ber om at den legges ved bilaget.
+- **Én banklinje på flere fakturaer**: en linje i `linjer` kan i stedet for
+  `konto` peke på en utstedt faktura (`invoice_id`). Slik føres én
+  innbetaling for flere fakturaer, også fra ulike kunder, og en utbetaling
+  der fakturert salg kommer inn minus gebyret. Hver faktura får sin egen
+  linje mot kundereskontroen, med kunden som part og «Innbetaling faktura N»
+  som tekst, og avstemmes i samme transaksjon. Reglene er de samme som når
+  innbetalingen registreres på fakturaen (én felles kontroll,
+  `invoice::check_invoice_payment`): beløpet må være positivt og høyst det
+  utestående, ingen kreditnota, ingen valutafaktura. Et lavere beløp er en
+  delbetaling. Samme faktura kan ikke stå på to linjer, og linjen kan ikke ha
+  mva-kode, for mvaen er ført med fakturaen. Hvilke fakturaer som betales,
+  velger brukeren; det gis ikke noe forslag her.
 - **Innbetaling på faktura fra banklinjen (#419 F13)**: en
   innbetaling med fakturaens KID tilbyr «Registrer innbetaling på
   faktura N», og ett klikk bokfører innbetalingen, lukker kundeposten
@@ -285,7 +297,8 @@ enn å importere halvt.
     samme regler som bank-CSV-en). Maks 20.
   - `POST /companies/{id}/bank/transactions/{tid}/post` `{konto, tekst, vat_code?}`
     — bokfør banklinjen og koble den. Med flere kontoer: `{linjer: [{konto,
-    belop_ore, vat_code?}], tekst}` i stedet for `konto`.
+    belop_ore, vat_code?}], tekst}` i stedet for `konto`. En linje som betaler
+    en faktura er `{invoice_id, belop_ore}`.
   - `POST /companies/{id}/bank/transactions/{tid}/settle-invoice`
     `{invoice_id}` — registrer innbetalingen på fakturaen og koble
     banklinjen; avstemmingen bærer forslaget som `invoice`
@@ -342,6 +355,10 @@ innbetaling" line on the bank statement.
   `a_payout_is_split_into_the_sale_and_the_fee`: salg med mva og gebyr i
   ett bilag på øret, og at feil sum, nullinje, mva-kode mot retningen og
   `konto` sammen med `linjer` avvises.
+  `one_bank_line_pays_several_invoices`: to fakturaer med hver sin kunde
+  lukket av samme bilag, den ene som delbetaling, og at for høyt eller
+  negativt beløp, samme faktura to ganger, mva-kode, `konto` på samme linje
+  og en ukjent faktura avvises.
   `a_payment_with_a_kid_settles_its_invoice_from_the_bank_line`:
   KID-forslaget på innbetalingen og ikke på penger ut, revisor 403,
   penger ut avvist, fakturaen betalt på bankens dato av bilaget som ble
@@ -355,7 +372,7 @@ Betalinger og Valutakurser. Avstemming: bankkontovelger når selskapet
 har flere, «Last opp kontoutskrift» (eller dra filen inn), statuslinje
 med banken og hovedboken på samme dato og differansen, og hver
 uavstemte bankpost med det som kan lukke den — ett klikk på forslaget
-med likt beløp, «Bokfør» (på én konto eller delt på flere; konto foreslått: 7700 for penger ut; for penger inn
+med likt beløp, «Bokfør» (på én konto eller delt på flere kontoer og fakturaer; konto foreslått: 7700 for penger ut; for penger inn
 foreslås ingen konto, fordi det oftest er en kunde som betaler — den
 innbetalingen registreres på fakturaen og kobles her, og et forslag om
 8050 bokførte den som renteinntekt; «Hva var dette?» velger konto og
