@@ -32,6 +32,8 @@ Agenten ser og gjør det samme som deg, med noen unntak:
 
 Timer og utlegg agenten fører, er dine. Bilag den bokfører, er merket med både deg og programmet, for eksempel «Kari Eier via claude.ai». Et bokført bilag kan ikke endres, bare føres tilbake med et nytt, så la agenten vise deg hva den vil bokføre først.
 
+**Innbetalinger i banken:** Be for eksempel agenten om å «bokføre innbetalingene fra kunder». Den kan føre én innbetaling på flere fakturaer. Den er bedt om å gjøre det bare når bankteksten nevner fakturaene eller kunden og beløpet stemmer på øret, og ellers spørre deg.
+
 **Koble fra:** åpne Profil i brukermenyen og velg **Tilkoblede programmer**. Agenten mister tilgangen innen en time. Mister du tilgangen til et selskap, mister agenten den samtidig.
 
 **For administratoren:** Kortet **Personlige agenter** viser hvem som har koblet til hva, og når det sist ble brukt. Der kan du også slå av personlige agenter for hele selskapet. Det virker med en gang. Personlige agenter teller ikke med i pakkens grense for integrasjoner og agenter.

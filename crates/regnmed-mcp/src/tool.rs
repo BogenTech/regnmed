@@ -465,19 +465,26 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "bank_bokfor_linje",
-        description: "Bokfører en banklinje som ikke har noe bilag bak seg — gebyr, renter — \
-                      rett fra kontoutdraget, og kobler den i samme steg. Bankkontoen mot \
-                      `konto`, datert bankens bokføringsdato, UTEN mva. Alt med mva eller \
-                      kvittering hører i innboksen (bilag_bokfor). Usikker på kontoen: svar \
-                      på oppgaven med status «sporsmal».",
+        description: "Bokfører en banklinje som ikke har noe bilag bak seg, rett fra \
+                      kontoutdraget, og kobler den i samme steg. Datert bankens bokføringsdato, \
+                      UTEN mva. Gebyr og renter: bruk `konto`. En kunde som har betalt én \
+                      eller flere fakturaer: bruk `linjer` med fakturaene, bare når \
+                      bankteksten nevner dem eller kunden og summen stemmer på øret. Alt med \
+                      mva eller kvittering hører i innboksen (bilag_bokfor). Usikker: spør, \
+                      aldri gjett.",
         method: "POST",
         path: "/companies/{selskap}/bank/transactions/{linje}/post",
         right: Some("BANK_AVSTEM"),
         body: Body::Json,
         reply: Reply::Text,
-        schema: r#"{"type":"object","required":["linje","konto"],"properties":{COMPANY,
+        schema: r#"{"type":"object","required":["linje"],"properties":{COMPANY,
             "linje":{"type":"string","description":"bank_transaction_id fra bank_avstemming"},
-            "konto":{"type":"string","description":"Motkontoen, f.eks. 7770 bankgebyr eller 8040 renteinntekt"},
+            "konto":{"type":"string","description":"Motkontoen når hele beløpet hører til én konto, f.eks. 7770 bankgebyr eller 8040 renteinntekt. Utelates når du bruker linjer."},
+            "linjer":{"type":"array","minItems":1,"description":"I stedet for konto: beløpet delt på fakturaer og kontoer. Summen må være nøyaktig banklinjens beløp.","items":{"type":"object","required":["belop_ore"],"properties":{
+                "invoice_id":{"type":"string","description":"Fakturaen som betales, fra fakturaer med open: true. Enten denne eller konto."},
+                "konto":{"type":"string","description":"Motkontoen for denne delen"},
+                "belop_ore":{"type":"integer","description":"Øre med bankens fortegn: positivt er penger inn, et gebyr som er trukket fra er negativt"}},
+                "additionalProperties":false}},
             "tekst":{"type":"string","description":"Bilagstekst. Standard: bankens tekst."}},
             "additionalProperties":false}"#,
     },

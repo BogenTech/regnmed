@@ -40,6 +40,15 @@ async fn serve(state: AppState) -> String {
 }
 
 async fn calls(server: &Server, name: &str, args: Value) -> (bool, String) {
+    // A model only sends what the schema names, so neither may the test.
+    let tool = regnmed_mcp::tool::find(name).unwrap_or_else(|| panic!("ukjent verktøy {name}"));
+    let schema: Value = serde_json::from_str(&regnmed_mcp::tool::schema(tool)).unwrap();
+    for key in args.as_object().unwrap().keys() {
+        assert!(
+            schema["properties"].get(key).is_some(),
+            "{name}: skjemaet har ikke «{key}»"
+        );
+    }
     let reply = server
         .handle(json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -460,6 +469,72 @@ async fn every_tool_in_the_table_still_matches_the_api() {
     // 31,5 t × 1 200 kr at the register's rate (the agent sent none),
     // plus 25 % mva: 37 800 + 9 450 kr.
     assert_eq!(billed["gross_ore"], 4_725_000, "{billed}");
+
+    // ---- One payment for two invoices, less a fee held back ----
+    let mut paid = Vec::new();
+    for price in [100_000, 200_000] {
+        let invoice = ok(
+            "faktura_opprett",
+            &calls(
+                &server,
+                "faktura_opprett",
+                json!({"party_no": customer, "invoice_date": "2026-04-01", "due_date": "2026-04-15",
+                       "lines": [{"description": "Arbeid", "unit_price_ore": price, "vat_code": "3"}]}),
+            )
+            .await,
+        );
+        paid.push(invoice["invoice_id"].as_str().unwrap().to_string());
+    }
+    let csv = "Dato;Forklaring;Beløp\n10.04.2026;Kunde AS;3720,00\n";
+    ok(
+        "bank_importer",
+        &calls(
+            &server,
+            "bank_importer",
+            json!({"fil": skriv_midlertidig("innbetaling.csv", csv.as_bytes()), "account": "1920"}),
+        )
+        .await,
+    );
+    let recon = ok(
+        "bank_avstemming",
+        &calls(&server, "bank_avstemming", json!({"account": "1920"})).await,
+    );
+    let payment = &recon["unmatched_bank"][0]["bank_transaction_id"];
+    let mut parts = vec![
+        json!({"invoice_id": paid[0], "belop_ore": 125_000}),
+        json!({"invoice_id": paid[1], "belop_ore": 250_000}),
+    ];
+    let (failed, text) = calls(
+        &server,
+        "bank_bokfor_linje",
+        json!({"linje": payment, "linjer": parts}),
+    )
+    .await;
+    assert!(failed && text.contains("summerer til"), "{text}");
+    let (failed, text) = calls(&server, "bank_bokfor_linje", json!({"linje": payment})).await;
+    assert!(failed && text.contains("konto"), "{text}");
+    parts.push(json!({"konto": "7770", "belop_ore": -3_000}));
+    ok(
+        "bank_bokfor_linje",
+        &calls(
+            &server,
+            "bank_bokfor_linje",
+            json!({"linje": payment, "linjer": parts}),
+        )
+        .await,
+    );
+    let open = ok(
+        "fakturaer",
+        &calls(&server, "fakturaer", json!({"open": true})).await,
+    );
+    let left: Vec<&str> = open["invoices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["invoice_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(left.len(), 1, "bare timefakturaen står åpen: {open}");
+    assert!(!paid.iter().any(|id| left.contains(&id.as_str())), "{open}");
 
     // Every READ tool in the table must be covered above. A tool added
     // without a line here is a tool nothing checks.
