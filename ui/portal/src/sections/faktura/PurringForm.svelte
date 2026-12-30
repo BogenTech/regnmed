@@ -187,9 +187,10 @@
         <div class="min-w-0" aria-live="polite">
           <p class="text-sm mt-2">
             Å betale: <b>{kr(previewed.total_ore)}</b>
-            {#if previewed.gebyr_ore || previewed.rente_ore}
+            {#if previewed.tidligere_krevd_ore || previewed.gebyr_ore || previewed.rente_ore}
               {" (" +
                 [
+                  previewed.tidligere_krevd_ore ? "tidligere krevd " + kr(previewed.tidligere_krevd_ore) : null,
                   previewed.gebyr_ore ? "gebyr " + kr(previewed.gebyr_ore) : null,
                   previewed.rente_ore ? "rente " + kr(previewed.rente_ore) : null,
                 ]

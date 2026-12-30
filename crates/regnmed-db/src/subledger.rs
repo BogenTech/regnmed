@@ -664,9 +664,19 @@ pub async fn match_with_difference(
     })
 }
 
-/// A standard account the company has not used yet becomes its own here,
-/// as it would from the hovedbok's account picker. Any other number is
-/// left for the posting to refuse.
+/// Accounts regnmed itself suggests that are not in Skatteetaten's
+/// standard list.
+const SUGGESTED_ACCOUNTS: &[(u32, &str)] = &[
+    (3950, "Annen driftsrelatert inntekt"),
+    (7100, "Bilgodtgjørelse"),
+    (7150, "Diettkostnad"),
+    (7790, "Annen kostnad"),
+];
+
+/// A standard account (or one regnmed suggests) the company has not used
+/// yet becomes its own here, as it would from the hovedbok's account
+/// picker. Any other number, and a deactivated account, is left for the
+/// posting to refuse.
 pub(crate) async fn ensure_standard_account(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     company_id: Uuid,
@@ -675,6 +685,7 @@ pub(crate) async fn ensure_standard_account(
     let standard_name = number.parse::<u32>().ok().and_then(|n| {
         regnmed_core::saft::standard_accounts()
             .iter()
+            .chain(SUGGESTED_ACCOUNTS)
             .find(|(num, _)| *num == n)
             .map(|(_, name)| *name)
     });

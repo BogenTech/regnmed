@@ -496,6 +496,8 @@ pub struct ReminderDocument {
     pub sent_date: NaiveDate,
     pub grace_date: NaiveDate,
     pub remaining_amount_ore: i64,
+    /// Fees and interest claimed by earlier steps and not paid yet.
+    pub earlier_claims_ore: i64,
     /// The interest spesifikasjon when interest is claimed; empty otherwise.
     pub interest: InterestCalculation,
     pub fee_ore: i64,
@@ -565,6 +567,17 @@ pub fn render_document(doc: &ReminderDocument) -> String {
         pick("Utestående beløp:", "Outstanding amount:"),
         amount(doc.remaining_amount_ore)
     ));
+    if doc.earlier_claims_ore > 0 {
+        line(&format!(
+            "{:<41}{:>12} {cur}",
+            pick(
+                "Tidligere krevd gebyr og rente:",
+                "Fees and interest claimed earlier:"
+            ),
+            amount(doc.earlier_claims_ore)
+        ));
+        total += doc.earlier_claims_ore;
+    }
     if doc.interest.sum_ore > 0 {
         line(pick(
             "Forsinkelsesrente (forsinkelsesrenteloven §2):",
@@ -981,6 +994,7 @@ mod tests {
             sent_date: date(2025, 7, 15),
             grace_date: date(2025, 7, 29),
             remaining_amount_ore: 1_000_000,
+            earlier_claims_ore: 0,
             interest: late_payment_interest(
                 1_000_000,
                 date(2025, 6, 15),
@@ -1018,6 +1032,19 @@ mod tests {
         assert!(text.starts_with("INKASSOVARSEL\n=============\n"));
         assert!(text.contains("inkassoloven §9"));
         assert!(text.contains("regnmed utfører ikke inkasso"));
+    }
+
+    #[test]
+    fn earlier_claims_still_unpaid_are_part_of_what_is_due() {
+        let mut doc = document(Step::CollectionNotice);
+        doc.earlier_claims_ore = 5_000;
+        let text = render_document(&doc);
+        for expected in [
+            "Tidligere krevd gebyr og rente:                 50,00 kr",
+            "Å betale:                                    10186,71 kr",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?} in\n{text}");
+        }
     }
 
     /// The bokmål columns are pinned exactly: stored reminders are
