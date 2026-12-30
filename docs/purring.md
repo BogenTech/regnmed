@@ -5,7 +5,7 @@ are always **computed** from `due_date` + reskontro remaining — never
 stored state — and only the purreskritt themselves are rows.
 Everything regelverksstyrt comes from the satsregister
 (docs/regelverk.md); the rules are applied purely in
-`regnmed-core::purring`.
+`regnmed-core::reminders`.
 
 regnmed stops at inkassovarselet: inkasso is bevillingspliktig
 (inkassoloven) and is handed off, stated in the document itself.
@@ -31,6 +31,18 @@ itself: [automatisk purring](#automatisk-purring-68).
 - **Hver dag rentebelegges én gang.** Et skritt med rente krever renten fra
   dagen etter forfall, eller fra dagen etter det forrige skrittet som krevde
   rente. Den tidligere renten er alt bokført som en egen åpen post.
+- **Renten følger det som faktisk var ubetalt.** En innbetaling etter forfall
+  bærer rente til dagen den kom, og resten til dagen for kravet. Dokumentet
+  viser hvilket beløp hver renteperiode er regnet av.
+- **Rente kan kreves etter at fakturaen er betalt** (`rentekrav`, migrasjon
+  0161). Kravet gjelder dagene som ikke alt er krevd i et skritt, har aldri
+  gebyr og står utenfor purretrappen: det hindrer ikke et senere skritt og
+  teller ikke som purring når et krav tapsføres. Bare penger inn (en
+  innbetaling bokført mot 19xx eller 1570) regnes som sen betaling. En
+  kreditnota, et tap eller et avstemmingsavvik gir aldri rente. Kravet
+  avvises når fakturaen ikke er gjort opp, når den ble betalt innen forfall,
+  og når alt er krevd og betalt. Et menneske sender det alltid: regnmed
+  foreslår det ikke av seg selv.
 - **Brevet oppgir alt som skyldes.** Gebyr og rente fra tidligere skritt som
   ikke er betalt, står på en egen linje («Tidligere krevd gebyr og rente») og
   er med i «Å betale». Beløpet beregnes av den åpne resten på de postene.
@@ -142,7 +154,7 @@ Helger og helligdager er ikke unntatt.
 | --- | --- |
 | `GET /companies/{id}/invoices/overdue` | forfalte with buckets + siste skritt |
 | `GET /companies/{id}/invoices/{iid}/reminders` | insert-only history |
-| `POST /companies/{id}/invoices/{iid}/reminders` | register a skritt (steg, frist_date, gebyr_ore?, med_rente?, naeringsdrivende?; accounts overridable). `?preview=true` computes gebyrtak, rente and document without writing |
+| `POST /companies/{id}/invoices/{iid}/reminders` | register a skritt (steg: `paminnelse`, `purring`, `inkassovarsel` eller `rentekrav`; frist_date, gebyr_ore?, med_rente?, naeringsdrivende?; accounts overridable). `?preview=true` computes gebyrtak, rente and document without writing |
 | `GET /companies/{id}/invoices/{iid}/reminders/{rid}?format=tekst` | the stored document |
 | `…?format=pdf` | the stored document rendered deterministically to PDF (Courier, docs/faktura.md) |
 
@@ -157,24 +169,27 @@ mail rail (`POST …/reminders/{rid}/send`, portal "send" i historikken)
 — same recipient/reply-to/logg rules as invoices (docs/faktura.md).
 
 ## Not yet (deliberate)
-- Rentenota on payment date (rente accrued after the last skritt) —
-  today rente is crystallized per skritt when demanded.
+- En liste over fakturaer som er betalt for sent. Kravet lages fra den enkelte
+  fakturaen.
+- Rente av en innbetaling som er bokført mot andre kontoer enn 19xx og 1570.
 
 ## Where it is tested
 
-- `regnmed-core/src/purring.rs` — pinned rente across a satsskifte
+- `regnmed-core/src/reminders.rs` — pinned rente across a satsskifte
   (10 000 kr, 15+15 days → 51,37 + 50,34 kr), no rente t.o.m. forfall,
   loud failure without sats coverage, the full stegregel matrix (14-day
   rules, gebyrtak, maks to gebyr, enveis trapp), voucher balance,
   deterministic rendering incl. the inkassovarsel lovtekst.
-- `regnmed-api/tests/grupper/purring.rs` (real Postgres, also CI) — the loop
+- `regnmed-api/tests/grupper/reminders.rs` (real Postgres, also CI) — the loop
   over HTTP: aldersfordeling buckets, gebyrfri påminnelse posts
   nothing, purring with gebyr + rente posts one voucher and the chain
   verifies, gebyr over maks / short inkassovarsel-frist / steg tilbake
   rejected, history immutable (UPDATE rejected by trigger). I et
   nyopprettet selskap uten 3950 og 8050: to skritt med rente krever hver dag
   én gang, og det andre brevet tar med det første kravet til det er betalt
-  (alle tre sett feile).
+  (alle tre sett feile). Rente etter betaling: en delbetaling og resten bærer
+  rente til hver sin dag, dager et skritt alt har krevd er ikke med, og en
+  ubetalt, en kreditert og en faktura betalt i tide avvises.
 - `regnmed-api/tests/grupper/auto_reminders.rs` — automatikken på flyttet
   klokke: av som standard, hvert steg én gang, gebyret bokført, stopp før
   inkassovarselet, hver grunn i tabellen over, omsending uten nytt gebyr,

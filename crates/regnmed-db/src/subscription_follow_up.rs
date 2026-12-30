@@ -64,7 +64,7 @@ pub async fn open_invoices(pool: &PgPool, drift: Uuid) -> Result<Vec<Subscriptio
          join subledger_entry_open o on o.entry_id = i.receivable_entry_id
          left join lateral (
              select steg, sent_date from invoice_reminder
-             where invoice_id = i.id
+             where invoice_id = i.id and steg <> 'rentekrav'
              order by created_at desc limit 1
          ) rem on true
          where i.company_id = $1 and i.credits_invoice_id is null

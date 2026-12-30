@@ -33,9 +33,21 @@ I skjemaet velger du **Steg** og **Betalingsfrist**, og kan huke av for:
 - **Krev forsinkelsesrente**. Renten løper fra dagen etter forfall, faktiske dager delt på 365, og deles opp på tvers av de halvårlige rentesatsene. Hver periode rundes for seg, så spesifikasjonen i dokumentet summerer nøyaktig til totalen. Har et tidligere steg krevd rente, løper den nye renten fra dagen etter det.
 - **Næringsdrivende skyldner (standardkompensasjon)**. Mot næringsdrivende gjelder standardkompensasjon i stedet for det vanlige gebyrtaket.
 
+Har kunden betalt en del etter forfall, regnes renten av det som faktisk var ubetalt hver dag, og brevet viser hvilket beløp hver periode gjelder.
+
 Gebyr og rente fra tidligere steg som ikke er betalt, står på en egen linje i brevet og er med i «Å betale».
 
 Trykk **Forhåndsvis** først. Du ser teksten og beløpet som blir registrert. Endrer du et valg etter forhåndsvisningen, forkastes den, og du må forhåndsvise på nytt før «Registrer». Etter registrering tilbys «Send til kunde» (eller «Senere»).
+
+## Krev rente når fakturaen er betalt for sent
+
+Betaler kunden etter forfall uten å betale renten, kan du kreve den etterpå:
+
+1. Åpne den betalte fakturaen og trykk **Krev forsinkelsesrente**. Knappen vises når noe er betalt etter forfall.
+2. Sett betalingsfristen og trykk **Forhåndsvis**. Du ser hvilke dager og beløp renten er regnet av.
+3. Trykk **Registrer kravet**, og deretter **Send til kunde**.
+
+Renten løper til dagen kunden betalte. Dager du alt har krevd rente for i en purring, er ikke med. Kravet har ikke gebyr, men ubetalt gebyr og rente fra tidligere purringer står på en egen linje. En kreditnota regnes ikke som sen betaling.
 
 ## Automatisk purring
 
@@ -73,5 +85,5 @@ Under **Purrehistorikk** på fakturaen ser du hvert steg med dato, frist, gebyr 
 regnmed går ikke lenger enn inkassovarselet. Inkasso krever bevilling, og saken overlates til et inkassoselskap. Det står i selve dokumentet.
 
 :::note
-Renten er fastsatt når steget registreres. Rente som påløper etter siste steg frem til betalingsdagen beregnes ikke automatisk (en rentenota ved innbetaling er ikke bygget).
+Renten er fastsatt når steget registreres. Rente fra siste steg til betalingsdagen kommer ikke av seg selv. Den krever du fra fakturaen når den er betalt.
 :::

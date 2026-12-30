@@ -211,11 +211,12 @@ pub async fn write_off_invoice(
             "Faktura {n} forfalt {}; bokstav b krever seks måneder etter forfall ({six_months})",
             invoice.due_date
         );
-        let reminders: i64 =
-            sqlx::query_scalar("select count(*) from invoice_reminder where invoice_id = $1")
-                .bind(invoice_id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let reminders: i64 = sqlx::query_scalar(
+            "select count(*) from invoice_reminder where invoice_id = $1 and steg <> 'rentekrav'",
+        )
+        .bind(invoice_id)
+        .fetch_one(&mut *tx)
+        .await?;
         ensure!(
             reminders >= 3,
             "Faktura {n} har {reminders} registrerte purringer; bokstav b krever minst tre"

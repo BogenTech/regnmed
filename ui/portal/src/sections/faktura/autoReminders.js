@@ -4,6 +4,7 @@ export const STEP_LABEL = {
   paminnelse: "Betalingspåminnelse",
   purring: "Purring",
   inkassovarsel: "Inkassovarsel",
+  rentekrav: "Krav om forsinkelsesrente",
 };
 
 /** Ready = the next run sends it; paused = a human took it out. */

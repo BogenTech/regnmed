@@ -276,7 +276,8 @@ pub async fn due(
          join subledger_entry_open o on o.entry_id = i.receivable_entry_id
          left join lateral (
              select id, steg, sent_date, frist_date, policy_id from invoice_reminder
-             where invoice_id = i.id order by created_at desc limit 1
+             where invoice_id = i.id and steg <> 'rentekrav'
+             order by created_at desc limit 1
          ) r on true
          left join (
              select op.invoice_id, sum(op.amount_ore) as paid_ore

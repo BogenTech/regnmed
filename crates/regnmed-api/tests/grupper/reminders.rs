@@ -486,3 +486,128 @@ async fn interest_is_claimed_once_per_day_and_earlier_claims_follow_along() {
     let third = demand("inkassovarsel", "2026-03-12", "2026-03-26", 0).await;
     assert_eq!(third["tidligere_krevd_ore"], second_interest);
 }
+
+/// Paid late: a part payment bears interest to its own day, the rest to
+/// its day, and days a reminder already claimed are left out. An invoice
+/// that is open, credited or paid in time bears none.
+#[tokio::test]
+async fn interest_can_be_claimed_after_a_late_payment() {
+    use regnmed_core::reminders::late_payment_interest;
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Kari"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::onboard_company(
+        &state.pool,
+        &unique_orgnumber(),
+        "Rentekrav AS",
+        person,
+        &regnmed_db::RegistryFacts::default(),
+    )
+    .await
+    .unwrap()
+    .company_id;
+    make_invoiceable(&state.pool, company).await;
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Sen Betaler AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Kari");
+    let post = |path: String, body: serde_json::Value| {
+        let (state, token) = (&state, &token);
+        async move {
+            let uri = format!("/companies/{company}/invoices{path}");
+            request(state, "POST", &uri, token, Some(body.to_string())).await
+        }
+    };
+    let mut invoices = Vec::new();
+    for _ in 0..3 {
+        let (status, issued) = post(
+            String::new(),
+            serde_json::json!({
+                "party_no": party_no, "invoice_date": "2026-01-10", "due_date": "2026-01-24",
+                "lines": [{ "description": "Arbeid", "unit_price_ore": 10_000_00, "vat_code": "3" }],
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{issued}");
+        invoices.push(issued["invoice_id"].as_str().unwrap().to_string());
+    }
+    let (late, credited, in_time) = (&invoices[0], &invoices[1], &invoices[2]);
+    let pay = |invoice: &str, paid: &str, amount: i64| {
+        post(
+            format!("/{invoice}/payments"),
+            serde_json::json!({ "dato": paid, "belop_ore": amount }),
+        )
+    };
+    let claim = |invoice: &str, sent: &str| {
+        post(
+            format!("/{invoice}/reminders"),
+            serde_json::json!({ "steg": "rentekrav", "sent_date": sent, "frist_date": "2026-04-01" }),
+        )
+    };
+    let date = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+    let rates = regnmed_db::load_rates(&state.pool).await.unwrap();
+    let interest = |amount, from, to| {
+        late_payment_interest(amount, from, to, &rates)
+            .unwrap()
+            .sum_ore
+    };
+
+    let (status, answer) = pay(late, "2026-02-10", 5_000_00).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, answer) = claim(late, "2026-02-20").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "still open: {answer}");
+    let (status, demand) = post(
+        format!("/{late}/reminders"),
+        serde_json::json!({
+            "steg": "purring", "sent_date": "2026-02-20", "frist_date": "2026-03-06",
+            "med_rente": true,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{demand}");
+    let demanded =
+        interest(5_000_00, date(1, 24), date(2, 10)) + interest(7_500_00, date(1, 24), date(2, 20));
+    assert_eq!(demand["rente_ore"], demanded);
+
+    let (status, answer) = pay(late, "2026-03-05", 7_500_00).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, made) = claim(late, "2026-03-10").await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let rest = interest(7_500_00, date(2, 20), date(3, 5));
+    assert_eq!(made["rente_ore"], rest);
+    assert_eq!(made["tidligere_krevd_ore"], demanded);
+    assert_eq!(made["total_ore"], demanded + rest);
+    assert!(made["voucher"].is_string(), "{made}");
+    assert_eq!(
+        regnmed_db::verify_chain(&state.pool, company)
+            .await
+            .unwrap()
+            .vouchers_checked,
+        7
+    );
+    // Asked again: the same open claims, and no new interest.
+    let (status, again) = claim(late, "2026-03-20").await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["rente_ore"], 0);
+    assert_eq!(again["total_ore"], demanded + rest);
+
+    let (status, answer) = post(format!("/{credited}/credit-note"), serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, answer) = pay(in_time, "2026-01-24", 12_500_00).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    for invoice in [credited, in_time] {
+        let (status, answer) = claim(invoice, "2026-03-10").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert!(
+            answer["error"].as_str().unwrap().contains("etter forfall"),
+            "{answer}"
+        );
+    }
+}
