@@ -1,14 +1,16 @@
 <script>
   // Post a bank line that has no voucher, on one account or split over
-  // several (a card or Vipps payout: the sales less the provider's fee).
+  // several (a card or Vipps payout: the sales less the provider's fee). A row
+  // can also be an issued invoice, for one payment of several invoices.
   import { tick } from "svelte";
-  import { post } from "../../lib/api.js";
+  import { api, post } from "../../lib/api.js";
   import { kr, formatDate } from "../../lib/format.js";
+  import { harRett } from "../../lib/me.svelte.js";
   import { toast } from "../../lib/toast.svelte.js";
   import KontoVelger from "../../components/KontoVelger.svelte";
   import { registeredOn } from "../hovedbok/privateMath.js";
   import { INCOME_VAT, PURCHASE_VAT } from "../hovedbok/wizardMath.js";
-  import { leftToPlace, rowAmounts } from "./splitMath.js";
+  import { invoiceAmount, leftToPlace, rowAmounts } from "./splitMath.js";
 
   let { companyId, line, account, chart, onPosted } = $props();
 
@@ -17,21 +19,34 @@
   const total = $derived(Math.abs(line.amount_ore));
   const registered = $derived(registeredOn(chart.registrations, line.booking_date));
 
+  const INVOICE = "faktura";
   let nextKey = 1;
   // Money out without a voucher is most often a bank fee (7700 "Andre
   // kostnader"). Money in is most often a customer paying, which belongs on
   // the invoice, so no account is guessed — 8050 here once booked a
   // customer's payment as interest income.
   // svelte-ignore state_referenced_locally
-  let rows = $state([{ key: 0, out: line.amount_ore < 0, kind: "", vat: "", account: line.amount_ore < 0 ? "7700" : "", amount: null }]);
+  let rows = $state([{ key: 0, out: line.amount_ore < 0, kind: "", vat: "", account: line.amount_ore < 0 ? "7700" : "", invoice: "", amount: null }]);
   // svelte-ignore state_referenced_locally
   let text = $state(line.description || "");
   let busy = $state(false);
+  let invoices = $state([]);
+
+  // Only money in pays an invoice.
+  $effect(() => {
+    if (out || !harRett(companyId, "FAKTURA_LES")) return;
+    api(base + "/invoices?open=true")
+      .then((r) => (invoices = r.invoices.filter((f) => f.remaining_ore > 0 && !f.is_credit_note)))
+      .catch(() => {});
+  });
 
   let amounts = $derived(rowAmounts(rows, total));
   let left = $derived(leftToPlace(rows, total));
   let split = $derived(rows.length > 1);
-  let ready = $derived(rows.every((r) => r.account.trim()) && left === 0 && amounts.every(Boolean));
+  let ready = $derived(rows.every((r) => (r.kind === INVOICE ? r.invoice : r.account.trim())) && left === 0 && amounts.every(Boolean));
+
+  const invoiceOf = (r) => (r.kind === INVOICE ? invoices.find((f) => f.invoice_id === r.invoice) : undefined);
+  const freeInvoices = (r) => invoices.filter((f) => !rows.some((x) => x !== r && x.kind === INVOICE && x.invoice === f.invoice_id));
 
   // `out` on a row: money out, as a fee held back from a payout is.
   const kindsFor = (r) => (r.out ? chart.veiviser?.kjop : chart.veiviser?.inntekt) || [];
@@ -43,6 +58,18 @@
     if (!k) return (r.vat = "");
     r.account = k.konto;
     r.vat = registered ? k.vat_code || "" : "";
+  }
+
+  const newRow = (kind = "") => ({ key: nextKey++, out, kind, vat: "", account: "", invoice: "", amount: null });
+
+  // The invoice's open amount goes in, and money left over gets its own row.
+  function pickInvoice(r) {
+    const f = invoiceOf(r);
+    if (!f) return;
+    const ore = invoiceAmount(rows, rows.indexOf(r), total, f.remaining_ore);
+    if (ore !== null) r.amount = kr(ore);
+    if (leftToPlace(rows, total) !== 0) rows.push(newRow(freeInvoices().length ? INVOICE : ""));
+    settle();
   }
 
   // A row that turns from sale to fee cannot keep the sale's kind and VAT.
@@ -59,7 +86,7 @@
     rows.forEach((r, i) => {
       if (r.amount === null) r.amount = kr(amounts[i]);
     });
-    rows.push({ key: nextKey++, out, kind: "", vat: "", account: "", amount: null });
+    rows.push(newRow());
     await tick();
     // The row that held the rest is the one to change now.
     document.getElementById(rowId("belop", rows.at(-2)))?.select();
@@ -76,19 +103,18 @@
     if (!ready || busy) return;
     busy = true;
     try {
-      for (const nr of new Set(rows.map((r) => r.account.trim()))) {
+      for (const nr of new Set(rows.filter((r) => r.kind !== INVOICE).map((r) => r.account.trim()))) {
         if (!chart.kontoer.some((k) => k.number === nr) && chart.standard.some((s) => s.number === nr)) {
           await post(base + "/accounts", { number: nr });
         }
       }
       const parts = rows.map((r, i) => ({
-        konto: r.account.trim(),
+        ...(r.kind === INVOICE ? { invoice_id: r.invoice } : { konto: r.account.trim(), vat_code: r.vat || null }),
         belop_ore: out ? -amounts[i] : amounts[i],
-        vat_code: r.vat || null,
       }));
       const r = await post(
         base + "/bank/transactions/" + line.bank_transaction_id + "/post",
-        split ? { linjer: parts, tekst: text.trim() } : { konto: parts[0].konto, vat_code: parts[0].vat_code, tekst: text.trim() },
+        split || rows[0].kind === INVOICE ? { linjer: parts, tekst: text.trim() } : { konto: parts[0].konto, vat_code: parts[0].vat_code, tekst: text.trim() },
       );
       toast("Bokført som bilag " + r.voucher + " og koblet", true);
       onPosted();
@@ -111,25 +137,38 @@
           <span class="fieldset-legend">Hva var dette?</span>
           <select class="select w-full" bind:value={r.kind} onchange={() => pickKind(r)}>
             <option value="">Velg, eller skriv kontoen selv</option>
+            {#if !r.out && invoices.length}<option value={INVOICE}>Innbetaling på faktura</option>{/if}
             {#each kindsFor(r) as k (k.type)}
               <option value={k.type}>{k.navn}</option>
             {/each}
           </select>
         </label>
       {/if}
-      <div class="fieldset py-0 w-28">
-        <label class="fieldset-legend" for={rowId("konto", r)}>Konto</label>
-        <KontoVelger id={rowId("konto", r)} kontoer={chart.kontoer} standard={chart.standard} bind:value={r.account} cls="input w-full" />
-      </div>
-      {#if registered}
-        <label class="fieldset py-0 w-40">
-          <span class="fieldset-legend">Mva</span>
-          <select class="select w-full" bind:value={r.vat}>
-            {#each r.out ? PURCHASE_VAT : INCOME_VAT as [code, label] (code)}
-              <option value={code}>{label}</option>
+      {#if r.kind === INVOICE}
+        <label class="fieldset py-0 grow basis-52">
+          <span class="fieldset-legend">Faktura</span>
+          <select class="select w-full" bind:value={r.invoice} onchange={() => pickInvoice(r)}>
+            <option value="">Velg faktura</option>
+            {#each freeInvoices(r) as f (f.invoice_id)}
+              <option value={f.invoice_id}>{f.invoice_no} {f.party_name}, {kr(f.remaining_ore)} kr</option>
             {/each}
           </select>
         </label>
+      {:else}
+        <div class="fieldset py-0 w-28">
+          <label class="fieldset-legend" for={rowId("konto", r)}>Konto</label>
+          <KontoVelger id={rowId("konto", r)} kontoer={chart.kontoer} standard={chart.standard} bind:value={r.account} cls="input w-full" />
+        </div>
+        {#if registered}
+          <label class="fieldset py-0 w-40">
+            <span class="fieldset-legend">Mva</span>
+            <select class="select w-full" bind:value={r.vat}>
+              {#each r.out ? PURCHASE_VAT : INCOME_VAT as [code, label] (code)}
+                <option value={code}>{label}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
       {/if}
       {#if split}
         <div class="fieldset py-0 w-28">
@@ -154,13 +193,13 @@
       </span>
     {/if}
   </div>
-  {#if split}
+  {#if split && !rows.every((r) => r.kind === INVOICE)}
     <p class="text-sm opacity-70">
       {#if out}
         Beløpene skal til sammen bli {kr(total)} kr.
       {:else}
         Er dette en utbetaling fra Vipps, Stripe eller en kortterminal, skriver du hele salget på én linje og gebyret med minus
-        på en annen. Legg oppgjørsrapporten ved bilaget etterpå.
+        på en annen. Er salget fakturert, velger du «Innbetaling på faktura» i stedet for salg. Legg oppgjørsrapporten ved bilaget etterpå.
       {/if}
     </p>
   {/if}
@@ -177,11 +216,13 @@
   {#if !split}
     <p class="text-sm opacity-70">
       Bokføres {formatDate(line.booking_date)}: {kr(total)} kr {out ? "ut av" : "inn på"}
-      {account} mot {rows[0].account.trim() || "…"}{accountName(rows[0].account) ? " " + accountName(rows[0].account) : ""}{rows[0].vat
+      {account} mot {#if invoiceOf(rows[0])}faktura {invoiceOf(rows[0]).invoice_no}, som har {kr(invoiceOf(rows[0]).remaining_ore)} kr utestående.{:else}{rows[0].account.trim() || "…"}{accountName(rows[0].account) ? " " + accountName(rows[0].account) : ""}{rows[0].vat
         ? ", mva-kode " + rows[0].vat + " skilt ut"
-        : ", uten mva"}.
+        : ", uten mva"}.{/if}
       {#if out}
         Har du kvitteringen, legg den i Bilag i stedet, så følger den bilaget.
+      {:else if invoices.length}
+        {#if rows[0].kind !== INVOICE}Er det en kunde som betaler, velg «Innbetaling på faktura».{/if}
       {:else}
         Er det en kunde som betaler, registrer innbetalingen på
         <a class="link" href={"#/c/" + companyId + "/faktura"}>fakturaen</a> i stedet, så kobles den her.

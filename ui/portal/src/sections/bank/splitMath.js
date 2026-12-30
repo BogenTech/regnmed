@@ -11,6 +11,13 @@ export function rowAmounts(rows, totalOre) {
   return rows.map((r, i) => (r.amount === null ? rest : typed[i]));
 }
 
+// The amount row i gets when an invoice with openOre outstanding is picked on
+// it. null: leave the row taking the rest, which is a payment of all or part
+// of that invoice.
+export function invoiceAmount(rows, i, totalOre, openOre) {
+  return rows[i].amount === null && rowAmounts(rows, totalOre)[i] <= openOre ? null : openOre;
+}
+
 // What is left to place: 0 when the rows add up to the bank line.
 export function leftToPlace(rows, totalOre) {
   return totalOre - rowAmounts(rows, totalOre).reduce((sum, v) => sum + (v ?? 0), 0);

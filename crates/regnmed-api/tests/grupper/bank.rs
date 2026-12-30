@@ -1118,3 +1118,158 @@ async fn a_payout_is_split_into_the_sale_and_the_fee() {
     let (status, _) = request(&state, "POST", &post, &accountant, Some(body), true).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "already posted");
 }
+
+/// One payment for two invoices, less the provider's fee: one voucher, both
+/// receivables closed by it, and the bank line reconciled.
+#[tokio::test]
+async fn one_bank_line_pays_several_invoices() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let accountant_sub = format!("test|{}", Uuid::new_v4());
+    let auditor_sub = format!("test|{}", Uuid::new_v4());
+    let company = seed(&state, &accountant_sub, &auditor_sub).await;
+    let accountant = idp.token(&accountant_sub, "Kari Bokfører");
+    regnmed_db::ensure_account(&state.pool, company, "1500", "Kundefordringer")
+        .await
+        .unwrap();
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    regnmed_db::ensure_account(&state.pool, company, "7700", "Andre kostnader")
+        .await
+        .unwrap();
+    let mut invoices = Vec::new();
+    for (customer, price) in [("Første AS", 1_000_00), ("Andre AS", 2_000_00)] {
+        let (_, party_no) =
+            regnmed_db::create_party(&state.pool, company, "kunde", customer, None, None)
+                .await
+                .unwrap();
+        give_parties_address(&state.pool, company).await;
+        let body = serde_json::json!({
+            "party_no": party_no, "invoice_date": "2026-01-02", "due_date": "2026-01-16",
+            "lines": [{ "description": "Arbeid", "quantity_milli": 1000,
+                        "unit_price_ore": price, "vat_code": "3" }],
+        });
+        let (status, issued) = request(
+            &state,
+            "POST",
+            &format!("/companies/{company}/invoices"),
+            &accountant,
+            Some(body.to_string()),
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{issued}");
+        invoices.push(issued["invoice_id"].as_str().unwrap().to_string());
+    }
+    // 1 250 + 2 500, less a fee of 50.
+    let camt = CAMT
+        .replace("{REF}", &Uuid::new_v4().to_string())
+        .replace("12500.00", "3700.00");
+    let bank = format!("/companies/{company}/bank");
+    let (status, imported) = request(
+        &state,
+        "POST",
+        &format!("{bank}/statements?account=1920"),
+        &accountant,
+        Some(camt),
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let recon = format!("{bank}/reconciliation?account=1920");
+    let (_, before) = request(&state, "GET", &recon, &accountant, None, false).await;
+    let payment = before["unmatched_bank"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["amount_ore"] == 3_700_00)
+        .unwrap()["bank_transaction_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let post = format!("{bank}/transactions/{payment}/post");
+    let body = |first: serde_json::Value, second: serde_json::Value, fee: i64| {
+        serde_json::json!({ "linjer": [
+            first, second, { "konto": "7700", "belop_ore": fee },
+        ]})
+        .to_string()
+    };
+    let pays =
+        |invoice: &str, ore: i64| serde_json::json!({ "invoice_id": invoice, "belop_ore": ore });
+    let (a, b) = (invoices[0].as_str(), invoices[1].as_str());
+    let mut with_vat = pays(b, 2_500_00);
+    with_vat["vat_code"] = "3".into();
+    let mut with_account = pays(b, 2_500_00);
+    with_account["konto"] = "1500".into();
+    for (body, why) in [
+        (
+            body(pays(a, 1_300_00), pays(b, 2_500_00), -100_00),
+            "utestående",
+        ),
+        (
+            body(pays(a, 700_00), pays(a, 700_00), 2_300_00),
+            "flere linjer",
+        ),
+        (
+            body(pays(a, 3_800_00), pays(b, -50_00), -50_00),
+            "utestående",
+        ),
+        (
+            body(pays(a, 1_250_00), pays(b, -50_00), 2_500_00),
+            "større enn null",
+        ),
+        (body(pays(a, 1_250_00), with_vat, -50_00), "mva-kode"),
+        (body(pays(a, 1_250_00), with_account, -50_00), "ikke begge"),
+        (
+            body(
+                pays(a, 1_250_00),
+                pays(&Uuid::new_v4().to_string(), 2_500_00),
+                -50_00,
+            ),
+            "finnes ikke",
+        ),
+    ] {
+        let (status, refused) = request(&state, "POST", &post, &accountant, Some(body), true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused.to_string().contains(why), "{why}: {refused}");
+    }
+
+    let (status, posted) = request(
+        &state,
+        "POST",
+        &post,
+        &accountant,
+        Some(body(pays(a, 1_250_00), pays(b, 2_400_00), 50_00)),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    // The first is paid, the second in part, both by the same voucher.
+    for (invoice, paid, left) in [(a, 1_250_00, 0), (b, 2_400_00, 100_00)] {
+        let (_, detail) = request(
+            &state,
+            "GET",
+            &format!("/companies/{company}/invoices/{invoice}"),
+            &accountant,
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(detail["remaining_ore"], left, "{detail}");
+        let settlements = detail["settlements"].as_array().unwrap();
+        assert_eq!(settlements.len(), 1, "{detail}");
+        assert_eq!(settlements[0]["amount_ore"], paid);
+        assert_eq!(settlements[0]["voucher"], posted["voucher"]);
+    }
+    let (_, after) = request(&state, "GET", &recon, &accountant, None, false).await;
+    assert!(
+        !after["unmatched_bank"].to_string().contains(&payment),
+        "{after}"
+    );
+    regnmed_db::verify_chain(&state.pool, company)
+        .await
+        .unwrap();
+}

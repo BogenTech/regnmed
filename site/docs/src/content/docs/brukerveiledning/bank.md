@@ -35,6 +35,21 @@ Under «I banken, ikke i regnskapet» står hver ukoblede bankpost, og du har tr
 2. **Bokfør** for poster som ikke har noe bilag bak seg, som gebyr og renter. Velg konto, justér «Tekst på bilaget» og trykk «Bokfør og koble». Bilaget og koblingen lages i én operasjon. Er selskapet mva-registrert, kan du velge mva-sats, og mvaen skilles ut. Har du kvittering, hører utgiften hjemme i innboksen. Med aktiv attestering over grensen må den også gå der.
 3. **Finn bilag** søker på beløp, tekst eller bilagsnummer og lar deg «Koble».
 
+Under «I regnskapet, ikke i banken ennå» ligger bilag som er bokført på bankkontoen men ikke har en bankpost, ofte betalinger som ikke er trukket ennå. Under «Koblet» kan du «Fjern kobling» hvis en kobling var feil. «Ikke avstemt» er alltid fraværet av en kobling, aldri en lagret tilstand.
+
+Kontoutskriften fra et firmakort importeres på samme måte, på kortets egen konto. Kort registrerer du under fanen Firmakort.
+
+### Én innbetaling for flere fakturaer
+
+Betaler en kunde flere fakturaer samlet, fordeler du banklinjen på dem:
+
+1. Trykk **Bokfør** på bankposten, og velg «Innbetaling på faktura».
+2. Velg den første fakturaen. Beløpet som er utestående fylles inn, og er det penger igjen, kommer det en ny linje.
+3. Velg den neste fakturaen, og fortsett til det står «Går opp med banklinjen».
+4. Trykk **Bokfør og koble**. Alle fakturaene får innbetalingen sin med ett bilag.
+
+Har kunden betalt for lite, retter du beløpet på fakturaen det gjelder. Resten blir stående som utestående. En faktura i utenlandsk valuta registrerer du innbetalingen på fra fakturaen.
+
 ### Utbetaling fra Vipps, Stripe eller kortterminal
 
 Betalingsleverandøren trekker ofte gebyret før pengene kommer på konto. Da er beløpet i banken lavere enn salget, og begge deler må bokføres:
@@ -45,13 +60,9 @@ Betalingsleverandøren trekker ofte gebyret før pengene kommer på konto. Da er
 4. Trykk **Bokfør og koble** når det står «Går opp med banklinjen».
 5. Åpne bilaget og legg ved oppgjørsrapporten fra leverandøren. Den dokumenterer salget.
 
-Er salget alt fakturert i regnmed, skal det ikke føres som salg en gang til. Lag en egen konto for penger på vei fra leverandøren, for eksempel 1940. Registrer innbetalingen på fakturaen med den kontoen, og velg samme konto her i stedet for salg.
+Er salget alt fakturert i regnmed, skal det ikke føres som salg en gang til. Velg «Innbetaling på faktura» og fakturaen i stedet for salg, og før gebyret på sin egen linje.
 
 Du kan dele andre bankposter på samme måte, både penger inn og ut. Linjene må til sammen bli det banken viser.
-
-Under «I regnskapet, ikke i banken ennå» ligger bilag som er bokført på bankkontoen men ikke har en bankpost, ofte betalinger som ikke er trukket ennå. Under «Koblet» kan du «Fjern kobling» hvis en kobling var feil. «Ikke avstemt» er alltid fraværet av en kobling, aldri en lagret tilstand.
-
-Kontoutskriften fra et firmakort importeres på samme måte, på kortets egen konto. Kort registrerer du under fanen Firmakort.
 
 ## Betalingsliste (pain.001)
 

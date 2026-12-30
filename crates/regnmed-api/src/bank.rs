@@ -6,7 +6,7 @@
 //! - GET    /companies/{id}/bank/entries?account=1920&q=    search open entries
 //! - POST   /companies/{id}/bank/matches                    {bank_transaction_id, entry_id}
 //! - DELETE /companies/{id}/bank/matches/{bank_transaction_id}
-//! - POST   /companies/{id}/bank/transactions/{tid}/post    {konto, tekst} or {linjer, tekst}
+//! - POST   /companies/{id}/bank/transactions/{tid}/post    {konto, tekst} or {linjer: accounts and/or invoices, tekst}
 //!
 //! Reading is open to every access level (revisor included); importing
 //! and matching require bokforing or admin.
@@ -16,6 +16,8 @@ use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
+
+use regnmed_db::BankLineTarget;
 
 use crate::AppState;
 use crate::access::{Right, require};
@@ -188,15 +190,17 @@ pub struct PostLineRequest {
     /// Optional: the counter side's VAT code, split at the booking date's
     /// rate (#98).
     vat_code: Option<String>,
-    /// Several accounts instead of `konto`, adding up to the bank line.
+    /// Several accounts or invoices instead of `konto`, adding up to the bank line.
     #[serde(rename = "linjer", default)]
     parts: Vec<PostLinePart>,
 }
 
 #[derive(Deserialize)]
 pub struct PostLinePart {
-    #[serde(rename = "konto")]
+    /// Either the account, or the issued invoice this part pays.
+    #[serde(rename = "konto", default)]
     account: String,
+    invoice_id: Option<Uuid>,
     /// The bank's sign: positive is money in, a fee held back is negative.
     #[serde(rename = "belop_ore")]
     amount_ore: i64,
@@ -218,18 +222,27 @@ pub async fn post_line(
     }
     refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.display();
-    let part = |account: &str, amount_ore, vat_code: Option<String>| regnmed_db::BankLinePart {
-        account: account.trim().to_string(),
+    let part = |target, amount_ore, vat_code: Option<String>| regnmed_db::BankLinePart {
+        target,
         amount_ore,
         vat_code: vat_code.filter(|c| !c.is_empty()),
     };
-    let mut parts: Vec<_> = request
-        .parts
-        .into_iter()
-        .map(|p| part(&p.account, Some(p.amount_ore), p.vat_code))
-        .collect();
+    let account = |number: &str| BankLineTarget::Account(number.trim().to_string());
+    let mut parts = Vec::new();
+    for p in request.parts {
+        let target = match p.invoice_id {
+            Some(_) if !p.account.is_empty() => {
+                return Err(ApiError::BadRequest(
+                    "en linje har enten «konto» eller «invoice_id», ikke begge".into(),
+                ));
+            }
+            Some(id) => BankLineTarget::Invoice(id),
+            None => account(&p.account),
+        };
+        parts.push(part(target, Some(p.amount_ore), p.vat_code));
+    }
     if parts.is_empty() {
-        parts.push(part(&request.account, None, request.vat_code));
+        parts.push(part(account(&request.account), None, request.vat_code));
     } else if !request.account.is_empty() || request.vat_code.is_some() {
         return Err(ApiError::BadRequest(
             "oppgi enten «konto» eller «linjer», ikke begge".into(),
