@@ -64,7 +64,8 @@ pub async fn overdue(
 }
 
 /// Paid invoices where late-payment interest can still be claimed, with the
-/// amount (null when no rate covers the days). A worklist only: a person makes each claim from the invoice.
+/// amount (null when no rate covers the days). A worklist only: a person
+/// makes each claim from the invoice.
 pub async fn paid_late(
     State(state): State<AppState>,
     person: AuthPerson,

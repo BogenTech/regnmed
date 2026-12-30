@@ -50,7 +50,7 @@ Betaler kunden etter forfall uten å betale renten, kan du kreve den etterpå:
 
 Renten løper til dagen kunden betalte. Dager du alt har krevd rente for i en purring, er ikke med. Kravet har ikke gebyr, men ubetalt gebyr og rente fra tidligere purringer står på en egen linje. En kreditnota regnes ikke som sen betaling.
 
-Mange lar små beløp ligge. En faktura blir stående i listen til renten er krevd, og det gjør ingenting.
+Du må ikke kreve renten. Lar du et lite beløp ligge, blir fakturaen bare stående i listen.
 
 ## Automatisk purring
 
