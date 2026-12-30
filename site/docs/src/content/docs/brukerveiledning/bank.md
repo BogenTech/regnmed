@@ -54,7 +54,18 @@ Har kunden betalt for lite, retter du beløpet på fakturaen det gjelder. Resten
 
 ### Utbetaling fra Vipps, Stripe eller kortterminal
 
-Betalingsleverandøren trekker ofte gebyret før pengene kommer på konto. Da er beløpet i banken lavere enn salget, og begge deler må bokføres:
+Betalingsleverandøren trekker ofte gebyret før pengene kommer på konto. Da er beløpet i banken lavere enn salget, og begge deler må bokføres.
+
+**Fra Vipps og Stripe** kan regnmed lese tallene fra rapporten:
+
+1. Last ned rapporten som **CSV** (ikke Excel). Hos Vipps heter den «Oppgjørsrapport» og ligger under Rapporter i bedriftsportalen. Den må dekke alle dagene siden forrige utbetaling. La valget for personopplysninger stå av, for regnmed trenger ikke navnene på kundene dine. Hos Stripe heter den «Payout reconciliation», og du velger «Itemized».
+2. Trykk **Bokfør** på bankposten, og så **Les oppgjørsrapport**. Velg filen.
+3. Salg og gebyr fylles ut. Salget er det du solgte for, minus det du har betalt tilbake til kunder. Velg hva salget var, for mva-satsen står ikke i rapporten. Har du solgt med flere satser, legger du til en linje og deler beløpet.
+4. Trykk **Bokfør og koble**. Rapporten legges ved bilaget.
+
+Passer ikke rapporten med bankposten, sier regnmed hvorfor. Er salget fra en annen mva-termin eller et annet år enn dagen pengene kom, får du beskjed om det. Da skal salget føres på salgsdagen, ikke på dagen pengene kom.
+
+**Fra andre leverandører**, for eksempel en kortterminal, skriver du tallene selv:
 
 1. Trykk **Bokfør** på bankposten, og så **Del på flere kontoer**.
 2. Skriv hele salget på den første linjen, for eksempel 1 000 kr, og velg hva det var.

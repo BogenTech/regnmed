@@ -240,8 +240,31 @@ enn å importere halvt.
   retningen på linjens eget beløp. Summen MÅ være banklinjens beløp, ellers
   avvises bilaget med begge tallene. Ett nettobeløp ført rett på
   salgskontoen ville gitt for lav omsetning og for lite utgående mva.
-  Banklinjen dokumenterer ikke salget; det gjør oppgjørsrapporten, og
-  portalen ber om at den legges ved bilaget.
+  Banklinjen dokumenterer ikke salget; det gjør oppgjørsrapporten, som skal
+  ligge ved bilaget.
+- **Oppgjørsrapporten fyller ut linjene** (`regnmed-core::payout_report`,
+  `POST …/bank/transactions/{tid}/payout-report`): regnmed leser
+  oppgjørsrapporten fra Vipps MobilePay (CSV, norsk eller engelsk) og
+  «Payout reconciliation» (itemized CSV) fra Stripe, kjent igjen på
+  kolonnenavnene. Svaret er salg, refusjoner, gebyr og annet for akkurat
+  denne utbetalingen. Kravene er strenge, for tallene blir omsetning: rapporten
+  må ha nøyaktig én utbetaling i NOK på banklinjens beløp, og radene bak den
+  må summere til beløpet på øret. Hos Vipps er det radene siden forrige
+  utbetaling på samme salgssted, så en rapport som begynner for sent avvises.
+  Står «Vippsnr» i bankteksten, må også utbetalingens nummer stå der; ellers
+  kunne forrige ukes like store utbetaling blitt brukt. Hos Vipps teller bare
+  «Gebyrer fratrukket» som gebyr, for fakturerte gebyrer er aldri trukket fra
+  utbetalingen. Korreksjoner, tvister og alt regnmed ikke kjenner igjen kommer
+  på egen linje, som brukeren må plassere. Endepunktet lagrer og bokfører
+  ingenting. Portalen fyller ut skjemaet, men aldri hva slags salg det var:
+  mva-satsen står ikke i rapporten. Når bilaget er ført, legger portalen
+  rapporten ved. Feiler det, står bilaget, og brukeren får beskjed om å legge
+  den ved selv. Er salget fra en annen mva-termin eller et annet år enn
+  bankdatoen, sier skjemaet fra, for bilaget dateres på bankdatoen.
+  Leseren er prøvd mot Vipps' tre publiserte eksempelfiler (dagens format og
+  det fra 12. januar 2027). Stripe-delen følger Stripes dokumenterte kolonner
+  og er ikke prøvd med en ekte fil. Excel-filer og andre leverandører leses
+  ikke.
 - **Én banklinje på flere fakturaer**: en linje i `linjer` kan i stedet for
   `konto` peke på en utstedt faktura (`invoice_id`). Slik føres én
   innbetaling for flere fakturaer, også fra ulike kunder, og en utbetaling

@@ -7,11 +7,13 @@
 //! - POST   /companies/{id}/bank/matches                    {bank_transaction_id, entry_id}
 //! - DELETE /companies/{id}/bank/matches/{bank_transaction_id}
 //! - POST   /companies/{id}/bank/transactions/{tid}/post    {konto, tekst} or {linjer: accounts and/or invoices, tekst}
+//! - POST   /companies/{id}/bank/transactions/{tid}/payout-report  the provider's CSV -> sales, refunds, fee
 //!
 //! Reading is open to every access level (revisor included); importing
 //! and matching require bokforing or admin.
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::json;
@@ -260,6 +262,35 @@ pub async fn post_line(
     .map_err(ApiError::domain)?;
     Ok(Json(json!({
         "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
+        "voucher_id": posted.id,
+    })))
+}
+
+/// Reads the payment provider's report for the payout on this bank line:
+/// sales, refunds and fee. Only an answer; nothing is stored or posted.
+pub async fn read_payout_report(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, bank_transaction_id)): Path<(Uuid, Uuid)>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::BankReconcile).await?;
+    let (amount_ore, bank_text) =
+        regnmed_db::bank_line(&state.pool, company_id, bank_transaction_id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+    let payout = regnmed_core::payout_report::payout_for(&body, amount_ore, &bank_text)
+        .map_err(ApiError::BadRequest)?;
+    Ok(Json(json!({
+        "provider": payout.provider,
+        "reference": payout.reference,
+        "amount_ore": payout.amount_ore,
+        "sales_ore": payout.sales_ore,
+        "refunds_ore": payout.refunds_ore,
+        "fees_ore": payout.fees_ore,
+        "other_ore": payout.other_ore,
+        "from": payout.first.map(|d| d.to_string()),
+        "to": payout.last.map(|d| d.to_string()),
     })))
 }
 

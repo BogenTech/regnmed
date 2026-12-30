@@ -1059,6 +1059,32 @@ async fn a_payout_is_split_into_the_sale_and_the_fee() {
         .as_str()
         .unwrap()
         .to_string();
+    // The provider's own report gives the two amounts.
+    let report = "Type,Beløp,Valuta,Utbetalingsnummer,MSN/Vippsnummer,Bokføringsdato\n\
+         Belastning,1000.00,NOK,,1,2026-01-19\n\
+         Gebyrer fratrukket,-30.00,NOK,,1,2026-01-19\n\
+         Utbetaling planlagt,-970.00,NOK,2000001,1,2026-01-19\n";
+    let read = format!("{bank}/transactions/{payout}/payout-report");
+    let send = |uri: String, bearer: String, file: String| {
+        let state = state.clone();
+        async move { request(&state, "POST", &uri, &bearer, Some(file), false).await }
+    };
+    let (status, found) = send(read.clone(), accountant.clone(), report.into()).await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(
+        (&found["sales_ore"], &found["fees_ore"], &found["from"]),
+        (&1_000_00.into(), &(-30_00).into(), &"2026-01-19".into())
+    );
+    let short = report.replace("970.00", "960.00");
+    let (status, refused) = send(read.clone(), accountant.clone(), short).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let auditor = idp.token(&auditor_sub, "Revy Sorsen");
+    let (status, _) = send(read.clone(), auditor, report.into()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let unknown = read.replace(&payout, &Uuid::new_v4().to_string());
+    let (status, _) = send(unknown, accountant.clone(), report.into()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     let post = format!("{bank}/transactions/{payout}/post");
     let split = |sale: i64, fee: i64, fee_code: Option<&str>| {
         serde_json::json!({ "tekst": "Vipps uke 4", "linjer": [
@@ -1092,6 +1118,13 @@ async fn a_payout_is_split_into_the_sale_and_the_fee() {
     let (status, posted) =
         request(&state, "POST", &post, &accountant, Some(body.clone()), true).await;
     assert_eq!(status, StatusCode::OK, "{posted}");
+    // The report documents the sale, so it goes on the voucher.
+    let attach = format!(
+        "/companies/{company}/vouchers/{}/attachments?filename=vipps.csv",
+        posted["voucher_id"].as_str().unwrap()
+    );
+    let (status, attached) = send(attach, accountant.clone(), report.into()).await;
+    assert_eq!(status, StatusCode::OK, "{attached}");
     let lines: Vec<(String, i64, Option<String>)> = sqlx::query_as(
         "select a.number, e.amount_ore, e.vat_code from entry e
          join account a on a.id = e.account_id join voucher v on v.id = e.voucher_id
