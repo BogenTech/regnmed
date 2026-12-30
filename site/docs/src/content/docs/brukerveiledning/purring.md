@@ -43,11 +43,14 @@ Trykk **Forhåndsvis** først. Du ser teksten og beløpet som blir registrert. E
 
 Betaler kunden etter forfall uten å betale renten, kan du kreve den etterpå:
 
-1. Åpne den betalte fakturaen og trykk **Krev forsinkelsesrente**. Knappen vises når noe er betalt etter forfall.
-2. Sett betalingsfristen og trykk **Forhåndsvis**. Du ser hvilke dager og beløp renten er regnet av.
-3. Trykk **Registrer kravet**, og deretter **Send til kunde**.
+1. Gå til Faktura → **Betalt**. Er det rente du ikke har krevd, ser du hvor mye. Trykk på linjen for å se fakturaene, den største renten først.
+2. Åpne fakturaen og trykk **Krev forsinkelsesrente**. Knappen vises når noe er betalt etter forfall.
+3. Sett betalingsfristen og trykk **Forhåndsvis**. Du ser hvilke dager og beløp renten er regnet av.
+4. Trykk **Registrer kravet**, og deretter **Send til kunde**.
 
 Renten løper til dagen kunden betalte. Dager du alt har krevd rente for i en purring, er ikke med. Kravet har ikke gebyr, men ubetalt gebyr og rente fra tidligere purringer står på en egen linje. En kreditnota regnes ikke som sen betaling.
+
+Mange lar små beløp ligge. En faktura blir stående i listen til renten er krevd, og det gjør ingenting.
 
 ## Automatisk purring
 

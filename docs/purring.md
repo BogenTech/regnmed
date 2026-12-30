@@ -84,6 +84,15 @@ days (kreditnotaer never count), with each invoice's last skritt. The
 portal shows the buckets in the Faktura section and a Forfalt stat on
 Oversikt.
 
+## Betalt for sent
+
+`GET …/invoices/paid-late` viser fakturaer som er gjort opp, der noe ble betalt
+etter forfall og renten ikke er krevd. Beløpet regnes av den samme spørringen
+og de samme reglene som selve kravet, så listen viser aldri mer enn et
+`rentekrav` ville gitt. Dekker ikke satsregisteret dagene, står fakturaen der
+uten beløp. Portalen viser listen under Faktura → Betalt. Den er bare en
+arbeidsliste: et menneske lager hvert krav.
+
 ## Automatisk purring (#68)
 
 Regelen i regnmed er at utsendelse er en uttrykkelig menneskelig handling.
@@ -153,6 +162,7 @@ Helger og helligdager er ikke unntatt.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /companies/{id}/invoices/overdue` | forfalte with buckets + siste skritt |
+| `GET /companies/{id}/invoices/paid-late` | betalt for sent, med renten som ikke er krevd |
 | `GET /companies/{id}/invoices/{iid}/reminders` | insert-only history |
 | `POST /companies/{id}/invoices/{iid}/reminders` | register a skritt (steg: `paminnelse`, `purring`, `inkassovarsel` eller `rentekrav`; frist_date, gebyr_ore?, med_rente?, naeringsdrivende?; accounts overridable). `?preview=true` computes gebyrtak, rente and document without writing |
 | `GET /companies/{id}/invoices/{iid}/reminders/{rid}?format=tekst` | the stored document |
@@ -169,8 +179,9 @@ mail rail (`POST …/reminders/{rid}/send`, portal "send" i historikken)
 — same recipient/reply-to/logg rules as invoices (docs/faktura.md).
 
 ## Not yet (deliberate)
-- En liste over fakturaer som er betalt for sent. Kravet lages fra den enkelte
+- Rentekrav for flere fakturaer på én gang. Kravet lages fra den enkelte
   fakturaen.
+- Foreldelse. Listen over fakturaer betalt for sent har ingen aldersgrense.
 - Rente av en innbetaling som er bokført mot andre kontoer enn 19xx og 1570.
 
 ## Where it is tested
@@ -189,7 +200,8 @@ mail rail (`POST …/reminders/{rid}/send`, portal "send" i historikken)
   én gang, og det andre brevet tar med det første kravet til det er betalt
   (alle tre sett feile). Rente etter betaling: en delbetaling og resten bærer
   rente til hver sin dag, dager et skritt alt har krevd er ikke med, og en
-  ubetalt, en kreditert og en faktura betalt i tide avvises.
+  ubetalt, en kreditert og en faktura betalt i tide avvises. Listen over
+  fakturaer betalt for sent viser samme beløp som kravet og er tom etterpå.
 - `regnmed-api/tests/grupper/auto_reminders.rs` — automatikken på flyttet
   klokke: av som standard, hvert steg én gang, gebyret bokført, stopp før
   inkassovarselet, hver grunn i tabellen over, omsending uten nytt gebyr,

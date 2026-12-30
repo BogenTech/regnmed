@@ -4,16 +4,19 @@
 //! rate register, and any fee/interest claimed is posted in the same
 //! transaction that records the step (docs/purring.md).
 
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use regnmed_core::rates::value_on;
 use regnmed_core::reminders::{
-    InterestCalculation, PreviousStep, ReminderDocument, Step, build_claim_voucher,
+    InterestCalculation, PreviousStep, ReminderDocument, ReminderError, Step, build_claim_voucher,
     interest_on_parts, render_document, validate_step,
 };
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+use crate::invoice::INVOICE_STATUS_CTE;
 use crate::ledger::post_voucher_in;
 use crate::rates::load_rates;
 use crate::subledger::ensure_standard_account;
@@ -87,6 +90,99 @@ pub async fn overdue_invoices(
             }
         })
         .collect())
+}
+
+/// Money received after the due date, per invoice and day: for one invoice,
+/// or all of the company's. A credit note or a loss is not a payment.
+async fn late_payments(
+    pool: &PgPool,
+    company_id: Uuid,
+    invoice_id: Option<Uuid>,
+) -> Result<Vec<(Uuid, i64, NaiveDate)>> {
+    Ok(sqlx::query_as(
+        "select i.id, sum(m.amount_ore)::bigint, v.voucher_date
+         from invoice i
+         join reskontro_match m on m.entry_a = i.receivable_entry_id
+         join entry e on e.id = m.entry_b
+         join voucher v on v.id = e.voucher_id
+         where i.company_id = $1 and ($2::uuid is null or i.id = $2)
+           and v.voucher_date > i.due_date
+           and exists (select 1 from entry x join account a on a.id = x.account_id
+                       where x.voucher_id = v.id and x.amount_ore > 0
+                         and (a.number like '19%' or a.number = '1570'))
+         group by i.id, v.voucher_date order by i.id, v.voucher_date",
+    )
+    .bind(company_id)
+    .bind(invoice_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// A paid invoice with late-payment interest nobody has claimed yet.
+#[derive(Debug)]
+pub struct PaidLateInvoice {
+    pub invoice_id: Uuid,
+    pub invoice_no: i64,
+    pub party_no: String,
+    pub party_name: String,
+    pub due_date: NaiveDate,
+    /// The day of the last late payment.
+    pub paid_date: NaiveDate,
+    /// What a claim made now would come to, without earlier steps' claims.
+    /// None when the rate register has no rate for the days.
+    pub interest_ore: Option<i64>,
+}
+
+/// Invoices paid after they were due, where interest is still unclaimed,
+/// the largest first. Computed like the claim itself (`prepare`), so the
+/// list never promises an amount the claim would not give.
+pub async fn paid_late_invoices(pool: &PgPool, company_id: Uuid) -> Result<Vec<PaidLateInvoice>> {
+    let mut payments: HashMap<Uuid, Vec<(i64, NaiveDate)>> = HashMap::new();
+    for (invoice, amount, paid) in late_payments(pool, company_id, None).await? {
+        payments.entry(invoice).or_default().push((amount, paid));
+    }
+    let ids: Vec<Uuid> = payments.keys().copied().collect();
+    let rates = load_rates(pool).await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{INVOICE_STATUS_CTE}
+         select inv.id, invoice_no, party_no, party_name, due_date,
+                (select max(r.sent_date) from invoice_reminder r
+                 where r.invoice_id = inv.id and r.rente_ore > 0) as interest_to
+         from inv where status = 'paid' and remaining_ore = 0 and inv.id = any($4)"
+    )))
+    .bind(company_id)
+    .bind(None::<String>)
+    .bind(None::<String>)
+    .bind(&ids)
+    .fetch_all(pool)
+    .await?;
+    let mut late = Vec::new();
+    for r in rows {
+        let invoice_id: Uuid = r.get("id");
+        let due_date: NaiveDate = r.get("due_date");
+        let parts = &payments[&invoice_id];
+        let from = r.get::<Option<_>, _>("interest_to").unwrap_or(due_date);
+        let interest_ore = match interest_on_parts(parts, from, &rates) {
+            Ok(interest) => Some(interest.sum_ore),
+            // One old invoice must not take the whole list down.
+            Err(ReminderError::MissingInterestRate { .. }) => None,
+            Err(e) => return Err(e.into()),
+        };
+        if interest_ore == Some(0) {
+            continue;
+        }
+        late.push(PaidLateInvoice {
+            invoice_id,
+            invoice_no: r.get("invoice_no"),
+            party_no: r.get("party_no"),
+            party_name: r.get("party_name"),
+            due_date,
+            paid_date: parts.last().map_or(due_date, |(_, paid)| *paid),
+            interest_ore,
+        });
+    }
+    late.sort_by_key(|i| (std::cmp::Reverse(i.interest_ore), i.invoice_no));
+    Ok(late)
 }
 
 #[derive(Debug)]
@@ -196,21 +292,11 @@ async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Res
         })
         .collect::<Result<Vec<_>>>()?;
 
-    let late_payments = sqlx::query_as(
-        "select sum(m.amount_ore)::bigint, v.voucher_date
-         from invoice i
-         join reskontro_match m on m.entry_a = i.receivable_entry_id
-         join entry e on e.id = m.entry_b
-         join voucher v on v.id = e.voucher_id
-         where i.id = $1 and v.voucher_date > i.due_date
-           and exists (select 1 from entry x join account a on a.id = x.account_id
-                       where x.voucher_id = v.id and x.amount_ore > 0
-                         and (a.number like '19%' or a.number = '1570'))
-         group by v.voucher_date order by v.voucher_date",
-    )
-    .bind(invoice_id)
-    .fetch_all(pool)
-    .await?;
+    let late_payments = late_payments(pool, company_id, Some(invoice_id))
+        .await?
+        .into_iter()
+        .map(|(_, amount, paid)| (amount, paid))
+        .collect();
 
     let earlier = sqlx::query(
         "select max(r.sent_date) filter (where r.rente_ore > 0) as interest_to,
