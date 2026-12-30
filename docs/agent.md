@@ -931,6 +931,11 @@ Sløyfen stopper etter `MAX_TURNS` (12) og SIER at den stoppet. En sløyfe
 som ikke stopper bruker kundens penger; en agent som stille gir opp er verre
 enn en som melder fra om en vegg.
 
+Svarer leverandøren med en feil, blir oppgaven `avvist` med grunnen som
+svar. En avvist API-nøkkel (401) forklares med vanlige ord og sier hvor en
+ny nøkkel legges inn; andre feil gjengis med leverandørens egen tekst,
+kortet til 400 tegn. Avvist er endelig, så oppgaven må gis på nytt.
+
 Modellen avslutter med en markør — `FERDIG:`, `SPØRSMÅL:` eller `AVVIST:` —
 som blir statusen køen alt kjenner (#103). Workeren finner ikke opp egne.
 Tekst uten markør GJETTES IKKE: workeren sender svaret tilbake én gang med

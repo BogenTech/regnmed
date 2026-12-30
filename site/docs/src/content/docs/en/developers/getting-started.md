@@ -26,7 +26,7 @@ On hosted regnmed.no, operations runs `regnid add-client`. Agents can instead be
 
 ## 2. Give the client access to the company
 
-A client without a grant gets nothing, however valid the token. An administrator in the company grants access in the portal (Administrasjon, Oppdrag og integrasjoner, "Administration, Engagements and integrations") or with the API:
+A client without a grant gets nothing, however valid the token. An administrator in the company grants access in the portal (Administrasjon, Brukere og roller, "Administration, Users and roles") or with the API:
 
 ```sh
 curl -X POST https://api.regnmed.no/companies/$COMPANY/integrations \

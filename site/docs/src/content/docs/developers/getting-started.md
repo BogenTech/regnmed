@@ -26,7 +26,7 @@ På hostede regnmed.no er det driften som kjører `regnid add-client`. Agenter k
 
 ## 2. Gi klienten tilgang til selskapet
 
-En klient uten tildeling får ingenting, uansett hvor gyldig tokenet er. En administrator i selskapet gir tilgang i portalen (Administrasjon, Oppdrag og integrasjoner) eller med API-et:
+En klient uten tildeling får ingenting, uansett hvor gyldig tokenet er. En administrator i selskapet gir tilgang i portalen (Administrasjon, Brukere og roller) eller med API-et:
 
 ```sh
 curl -X POST https://api.regnmed.no/companies/$COMPANY/integrations \
