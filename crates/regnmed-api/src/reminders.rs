@@ -1,6 +1,7 @@
 //! Payment follow-up (web-first, engagement-guarded):
 //!
 //! - GET  /companies/{id}/invoices/overdue          overdue, with age bucket
+//! - GET  /companies/{id}/invoices/paid-late        paid late, interest unclaimed
 //! - GET  /companies/{id}/invoices/{iid}/reminders  dunning history
 //! - POST /companies/{id}/invoices/{iid}/reminders  record a step
 //!   (`?preview=true` computes and renders without writing anything)
@@ -58,6 +59,31 @@ pub async fn overdue(
             "remaining_ore": r.remaining_ore,
             "last_steg": r.last_steg,
             "last_sent": r.last_sent.map(|d| d.to_string()),
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+/// Paid invoices where late-payment interest can still be claimed, with the
+/// amount (null when no rate covers the days). A worklist only: a person
+/// makes each claim from the invoice.
+pub async fn paid_late(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path(company_id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::ReminderRead).await?;
+    let rows = regnmed_db::paid_late_invoices(&state.pool, company_id).await?;
+    Ok(Json(json!({
+        "rente_ore": rows.iter().filter_map(|r| r.interest_ore).sum::<i64>(),
+        "invoices": rows.iter().map(|r| json!({
+            "invoice_id": r.invoice_id,
+            "invoice_no": r.invoice_no,
+            "party_no": r.party_no,
+            "party_name": r.party_name,
+            "due_date": r.due_date.to_string(),
+            "paid_date": r.paid_date.to_string(),
+            "days_late": (r.paid_date - r.due_date).num_days(),
+            "rente_ore": r.interest_ore,
         })).collect::<Vec<_>>(),
     })))
 }

@@ -53,6 +53,9 @@
   // Under Forfalt: the aging buckets and each invoice's last dunning step
   // (from /invoices/overdue), which decide the next reminder.
   let aging = $state(null);
+  // Under Betalt: invoices paid after the due date, with the interest
+  // nobody has claimed yet (from /invoices/paid-late).
+  let paidLate = $state(null);
   const STEP_LABEL = { paminnelse: "påminnelse", purring: "purring", inkassovarsel: "inkassovarsel" };
   let searchInput;
 
@@ -136,6 +139,14 @@
       .catch(() => (aging = null));
   });
 
+  $effect(() => {
+    paidLate = null;
+    if (status !== "paid" || embedded) return;
+    api("/companies/" + companyId + "/invoices/paid-late")
+      .then((r) => (paidLate = r))
+      .catch(() => (paidLate = null));
+  });
+
   // "/" jumps to search and "n" starts a new invoice, unless the user is
   // typing somewhere.
   function onKey(e) {
@@ -206,6 +217,43 @@
       15–30 dager: <b class="tabular-nums">{krWhole(aging.buckets["15-30"] || 0)}</b> ·
       over 30 dager: <b class="tabular-nums text-error">{krWhole(aging.buckets["30+"] || 0)}</b> kr
     </p>
+  {/if}
+
+  {#if status === "paid" && paidLate?.invoices.length}
+    <details class="mt-3">
+      <summary class="cursor-pointer text-sm">
+        {paidLate.invoices.length === 1 ? "1 faktura" : paidLate.invoices.length + " fakturaer"} ble betalt for sent.
+        {#if paidLate.rente_ore}
+          Du kan kreve <b class="tabular-nums">{kr(paidLate.rente_ore)}</b> kr i forsinkelsesrente
+        {/if}
+      </summary>
+      <table class="table table-sm mt-2">
+        <caption class="sr-only">Fakturaer betalt for sent, størst rente først. Velg en faktura for å kreve renten.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Faktura</th>
+            <th scope="col" class="hidden sm:table-cell">Betalt</th>
+            <th scope="col" class="text-right">For sent</th>
+            <th scope="col" class="text-right">Rente</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each paidLate.invoices as i (i.invoice_id)}
+            <tr class="relative hover:bg-base-200 focus-within:bg-base-200">
+              <td>
+                <a class="font-medium after:absolute after:inset-0" href={"#/c/" + companyId + "/faktura/" + i.invoice_id}>
+                  Faktura {i.invoice_no}
+                  <span class="block text-sm font-normal opacity-70">{i.party_name}</span>
+                </a>
+              </td>
+              <td class="hidden sm:table-cell whitespace-nowrap">{formatDate(i.paid_date)}</td>
+              <td class="text-right tabular-nums whitespace-nowrap">{i.days_late} {i.days_late === 1 ? "dag" : "dager"}</td>
+              <td class="text-right tabular-nums whitespace-nowrap">{i.rente_ore === null ? "Sats mangler" : kr(i.rente_ore)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </details>
   {/if}
 
   {#if error}

@@ -576,12 +576,27 @@ async fn interest_can_be_claimed_after_a_late_payment() {
         interest(5_000_00, date(1, 24), date(2, 10)) + interest(7_500_00, date(1, 24), date(2, 20));
     assert_eq!(demand["rente_ore"], demanded);
 
+    let paid_late = || async {
+        let uri = format!("/companies/{company}/invoices/paid-late");
+        let (status, list) = request(&state, "GET", &uri, &token, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        list
+    };
+    assert_eq!(paid_late().await["invoices"], serde_json::json!([]), "open");
     let (status, answer) = pay(late, "2026-03-05", 7_500_00).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
+    let listed = paid_late().await;
     let (status, made) = claim(late, "2026-03-10").await;
     assert_eq!(status, StatusCode::OK, "{made}");
     let rest = interest(7_500_00, date(2, 20), date(3, 5));
     assert_eq!(made["rente_ore"], rest);
+    // The list showed the same amount before the claim, and is empty after.
+    assert_eq!(listed["rente_ore"], rest, "{listed}");
+    assert_eq!(listed["invoices"].as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed["invoices"][0]["invoice_id"], late.as_str());
+    assert_eq!(listed["invoices"][0]["paid_date"], "2026-03-05");
+    assert_eq!(listed["invoices"][0]["days_late"], 40);
+    assert_eq!(paid_late().await["invoices"], serde_json::json!([]));
     assert_eq!(made["tidligere_krevd_ore"], demanded);
     assert_eq!(made["total_ore"], demanded + rest);
     assert!(made["voucher"].is_string(), "{made}");
@@ -610,4 +625,23 @@ async fn interest_can_be_claimed_after_a_late_payment() {
             "{answer}"
         );
     }
+    assert_eq!(paid_late().await["invoices"], serde_json::json!([]));
+
+    // Paid late before the rate register starts: listed without an amount.
+    let (status, old) = post(
+        String::new(),
+        serde_json::json!({
+            "party_no": party_no, "invoice_date": "2024-01-10", "due_date": "2024-01-24",
+            "lines": [{ "description": "Arbeid", "unit_price_ore": 10_000_00, "vat_code": "3" }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{old}");
+    let old = old["invoice_id"].as_str().unwrap();
+    let (status, answer) = pay(old, "2024-02-10", 12_500_00).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let listed = paid_late().await;
+    assert_eq!(listed["rente_ore"], 0);
+    assert_eq!(listed["invoices"][0]["invoice_id"], old);
+    assert!(listed["invoices"][0]["rente_ore"].is_null(), "{listed}");
 }
