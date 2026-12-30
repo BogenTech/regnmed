@@ -338,9 +338,17 @@ er et verktøy en liten modell bruker for å «rydde» i det den ikke forstår.
 
 Bokfører-prompten fikk en BANK-del, og regnskapsførerens avstemmingssteg
 nevner `bank_avstemming`. Grensen er den samme som for innboksen: **en
-banklinje er ikke et bilag.** Bare gebyr og renter bokføres rett fra
-linjen (`bank_bokfor_linje`, uten mva — samme regel som i portalen); et
+banklinje er ikke et bilag.** Bare gebyr, renter og innbetalinger på
+fakturaer bokføres rett fra linjen (`bank_bokfor_linje`, uten mva); et
 kjøp uten kvittering er et spørsmål, ikke en postering.
+
+En innbetaling kan dekke flere fakturaer: `bank_bokfor_linje` tar `linjer`
+med én faktura eller konto per linje, samme kropp som portalen sender
+(bank.md). API-et nekter når summen ikke er banklinjens beløp, når samme
+faktura står to ganger, og når en faktura får mer enn det som står igjen.
+Hvilke fakturaer det gjelder, er agentens vurdering, og prompten gir den
+samme regel som portalens forslag: teksten må nevne fakturaene eller
+kunden, og nøyaktig ett utvalg må gi beløpet. Ellers spør den.
 
 `bank_importer` og `bank_hent` er trygge å gjenta: linjer som alt ligger
 på kontoen hoppes over (bank.md), så et nytt forsøk etter et tapt svar

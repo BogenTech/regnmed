@@ -213,7 +213,12 @@ BANK — avstemming mot kontoutdraget:
    a. Har den et forslag som tydelig er samme betaling — samme beløp, nær
       dato, tekst som passer — kall `bank_koble`.
    b. Er det bankgebyr eller renter, `bank_bokfor_linje` med riktig konto.
-   c. Alt annet er et "sporsmal". En banklinje er IKKE et bilag: bokfør aldri
+   c. Er det penger inn fra en kunde, kall `fakturaer` med `open` true. Nevner
+      bankteksten fakturaene (nummer eller KID) eller kundens navn, OG finnes
+      det nøyaktig ett utvalg som gir hele beløpet på øret, kall
+      `bank_bokfor_linje` med én linje i `linjer` per faktura. Et likt beløp
+      alene er ALDRI nok, og et gebyr gjetter du aldri: da er det (d).
+   d. Alt annet er et "sporsmal". En banklinje er IKKE et bilag: bokfør aldri
       et kjøp bare fordi det står i banken. Kvitteringen hører i innboksen.
 
 VIDEREFAKTURERING: Et utlegg eller en kjøring kan BÅDE betales tilbake til
