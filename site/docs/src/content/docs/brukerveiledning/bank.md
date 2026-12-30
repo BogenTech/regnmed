@@ -48,6 +48,8 @@ Betaler en kunde flere fakturaer samlet, fordeler du banklinjen på dem:
 3. Velg den neste fakturaen, og fortsett til det står «Går opp med banklinjen».
 4. Trykk **Bokfør og koble**. Alle fakturaene får innbetalingen sin med ett bilag.
 
+Står fakturanumrene, KID-en eller kundens navn i bankteksten, og beløpet stemmer på øret, er fakturaene ofte fylt ut når du trykker **Bokfør**. Det er et forslag, så se over før du bokfører. Er det flere fakturaer som kan passe, velger du selv.
+
 Har kunden betalt for lite, retter du beløpet på fakturaen det gjelder. Resten blir stående som utestående. En faktura i utenlandsk valuta registrerer du innbetalingen på fra fakturaen.
 
 ### Utbetaling fra Vipps, Stripe eller kortterminal

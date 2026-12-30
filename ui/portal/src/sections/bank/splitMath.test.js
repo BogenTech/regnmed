@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { invoiceAmount, leftToPlace, rowAmounts } from "./splitMath.js";
+import { invoiceAmount, leftToPlace, rowAmounts, suggestInvoices } from "./splitMath.js";
 
 test("the untouched row takes the rest, also when the provider kept a fee", () => {
   const rows = [{ amount: "1 000,00" }, { amount: null }];
@@ -21,4 +21,30 @@ test("a picked invoice takes what is open on it, and never more than the money l
   assert.equal(invoiceAmount([{ amount: null }], 0, 50000, 125000), null);
   // A payout already split: the whole invoice, so the rest is the fee.
   assert.equal(invoiceAmount([{ amount: "970,00" }, { amount: null }], 0, 97000, 100000), 100000);
+});
+
+test("invoices are suggested only when the line names them and one set adds up", () => {
+  const inv = (invoice_no, party_no, party_name, remaining_ore) => ({ invoice_no, party_no, party_name, remaining_ore, kid: "9" + invoice_no });
+  const open = [inv(101, "1", "Fjord & Fjell AS", 10000), inv(102, "1", "Fjord & Fjell AS", 25000), inv(103, "1", "Fjord & Fjell AS", 70000), inv(104, "2", "Ola Nordmann", 35000)];
+  const got = (description, amount_ore, reference = null, from = open) => suggestInvoices(from, { description, reference, amount_ore }).map((f) => f.invoice_no);
+
+  assert.deepEqual(got("Betaling faktura 101 og 102", 35000), [101, 102]);
+  assert.deepEqual(got("Innbetaling", 70000, "9103"), [103]);
+  // The customer's name, without the company form and whatever the case.
+  assert.deepEqual(got("Fra: FJORD & FJELL", 35000), [101, 102]);
+  assert.deepEqual(got("OLA NORDMANN · husleie", 35000), [104]);
+
+  // An amount alone, part of a word or number, and a sum that is not there.
+  assert.deepEqual(got("Innbetaling", 35000), []);
+  assert.deepEqual(got("Fjordline 1010", 10000), []);
+  assert.deepEqual(got("Fjord & Fjell AS", 34000), []);
+  // It names one invoice, and another one has the amount.
+  assert.deepEqual(got("Fjord & Fjell faktura 101", 25000), []);
+  // Two answers: two equal invoices, or two customers named.
+  assert.deepEqual(got("Ola Nordmann", 35000, null, [...open, inv(105, "2", "Ola Nordmann", 35000)]), []);
+  assert.deepEqual(got("Ola Nordmann for Fjord & Fjell", 45000), []);
+  // Too many open invoices to try.
+  const many = Array.from({ length: 13 }, (_, i) => inv(200 + i, "3", "Mange AS", 2 ** i * 100));
+  assert.deepEqual(got("Mange AS", 100, null, many), []);
+  assert.deepEqual(got("Mange AS", 100, null, many.slice(0, 12)), [200]);
 });
