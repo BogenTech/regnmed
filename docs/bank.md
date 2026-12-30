@@ -232,6 +232,16 @@ enn å importere halvt.
   (utgående mva på penger ut og omvendt) NEKTES. Registreringskravet
   håndheves av posteringen selv. Uten kode: ingen mva, som før. Finnes
   kvitteringen, hører den fortsatt hjemme i innboksen.
+- **Én banklinje på flere kontoer**: en utbetaling fra Vipps, Stripe eller
+  en kortterminal kommer som ÉN sum, salget minus gebyret. Med `linjer`
+  føres banklinjen mot flere kontoer i samme bilag: salget 1 000 og gebyret
+  −30 for en utbetaling på 970. Beløpene har bankens fortegn (positivt er
+  penger inn), og hver linje har sin egen mva-kode, som må passe med
+  retningen på linjens eget beløp. Summen MÅ være banklinjens beløp, ellers
+  avvises bilaget med begge tallene. Ett nettobeløp ført rett på
+  salgskontoen ville gitt for lav omsetning og for lite utgående mva.
+  Banklinjen dokumenterer ikke salget; det gjør oppgjørsrapporten, og
+  portalen ber om at den legges ved bilaget.
 - **Innbetaling på faktura fra banklinjen (#419 F13)**: en
   innbetaling med fakturaens KID tilbyr «Registrer innbetaling på
   faktura N», og ett klikk bokfører innbetalingen, lukker kundeposten
@@ -274,7 +284,8 @@ enn å importere halvt.
     slik det skrives («1 290,00»; `regnmed-core::money::parse_kroner`,
     samme regler som bank-CSV-en). Maks 20.
   - `POST /companies/{id}/bank/transactions/{tid}/post` `{konto, tekst, vat_code?}`
-    — bokfør banklinjen og koble den.
+    — bokfør banklinjen og koble den. Med flere kontoer: `{linjer: [{konto,
+    belop_ore, vat_code?}], tekst}` i stedet for `konto`.
   - `POST /companies/{id}/bank/transactions/{tid}/settle-invoice`
     `{invoice_id}` — registrer innbetalingen på fakturaen og koble
     banklinjen; avstemmingen bærer forslaget som `invoice`
@@ -328,6 +339,9 @@ innbetaling" line on the bank statement.
   kobling av ulike beløp avvist, forslaget er posten med likt beløp,
   revisor 403 på bokføring, attesteringsporten, bokført og koblet i ett
   steg (og ikke to ganger), avstemt på øret, kjedeverifikasjon.
+  `a_payout_is_split_into_the_sale_and_the_fee`: salg med mva og gebyr i
+  ett bilag på øret, og at feil sum, nullinje, mva-kode mot retningen og
+  `konto` sammen med `linjer` avvises.
   `a_payment_with_a_kid_settles_its_invoice_from_the_bank_line`:
   KID-forslaget på innbetalingen og ikke på penger ut, revisor 403,
   penger ut avvist, fakturaen betalt på bankens dato av bilaget som ble
@@ -341,7 +355,7 @@ Betalinger og Valutakurser. Avstemming: bankkontovelger når selskapet
 har flere, «Last opp kontoutskrift» (eller dra filen inn), statuslinje
 med banken og hovedboken på samme dato og differansen, og hver
 uavstemte bankpost med det som kan lukke den — ett klikk på forslaget
-med likt beløp, «Bokfør» (konto foreslått: 7700 for penger ut; for penger inn
+med likt beløp, «Bokfør» (på én konto eller delt på flere; konto foreslått: 7700 for penger ut; for penger inn
 foreslås ingen konto, fordi det oftest er en kunde som betaler — den
 innbetalingen registreres på fakturaen og kobles her, og et forslag om
 8050 bokførte den som renteinntekt; «Hva var dette?» velger konto og

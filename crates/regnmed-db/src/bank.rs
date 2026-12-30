@@ -916,18 +916,24 @@ pub async fn search_open_entries(
     Ok(rows.iter().map(entry_row).collect())
 }
 
+/// One counter account of a bank line. The amount has the bank line's sign:
+/// positive is money in. `None` is the whole line.
+pub struct BankLinePart {
+    pub account: String,
+    pub amount_ore: Option<i64>,
+    pub vat_code: Option<String>,
+}
+
 /// A bank line with no posting behind it — a fee, interest, a card
 /// charge — posted straight from the statement and matched in the SAME
-/// transaction: bank account against `counter_account`, dated the bank
-/// booking date, the statement line as its documentation. No VAT: bank
-/// services and interest are outside it; anything with VAT belongs in
-/// the innboks with its receipt.
+/// transaction: bank account against each part's account, dated the bank
+/// booking date, the statement line as its documentation. The parts must
+/// add up to the line: a payout of 970 is sales of 1000 and a fee of −30.
 pub async fn post_from_bank_line(
     pool: &PgPool,
     company_id: Uuid,
     bank_transaction_id: Uuid,
-    counter_account: &str,
-    vat_code: Option<&str>,
+    parts: &[BankLinePart],
     description: &str,
     created_by: &str,
 ) -> Result<crate::ledger::PostedVoucher> {
@@ -954,9 +960,24 @@ pub async fn post_from_bank_line(
     ensure!(!already, "banklinjen er allerede koblet");
     let amount: i64 = line.get("amount_ore");
     let bank_account: String = line.get("bank_account");
+    ensure!(!parts.is_empty(), "velg en konto å føre banklinjen mot");
     ensure!(
-        counter_account != bank_account,
+        parts.iter().all(|p| p.account != bank_account),
         "motkontoen kan ikke være bankkontoen selv"
+    );
+    ensure!(
+        parts.iter().all(|p| p.amount_ore != Some(0)),
+        "hver linje må ha et beløp"
+    );
+    let sum: i128 = parts
+        .iter()
+        .map(|p| i128::from(p.amount_ore.unwrap_or(amount)))
+        .sum();
+    ensure!(
+        sum == i128::from(amount),
+        "linjene summerer til {} kr, men banklinjen er {} kr",
+        i64::try_from(sum).map_or_else(|_| "for mye".into(), |s| Ore(s).to_string()),
+        Ore(amount)
     );
     let bank_text: String = line.get("description");
     let text = if description.trim().is_empty() {
@@ -1001,39 +1022,42 @@ pub async fn post_from_bank_line(
     // when a code is given (#98): money out deducts input VAT, money in
     // charges output VAT. Registration is checked by the posting itself.
     let date: NaiveDate = line.get("booking_date");
-    let (net, vat, vat_account) = match vat_code {
-        Some(code) => {
-            let direction = regnmed_core::vat::direction(code);
-            let vat_account = match direction {
-                regnmed_core::vat::Direction::Input => "2710",
-                regnmed_core::vat::Direction::Output => "2700",
-                regnmed_core::vat::Direction::None => "",
-                _ => anyhow::bail!("mva-kode {code} kan ikke brukes på en banklinje"),
-            };
-            ensure!(
-                (direction != regnmed_core::vat::Direction::Input || amount < 0)
-                    && (direction != regnmed_core::vat::Direction::Output || amount > 0),
-                "mva-kode {code} passer ikke med retningen på banklinjen"
-            );
-            let rate_class: String =
-                sqlx::query_scalar("select rate_class from vat_code where code = $1")
-                    .bind(code)
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .with_context(|| format!("ukjent mva-kode {code}"))?;
-            let rates = crate::vat::load_vat_rates(pool).await?;
-            let rate_bp = regnmed_core::vat::rate_on(&rates, &rate_class, date)
-                .with_context(|| format!("ingen mva-sats for kode {code} {date}"))?;
-            let (net, vat) = regnmed_core::vat::split_gross(-amount, rate_bp);
-            (net, vat, vat_account)
+    let rates = crate::vat::load_vat_rates(pool).await?;
+    for part in parts {
+        let gross = part.amount_ore.unwrap_or(amount);
+        let (net, vat, vat_account) = match part.vat_code.as_deref() {
+            Some(code) => {
+                let direction = regnmed_core::vat::direction(code);
+                let vat_account = match direction {
+                    regnmed_core::vat::Direction::Input => "2710",
+                    regnmed_core::vat::Direction::Output => "2700",
+                    regnmed_core::vat::Direction::None => "",
+                    _ => anyhow::bail!("mva-kode {code} kan ikke brukes på en banklinje"),
+                };
+                ensure!(
+                    (direction != regnmed_core::vat::Direction::Input || gross < 0)
+                        && (direction != regnmed_core::vat::Direction::Output || gross > 0),
+                    "mva-kode {code} passer ikke med retningen på beløpet"
+                );
+                let rate_class: String =
+                    sqlx::query_scalar("select rate_class from vat_code where code = $1")
+                        .bind(code)
+                        .fetch_optional(&mut *tx)
+                        .await?
+                        .with_context(|| format!("ukjent mva-kode {code}"))?;
+                let rate_bp = regnmed_core::vat::rate_on(&rates, &rate_class, date)
+                    .with_context(|| format!("ingen mva-sats for kode {code} {date}"))?;
+                let (net, vat) = regnmed_core::vat::split_gross(-gross, rate_bp);
+                (net, vat, vat_account)
+            }
+            None => (-gross, 0, ""),
+        };
+        let mut counter = entry(&part.account, net, None);
+        counter.vat_code = part.vat_code.clone();
+        draft.entries.push(counter);
+        if vat != 0 {
+            draft.entries.push(entry(vat_account, vat, None));
         }
-        None => (-amount, 0, ""),
-    };
-    let mut counter = entry(counter_account, net, None);
-    counter.vat_code = vat_code.map(str::to_string);
-    draft.entries.push(counter);
-    if vat != 0 {
-        draft.entries.push(entry(vat_account, vat, None));
     }
     crate::chart_of_accounts::refuse_if_attestation_required(&mut tx, company_id, &draft).await?;
     let posted = crate::ledger::post_voucher_in(&mut tx, company_id, &draft, created_by)

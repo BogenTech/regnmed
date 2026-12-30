@@ -1009,3 +1009,112 @@ async fn a_payment_with_a_kid_settles_its_invoice_from_the_bank_line() {
         .await
         .unwrap();
 }
+
+/// A payout arrives as one sum: the sales less the provider's fee. The bank
+/// line is split over both, each with its own VAT, and refused when the
+/// parts do not add up to what the bank says.
+#[tokio::test]
+async fn a_payout_is_split_into_the_sale_and_the_fee() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let accountant_sub = format!("test|{}", Uuid::new_v4());
+    let auditor_sub = format!("test|{}", Uuid::new_v4());
+    let company = seed(&state, &accountant_sub, &auditor_sub).await;
+    let accountant = idp.token(&accountant_sub, "Kari Bokfører");
+    for (number, name) in [
+        ("2700", "Utgående mva"),
+        ("2710", "Inngående mva"),
+        ("3000", "Salgsinntekt"),
+        ("7700", "Andre kostnader"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    let camt = CAMT
+        .replace("{REF}", &Uuid::new_v4().to_string())
+        .replace("12500.00", "970.00")
+        .replace("Innbetaling faktura", "Vipps utbetaling");
+    let bank = format!("/companies/{company}/bank");
+    let (status, imported) = request(
+        &state,
+        "POST",
+        &format!("{bank}/statements?account=1920"),
+        &accountant,
+        Some(camt),
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let recon = format!("{bank}/reconciliation?account=1920");
+    let (_, before) = request(&state, "GET", &recon, &accountant, None, false).await;
+    let payout = before["unmatched_bank"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["amount_ore"] == 970_00)
+        .unwrap()["bank_transaction_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let post = format!("{bank}/transactions/{payout}/post");
+    let split = |sale: i64, fee: i64, fee_code: Option<&str>| {
+        serde_json::json!({ "tekst": "Vipps uke 4", "linjer": [
+            { "konto": "3000", "belop_ore": sale, "vat_code": "3" },
+            { "konto": "7700", "belop_ore": fee, "vat_code": fee_code },
+        ]})
+    };
+    let mut both = split(1_000_00, -30_00, None);
+    both["konto"] = "3000".into();
+    for (body, why) in [
+        (split(1_000_00, -20_00, None), "banklinjen er"),
+        (split(970_00, 0, None), "beløp"),
+        // Output VAT is for money in; the fee went out.
+        (split(1_000_00, -30_00, Some("3")), "retningen"),
+        (both, "ikke begge"),
+    ] {
+        let (status, refused) = request(
+            &state,
+            "POST",
+            &post,
+            &accountant,
+            Some(body.to_string()),
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused.to_string().contains(why), "{refused}");
+    }
+
+    let body = split(1_000_00, -30_00, None).to_string();
+    let (status, posted) =
+        request(&state, "POST", &post, &accountant, Some(body.clone()), true).await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    let lines: Vec<(String, i64, Option<String>)> = sqlx::query_as(
+        "select a.number, e.amount_ore, e.vat_code from entry e
+         join account a on a.id = e.account_id join voucher v on v.id = e.voucher_id
+         where v.company_id = $1 and v.description = 'Vipps uke 4' order by a.number",
+    )
+    .bind(company)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        lines,
+        vec![
+            ("1920".into(), 970_00, None),
+            ("2700".into(), -200_00, None),
+            ("3000".into(), -800_00, Some("3".into())),
+            ("7700".into(), 30_00, None),
+        ]
+    );
+    let (_, after) = request(&state, "GET", &recon, &accountant, None, false).await;
+    assert!(
+        !after["unmatched_bank"].to_string().contains(&payout),
+        "{after}"
+    );
+    let (status, _) = request(&state, "POST", &post, &accountant, Some(body), true).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "already posted");
+}
