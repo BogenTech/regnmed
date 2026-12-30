@@ -25,6 +25,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | DELETE | `/companies/{company_id}/bank/matches/{bank_transaction_id}` | `BANK_AVSTEM` |
 | GET | `/companies/{company_id}/bank/reconciliation` | `BANK_LES` |
 | POST | `/companies/{company_id}/bank/statements` | `BANK_AVSTEM` |
+| POST | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/payout-report` | `BANK_AVSTEM` |
 | POST | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/post` | `BANK_AVSTEM`, `BILAG_BOKFOR` |
 | POST | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/settle-invoice` | `BANK_AVSTEM`, `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/cards` | `UTLEGG_SKRIV_EGNE`, `BANK_AVSTEM`, `UTLEGG_GODKJENN` |

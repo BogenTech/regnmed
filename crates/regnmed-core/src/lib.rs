@@ -48,6 +48,7 @@ pub mod ocr;
 pub mod orgnumber;
 pub mod owner_equity;
 pub mod pain001;
+pub mod payout_report;
 pub mod payroll;
 pub mod payslip;
 pub mod pdf;

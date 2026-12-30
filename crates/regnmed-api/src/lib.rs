@@ -768,6 +768,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(bank::post_line),
         )
         .route(
+            "/companies/{company_id}/bank/transactions/{bank_transaction_id}/payout-report",
+            axum::routing::post(bank::read_payout_report),
+        )
+        .route(
             "/companies/{company_id}/bank/transactions/{bank_transaction_id}/settle-invoice",
             axum::routing::post(bank::settle_invoice),
         )

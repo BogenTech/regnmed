@@ -10,7 +10,7 @@
   import KontoVelger from "../../components/KontoVelger.svelte";
   import { registeredOn } from "../hovedbok/privateMath.js";
   import { INCOME_VAT, PURCHASE_VAT } from "../hovedbok/wizardMath.js";
-  import { invoiceAmount, leftToPlace, rowAmounts, suggestInvoices } from "./splitMath.js";
+  import { invoiceAmount, leftToPlace, otherPeriod, reportRows, rowAmounts, suggestInvoices } from "./splitMath.js";
 
   let { companyId, line, account, chart, onPosted } = $props();
 
@@ -32,6 +32,7 @@
   let busy = $state(false);
   let invoices = $state([]);
   let suggested = $state(null); // the invoices filled in for the user
+  let report = $state(null); // the provider's payout report, with its file
 
   // Only money in pays an invoice.
   $effect(() => {
@@ -112,6 +113,51 @@
     settle();
   }
 
+  // The provider's report says what was sold and what the fee was. The kind
+  // of sale, and so the VAT, is not in it.
+  async function readReport(event) {
+    const file = event.currentTarget.files[0];
+    event.currentTarget.value = "";
+    if (!file || busy) return;
+    busy = true;
+    try {
+      const r = await api(base + "/bank/transactions/" + line.bank_transaction_id + "/payout-report", { method: "POST", body: file });
+      report = { ...r, file };
+      suggested = null;
+      const read = reportRows(r);
+      rows = read.map(({ ore, fee }) => {
+        const row = { ...newRow(), out: ore < 0, amount: read.length > 1 ? kr(ore) : null };
+        if (fee && ore < 0) {
+          row.kind = "gebyr";
+          pickKind(row);
+          row.account ||= "7700";
+        }
+        return row;
+      });
+      await tick();
+      document.getElementById(rowId("type", rows[0]))?.focus();
+    } catch (e) {
+      toast(e.message, false);
+    }
+    busy = false;
+  }
+
+  // Never undoes the posting: the voucher stands, and the file can be
+  // attached to it by hand.
+  async function attachReport(voucherId) {
+    try {
+      await api(base + "/vouchers/" + voucherId + "/attachments?filename=" + encodeURIComponent(report.file.name), {
+        method: "POST",
+        headers: { "content-type": "text/csv" },
+        body: report.file,
+      });
+      return true;
+    } catch (e) {
+      toast("Bilaget er bokført, men rapporten ble ikke lagt ved: " + e.message + " Legg den ved på bilaget.", false);
+      return false;
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (!ready || busy) return;
@@ -130,7 +176,8 @@
         base + "/bank/transactions/" + line.bank_transaction_id + "/post",
         split || rows[0].kind === INVOICE ? { linjer: parts, tekst: text.trim() } : { konto: parts[0].konto, vat_code: parts[0].vat_code, tekst: text.trim() },
       );
-      toast("Bokført som bilag " + r.voucher + " og koblet", true);
+      if (!report) toast("Bokført som bilag " + r.voucher + " og koblet", true);
+      else if (await attachReport(r.voucher_id)) toast("Bokført som bilag " + r.voucher + " og koblet, med rapporten som vedlegg", true);
       onPosted();
     } catch (e) {
       toast(e.message, false);
@@ -145,6 +192,19 @@
       Forslag: bankteksten og beløpet passer med {rows.length === 1 ? "denne fakturaen" : "disse fakturaene"}. Se over før du bokfører.
     </p>
   {/if}
+  {#if report}
+    <div class="text-sm" role="status">
+      <p>
+        {report.provider}-rapporten: salg {kr(report.sales_ore)} kr{#if report.refunds_ore}, refusjoner {kr(report.refunds_ore)} kr{/if}{#if report.fees_ore}, gebyr {kr(report.fees_ore)} kr{/if}{#if report.other_ore}, annet {kr(report.other_ore)} kr{/if}. Velg hva salget var. Rapporten legges ved bilaget.
+      </p>
+      {#if otherPeriod(report.from, line.booking_date)}
+        <p class="text-warning">
+          Salget er fra {formatDate(report.from)}, men bokføres {formatDate(line.booking_date)}. Hører det til en annen
+          mva-termin eller et annet år, skal det føres på salgsdagen i stedet.
+        </p>
+      {/if}
+    </div>
+  {/if}
   {#each rows as r, i (r.key)}
     <div
       class="flex flex-wrap items-end gap-3 {split ? 'border-b border-base-300 pb-3' : ''}"
@@ -154,7 +214,7 @@
       {#if kindsFor(r).length}
         <label class="fieldset py-0 grow basis-52">
           <span class="fieldset-legend">Hva var dette?</span>
-          <select class="select w-full" bind:value={r.kind} onchange={() => pickKind(r)}>
+          <select id={rowId("type", r)} class="select w-full" bind:value={r.kind} onchange={() => pickKind(r)}>
             <option value="">Velg, eller skriv kontoen selv</option>
             {#if !r.out && invoices.length}<option value={INVOICE}>Innbetaling på faktura</option>{/if}
             {#each kindsFor(r) as k (k.type)}
@@ -206,6 +266,12 @@
   {/each}
   <div class="flex flex-wrap items-center gap-3">
     <button type="button" class="btn btn-sm" onclick={addRow}>{split ? "Legg til linje" : "Del på flere kontoer"}</button>
+    {#if !out}
+      <label class="btn btn-sm focus-within:outline-2 {busy ? 'btn-disabled' : ''}">
+        Les oppgjørsrapport
+        <input type="file" class="sr-only" accept=".csv" disabled={busy} onchange={readReport} />
+      </label>
+    {/if}
     {#if split}
       <span class="text-sm tabular-nums {left ? 'text-warning' : 'opacity-70'}" role="status">
         {#if left}{kr(left)} kr igjen å fordele{:else if amounts.every(Boolean)}Går opp med banklinjen{:else}Hver linje må ha et beløp{/if}
@@ -217,8 +283,11 @@
       {#if out}
         Beløpene skal til sammen bli {kr(total)} kr.
       {:else}
-        Er dette en utbetaling fra Vipps, Stripe eller en kortterminal, skriver du hele salget på én linje og gebyret med minus
-        på en annen. Er salget fakturert, velger du «Innbetaling på faktura» i stedet for salg. Legg oppgjørsrapporten ved bilaget etterpå.
+        {#if !report}
+          Er dette en utbetaling fra Vipps eller Stripe, kan du lese oppgjørsrapporten (CSV) i stedet for å skrive tallene. Ellers
+          skriver du hele salget på én linje og gebyret med minus på en annen, og legger rapporten ved bilaget etterpå.
+        {/if}
+        Er salget fakturert, velger du «Innbetaling på faktura» i stedet for salg.
       {/if}
     </p>
   {/if}

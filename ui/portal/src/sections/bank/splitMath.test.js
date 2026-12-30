@@ -1,11 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { invoiceAmount, leftToPlace, rowAmounts, suggestInvoices } from "./splitMath.js";
+import { invoiceAmount, leftToPlace, otherPeriod, reportRows, rowAmounts, suggestInvoices } from "./splitMath.js";
 
 test("the untouched row takes the rest, also when the provider kept a fee", () => {
   const rows = [{ amount: "1 000,00" }, { amount: null }];
   assert.deepEqual(rowAmounts(rows, 97000), [100000, -3000]);
   assert.equal(leftToPlace(rows, 97000), 0);
+});
+
+test("a payout report becomes the sales less refunds, the fee and the rest", () => {
+  const report = { sales_ore: 110000, refunds_ore: -10000, fees_ore: -3000, other_ore: 0 };
+  assert.deepEqual(reportRows(report), [
+    { ore: 100000, fee: false },
+    { ore: -3000, fee: true },
+  ]);
+  assert.deepEqual(reportRows({ ...report, fees_ore: 0, other_ore: 500 }).map((r) => r.ore), [100000, 500]);
+});
+
+test("sales from another VAT period or year are noticed", () => {
+  assert.equal(otherPeriod("2026-12-31", "2027-01-04"), true);
+  assert.equal(otherPeriod("2026-10-31", "2026-11-02"), true);
+  assert.equal(otherPeriod("2026-01-31", "2026-02-02"), false);
+  assert.equal(otherPeriod(null, "2026-02-02"), false);
 });
 
 test("typed rows leave what is missing, and text that is no amount is null", () => {

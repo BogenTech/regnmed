@@ -173,6 +173,7 @@ støttetilgang (docs/auth.md §8).
 | `/companies/{company_id}/bank/matches/{bank_transaction_id}` | DELETE |
 | `/companies/{company_id}/bank/reconciliation` | GET |
 | `/companies/{company_id}/bank/statements` | POST |
+| `/companies/{company_id}/bank/transactions/{bank_transaction_id}/payout-report` | POST |
 | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/post` | POST |
 | `/companies/{company_id}/bank/transactions/{bank_transaction_id}/settle-invoice` | POST |
 | `/companies/{company_id}/budgets` | GET POST |

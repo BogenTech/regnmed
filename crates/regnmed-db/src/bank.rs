@@ -933,6 +933,24 @@ pub struct BankLinePart {
     pub vat_code: Option<String>,
 }
 
+/// One line of an imported statement: its amount and the bank's text.
+pub async fn bank_line(
+    pool: &PgPool,
+    company_id: Uuid,
+    bank_transaction_id: Uuid,
+) -> Result<Option<(i64, String)>> {
+    Ok(sqlx::query_as(
+        "select t.amount_ore, concat_ws(' ', t.description, t.reference)
+         from bank_transaction t
+         join bank_statement s on s.id = t.statement_id
+         where t.id = $1 and s.company_id = $2",
+    )
+    .bind(bank_transaction_id)
+    .bind(company_id)
+    .fetch_optional(pool)
+    .await?)
+}
+
 /// A bank line with no posting behind it — a fee, interest, a card
 /// charge — posted straight from the statement and matched in the SAME
 /// transaction: bank account against each part's account, dated the bank
