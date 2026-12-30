@@ -181,13 +181,7 @@ impl Llm {
         let status = reply.status();
         let body = reply.text().await.unwrap_or_default();
         if !status.is_success() {
-            // The provider's own message is the useful part: a wrong key,
-            // a model the account cannot reach, a spent budget. Passing
-            // it through means the task's trail says WHY.
-            bail!(
-                "modelleverandøren svarte {status}: {}",
-                truncate(&body, 400)
-            );
+            bail!(refusal(status, &body));
         }
 
         let response: Respons = serde_json::from_str(&body)
@@ -220,6 +214,20 @@ impl Llm {
             raw_tool_calls: raw,
         })
     }
+}
+
+/// Why the provider refused, as the person who gave the task reads it.
+fn refusal(status: reqwest::StatusCode, body: &str) -> String {
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return "Leverandøren av modellen godtok ikke API-nøkkelen min, så jeg kommer \
+                ikke videre. En administrator må legge inn en ny nøkkel: gå til Administrasjon → \
+                Brukere og roller, finn meg i listen over agenter, og velg Mer → Bytt modell. \
+                Gi meg så oppgaven på nytt."
+            .into();
+    }
+    // Otherwise the provider's own message is the useful part: a model the
+    // account cannot reach, a spent budget. The task's trail says WHY.
+    format!("modelleverandøren svarte {status}: {}", truncate(body, 400))
 }
 
 /// Keeps a provider's error readable in a task note without pasting a
@@ -277,6 +285,18 @@ mod tests {
         assert_eq!(
             response.choices[0].message.content.as_deref(),
             Some("ferdig")
+        );
+    }
+
+    #[test]
+    fn a_rejected_key_says_what_to_do_and_other_errors_say_why() {
+        let body = r#"{"error":{"message":"User not found.","code":401}}"#;
+        let text = refusal(reqwest::StatusCode::UNAUTHORIZED, body);
+        assert!(text.contains("ny nøkkel") && !text.contains('{'), "{text}");
+        let text = refusal(reqwest::StatusCode::PAYMENT_REQUIRED, "no credits");
+        assert!(
+            text.contains("402") && text.contains("no credits"),
+            "{text}"
         );
     }
 

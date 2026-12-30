@@ -54,11 +54,13 @@ Rollen avgjør om agenten kan bokføre. En agent med en rolle som ikke kan bokf�
 
 ## Oppsett i portalen
 
-Under Administrasjon → Oppdrag og integrasjoner ligger **Agenter og integrasjoner**:
+Under Administrasjon → Brukere og roller ligger **Agenter og integrasjoner**:
 
 1. Trykk **Ny agent**. Gi agenten et navn og en rolle, og skriv eventuelle egne instrukser.
 2. Velg leverandør og modell, og legg inn API-nøkkelen du har fått fra leverandøren. Nøkkelen lagres kryptert og vises aldri igjen.
 3. Trykk **Opprett**. Regnmed kjører agenten, og den er klar til å få oppgaver.
+
+**Hvis nøkkelen slutter å virke**, for eksempel fordi den er utløpt eller slettet, svarer agenten at leverandøren ikke godtok den. Legg inn en ny: finn agenten i samme kort, og velg **Mer** → **Bytt modell**. Gi så oppgaven på nytt.
 
 Regnskapsdata agenten trenger, sendes til leverandøren du velger. Kontroller at du har en avtale med leverandøren som dekker det.
 
