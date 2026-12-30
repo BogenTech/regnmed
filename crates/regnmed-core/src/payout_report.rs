@@ -14,13 +14,12 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 
 use crate::csvutil::{next_record, parse_amount, parse_date, read_header};
 use crate::money::Ore;
 
-/// One payout. Amounts are signed as they moved the balance: sales up,
-/// refunds and fees down.
+/// One payout.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Payout {
     pub provider: &'static str,
@@ -28,6 +27,14 @@ pub struct Payout {
     pub reference: String,
     /// What reached the bank.
     pub amount_ore: i64,
+    /// Per year and two-month VAT period of the transactions: sales belong
+    /// to the period they were made in, not the one the money arrived in.
+    pub periods: BTreeMap<(i32, u32), Sums>,
+}
+
+/// Signed as they moved the balance: sales up, refunds and fees down.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sums {
     pub sales_ore: i64,
     pub refunds_ore: i64,
     pub fees_ore: i64,
@@ -38,13 +45,36 @@ pub struct Payout {
     pub last: Option<NaiveDate>,
 }
 
-impl Payout {
+impl Sums {
     fn parts_ore(&self) -> i64 {
         self.sales_ore + self.refunds_ore + self.fees_ore + self.other_ore
     }
     fn saw(&mut self, day: Option<NaiveDate>) {
         self.first = self.first.into_iter().chain(day).min();
         self.last = self.last.into_iter().chain(day).max();
+    }
+}
+
+impl Payout {
+    pub fn total(&self) -> Sums {
+        let mut total = Sums::default();
+        for p in self.periods.values() {
+            total.sales_ore += p.sales_ore;
+            total.refunds_ore += p.refunds_ore;
+            total.fees_ore += p.fees_ore;
+            total.other_ore += p.other_ore;
+            total.saw(p.first);
+            total.saw(p.last);
+        }
+        total
+    }
+
+    /// The sums of the period `day` is in; a row without a day has its own.
+    fn on(&mut self, day: Option<NaiveDate>) -> &mut Sums {
+        let period = day.map_or((0, 0), |d| (d.year(), d.month().div_ceil(2)));
+        let sums = self.periods.entry(period).or_default();
+        sums.saw(day);
+        sums
     }
 }
 
@@ -82,11 +112,12 @@ pub fn payout_for(file: &[u8], amount_ore: i64, bank_text: &str) -> Result<Payou
             Ore(amount_ore)
         ));
     };
-    if hit.parts_ore() != hit.amount_ore {
+    let parts_ore = hit.total().parts_ore();
+    if parts_ore != hit.amount_ore {
         return Err(format!(
             "Salg, refusjoner og gebyrer i rapporten blir {} kr, men utbetalingen er {} kr. \
              Last ned en rapport som også dekker dagene fra forrige utbetaling.",
-            Ore(hit.parts_ore()),
+            Ore(parts_ore),
             Ore(hit.amount_ore)
         ));
     }
@@ -163,26 +194,26 @@ fn vipps_payouts(rows: &[Vec<String>], columns: [usize; 6]) -> Result<Vec<Payout
         let current = open.entry(cell(row, unit)).or_default();
         // The fee column on a sale is information. "Gebyrer fratrukket" is
         // what was held back; invoiced fees never touch the payout.
-        let field = match cell(row, kind) {
-            "Utbetaling planlagt" | "Payout scheduled" => {
-                let done = std::mem::take(current);
-                if cell(row, currency) == "NOK" {
-                    payouts.push(Payout {
-                        provider: "Vipps",
-                        reference: cell(row, number).to_string(),
-                        amount_ore: -ore,
-                        ..done
-                    });
-                }
-                continue;
+        let kind = cell(row, kind);
+        if matches!(kind, "Utbetaling planlagt" | "Payout scheduled") {
+            let done = std::mem::take(current);
+            if cell(row, currency) == "NOK" {
+                payouts.push(Payout {
+                    provider: "Vipps",
+                    reference: cell(row, number).to_string(),
+                    amount_ore: -ore,
+                    ..done
+                });
             }
-            "Belastning" | "Capture" => &mut current.sales_ore,
-            "Refusjon" | "Refund" => &mut current.refunds_ore,
-            "Gebyrer fratrukket" | "Fees retained" => &mut current.fees_ore,
-            _ => &mut current.other_ore,
-        };
-        *field += ore;
-        current.saw(date(row, day));
+            continue;
+        }
+        let sums = current.on(date(row, day));
+        *match kind {
+            "Belastning" | "Capture" => &mut sums.sales_ore,
+            "Refusjon" | "Refund" => &mut sums.refunds_ore,
+            "Gebyrer fratrukket" | "Fees retained" => &mut sums.fees_ore,
+            _ => &mut sums.other_ore,
+        } += ore;
     }
     Ok(payouts)
 }
@@ -207,16 +238,15 @@ fn stripe_payouts(
             ..Payout::default()
         });
         let (gross_ore, fee_ore) = (amount(row, gross)?, amount(row, fee)?);
-        let field = match category {
-            "charge" => &mut p.sales_ore,
-            "refund" | "refund_failure" | "partial_capture_reversal" => &mut p.refunds_ore,
-            "fee" => &mut p.fees_ore,
-            _ => &mut p.other_ore,
-        };
-        *field += gross_ore;
-        p.fees_ore -= fee_ore;
         p.amount_ore += gross_ore - fee_ore;
-        p.saw(day.and_then(|c| date(row, c)));
+        let sums = p.on(day.and_then(|c| date(row, c)));
+        sums.fees_ore -= fee_ore;
+        *match category {
+            "charge" => &mut sums.sales_ore,
+            "refund" | "refund_failure" | "partial_capture_reversal" => &mut sums.refunds_ore,
+            "fee" => &mut sums.fees_ore,
+            _ => &mut sums.other_ore,
+        } += gross_ore;
     }
     Ok(payouts.into_values().collect())
 }
@@ -247,12 +277,10 @@ Butikk,12345,Norge,,2027-01-03 00:00:00,2027-01-02,Utbetaling planlagt,-55.00,0.
     #[test]
     fn a_vipps_payout_is_the_rows_since_the_last_one_of_that_sales_unit() {
         let hit = payout_for(VIPPS.as_bytes(), 97_000, "Utb. 2000001 Vippsnr 12345").unwrap();
+        assert_eq!((hit.provider, hit.reference.as_str()), ("Vipps", "2000001"));
         assert_eq!(
-            hit,
-            Payout {
-                provider: "Vipps",
-                reference: "2000001".into(),
-                amount_ore: 97_000,
+            hit.total(),
+            Sums {
                 sales_ore: 110_000,
                 refunds_ore: -10_000,
                 fees_ore: -3_000,
@@ -263,10 +291,43 @@ Butikk,12345,Norge,,2027-01-03 00:00:00,2027-01-02,Utbetaling planlagt,-55.00,0.
         );
         // The other unit's fees are invoiced: nothing was held back.
         let hit = payout_for(VIPPS.as_bytes(), 97_000, "Utb. 2000009 Vippsnr 777").unwrap();
-        assert_eq!((hit.sales_ore, hit.fees_ore), (97_000, 0));
+        assert_eq!((hit.total().sales_ore, hit.total().fees_ore), (97_000, 0));
         // A correction is nobody's sale.
         let hit = payout_for(VIPPS.as_bytes(), 5_500, "").unwrap();
-        assert_eq!((hit.sales_ore, hit.other_ore), (5_000, 500));
+        assert_eq!((hit.total().sales_ore, hit.total().other_ore), (5_000, 500));
+    }
+
+    #[test]
+    fn sales_are_kept_apart_per_vat_period() {
+        // One payout of sales on both sides of New Year.
+        let weekly: String = VIPPS
+            .lines()
+            .enumerate()
+            .filter(|(i, _)| ![5, 7, 8].contains(i))
+            .map(|(_, l)| format!("{}\n", l.replace("-55.00", "-1025.00")))
+            .collect();
+        let hit = payout_for(weekly.as_bytes(), 102_500, "").unwrap();
+        let sums: Vec<_> = hit
+            .periods
+            .iter()
+            .map(|(k, s)| {
+                (
+                    *k,
+                    s.sales_ore,
+                    s.refunds_ore,
+                    s.fees_ore,
+                    s.other_ore,
+                    s.last,
+                )
+            })
+            .collect();
+        assert_eq!(
+            sums,
+            [
+                ((2026, 6), 110_000, -10_000, -3_000, 0, day("2026-12-31")),
+                ((2027, 1), 5_000, 0, 0, 500, day("2027-01-02")),
+            ]
+        );
     }
 
     #[test]
@@ -321,12 +382,10 @@ po_1,2026-12-05 00:00:00,txn_4,2026-12-03 11:00:00,2026-12-04 00:00:00,nok,-100.
 po_2,2026-12-06 00:00:00,txn_5,2026-12-04 11:00:00,2026-12-05 00:00:00,nok,500.00,9.50,490.50,charge,Ordre 2
 ";
         let hit = payout_for(csv.as_bytes(), 53_000, "STRIPE").unwrap();
+        assert_eq!((hit.provider, hit.reference.as_str()), ("Stripe", "po_1"));
         assert_eq!(
-            hit,
-            Payout {
-                provider: "Stripe",
-                reference: "po_1".into(),
-                amount_ore: 53_000,
+            hit.total(),
+            Sums {
                 sales_ore: 100_000,
                 refunds_ore: -20_000,
                 fees_ore: -17_000,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { invoiceAmount, leftToPlace, otherPeriod, reportRows, rowAmounts, suggestInvoices } from "./splitMath.js";
+import { invoiceAmount, leftToPlace, reportRows, rowAmounts, suggestInvoices } from "./splitMath.js";
 
 test("the untouched row takes the rest, also when the provider kept a fee", () => {
   const rows = [{ amount: "1 000,00" }, { amount: null }];
@@ -9,19 +9,22 @@ test("the untouched row takes the rest, also when the provider kept a fee", () =
 });
 
 test("a payout report becomes the sales less refunds, the fee and the rest", () => {
-  const report = { sales_ore: 110000, refunds_ore: -10000, fees_ore: -3000, other_ore: 0 };
-  assert.deepEqual(reportRows(report), [
-    { ore: 100000, fee: false },
-    { ore: -3000, fee: true },
+  const sums = { sales_ore: 110000, refunds_ore: -10000, fees_ore: -3000, other_ore: 0, to: "2026-12-14" };
+  const date = "2026-12-17";
+  assert.deepEqual(reportRows({ periods: [sums] }, date), [
+    { ore: 100000, type: "sale", date },
+    { ore: -3000, type: "fee", date },
   ]);
-  assert.deepEqual(reportRows({ ...report, fees_ore: 0, other_ore: 500 }).map((r) => r.ore), [100000, 500]);
+  assert.deepEqual(reportRows({ periods: [{ ...sums, fees_ore: 0, other_ore: 500 }] }, date).map((r) => r.ore), [100000, 500]);
 });
 
-test("sales from another VAT period or year are noticed", () => {
-  assert.equal(otherPeriod("2026-12-31", "2027-01-04"), true);
-  assert.equal(otherPeriod("2026-10-31", "2026-11-02"), true);
-  assert.equal(otherPeriod("2026-01-31", "2026-02-02"), false);
-  assert.equal(otherPeriod(null, "2026-02-02"), false);
+test("sales from an earlier VAT period or year keep their own day", () => {
+  const p = (to, sales_ore) => ({ sales_ore, refunds_ore: 0, fees_ore: 0, other_ore: 0, to });
+  const dates = (periods, booked) => reportRows({ periods }, booked).map((r) => r.date);
+  assert.deepEqual(dates([p("2026-12-31", 1), p("2027-01-02", 1)], "2027-01-04"), ["2026-12-31", "2027-01-04"]);
+  assert.deepEqual(dates([p("2026-10-31", 1)], "2026-11-02"), ["2026-10-31"]);
+  assert.deepEqual(dates([p("2026-01-31", 1)], "2026-02-02"), ["2026-02-02"]);
+  assert.deepEqual(dates([p(null, 1)], "2026-02-02"), ["2026-02-02"]);
 });
 
 test("typed rows leave what is missing, and text that is no amount is null", () => {
