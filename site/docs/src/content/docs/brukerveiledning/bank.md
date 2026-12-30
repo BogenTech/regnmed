@@ -32,8 +32,22 @@ regnmed kobler selv de postene som er entydige: samme beløp og samme dag først
 Under «I banken, ikke i regnskapet» står hver ukoblede bankpost, og du har tre veier:
 
 1. **Koble til bilag …** er forslag med akkurat samme beløp. Opptil tre vises, nærmeste dato først. Et annet beløp foreslås aldri, og en manuell kobling av ulike beløp avvises med beløpene navngitt.
-2. **Bokfør** for poster som ikke har noe bilag bak seg, som gebyr og renter. Velg konto, justér «Tekst på bilaget» og trykk «Bokfør og koble». Bilaget og koblingen lages i én operasjon, uten mva. Har utgiften mva eller kvittering, hører den hjemme i innboksen. Med aktiv attestering over grensen må den også gå der.
+2. **Bokfør** for poster som ikke har noe bilag bak seg, som gebyr og renter. Velg konto, justér «Tekst på bilaget» og trykk «Bokfør og koble». Bilaget og koblingen lages i én operasjon. Er selskapet mva-registrert, kan du velge mva-sats, og mvaen skilles ut. Har du kvittering, hører utgiften hjemme i innboksen. Med aktiv attestering over grensen må den også gå der.
 3. **Finn bilag** søker på beløp, tekst eller bilagsnummer og lar deg «Koble».
+
+### Utbetaling fra Vipps, Stripe eller kortterminal
+
+Betalingsleverandøren trekker ofte gebyret før pengene kommer på konto. Da er beløpet i banken lavere enn salget, og begge deler må bokføres:
+
+1. Trykk **Bokfør** på bankposten, og så **Del på flere kontoer**.
+2. Skriv hele salget på den første linjen, for eksempel 1 000 kr, og velg hva det var.
+3. Den neste linjen fylles ut med resten, her −30 kr. Velg «Bankgebyr og andre kostnader».
+4. Trykk **Bokfør og koble** når det står «Går opp med banklinjen».
+5. Åpne bilaget og legg ved oppgjørsrapporten fra leverandøren. Den dokumenterer salget.
+
+Er salget alt fakturert i regnmed, skal det ikke føres som salg en gang til. Lag en egen konto for penger på vei fra leverandøren, for eksempel 1940. Registrer innbetalingen på fakturaen med den kontoen, og velg samme konto her i stedet for salg.
+
+Du kan dele andre bankposter på samme måte, både penger inn og ut. Linjene må til sammen bli det banken viser.
 
 Under «I regnskapet, ikke i banken ennå» ligger bilag som er bokført på bankkontoen men ikke har en bankpost, ofte betalinger som ikke er trukket ennå. Under «Koblet» kan du «Fjern kobling» hvis en kobling var feil. «Ikke avstemt» er alltid fraværet av en kobling, aldri en lagret tilstand.
 

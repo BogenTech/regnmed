@@ -6,7 +6,7 @@
 //! - GET    /companies/{id}/bank/entries?account=1920&q=    search open entries
 //! - POST   /companies/{id}/bank/matches                    {bank_transaction_id, entry_id}
 //! - DELETE /companies/{id}/bank/matches/{bank_transaction_id}
-//! - POST   /companies/{id}/bank/transactions/{tid}/post    {konto, tekst}
+//! - POST   /companies/{id}/bank/transactions/{tid}/post    {konto, tekst} or {linjer, tekst}
 //!
 //! Reading is open to every access level (revisor included); importing
 //! and matching require bokforing or admin.
@@ -180,12 +180,26 @@ pub async fn search_entries(
 
 #[derive(Deserialize)]
 pub struct PostLineRequest {
-    #[serde(rename = "konto")]
+    /// The one account the whole line goes to. Leave it out with `linjer`.
+    #[serde(rename = "konto", default)]
     account: String,
     #[serde(rename = "tekst", default)]
     text: String,
     /// Optional: the counter side's VAT code, split at the booking date's
     /// rate (#98).
+    vat_code: Option<String>,
+    /// Several accounts instead of `konto`, adding up to the bank line.
+    #[serde(rename = "linjer", default)]
+    parts: Vec<PostLinePart>,
+}
+
+#[derive(Deserialize)]
+pub struct PostLinePart {
+    #[serde(rename = "konto")]
+    account: String,
+    /// The bank's sign: positive is money in, a fee held back is negative.
+    #[serde(rename = "belop_ore")]
+    amount_ore: i64,
     vat_code: Option<String>,
 }
 
@@ -204,12 +218,28 @@ pub async fn post_line(
     }
     refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.display();
+    let part = |account: &str, amount_ore, vat_code: Option<String>| regnmed_db::BankLinePart {
+        account: account.trim().to_string(),
+        amount_ore,
+        vat_code: vat_code.filter(|c| !c.is_empty()),
+    };
+    let mut parts: Vec<_> = request
+        .parts
+        .into_iter()
+        .map(|p| part(&p.account, Some(p.amount_ore), p.vat_code))
+        .collect();
+    if parts.is_empty() {
+        parts.push(part(&request.account, None, request.vat_code));
+    } else if !request.account.is_empty() || request.vat_code.is_some() {
+        return Err(ApiError::BadRequest(
+            "oppgi enten «konto» eller «linjer», ikke begge".into(),
+        ));
+    }
     let posted = regnmed_db::post_from_bank_line(
         &state.pool,
         company_id,
         bank_transaction_id,
-        request.account.trim(),
-        request.vat_code.as_deref().filter(|c| !c.is_empty()),
+        &parts,
         &request.text,
         created_by,
     )

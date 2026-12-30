@@ -1,0 +1,191 @@
+<script>
+  // Post a bank line that has no voucher, on one account or split over
+  // several (a card or Vipps payout: the sales less the provider's fee).
+  import { tick } from "svelte";
+  import { post } from "../../lib/api.js";
+  import { kr, formatDate } from "../../lib/format.js";
+  import { toast } from "../../lib/toast.svelte.js";
+  import KontoVelger from "../../components/KontoVelger.svelte";
+  import { registeredOn } from "../hovedbok/privateMath.js";
+  import { INCOME_VAT, PURCHASE_VAT } from "../hovedbok/wizardMath.js";
+  import { leftToPlace, rowAmounts } from "./splitMath.js";
+
+  let { companyId, line, account, chart, onPosted } = $props();
+
+  const base = $derived("/companies/" + companyId);
+  const out = $derived(line.amount_ore < 0);
+  const total = $derived(Math.abs(line.amount_ore));
+  const registered = $derived(registeredOn(chart.registrations, line.booking_date));
+
+  let nextKey = 1;
+  // Money out without a voucher is most often a bank fee (7700 "Andre
+  // kostnader"). Money in is most often a customer paying, which belongs on
+  // the invoice, so no account is guessed — 8050 here once booked a
+  // customer's payment as interest income.
+  // svelte-ignore state_referenced_locally
+  let rows = $state([{ key: 0, out: line.amount_ore < 0, kind: "", vat: "", account: line.amount_ore < 0 ? "7700" : "", amount: null }]);
+  // svelte-ignore state_referenced_locally
+  let text = $state(line.description || "");
+  let busy = $state(false);
+
+  let amounts = $derived(rowAmounts(rows, total));
+  let left = $derived(leftToPlace(rows, total));
+  let split = $derived(rows.length > 1);
+  let ready = $derived(rows.every((r) => r.account.trim()) && left === 0 && amounts.every(Boolean));
+
+  // `out` on a row: money out, as a fee held back from a payout is.
+  const kindsFor = (r) => (r.out ? chart.veiviser?.kjop : chart.veiviser?.inntekt) || [];
+  const accountName = (nr) => [...chart.kontoer, ...chart.standard].find((k) => k.number === nr.trim())?.name;
+  const rowId = (name, r) => name + "-" + line.bank_transaction_id + "-" + r.key;
+
+  function pickKind(r) {
+    const k = kindsFor(r).find((k) => k.type === r.kind);
+    if (!k) return (r.vat = "");
+    r.account = k.konto;
+    r.vat = registered ? k.vat_code || "" : "";
+  }
+
+  // A row that turns from sale to fee cannot keep the sale's kind and VAT.
+  // Run when the field is left, not on every key.
+  function settle() {
+    amounts.forEach((ore, i) => {
+      if (ore === null) return;
+      const rowOut = ore < 0 ? !out : out;
+      if (rows[i].out !== rowOut) Object.assign(rows[i], { out: rowOut, kind: "", vat: "" });
+    });
+  }
+
+  async function addRow() {
+    rows.forEach((r, i) => {
+      if (r.amount === null) r.amount = kr(amounts[i]);
+    });
+    rows.push({ key: nextKey++, out, kind: "", vat: "", account: "", amount: null });
+    await tick();
+    // The row that held the rest is the one to change now.
+    document.getElementById(rowId("belop", rows.at(-2)))?.select();
+  }
+
+  function removeRow(r) {
+    rows = rows.filter((x) => x !== r);
+    if (rows.length === 1) rows[0].amount = null;
+    settle();
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!ready || busy) return;
+    busy = true;
+    try {
+      for (const nr of new Set(rows.map((r) => r.account.trim()))) {
+        if (!chart.kontoer.some((k) => k.number === nr) && chart.standard.some((s) => s.number === nr)) {
+          await post(base + "/accounts", { number: nr });
+        }
+      }
+      const parts = rows.map((r, i) => ({
+        konto: r.account.trim(),
+        belop_ore: out ? -amounts[i] : amounts[i],
+        vat_code: r.vat || null,
+      }));
+      const r = await post(
+        base + "/bank/transactions/" + line.bank_transaction_id + "/post",
+        split ? { linjer: parts, tekst: text.trim() } : { konto: parts[0].konto, vat_code: parts[0].vat_code, tekst: text.trim() },
+      );
+      toast("Bokført som bilag " + r.voucher + " og koblet", true);
+      onPosted();
+    } catch (e) {
+      toast(e.message, false);
+    }
+    busy = false;
+  }
+</script>
+
+<form class="grid gap-3" onsubmit={submit}>
+  {#each rows as r, i (r.key)}
+    <div
+      class="flex flex-wrap items-end gap-3 {split ? 'border-b border-base-300 pb-3' : ''}"
+      role="group"
+      aria-label={split ? "Linje " + (i + 1) : "Kontering"}
+    >
+      {#if kindsFor(r).length}
+        <label class="fieldset py-0 grow basis-52">
+          <span class="fieldset-legend">Hva var dette?</span>
+          <select class="select w-full" bind:value={r.kind} onchange={() => pickKind(r)}>
+            <option value="">Velg, eller skriv kontoen selv</option>
+            {#each kindsFor(r) as k (k.type)}
+              <option value={k.type}>{k.navn}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      <div class="fieldset py-0 w-28">
+        <label class="fieldset-legend" for={rowId("konto", r)}>Konto</label>
+        <KontoVelger id={rowId("konto", r)} kontoer={chart.kontoer} standard={chart.standard} bind:value={r.account} cls="input w-full" />
+      </div>
+      {#if registered}
+        <label class="fieldset py-0 w-40">
+          <span class="fieldset-legend">Mva</span>
+          <select class="select w-full" bind:value={r.vat}>
+            {#each r.out ? PURCHASE_VAT : INCOME_VAT as [code, label] (code)}
+              <option value={code}>{label}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if split}
+        <div class="fieldset py-0 w-28">
+          <label class="fieldset-legend" for={rowId("belop", r)}>Beløp</label>
+          <input
+            id={rowId("belop", r)}
+            class="input w-full text-right tabular-nums {amounts[i] === null ? 'input-error' : ''}"
+            value={r.amount ?? kr(amounts[i])}
+            oninput={(e) => (r.amount = e.currentTarget.value)}
+            onchange={settle}
+          />
+        </div>
+        <button type="button" class="btn btn-ghost btn-square" onclick={() => removeRow(r)} aria-label={"Fjern linje " + (i + 1)}>✕</button>
+      {/if}
+    </div>
+  {/each}
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="button" class="btn btn-sm" onclick={addRow}>{split ? "Legg til linje" : "Del på flere kontoer"}</button>
+    {#if split}
+      <span class="text-sm tabular-nums {left ? 'text-warning' : 'opacity-70'}" role="status">
+        {#if left}{kr(left)} kr igjen å fordele{:else if amounts.every(Boolean)}Går opp med banklinjen{:else}Hver linje må ha et beløp{/if}
+      </span>
+    {/if}
+  </div>
+  {#if split}
+    <p class="text-sm opacity-70">
+      {#if out}
+        Beløpene skal til sammen bli {kr(total)} kr.
+      {:else}
+        Er dette en utbetaling fra Vipps, Stripe eller en kortterminal, skriver du hele salget på én linje og gebyret med minus
+        på en annen. Legg oppgjørsrapporten ved bilaget etterpå.
+      {/if}
+    </p>
+  {/if}
+  <div class="flex flex-wrap items-end gap-3">
+    <div class="fieldset py-0 grow basis-60">
+      <label class="fieldset-legend" for={"tekst-" + line.bank_transaction_id}>Tekst på bilaget</label>
+      <input id={"tekst-" + line.bank_transaction_id} class="input w-full" bind:value={text} />
+    </div>
+    <button class="btn btn-primary" type="submit" disabled={!ready || busy}>
+      {#if busy}<span class="loading loading-spinner loading-sm"></span>{/if}
+      Bokfør og koble
+    </button>
+  </div>
+  {#if !split}
+    <p class="text-sm opacity-70">
+      Bokføres {formatDate(line.booking_date)}: {kr(total)} kr {out ? "ut av" : "inn på"}
+      {account} mot {rows[0].account.trim() || "…"}{accountName(rows[0].account) ? " " + accountName(rows[0].account) : ""}{rows[0].vat
+        ? ", mva-kode " + rows[0].vat + " skilt ut"
+        : ", uten mva"}.
+      {#if out}
+        Har du kvitteringen, legg den i Bilag i stedet, så følger den bilaget.
+      {:else}
+        Er det en kunde som betaler, registrer innbetalingen på
+        <a class="link" href={"#/c/" + companyId + "/faktura"}>fakturaen</a> i stedet, så kobles den her.
+      {/if}
+    </p>
+  {/if}
+</form>
