@@ -20,6 +20,9 @@
   let history = $state(null);
   let steg = $state(untrack(() => suggestedSteg || "paminnelse"));
   let frist = $state(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
+  // Interest on an invoice that was paid late (docs/purring.md): only the
+  // deadline is a choice.
+  let interestOnly = $derived(steg === "rentekrav");
   let gebyr = $state(untrack(() => suggestedSteg === "purring"));
   let rente = $state(false);
   let naering = $state(false);
@@ -150,35 +153,44 @@
         </table>
       </div>
     {/if}
-    <div class="grid gap-2 max-w-md min-w-0">
-      <label class="fieldset">
-        <span class="fieldset-legend">Skritt</span>
-        <select class="select select-sm w-full" bind:value={steg}>
-          <option value="paminnelse">Betalingspåminnelse (gebyrfri)</option>
-          <option value="purring">Purring</option>
-          <option value="inkassovarsel">Inkassovarsel (14 dagers frist)</option>
-        </select>
-      </label>
+    <div class="grid gap-2 max-w-xl min-w-0">
+      {#if interestOnly}
+        <h3 class="text-sm font-semibold">Krev forsinkelsesrente</h3>
+        <p class="text-sm">
+          Renten regnes fra dagen etter forfall til dagen kunden betalte. Er noe av den alt krevd i en purring, kreves bare resten.
+        </p>
+      {:else}
+        <label class="fieldset">
+          <span class="fieldset-legend">Skritt</span>
+          <select class="select select-sm w-full" bind:value={steg}>
+            <option value="paminnelse">Betalingspåminnelse (gebyrfri)</option>
+            <option value="purring">Purring</option>
+            <option value="inkassovarsel">Inkassovarsel (14 dagers frist)</option>
+          </select>
+        </label>
+      {/if}
       <label class="fieldset">
         <span class="fieldset-legend">Betalingsfrist</span>
         <input type="date" class="input input-sm w-full" bind:value={frist} />
       </label>
-      <label class="label cursor-pointer justify-start gap-2">
-        <input type="checkbox" class="checkbox checkbox-sm" bind:checked={gebyr} />
-        <span>Purregebyr (maks-sats)</span>
-      </label>
-      <label class="label cursor-pointer justify-start gap-2">
-        <input type="checkbox" class="checkbox checkbox-sm" bind:checked={rente} />
-        <span>Krev forsinkelsesrente</span>
-      </label>
-      <label class="label cursor-pointer justify-start gap-2">
-        <input type="checkbox" class="checkbox checkbox-sm" bind:checked={naering} />
-        <span>Næringsdrivende skyldner (standardkompensasjon)</span>
-      </label>
+      {#if !interestOnly}
+        <label class="label cursor-pointer justify-start gap-2">
+          <input type="checkbox" class="checkbox checkbox-sm" bind:checked={gebyr} />
+          <span>Purregebyr (maks-sats)</span>
+        </label>
+        <label class="label cursor-pointer justify-start gap-2">
+          <input type="checkbox" class="checkbox checkbox-sm" bind:checked={rente} />
+          <span>Krev forsinkelsesrente</span>
+        </label>
+        <label class="label cursor-pointer justify-start gap-2">
+          <input type="checkbox" class="checkbox checkbox-sm" bind:checked={naering} />
+          <span>Næringsdrivende skyldner (standardkompensasjon)</span>
+        </label>
+      {/if}
       <div class="flex gap-2">
         <button class="btn btn-sm" onclick={forhandsvis}>Forhåndsvis</button>
         <button class="btn btn-sm btn-primary" disabled={!previewed} onclick={registrer}>
-          Registrer {STEP_LABEL[steg]?.toLowerCase() || "purringen"}
+          Registrer {interestOnly ? "kravet" : STEP_LABEL[steg]?.toLowerCase() || "purringen"}
         </button>
       </div>
       {#if !previewed}

@@ -86,7 +86,8 @@ pub async fn list_reminders(
 
 #[derive(Deserialize)]
 pub struct CreateReminderRequest {
-    /// paminnelse | purring | inkassovarsel
+    /// paminnelse | purring | inkassovarsel | rentekrav (interest on an
+    /// invoice that was paid late; fee-free, interest always claimed)
     #[serde(rename = "steg")]
     step: String,
     /// Defaults to today.

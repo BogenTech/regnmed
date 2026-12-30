@@ -9,7 +9,7 @@ use chrono::NaiveDate;
 use regnmed_core::rates::value_on;
 use regnmed_core::reminders::{
     InterestCalculation, PreviousStep, ReminderDocument, Step, build_claim_voucher,
-    late_payment_interest, render_document, validate_step,
+    interest_on_parts, render_document, validate_step,
 };
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -53,7 +53,7 @@ pub async fn overdue_invoices(
          join entry e on e.id = i.receivable_entry_id
          left join lateral (
              select steg, sent_date from invoice_reminder
-             where invoice_id = i.id
+             where invoice_id = i.id and steg <> 'rentekrav'
              order by created_at desc limit 1
          ) r on true
          where i.company_id = $1 and i.credits_invoice_id is null and i.due_date < $2
@@ -143,6 +143,9 @@ struct InvoiceFacts {
     journal_code: String,
     receivable_account: String,
     remaining_ore: i64,
+    /// Money received after the due date, per day. A credit note or a loss
+    /// is not a payment and bears no interest.
+    late_payments: Vec<(i64, NaiveDate)>,
     history: Vec<PreviousStep>,
     /// The last day an earlier step already claimed interest for.
     interest_claimed_to: Option<NaiveDate>,
@@ -193,6 +196,22 @@ async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Res
         })
         .collect::<Result<Vec<_>>>()?;
 
+    let late_payments = sqlx::query_as(
+        "select sum(m.amount_ore)::bigint, v.voucher_date
+         from invoice i
+         join reskontro_match m on m.entry_a = i.receivable_entry_id
+         join entry e on e.id = m.entry_b
+         join voucher v on v.id = e.voucher_id
+         where i.id = $1 and v.voucher_date > i.due_date
+           and exists (select 1 from entry x join account a on a.id = x.account_id
+                       where x.voucher_id = v.id and x.amount_ore > 0
+                         and (a.number like '19%' or a.number = '1570'))
+         group by v.voucher_date order by v.voucher_date",
+    )
+    .bind(invoice_id)
+    .fetch_all(pool)
+    .await?;
+
     let earlier = sqlx::query(
         "select max(r.sent_date) filter (where r.rente_ore > 0) as interest_to,
                 coalesce(sum(e.amount_ore
@@ -223,6 +242,7 @@ async fn invoice_facts(pool: &PgPool, company_id: Uuid, invoice_id: Uuid) -> Res
         journal_code: row.get("journal_code"),
         receivable_account: row.get("receivable_account"),
         remaining_ore: row.get("remaining_ore"),
+        late_payments,
         history,
         interest_claimed_to: earlier.get("interest_to"),
         earlier_claims_ore: earlier.get("open_ore"),
@@ -248,15 +268,27 @@ async fn prepare(
 ) -> Result<PreparedReminder> {
     let step = Step::parse(&draft.step).with_context(|| {
         format!(
-            "ukjent steg {} (paminnelse|purring|inkassovarsel)",
+            "ukjent steg {} (paminnelse|purring|inkassovarsel|rentekrav)",
             draft.step
         )
     })?;
     let facts = invoice_facts(pool, company_id, invoice_id).await?;
-    ensure!(
-        facts.remaining_ore > 0,
-        "fakturaen er gjort opp — ingenting å purre"
-    );
+    let claim = step == Step::InterestClaim;
+    if claim {
+        ensure!(
+            facts.remaining_ore == 0,
+            "fakturaen er ikke betalt ennå. Send en purring med forsinkelsesrente i stedet"
+        );
+        ensure!(
+            !facts.late_payments.is_empty(),
+            "fakturaen ble ikke betalt etter forfall, så det er ingen forsinkelsesrente å kreve"
+        );
+    } else {
+        ensure!(
+            facts.remaining_ore > 0,
+            "fakturaen er gjort opp — ingenting å purre"
+        );
+    }
 
     let sent_date = match draft.sent_date {
         Some(d) => d,
@@ -274,16 +306,28 @@ async fn prepare(
     };
     let max_fee_ore = value_on(&rates, fee_domain, sent_date).unwrap_or(0);
 
-    let interest = if draft.with_interest {
+    let interest = if draft.with_interest || claim {
         // An earlier step has already booked the interest up to its date.
         let from = facts.interest_claimed_to.unwrap_or(facts.due_date);
-        late_payment_interest(facts.remaining_ore, from, sent_date, &rates)?
+        let mut parts: Vec<_> = facts
+            .late_payments
+            .iter()
+            .map(|(amount, paid)| (*amount, sent_date.min(*paid)))
+            .collect();
+        if facts.remaining_ore > 0 {
+            parts.push((facts.remaining_ore, sent_date));
+        }
+        interest_on_parts(&parts, from, &rates)?
     } else {
         InterestCalculation {
             periods: vec![],
             sum_ore: 0,
         }
     };
+    ensure!(
+        !claim || interest.sum_ore + facts.earlier_claims_ore > 0,
+        "forsinkelsesrenten er allerede krevd og betalt"
+    );
     validate_step(
         step,
         sent_date,

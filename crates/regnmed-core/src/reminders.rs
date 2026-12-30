@@ -22,6 +22,9 @@ use crate::{LedgerError, Ore};
 /// licence).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
+    /// Interest on an invoice that was paid late. Not a step on the ladder:
+    /// it sorts below them all, so it never holds a real step back.
+    InterestClaim,
     Reminder,
     Demand,
     CollectionNotice,
@@ -30,6 +33,7 @@ pub enum Step {
 impl Step {
     pub fn as_str(self) -> &'static str {
         match self {
+            Step::InterestClaim => "rentekrav",
             Step::Reminder => "paminnelse",
             Step::Demand => "purring",
             Step::CollectionNotice => "inkassovarsel",
@@ -38,6 +42,7 @@ impl Step {
 
     pub fn parse(s: &str) -> Option<Step> {
         match s {
+            "rentekrav" => Some(Step::InterestClaim),
             "paminnelse" => Some(Step::Reminder),
             "purring" => Some(Step::Demand),
             "inkassovarsel" => Some(Step::CollectionNotice),
@@ -47,6 +52,7 @@ impl Step {
 
     pub fn title(self) -> &'static str {
         match self {
+            Step::InterestClaim => "Krav om forsinkelsesrente",
             Step::Reminder => "Betalingspåminnelse",
             Step::Demand => "Purring",
             Step::CollectionNotice => "Inkassovarsel",
@@ -60,6 +66,7 @@ impl Step {
         match language {
             Language::Nb => self.title(),
             Language::En => match self {
+                Step::InterestClaim => "Late payment interest claim",
                 Step::Reminder => "Payment reminder",
                 Step::Demand => "Payment demand",
                 Step::CollectionNotice => "Debt collection notice",
@@ -120,10 +127,7 @@ impl fmt::Display for ReminderError {
                 attempted.title()
             ),
             ReminderError::FeeOnReminder => {
-                write!(
-                    f,
-                    "en betalingspåminnelse er gebyrfri — bruk steget purring"
-                )
+                write!(f, "bare purring og inkassovarsel kan ha gebyr")
             }
             ReminderError::FeeTooEarly { earliest } => write!(
                 f,
@@ -154,6 +158,8 @@ impl std::error::Error for ReminderError {}
 /// One rate period of the interest run, as shown in the document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterestPeriod {
+    /// What the interest runs on.
+    pub principal_ore: i64,
     pub from: NaiveDate,
     pub to: NaiveDate,
     pub rate_bp: i64,
@@ -211,6 +217,7 @@ pub fn late_payment_interest(
             .checked_add(interest)
             .ok_or(ReminderError::InterestOverflow)?;
         periods.push(InterestPeriod {
+            principal_ore: amount_ore,
             from: day,
             to: end,
             rate_bp: rate,
@@ -223,6 +230,29 @@ pub fn late_payment_interest(
         periods,
         sum_ore: sum,
     })
+}
+
+/// Interest on an invoice settled in parts: every `(amount, until)` bears
+/// interest from the day after `from` to its own day, a payment to the day
+/// it came and the rest to the day of the claim.
+pub fn interest_on_parts(
+    parts: &[(i64, NaiveDate)],
+    from: NaiveDate,
+    rates: &[RatePeriod],
+) -> Result<InterestCalculation, ReminderError> {
+    let mut all = InterestCalculation {
+        periods: vec![],
+        sum_ore: 0,
+    };
+    for (amount_ore, until) in parts {
+        let part = late_payment_interest(*amount_ore, from, *until, rates)?;
+        all.sum_ore = all
+            .sum_ore
+            .checked_add(part.sum_ore)
+            .ok_or(ReminderError::InterestOverflow)?;
+        all.periods.extend(part.periods);
+    }
+    Ok(all)
 }
 
 /// A previously sent step, in the shape the rule checks need.
@@ -377,6 +407,7 @@ pub fn validate_step(
         return Err(ReminderError::NotDue { due_date });
     }
     if let Some(last) = history.iter().map(|s| s.step).max()
+        && step != Step::InterestClaim
         && step < last
     {
         return Err(ReminderError::StepBackwards {
@@ -394,7 +425,7 @@ pub fn validate_step(
         }
     }
     if fee_ore > 0 {
-        if step == Step::Reminder {
+        if step <= Step::Reminder {
             return Err(ReminderError::FeeOnReminder);
         }
         let earliest = due_date + chrono::Days::new(14);
@@ -549,24 +580,37 @@ pub fn render_document(doc: &ReminderDocument) -> String {
         doc.sent_date
     ));
     line("");
+    let paid_late = doc.step == Step::InterestClaim;
     line(&if en {
         format!(
-            "Invoice {} of {} fell due on {}.",
-            doc.invoice_no, doc.invoice_date, doc.due_date
+            "Invoice {} of {} fell due on {}{}.",
+            doc.invoice_no,
+            doc.invoice_date,
+            doc.due_date,
+            if paid_late { " and was paid late" } else { "" }
         )
     } else {
         format!(
-            "Faktura {} av {} forfalt {}.",
-            doc.invoice_no, doc.invoice_date, doc.due_date
+            "Faktura {} av {} forfalt {}{}.",
+            doc.invoice_no,
+            doc.invoice_date,
+            doc.due_date,
+            if paid_late {
+                " og ble betalt for sent"
+            } else {
+                ""
+            }
         )
     });
     line("");
     let mut total = doc.remaining_amount_ore;
-    line(&format!(
-        "{:<41}{:>12} {cur}",
-        pick("Utestående beløp:", "Outstanding amount:"),
-        amount(doc.remaining_amount_ore)
-    ));
+    if !paid_late {
+        line(&format!(
+            "{:<41}{:>12} {cur}",
+            pick("Utestående beløp:", "Outstanding amount:"),
+            amount(doc.remaining_amount_ore)
+        ));
+    }
     if doc.earlier_claims_ore > 0 {
         line(&format!(
             "{:<41}{:>12} {cur}",
@@ -583,7 +627,18 @@ pub fn render_document(doc: &ReminderDocument) -> String {
             "Forsinkelsesrente (forsinkelsesrenteloven §2):",
             "Late payment interest (forsinkelsesrenteloven §2):",
         ));
+        // Which amount the interest runs on is said when it is not simply
+        // the outstanding amount above.
+        let mut principal = doc.remaining_amount_ore;
         for p in &doc.interest.periods {
+            if p.principal_ore != principal {
+                principal = p.principal_ore;
+                line(&format!(
+                    "  {} {} {cur}:",
+                    pick("Av", "On"),
+                    amount(principal)
+                ));
+            }
             line(&format!(
                 "  {} – {}  {:>8}  {:>3} {}  {:>10} {cur}",
                 p.from,
@@ -1045,6 +1100,68 @@ mod tests {
         ] {
             assert!(text.contains(expected), "missing {expected:?} in\n{text}");
         }
+    }
+
+    /// 10 000 kr due 15 June 2025: 4 000 paid 25 June, the rest 5 July.
+    #[test]
+    fn interest_after_payment_follows_what_was_unpaid_each_day() {
+        let due = date(2025, 6, 15);
+        let interest = interest_on_parts(
+            &[(400_000, date(2025, 6, 25)), (600_000, date(2025, 7, 5))],
+            due,
+            &rates(),
+        )
+        .unwrap();
+        // 4000 × 12,50 % × 10/365 + 6000 × 12,50 % × 15/365 + 6000 × 12,25 % × 5/365.
+        assert_eq!(
+            interest
+                .periods
+                .iter()
+                .map(|p| (p.principal_ore, p.days, p.interest_ore))
+                .collect::<Vec<_>>(),
+            [(400_000, 10, 1370), (600_000, 15, 3082), (600_000, 5, 1007)]
+        );
+        // Paid on the due date: nothing.
+        assert!(
+            interest_on_parts(&[(400_000, due)], due, &rates())
+                .unwrap()
+                .periods
+                .is_empty()
+        );
+
+        let mut doc = document(Step::InterestClaim);
+        doc.remaining_amount_ore = 0;
+        doc.fee_ore = 0;
+        doc.interest = interest;
+        let text = render_document(&doc);
+        assert!(text.starts_with("KRAV OM FORSINKELSESRENTE\n"));
+        for expected in [
+            "forfalt 2025-06-15 og ble betalt for sent.",
+            "  Av 4000,00 kr:\n  2025-06-16 – 2025-06-25",
+            "  Av 6000,00 kr:\n  2025-06-16 – 2025-06-30",
+            "Å betale:                                       54,59 kr",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?} in\n{text}");
+        }
+        assert!(!text.contains("Utestående"));
+    }
+
+    /// The claim comes after any step, and never holds a later one back.
+    #[test]
+    fn an_interest_claim_is_outside_the_ladder() {
+        let (due, sent) = (date(2026, 1, 1), date(2026, 3, 1));
+        let step = |step, fee_ore| PreviousStep { step, fee_ore };
+        let check = |s, fee, history: &[PreviousStep]| {
+            validate_step(s, sent, date(2026, 3, 20), due, fee, 3800, history)
+        };
+        let notice = [step(Step::CollectionNotice, 0)];
+        assert_eq!(check(Step::InterestClaim, 0, &notice), Ok(()));
+        let claimed = [step(Step::InterestClaim, 0)];
+        assert_eq!(check(Step::Reminder, 0, &claimed), Ok(()));
+        assert_eq!(
+            check(Step::InterestClaim, 3800, &[]),
+            Err(ReminderError::FeeOnReminder)
+        );
     }
 
     /// The bokmål columns are pinned exactly: stored reminders are

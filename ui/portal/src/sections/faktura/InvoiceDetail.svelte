@@ -86,7 +86,8 @@
               : " Kom pengene inn utenom bankavstemmingen (kontant, Vipps), registrer dem her."),
         action: payable ? "payment" : null,
       };
-    if (inv.status === "paid") return { text: "Fakturaen er betalt.", action: null };
+    if (inv.status === "paid")
+      return { text: "Fakturaen er betalt" + (paidLate ? ", men etter forfall." : "."), action: null };
     if (inv.status === "credited") return { text: "Fakturaen er kreditert.", action: null };
     if (inv.status === "written_off")
       return {
@@ -346,6 +347,14 @@
     }
   }
 
+  // Paid after the due date: the interest can still be claimed. The server
+  // decides whether anything is owed (a credit note is not a late payment).
+  let paidLate = $derived(
+    inv?.status === "paid" &&
+      inv.settlements.some((m) => m.date > inv.due_date) &&
+      harRett(companyId, "PURRING_SKRIV"),
+  );
+
   // Taken out of, or back into, the automatic reminders (#68).
   let automaticReminders = $derived(
     !!inv && inv.auto_reminders.active && !inv.is_credit_note && inv.remaining_ore > 0,
@@ -449,6 +458,11 @@
         {#if payable && next.action !== "payment"}
           <button class="btn" onclick={recordPayment}>Registrer innbetaling</button>
         {/if}
+        {#if paidLate}
+          <button class="btn" onclick={() => (showReminder = !showReminder)} aria-expanded={showReminder}>
+            Krev forsinkelsesrente
+          </button>
+        {/if}
         <button class="btn" onclick={pdf}>Last ned PDF</button>
         {#if next.action !== "send"}
           <button
@@ -499,7 +513,7 @@
         </p>
       {/if}
       {#if showReminder}
-        <PurringForm {companyId} invoiceId={inv.invoice_id} suggestedSteg={suggestedStep} onDone={load} />
+        <PurringForm {companyId} invoiceId={inv.invoice_id} suggestedSteg={paidLate ? "rentekrav" : suggestedStep} onDone={load} />
       {/if}
     </div>
   </div>
