@@ -58,12 +58,12 @@ Betalingsleverandøren trekker ofte gebyret før pengene kommer på konto. Da er
 
 **Fra Vipps og Stripe** kan regnmed lese tallene fra rapporten:
 
-1. Last ned rapporten som **CSV** (ikke Excel). Hos Vipps heter den «Oppgjørsrapport» og ligger under Rapporter i bedriftsportalen. Den må dekke alle dagene siden forrige utbetaling. La valget for personopplysninger stå av, for regnmed trenger ikke navnene på kundene dine. Hos Stripe heter den «Payout reconciliation», og du velger «Itemized».
+1. Last ned rapporten som **CSV** (ikke Excel). Hos Vipps heter den «Oppgjørsrapport» og ligger under Rapporter i bedriftsportalen. Den må dekke alle dagene siden forrige utbetaling. La valget for personopplysninger stå av, for regnmed trenger ikke navnene på kundene dine. Hos Stripe finner du den under Reporting → Reports → **Payout reconciliation**. Velg datoene for utbetalingen, og sett **Timezone** til Europe/Oslo. Ellers kan salg rett etter midnatt havne på dagen før, også ved nyttår. Trykk **Export** ved siden av overskriften «Payout reconciliation», og velg CSV og «Itemized».
 2. Trykk **Bokfør** på bankposten, og så **Les oppgjørsrapport**. Velg filen.
 3. Salg og gebyr fylles ut. Salget er det du solgte for, minus det du har betalt tilbake til kunder. Velg hva salget var, for mva-satsen står ikke i rapporten. Har du solgt med flere satser, legger du til en linje og deler beløpet.
 4. Trykk **Bokfør og koble**. Rapporten legges ved bilaget.
 
-Passer ikke rapporten med bankposten, sier regnmed hvorfor.
+Passer ikke rapporten med bankposten, sier regnmed hvorfor. Har du fått flere like store utbetalinger, laster du ned en rapport for bare de dagene som hører til denne.
 
 **Er salget fra før nyttår, eller fra en tidligere mva-termin?** Da skal det føres på salgsdagen, ikke på dagen pengene kom. Leser du rapporten, deler regnmed beløpene og setter datoen for deg. Du ser den under **Føres på dato**. Salget får da sitt eget bilag på den dagen, og står på konto 1570 til pengene kommer. Rapporten legges ved begge bilagene. Er perioden låst, sier regnmed fra, og ingenting blir ført.
 
