@@ -262,9 +262,14 @@ enn å importere halvt.
   den ved selv. Svaret deler også summene per år og to-måneders mva-termin
   (`periods`), etter rapportens egne datoer, så skjemaet kan føre hver del i
   riktig termin (neste punkt). Leseren er prøvd mot Vipps' tre publiserte eksempelfiler (dagens format og
-  det fra 12. januar 2027). Stripe-delen følger Stripes dokumenterte kolonner
-  og er ikke prøvd med en ekte fil. Excel-filer og andre leverandører leses
-  ikke.
+  det fra 12. januar 2027). Stripe-delen er prøvd
+  31.12.2026 med en rapport fra Stripes eget testmiljø (11 utbetalinger,
+  22 salg): åtte ble lest på øret, og tre like store ble avvist fordi beløpet
+  ikke sier hvilken det er. Refusjoner og tvister er bare prøvd med
+  konstruerte rader. Datoene i Stripes rapport følger tidssonen som er valgt
+  der, og filen sier ikke hvilken: i UTC havner et salg den første timen av
+  året på 31. desember, så brukerveiledningen ber om Europe/Oslo. Excel-filer
+  og andre leverandører leses ikke.
 - **Salg føres i perioden det ble gjort i, ikke når pengene kom**: et salg
   31. desember som utbetales 4. januar hører til desember, både i
   mva-meldingen og i årsregnskapet. En linje i `linjer` kan derfor ha en egen
