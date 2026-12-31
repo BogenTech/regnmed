@@ -27,6 +27,8 @@ pub struct Payout {
     pub reference: String,
     /// What reached the bank.
     pub amount_ore: i64,
+    /// The day the provider expected the money in the bank, when it says so.
+    pub arrives: Option<NaiveDate>,
     /// Per year and two-month VAT period of the transactions: sales belong
     /// to the period they were made in, not the one the money arrived in.
     pub periods: BTreeMap<(i32, u32), Sums>,
@@ -80,7 +82,12 @@ impl Payout {
 
 /// The payout behind a bank line. The error is Norwegian and says what to
 /// do: the person who chose the file reads it.
-pub fn payout_for(file: &[u8], amount_ore: i64, bank_text: &str) -> Result<Payout, String> {
+pub fn payout_for(
+    file: &[u8],
+    amount_ore: i64,
+    bank_text: &str,
+    booked: NaiveDate,
+) -> Result<Payout, String> {
     if file.starts_with(b"PK") {
         return Err("Dette er en Excel-fil. Last ned rapporten som CSV i stedet.".into());
     }
@@ -98,9 +105,13 @@ pub fn payout_for(file: &[u8], amount_ore: i64, bank_text: &str) -> Result<Payou
         .iter()
         .filter(|p| p.amount_ore == amount_ore && (!numbered || words.contains(&p.reference)))
         .collect();
+    // Subscriptions give payouts of the same amount: the day tells them apart.
+    if hits.len() > 1 && hits.iter().filter(|p| p.arrives == Some(booked)).count() == 1 {
+        hits.retain(|p| p.arrives == Some(booked));
+    }
     if hits.len() > 1 {
         return Err(format!(
-            "Rapporten har flere utbetalinger på {} kr, og bankteksten sier ikke hvilken. \
+            "Rapporten har flere utbetalinger på {} kr, og verken bankteksten eller datoen sier hvilken. \
              Last ned en rapport med bare denne utbetalingen.",
             Ore(amount_ore)
         ));
@@ -162,7 +173,8 @@ fn parse(text: &str) -> Result<Vec<Payout>, String> {
     if let (Some(kind), Some(gross), Some(fee), Some(currency)) = stripe {
         let id = column(&["automaticpayoutid"]);
         let day = column(&["created", "createdutc"]);
-        return stripe_payouts(&rows, [kind, gross, fee, currency], id, day);
+        let arrives = column(&["automaticpayouteffectiveat"]);
+        return stripe_payouts(&rows, [kind, gross, fee, currency], id, day, arrives);
     }
     Err(
         "Kjenner ikke igjen rapporten. regnmed leser oppgjørsrapporten fra Vipps og \
@@ -223,6 +235,7 @@ fn stripe_payouts(
     [kind, gross, fee, currency]: [usize; 4],
     id: Option<usize>,
     day: Option<usize>,
+    arrives: Option<usize>,
 ) -> Result<Vec<Payout>, String> {
     let mut payouts: BTreeMap<&str, Payout> = BTreeMap::new();
     for row in rows {
@@ -235,6 +248,7 @@ fn stripe_payouts(
         let p = payouts.entry(reference).or_insert_with(|| Payout {
             provider: "Stripe",
             reference: reference.to_string(),
+            arrives: arrives.and_then(|c| date(row, c)),
             ..Payout::default()
         });
         let (gross_ore, fee_ore) = (amount(row, gross)?, amount(row, fee)?);
@@ -254,6 +268,8 @@ fn stripe_payouts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BOOKED: NaiveDate = NaiveDate::from_ymd_opt(2027, 1, 4).unwrap();
 
     /// The layout of Vipps MobilePay's published example report.
     const VIPPS: &str = "\
@@ -276,7 +292,13 @@ Butikk,12345,Norge,,2027-01-03 00:00:00,2027-01-02,Utbetaling planlagt,-55.00,0.
 
     #[test]
     fn a_vipps_payout_is_the_rows_since_the_last_one_of_that_sales_unit() {
-        let hit = payout_for(VIPPS.as_bytes(), 97_000, "Utb. 2000001 Vippsnr 12345").unwrap();
+        let hit = payout_for(
+            VIPPS.as_bytes(),
+            97_000,
+            "Utb. 2000001 Vippsnr 12345",
+            BOOKED,
+        )
+        .unwrap();
         assert_eq!((hit.provider, hit.reference.as_str()), ("Vipps", "2000001"));
         assert_eq!(
             hit.total(),
@@ -290,10 +312,10 @@ Butikk,12345,Norge,,2027-01-03 00:00:00,2027-01-02,Utbetaling planlagt,-55.00,0.
             }
         );
         // The other unit's fees are invoiced: nothing was held back.
-        let hit = payout_for(VIPPS.as_bytes(), 97_000, "Utb. 2000009 Vippsnr 777").unwrap();
+        let hit = payout_for(VIPPS.as_bytes(), 97_000, "Utb. 2000009 Vippsnr 777", BOOKED).unwrap();
         assert_eq!((hit.total().sales_ore, hit.total().fees_ore), (97_000, 0));
         // A correction is nobody's sale.
-        let hit = payout_for(VIPPS.as_bytes(), 5_500, "").unwrap();
+        let hit = payout_for(VIPPS.as_bytes(), 5_500, "", BOOKED).unwrap();
         assert_eq!((hit.total().sales_ore, hit.total().other_ore), (5_000, 500));
     }
 
@@ -306,7 +328,7 @@ Butikk,12345,Norge,,2027-01-03 00:00:00,2027-01-02,Utbetaling planlagt,-55.00,0.
             .filter(|(i, _)| ![5, 7, 8].contains(i))
             .map(|(_, l)| format!("{}\n", l.replace("-55.00", "-1025.00")))
             .collect();
-        let hit = payout_for(weekly.as_bytes(), 102_500, "").unwrap();
+        let hit = payout_for(weekly.as_bytes(), 102_500, "", BOOKED).unwrap();
         let sums: Vec<_> = hit
             .periods
             .iter()
@@ -344,14 +366,15 @@ Butikk,12345,Norge,,2027-01-03 00:00:00,2027-01-02,Utbetaling planlagt,-55.00,0.
             .replace("Utbetaling planlagt", "Payout scheduled");
         let text = "Utb. 2000001 Vippsnr 12345";
         assert_eq!(
-            payout_for(english.as_bytes(), 97_000, text),
-            payout_for(VIPPS.as_bytes(), 97_000, text)
+            payout_for(english.as_bytes(), 97_000, text, BOOKED),
+            payout_for(VIPPS.as_bytes(), 97_000, text, BOOKED)
         );
     }
 
     #[test]
     fn a_vipps_report_that_does_not_settle_the_line_is_refused() {
-        let no = |file: &str, ore, text| payout_for(file.as_bytes(), ore, text).unwrap_err();
+        let no =
+            |file: &str, ore, text| payout_for(file.as_bytes(), ore, text, BOOKED).unwrap_err();
         assert!(no(VIPPS, 97_000, "Vipps").contains("flere utbetalinger"));
         assert!(no(VIPPS, 12_300, "").contains("ingen utbetaling"));
         // Another payout's number, though the amount is there.
@@ -372,6 +395,20 @@ Butikk,12345,Norge,,2027-01-03 00:00:00,2027-01-02,Utbetaling planlagt,-55.00,0.
     }
 
     #[test]
+    fn equal_stripe_payouts_are_told_apart_by_the_day_they_arrive() {
+        let csv = "\
+automatic_payout_id,automatic_payout_effective_at,created,currency,gross,fee,net,reporting_category
+po_1,2026-10-05 00:59:32,2026-09-28 07:17:54,nok,4900.00,161.25,4738.75,charge
+po_2,2026-10-08 01:03:57,2026-10-01 16:29:03,nok,4900.00,161.25,4738.75,charge
+";
+        let on = |d| payout_for(csv.as_bytes(), 473_875, "STRIPE", day(d).unwrap());
+        assert_eq!(on("2026-10-05").unwrap().reference, "po_1");
+        assert_eq!(on("2026-10-08").unwrap().reference, "po_2");
+        // Neither was due that day, and the nearest one would be a guess.
+        assert!(on("2026-10-09").unwrap_err().contains("flere utbetalinger"));
+    }
+
+    #[test]
     fn a_stripe_payout_is_the_rows_with_its_id() {
         let csv = "\
 automatic_payout_id,automatic_payout_effective_at,balance_transaction_id,created,available_on,currency,gross,fee,net,reporting_category,description
@@ -381,7 +418,7 @@ po_1,2026-12-05 00:00:00,txn_3,2026-12-02 11:00:00,2026-12-04 00:00:00,nok,-4.00
 po_1,2026-12-05 00:00:00,txn_4,2026-12-03 11:00:00,2026-12-04 00:00:00,nok,-100.00,150.00,-250.00,dispute,Ordre 0
 po_2,2026-12-06 00:00:00,txn_5,2026-12-04 11:00:00,2026-12-05 00:00:00,nok,500.00,9.50,490.50,charge,Ordre 2
 ";
-        let hit = payout_for(csv.as_bytes(), 53_000, "STRIPE").unwrap();
+        let hit = payout_for(csv.as_bytes(), 53_000, "STRIPE", BOOKED).unwrap();
         assert_eq!((hit.provider, hit.reference.as_str()), ("Stripe", "po_1"));
         assert_eq!(
             hit.total(),
