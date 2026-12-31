@@ -4,7 +4,7 @@
 //! status — where "unmatched" is always computed from the absence of a
 //! match row, never stored state.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
@@ -931,7 +931,14 @@ pub struct BankLinePart {
     pub target: BankLineTarget,
     pub amount_ore: Option<i64>,
     pub vat_code: Option<String>,
+    /// The day this part belongs to, when it is earlier than the bank's: a
+    /// sale from before New Year that is paid out after it.
+    pub date: Option<NaiveDate>,
 }
+
+/// Where money the bank has not paid out yet stands: "Andre kortsiktige
+/// krav/fordringer", the account the card rail already uses.
+const IN_TRANSIT: &str = "1570";
 
 /// One line of an imported statement: its amount and the bank's text.
 pub async fn bank_line(
@@ -961,6 +968,11 @@ pub async fn bank_line(
 /// or a payout of invoiced sales. It is posted to the receivable with the
 /// customer as party and matched there, under the same rules as
 /// [`crate::register_invoice_payment`].
+///
+/// A part with an earlier date is posted on that day, in a voucher of its
+/// own against [`IN_TRANSIT`], which the bank line then closes: sales belong
+/// to the VAT period and year they were made in. Returns the bank line's
+/// voucher and the earlier ones, all from the same transaction.
 pub async fn post_from_bank_line(
     pool: &PgPool,
     company_id: Uuid,
@@ -968,7 +980,10 @@ pub async fn post_from_bank_line(
     parts: &[BankLinePart],
     description: &str,
     created_by: &str,
-) -> Result<crate::ledger::PostedVoucher> {
+) -> Result<(
+    crate::ledger::PostedVoucher,
+    Vec<crate::ledger::PostedVoucher>,
+)> {
     let mut tx = pool.begin().await?;
     let line = sqlx::query(
         "select t.booking_date, t.amount_ore, t.description, s.statement_ref, a.number as bank_account
@@ -1075,20 +1090,32 @@ pub async fn post_from_bank_line(
             )),
         )],
     };
-    // The counter side, VAT split out at the rate on the booking date
+    // The counter side, VAT split out at the rate on the part's date
     // when a code is given (#98): money out deducts input VAT, money in
     // charges output VAT. Registration is checked by the posting itself.
-    let date: NaiveDate = line.get("booking_date");
+    let booking_date: NaiveDate = line.get("booking_date");
     let rates = crate::vat::load_vat_rates(pool).await?;
     let mut paid = Vec::new();
+    let mut earlier: BTreeMap<NaiveDate, (Vec<EntryDraft>, i64)> = BTreeMap::new();
     for part in parts {
         let gross = part.amount_ore.unwrap_or(amount);
+        let date = part.date.unwrap_or(booking_date);
+        ensure!(
+            date <= booking_date,
+            "datoen {} er etter at pengene kom i banken {}",
+            crate::period::display_date(date),
+            crate::period::display_date(booking_date)
+        );
         let account = match &part.target {
             BankLineTarget::Account(account) => account,
             BankLineTarget::Invoice(id) => {
                 ensure!(
                     part.vat_code.is_none(),
                     "en innbetaling på faktura har ingen mva-kode, mvaen er ført med fakturaen"
+                );
+                ensure!(
+                    date == booking_date,
+                    "en innbetaling på faktura føres den dagen pengene kom i banken"
                 );
                 let invoice =
                     crate::invoice::check_invoice_payment(&mut tx, company_id, *id, gross, None)
@@ -1120,7 +1147,10 @@ pub async fn post_from_bank_line(
                 };
                 ensure!(
                     (direction != regnmed_core::vat::Direction::Input || gross < 0)
-                        && (direction != regnmed_core::vat::Direction::Output || gross > 0),
+                        // More refunds than sales is a negative sale.
+                        && (direction != regnmed_core::vat::Direction::Output
+                            || gross > 0
+                            || account.starts_with('3')),
                     "mva-kode {code} passer ikke med retningen på beløpet"
                 );
                 let rate_class: String =
@@ -1138,10 +1168,48 @@ pub async fn post_from_bank_line(
         };
         let mut counter = entry(account, net, None);
         counter.vat_code = part.vat_code.clone();
-        draft.entries.push(counter);
+        let entries = if date == booking_date {
+            &mut draft.entries
+        } else {
+            let (entries, sum) = earlier.entry(date).or_default();
+            *sum += gross;
+            entries
+        };
+        entries.push(counter);
         if vat != 0 {
-            draft.entries.push(entry(vat_account, vat, None));
+            entries.push(entry(vat_account, vat, None));
         }
+    }
+    let mut earlier_vouchers = Vec::new();
+    for (date, (mut entries, sum)) in earlier {
+        crate::subledger::ensure_standard_account(&mut tx, company_id, IN_TRANSIT).await?;
+        if sum != 0 {
+            let note = format!(
+                "I banken {}: {bank_text}",
+                crate::period::display_date(booking_date)
+            );
+            entries.push(entry(IN_TRANSIT, sum, Some(note)));
+        }
+        let of_the_day = VoucherDraft {
+            voucher_date: date,
+            entries,
+            ..draft.clone()
+        };
+        crate::chart_of_accounts::refuse_if_attestation_required(&mut tx, company_id, &of_the_day)
+            .await?;
+        let posted = crate::ledger::post_voucher_in(&mut tx, company_id, &of_the_day, created_by)
+            .await
+            .context("bokføringen feilet")?;
+        if sum != 0 {
+            let note = format!(
+                "Ført {} på bilag {}-{}",
+                crate::period::display_date(date),
+                posted.fiscal_year,
+                posted.voucher_number
+            );
+            draft.entries.push(entry(IN_TRANSIT, -sum, Some(note)));
+        }
+        earlier_vouchers.push(posted);
     }
     crate::chart_of_accounts::refuse_if_attestation_required(&mut tx, company_id, &draft).await?;
     let posted = crate::ledger::post_voucher_in(&mut tx, company_id, &draft, created_by)
@@ -1175,7 +1243,7 @@ pub async fn post_from_bank_line(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(posted)
+    Ok((posted, earlier_vouchers))
 }
 
 /// A payment in, settled against the invoice it pays and reconciled, in

@@ -10,14 +10,15 @@
   import KontoVelger from "../../components/KontoVelger.svelte";
   import { registeredOn } from "../hovedbok/privateMath.js";
   import { INCOME_VAT, PURCHASE_VAT } from "../hovedbok/wizardMath.js";
-  import { invoiceAmount, leftToPlace, otherPeriod, reportRows, rowAmounts, suggestInvoices } from "./splitMath.js";
+  import { invoiceAmount, leftToPlace, reportRows, rowAmounts, suggestInvoices } from "./splitMath.js";
 
   let { companyId, line, account, chart, onPosted } = $props();
 
   const base = $derived("/companies/" + companyId);
   const out = $derived(line.amount_ore < 0);
   const total = $derived(Math.abs(line.amount_ore));
-  const registered = $derived(registeredOn(chart.registrations, line.booking_date));
+  // VAT follows the day of the sale, not the day the money arrived.
+  const registered = (r) => registeredOn(chart.registrations, r.date);
 
   const INVOICE = "faktura";
   let nextKey = 1;
@@ -26,13 +27,14 @@
   // the invoice, so no account is guessed — 8050 here once booked a
   // customer's payment as interest income.
   // svelte-ignore state_referenced_locally
-  let rows = $state([{ key: 0, out: line.amount_ore < 0, kind: "", vat: "", account: line.amount_ore < 0 ? "7700" : "", invoice: "", amount: null }]);
+  let rows = $state([{ key: 0, out: line.amount_ore < 0, kind: "", vat: "", account: line.amount_ore < 0 ? "7700" : "", invoice: "", amount: null, date: line.booking_date }]);
   // svelte-ignore state_referenced_locally
   let text = $state(line.description || "");
   let busy = $state(false);
   let invoices = $state([]);
   let suggested = $state(null); // the invoices filled in for the user
   let report = $state(null); // the provider's payout report, with its file
+  let dated = $state(false); // a date per row, for sales made earlier than the payout
 
   // Only money in pays an invoice.
   $effect(() => {
@@ -58,7 +60,9 @@
   let amounts = $derived(rowAmounts(rows, total));
   let left = $derived(leftToPlace(rows, total));
   let split = $derived(rows.length > 1);
-  let ready = $derived(rows.every((r) => (r.kind === INVOICE ? r.invoice : r.account.trim())) && left === 0 && amounts.every(Boolean));
+  // An invoice is paid the day the money arrives.
+  const earlier = (r) => r.kind !== INVOICE && r.date < line.booking_date;
+  let ready = $derived(rows.every((r) => (r.kind === INVOICE ? r.invoice : r.account.trim() && r.date)) && left === 0 && amounts.every(Boolean));
 
   const invoiceOf = (r) => (r.kind === INVOICE ? invoices.find((f) => f.invoice_id === r.invoice) : undefined);
   const freeInvoices = (r) => invoices.filter((f) => !rows.some((x) => x !== r && x.kind === INVOICE && x.invoice === f.invoice_id));
@@ -72,10 +76,10 @@
     const k = kindsFor(r).find((k) => k.type === r.kind);
     if (!k) return (r.vat = "");
     r.account = k.konto;
-    r.vat = registered ? k.vat_code || "" : "";
+    r.vat = registered(r) ? k.vat_code || "" : "";
   }
 
-  const newRow = (kind = "") => ({ key: nextKey++, out, kind, vat: "", account: "", invoice: "", amount: null });
+  const newRow = (kind = "") => ({ key: nextKey++, out, kind, vat: "", account: "", invoice: "", amount: null, date: line.booking_date });
 
   // The invoice's open amount goes in, and money left over gets its own row.
   function pickInvoice(r) {
@@ -88,10 +92,11 @@
   }
 
   // A row that turns from sale to fee cannot keep the sale's kind and VAT.
-  // Run when the field is left, not on every key.
+  // Run when the field is left, not on every key. More refunds than sales is
+  // still a sale.
   function settle() {
     amounts.forEach((ore, i) => {
-      if (ore === null) return;
+      if (ore === null || rows[i].sale) return;
       const rowOut = ore < 0 ? !out : out;
       if (rows[i].out !== rowOut) Object.assign(rows[i], { out: rowOut, kind: "", vat: "" });
     });
@@ -124,10 +129,12 @@
       const r = await api(base + "/bank/transactions/" + line.bank_transaction_id + "/payout-report", { method: "POST", body: file });
       report = { ...r, file };
       suggested = null;
-      const read = reportRows(r);
-      rows = read.map(({ ore, fee }) => {
-        const row = { ...newRow(), out: ore < 0, amount: read.length > 1 ? kr(ore) : null };
-        if (fee && ore < 0) {
+      const read = reportRows(r, line.booking_date);
+      dated = read.some((x) => x.date !== line.booking_date);
+      rows = read.map(({ ore, type, date }) => {
+        const sale = type === "sale";
+        const row = { ...newRow(), sale, date, out: !sale && ore < 0, amount: read.length > 1 ? kr(ore) : null };
+        if (type === "fee" && ore < 0) {
           row.kind = "gebyr";
           pickKind(row);
           row.account ||= "7700";
@@ -142,11 +149,11 @@
     busy = false;
   }
 
-  // Never undoes the posting: the voucher stands, and the file can be
-  // attached to it by hand.
-  async function attachReport(voucherId) {
+  // Never undoes the posting: the vouchers stand, and the file can be
+  // attached to them by hand.
+  async function attachReport(vouchers) {
     try {
-      await api(base + "/vouchers/" + voucherId + "/attachments?filename=" + encodeURIComponent(report.file.name), {
+      for (const v of vouchers) await api(base + "/vouchers/" + v.voucher_id + "/attachments?filename=" + encodeURIComponent(report.file.name), {
         method: "POST",
         headers: { "content-type": "text/csv" },
         body: report.file,
@@ -169,15 +176,17 @@
         }
       }
       const parts = rows.map((r, i) => ({
-        ...(r.kind === INVOICE ? { invoice_id: r.invoice } : { konto: r.account.trim(), vat_code: r.vat || null }),
+        ...(r.kind === INVOICE ? { invoice_id: r.invoice } : { konto: r.account.trim(), vat_code: r.vat || null, dato: earlier(r) ? r.date : null }),
         belop_ore: out ? -amounts[i] : amounts[i],
       }));
       const r = await post(
         base + "/bank/transactions/" + line.bank_transaction_id + "/post",
-        split || rows[0].kind === INVOICE ? { linjer: parts, tekst: text.trim() } : { konto: parts[0].konto, vat_code: parts[0].vat_code, tekst: text.trim() },
+        split || rows[0].kind === INVOICE || earlier(rows[0]) ? { linjer: parts, tekst: text.trim() } : { konto: parts[0].konto, vat_code: parts[0].vat_code, tekst: text.trim() },
       );
-      if (!report) toast("Bokført som bilag " + r.voucher + " og koblet", true);
-      else if (await attachReport(r.voucher_id)) toast("Bokført som bilag " + r.voucher + " og koblet, med rapporten som vedlegg", true);
+      const vouchers = [...r.earlier, r];
+      const done = "Bokført som bilag " + vouchers.map((v) => v.voucher).join(" og ") + " og koblet";
+      if (!report) toast(done, true);
+      else if (await attachReport(vouchers)) toast(done + ", med rapporten som vedlegg", true);
       onPosted();
     } catch (e) {
       toast(e.message, false);
@@ -197,12 +206,6 @@
       <p>
         {report.provider}-rapporten: salg {kr(report.sales_ore)} kr{#if report.refunds_ore}, refusjoner {kr(report.refunds_ore)} kr{/if}{#if report.fees_ore}, gebyr {kr(report.fees_ore)} kr{/if}{#if report.other_ore}, annet {kr(report.other_ore)} kr{/if}. Velg hva salget var. Rapporten legges ved bilaget.
       </p>
-      {#if otherPeriod(report.from, line.booking_date)}
-        <p class="text-warning">
-          Salget er fra {formatDate(report.from)}, men bokføres {formatDate(line.booking_date)}. Hører det til en annen
-          mva-termin eller et annet år, skal det føres på salgsdagen i stedet.
-        </p>
-      {/if}
     </div>
   {/if}
   {#each rows as r, i (r.key)}
@@ -238,7 +241,7 @@
           <label class="fieldset-legend" for={rowId("konto", r)}>Konto</label>
           <KontoVelger id={rowId("konto", r)} kontoer={chart.kontoer} standard={chart.standard} bind:value={r.account} cls="input w-full" />
         </div>
-        {#if registered}
+        {#if registered(r)}
           <label class="fieldset py-0 w-40">
             <span class="fieldset-legend">Mva</span>
             <select class="select w-full" bind:value={r.vat}>
@@ -248,6 +251,12 @@
             </select>
           </label>
         {/if}
+      {/if}
+      {#if dated && r.kind !== INVOICE}
+        <label class="fieldset py-0 w-40">
+          <span class="fieldset-legend">Føres på dato</span>
+          <input type="date" class="input w-full" max={line.booking_date} bind:value={r.date} onchange={() => registered(r) || (r.vat = "")} required />
+        </label>
       {/if}
       {#if split}
         <div class="fieldset py-0 w-28">
@@ -271,6 +280,9 @@
         Les oppgjørsrapport
         <input type="file" class="sr-only" accept=".csv" disabled={busy} onchange={readReport} />
       </label>
+      {#if !dated}
+        <button type="button" class="btn btn-sm" onclick={() => (dated = true)}>Salget var en annen dag</button>
+      {/if}
     {/if}
     {#if split}
       <span class="text-sm tabular-nums {left ? 'text-warning' : 'opacity-70'}" role="status">
@@ -291,6 +303,16 @@
       {/if}
     </p>
   {/if}
+  {#if dated}
+    <p class="text-sm opacity-70" role="status">
+      {#if rows.some(earlier)}
+        Det som har en tidligere dato, får sitt eget bilag den dagen og står på 1570 til pengene kom {formatDate(line.booking_date)}.
+        Slik havner salget i riktig mva-termin og år.
+      {:else}
+        Pengene kom {formatDate(line.booking_date)}. Er salget fra en tidligere mva-termin eller et tidligere år, velger du salgsdagen.
+      {/if}
+    </p>
+  {/if}
   <div class="flex flex-wrap items-end gap-3">
     <div class="fieldset py-0 grow basis-60">
       <label class="fieldset-legend" for={"tekst-" + line.bank_transaction_id}>Tekst på bilaget</label>
@@ -301,7 +323,7 @@
       Bokfør og koble
     </button>
   </div>
-  {#if !split}
+  {#if !split && !dated}
     <p class="text-sm opacity-70">
       Bokføres {formatDate(line.booking_date)}: {kr(total)} kr {out ? "ut av" : "inn på"}
       {account} mot {#if invoiceOf(rows[0])}faktura {invoiceOf(rows[0]).invoice_no}, som har {kr(invoiceOf(rows[0]).remaining_ore)} kr utestående.{:else}{rows[0].account.trim() || "…"}{accountName(rows[0].account) ? " " + accountName(rows[0].account) : ""}{rows[0].vat

@@ -23,20 +23,23 @@ export function leftToPlace(rows, totalOre) {
   return totalOre - rowAmounts(rows, totalOre).reduce((sum, v) => sum + (v ?? 0), 0);
 }
 
-// The rows a provider's payout report gives: what was sold less refunds, the
-// fee, and what is neither. Only the fee's account is known.
-export function reportRows(report) {
-  return [
-    { ore: report.sales_ore + report.refunds_ore, fee: false },
-    { ore: report.fees_ore, fee: true },
-    { ore: report.other_ore, fee: false },
-  ].filter((r) => r.ore !== 0);
+// The rows a provider's payout report gives, per VAT period: what was sold
+// less refunds, the fee, and what is neither. Only the fee's account is known.
+// Sales from an earlier period or year than the day the money arrived are
+// dated their last day there; the rest follows the money.
+export function reportRows(report, bookingDate) {
+  return report.periods.flatMap((p) => {
+    const date = p.to && p.to < bookingDate && period(p.to) !== period(bookingDate) ? p.to : bookingDate;
+    return [
+      { ore: p.sales_ore + p.refunds_ore, type: "sale", date },
+      { ore: p.fees_ore, type: "fee", date },
+      { ore: p.other_ore, type: "other", date },
+    ].filter((r) => r.ore !== 0);
+  });
 }
 
-// Whether sales on `day` can belong to another VAT period (two months) or
-// year than the day the money arrived.
+// Two months, the VAT period most companies have.
 const period = (day) => day.slice(0, 5) + Math.ceil(Number(day.slice(5, 7)) / 2);
-export const otherPeriod = (day, bookingDate) => !!day && period(day) !== period(bookingDate);
 
 const words = (s) => " " + (s || "").toUpperCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
 

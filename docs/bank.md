@@ -259,12 +259,27 @@ enn å importere halvt.
   ingenting. Portalen fyller ut skjemaet, men aldri hva slags salg det var:
   mva-satsen står ikke i rapporten. Når bilaget er ført, legger portalen
   rapporten ved. Feiler det, står bilaget, og brukeren får beskjed om å legge
-  den ved selv. Er salget fra en annen mva-termin eller et annet år enn
-  bankdatoen, sier skjemaet fra, for bilaget dateres på bankdatoen.
-  Leseren er prøvd mot Vipps' tre publiserte eksempelfiler (dagens format og
+  den ved selv. Svaret deler også summene per år og to-måneders mva-termin
+  (`periods`), etter rapportens egne datoer, så skjemaet kan føre hver del i
+  riktig termin (neste punkt). Leseren er prøvd mot Vipps' tre publiserte eksempelfiler (dagens format og
   det fra 12. januar 2027). Stripe-delen følger Stripes dokumenterte kolonner
   og er ikke prøvd med en ekte fil. Excel-filer og andre leverandører leses
   ikke.
+- **Salg føres i perioden det ble gjort i, ikke når pengene kom**: et salg
+  31. desember som utbetales 4. januar hører til desember, både i
+  mva-meldingen og i årsregnskapet. En linje i `linjer` kan derfor ha en egen
+  `dato`, tidligere enn bankdatoen. Alt med samme tidligere dato får sitt eget
+  bilag den dagen, med mva-satsen som gjaldt da, mot 1570 «Andre kortsiktige
+  krav/fordringer». Banklinjens bilag krediterer 1570 med samme beløp, så
+  kontoen går i null, og de to bilagene viser til hverandre i linjetekstene.
+  Alle bilagene føres i samme transaksjon: er desember låst, avvises hele
+  posteringen og ingenting er ført. Attesteringsgrensen prøves på hvert bilag.
+  Portalen setter datoen selv når rapporten viser salg fra en tidligere
+  termin (siste salgsdag i terminen), og ellers på knappen «Salget var en
+  annen dag». Rapporten legges ved alle bilagene. En dato etter bankdatoen
+  avvises, og en faktura betales alltid den dagen pengene kom. Er det
+  tilbakebetalt mer enn det er solgt for i en termin, er linjen negativ, og
+  en konto i klasse 3 kan da ha utgående mva med minus.
 - **Én banklinje på flere fakturaer**: en linje i `linjer` kan i stedet for
   `konto` peke på en utstedt faktura (`invoice_id`). Slik føres én
   innbetaling for flere fakturaer, også fra ulike kunder, og en utbetaling

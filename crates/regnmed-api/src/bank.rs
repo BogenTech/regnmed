@@ -15,6 +15,7 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
+use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -207,6 +208,9 @@ pub struct PostLinePart {
     #[serde(rename = "belop_ore")]
     amount_ore: i64,
     vat_code: Option<String>,
+    /// The day of the sale, when it is earlier than the bank's booking date.
+    #[serde(rename = "dato")]
+    date: Option<NaiveDate>,
 }
 
 /// Posts a bank line that has no voucher behind it (fee, interest) and
@@ -224,10 +228,11 @@ pub async fn post_line(
     }
     refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.display();
-    let part = |target, amount_ore, vat_code: Option<String>| regnmed_db::BankLinePart {
+    let part = |target, amount_ore, vat_code: Option<String>, date| regnmed_db::BankLinePart {
         target,
         amount_ore,
         vat_code: vat_code.filter(|c| !c.is_empty()),
+        date,
     };
     let account = |number: &str| BankLineTarget::Account(number.trim().to_string());
     let mut parts = Vec::new();
@@ -241,16 +246,21 @@ pub async fn post_line(
             Some(id) => BankLineTarget::Invoice(id),
             None => account(&p.account),
         };
-        parts.push(part(target, Some(p.amount_ore), p.vat_code));
+        parts.push(part(target, Some(p.amount_ore), p.vat_code, p.date));
     }
     if parts.is_empty() {
-        parts.push(part(account(&request.account), None, request.vat_code));
+        parts.push(part(
+            account(&request.account),
+            None,
+            request.vat_code,
+            None,
+        ));
     } else if !request.account.is_empty() || request.vat_code.is_some() {
         return Err(ApiError::BadRequest(
             "oppgi enten «konto» eller «linjer», ikke begge".into(),
         ));
     }
-    let posted = regnmed_db::post_from_bank_line(
+    let (posted, earlier) = regnmed_db::post_from_bank_line(
         &state.pool,
         company_id,
         bank_transaction_id,
@@ -260,14 +270,15 @@ pub async fn post_line(
     )
     .await
     .map_err(ApiError::domain)?;
-    Ok(Json(json!({
-        "voucher": format!("{}-{}", posted.fiscal_year, posted.voucher_number),
-        "voucher_id": posted.id,
-    })))
+    let voucher = |v: &regnmed_db::PostedVoucher| json!({ "voucher": format!("{}-{}", v.fiscal_year, v.voucher_number), "voucher_id": v.id });
+    let mut answer = voucher(&posted);
+    // What was posted on earlier days, each in its own voucher.
+    answer["earlier"] = earlier.iter().map(voucher).collect();
+    Ok(Json(answer))
 }
 
 /// Reads the payment provider's report for the payout on this bank line:
-/// sales, refunds and fee. Only an answer; nothing is stored or posted.
+/// sales, refunds and fee, in all and per VAT period. Only an answer; nothing is stored or posted.
 pub async fn read_payout_report(
     State(state): State<AppState>,
     person: AuthPerson,
@@ -281,17 +292,22 @@ pub async fn read_payout_report(
             .ok_or(ApiError::NotFound)?;
     let payout = regnmed_core::payout_report::payout_for(&body, amount_ore, &bank_text)
         .map_err(ApiError::BadRequest)?;
-    Ok(Json(json!({
-        "provider": payout.provider,
-        "reference": payout.reference,
-        "amount_ore": payout.amount_ore,
-        "sales_ore": payout.sales_ore,
-        "refunds_ore": payout.refunds_ore,
-        "fees_ore": payout.fees_ore,
-        "other_ore": payout.other_ore,
-        "from": payout.first.map(|d| d.to_string()),
-        "to": payout.last.map(|d| d.to_string()),
-    })))
+    let sums = |s: &regnmed_core::payout_report::Sums| {
+        json!({
+            "sales_ore": s.sales_ore,
+            "refunds_ore": s.refunds_ore,
+            "fees_ore": s.fees_ore,
+            "other_ore": s.other_ore,
+            "from": s.first,
+            "to": s.last,
+        })
+    };
+    let mut answer = sums(&payout.total());
+    answer["provider"] = payout.provider.into();
+    answer["reference"] = payout.reference.clone().into();
+    answer["amount_ore"] = payout.amount_ore.into();
+    answer["periods"] = payout.periods.values().map(sums).collect();
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]

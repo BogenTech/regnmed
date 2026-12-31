@@ -1075,6 +1075,7 @@ async fn a_payout_is_split_into_the_sale_and_the_fee() {
         (&found["sales_ore"], &found["fees_ore"], &found["from"]),
         (&1_000_00.into(), &(-30_00).into(), &"2026-01-19".into())
     );
+    assert_eq!(found["periods"][0]["to"], "2026-01-19", "{found}");
     let short = report.replace("970.00", "960.00");
     let (status, refused) = send(read.clone(), accountant.clone(), short).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
@@ -1150,6 +1151,127 @@ async fn a_payout_is_split_into_the_sale_and_the_fee() {
     );
     let (status, _) = request(&state, "POST", &post, &accountant, Some(body), true).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "already posted");
+}
+
+/// December's sales paid out in January belong to December: their own
+/// voucher that day, against 1570 until the bank line closes it. January's
+/// part of the same payout follows the money.
+#[tokio::test]
+async fn sales_paid_out_after_new_year_are_posted_on_their_own_day() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let accountant_sub = format!("test|{}", Uuid::new_v4());
+    let company = seed(&state, &accountant_sub, &format!("test|{}", Uuid::new_v4())).await;
+    let accountant = idp.token(&accountant_sub, "Kari Bokfører");
+    for (number, name) in [
+        ("2700", "Utgående mva"),
+        ("3000", "Salgsinntekt"),
+        ("7700", "Andre kostnader"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    let camt = CAMT
+        .replace("{REF}", &Uuid::new_v4().to_string())
+        .replace("12500.00", "920.00");
+    let bank = format!("/companies/{company}/bank");
+    let statements = format!("{bank}/statements?account=1920");
+    let (status, imported) =
+        request(&state, "POST", &statements, &accountant, Some(camt), false).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let recon = format!("{bank}/reconciliation?account=1920");
+    let (_, before) = request(&state, "GET", &recon, &accountant, None, false).await;
+    let payout = before["unmatched_bank"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["amount_ore"] == 920_00)
+        .unwrap()["bank_transaction_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let post = format!("{bank}/transactions/{payout}/post");
+    // Returns after Christmas: January is refunds only.
+    let body = |december: &str| {
+        serde_json::json!({ "tekst": "Vipps uke 1", "linjer": [
+            { "konto": "3000", "belop_ore": 1_000_00, "vat_code": "3", "dato": december },
+            { "konto": "7700", "belop_ore": -30_00, "dato": december },
+            { "konto": "3000", "belop_ore": -50_00, "vat_code": "3" },
+        ]})
+        .to_string()
+    };
+    let send = |body: String| {
+        let (state, post, token) = (state.clone(), post.clone(), accountant.clone());
+        async move { request(&state, "POST", &post, &token, Some(body), true).await }
+    };
+    let (status, refused) = send(body("2026-01-21")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(
+        refused.to_string().contains("etter at pengene"),
+        "{refused}"
+    );
+
+    // A locked December refuses the whole payout, not half of it.
+    let lock = |to: &str| {
+        let (pool, to) = (state.pool.clone(), to.parse().unwrap());
+        async move { regnmed_db::set_period_lock(&pool, company, to, "test", true).await }
+    };
+    let vouchers = || async {
+        sqlx::query_scalar::<_, i64>("select count(*) from voucher where company_id = $1")
+            .bind(company)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap()
+    };
+    let before = vouchers().await;
+    lock("2025-12-31").await.unwrap();
+    let (status, refused) = send(body("2025-12-31")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(refused.to_string().contains("er låst"), "{refused}");
+    assert_eq!(vouchers().await, before);
+    lock("2025-11-30").await.unwrap();
+
+    let (status, posted) = send(body("2025-12-31")).await;
+    assert_eq!(status, StatusCode::OK, "{posted}");
+    assert!(
+        posted["earlier"][0]["voucher"]
+            .as_str()
+            .unwrap()
+            .starts_with("2025-"),
+        "{posted}"
+    );
+    let lines: Vec<(String, String, i64)> = sqlx::query_as(
+        "select v.voucher_date::text, a.number, e.amount_ore from entry e
+         join account a on a.id = e.account_id join voucher v on v.id = e.voucher_id
+         where v.company_id = $1 and v.description = 'Vipps uke 1'
+         order by v.voucher_date, a.number",
+    )
+    .bind(company)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    let line = |day: &str, account: &str, ore| (day.to_string(), account.to_string(), ore);
+    assert_eq!(
+        lines,
+        [
+            line("2025-12-31", "1570", 970_00),
+            line("2025-12-31", "2700", -200_00),
+            line("2025-12-31", "3000", -800_00),
+            line("2025-12-31", "7700", 30_00),
+            line("2026-01-20", "1570", -970_00),
+            line("2026-01-20", "1920", 920_00),
+            line("2026-01-20", "2700", 10_00),
+            line("2026-01-20", "3000", 40_00),
+        ]
+    );
+    let (_, after) = request(&state, "GET", &recon, &accountant, None, false).await;
+    assert!(
+        !after["unmatched_bank"].to_string().contains(&payout),
+        "{after}"
+    );
 }
 
 /// One payment for two invoices, less the provider's fee: one voucher, both
