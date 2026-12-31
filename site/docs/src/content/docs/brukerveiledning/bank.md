@@ -63,7 +63,7 @@ Betalingsleverandøren trekker ofte gebyret før pengene kommer på konto. Da er
 3. Salg og gebyr fylles ut. Salget er det du solgte for, minus det du har betalt tilbake til kunder. Velg hva salget var, for mva-satsen står ikke i rapporten. Har du solgt med flere satser, legger du til en linje og deler beløpet.
 4. Trykk **Bokfør og koble**. Rapporten legges ved bilaget.
 
-Passer ikke rapporten med bankposten, sier regnmed hvorfor. Har du fått flere like store utbetalinger, laster du ned en rapport for bare de dagene som hører til denne.
+Passer ikke rapporten med bankposten, sier regnmed hvorfor. Har du fått flere like store utbetalinger, kan det hende datoen ikke avgjør hvilken det er. Da laster du ned en rapport for bare de dagene som hører til denne.
 
 **Er salget fra før nyttår, eller fra en tidligere mva-termin?** Da skal det føres på salgsdagen, ikke på dagen pengene kom. Leser du rapporten, deler regnmed beløpene og setter datoen for deg. Du ser den under **Føres på dato**. Salget får da sitt eget bilag på den dagen, og står på konto 1570 til pengene kommer. Rapporten legges ved begge bilagene. Er perioden låst, sier regnmed fra, og ingenting blir ført.
 

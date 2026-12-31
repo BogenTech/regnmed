@@ -286,11 +286,11 @@ pub async fn read_payout_report(
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require(&state, person.person_id, company_id, Right::BankReconcile).await?;
-    let (amount_ore, bank_text) =
+    let (amount_ore, booked, bank_text) =
         regnmed_db::bank_line(&state.pool, company_id, bank_transaction_id)
             .await?
             .ok_or(ApiError::NotFound)?;
-    let payout = regnmed_core::payout_report::payout_for(&body, amount_ore, &bank_text)
+    let payout = regnmed_core::payout_report::payout_for(&body, amount_ore, &bank_text, booked)
         .map_err(ApiError::BadRequest)?;
     let sums = |s: &regnmed_core::payout_report::Sums| {
         json!({

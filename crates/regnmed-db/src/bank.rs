@@ -940,14 +940,14 @@ pub struct BankLinePart {
 /// krav/fordringer", the account the card rail already uses.
 const IN_TRANSIT: &str = "1570";
 
-/// One line of an imported statement: its amount and the bank's text.
+/// One line of an imported statement: its amount, booking date and the bank's text.
 pub async fn bank_line(
     pool: &PgPool,
     company_id: Uuid,
     bank_transaction_id: Uuid,
-) -> Result<Option<(i64, String)>> {
+) -> Result<Option<(i64, NaiveDate, String)>> {
     Ok(sqlx::query_as(
-        "select t.amount_ore, concat_ws(' ', t.description, t.reference)
+        "select t.amount_ore, t.booking_date, concat_ws(' ', t.description, t.reference)
          from bank_transaction t
          join bank_statement s on s.id = t.statement_id
          where t.id = $1 and s.company_id = $2",

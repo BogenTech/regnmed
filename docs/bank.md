@@ -264,8 +264,10 @@ enn å importere halvt.
   riktig termin (neste punkt). Leseren er prøvd mot Vipps' tre publiserte eksempelfiler (dagens format og
   det fra 12. januar 2027). Stripe-delen er prøvd
   31.12.2026 med en rapport fra Stripes eget testmiljø (11 utbetalinger,
-  22 salg): åtte ble lest på øret, og tre like store ble avvist fordi beløpet
-  ikke sier hvilken det er. Refusjoner og tvister er bare prøvd med
+  22 salg): alle ble lest på øret, også tre like store. Når beløpet
+  ikke sier hvilken utbetaling det er, velger regnmed den som Stripe ventet i
+  banken på bankpostens dato (`automatic_payout_effective_at`), og avviser hvis
+  ingen eller flere passer. Refusjoner og tvister er bare prøvd med
   konstruerte rader. Datoene i Stripes rapport følger tidssonen som er valgt
   der, og filen sier ikke hvilken: i UTC havner et salg den første timen av
   året på 31. desember, så brukerveiledningen ber om Europe/Oslo. Excel-filer
