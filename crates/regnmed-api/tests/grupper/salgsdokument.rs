@@ -288,7 +288,11 @@ async fn quote_order_invoice_chain() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "one ordre → one faktura");
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "nothing is left to invoice"
+    );
 
     // The listing carries the whole chain: T-1 → O-1 → faktura 1.
     let (_, orders) = request(
@@ -302,7 +306,7 @@ async fn quote_order_invoice_chain() {
     let row = &orders["documents"][0];
     assert_eq!(row["status"], "fakturert");
     assert_eq!(row["tilbud_no"], 1);
-    assert_eq!(row["invoice_no"], 1);
+    assert_eq!(row["invoices"][0]["invoice_no"], 1);
 
     // Avslått path: a rejected tilbud is history, not a hole — the next
     // tilbud takes number 3.
@@ -393,6 +397,172 @@ async fn quote_order_invoice_chain() {
     .await;
     assert_eq!(status, StatusCode::OK, "body: {direct}");
     assert_eq!(direct["doc_no"], 2, "ordre series continues");
+}
+
+/// An ordre is invoiced as it is delivered: each invoice takes its part,
+/// never more than what is left, and the ordre closes with the last one.
+#[tokio::test]
+async fn an_order_is_invoiced_in_parts_as_it_is_delivered() {
+    let idp = TestIdp::new();
+    let Some(state) = test_state(&idp).await else {
+        return;
+    };
+    let sub = format!("test|{}", Uuid::new_v4());
+    let person = regnmed_db::ensure_person(&state.pool, &sub, Some("Kari Bokfører"), None)
+        .await
+        .unwrap();
+    let company = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Delvis AS")
+        .await
+        .unwrap();
+    make_invoiceable(&state.pool, company).await;
+    regnmed_db::ensure_company_member(&state.pool, company, person, "admin")
+        .await
+        .unwrap();
+    regnmed_db::ensure_journal(&state.pool, company, "GL", "Hovedbok")
+        .await
+        .unwrap();
+    for (number, name) in [
+        ("1500", "Kundefordringer"),
+        ("3000", "Salgsinntekt"),
+        ("2700", "Utgående mva"),
+    ] {
+        regnmed_db::ensure_account(&state.pool, company, number, name)
+            .await
+            .unwrap();
+    }
+    regnmed_db::set_account_subledger(&state.pool, company, "1500", Some("kunde"))
+        .await
+        .unwrap();
+    let (_, party_no) =
+        regnmed_db::create_party(&state.pool, company, "kunde", "Kjøper AS", None, None)
+            .await
+            .unwrap();
+    give_parties_address(&state.pool, company).await;
+    let token = idp.token(&sub, "Kari Bokfører");
+    let orders = format!("/companies/{company}/orders");
+
+    let (status, order) = request(
+        &state,
+        "POST",
+        &orders,
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "lines": [
+                    { "description": "Stol", "quantity_milli": 10_000, "unit_price_ore": 1_000_00, "vat_code": "3" },
+                    { "description": "Montering", "unit_price_ore": 4_000_00, "vat_code": "3" },
+                    { "description": "Fratrekk", "quantity_milli": -2_000, "unit_price_ore": 100_00, "vat_code": "3" },
+                ],
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{order}");
+    let id = order["id"].as_str().unwrap().to_string();
+    let invoice = async |body: serde_json::Value| {
+        request(
+            &state,
+            "POST",
+            &format!("{orders}/{id}/invoice"),
+            &token,
+            Some(body.to_string()),
+        )
+        .await
+    };
+    let part = |line_no: i32, quantity: i64| serde_json::json!({ "line_no": line_no, "quantity_milli": quantity });
+
+    // Four chairs, with one of the two deductions.
+    let (status, first) =
+        invoice(serde_json::json!({ "lines": [part(1, 4_000), part(3, -1_000)] })).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["gross_ore"], 4_875_00, "(4 × 1 000 − 100) + 25 %");
+
+    for (body, why) in [
+        (
+            serde_json::json!({ "lines": [part(1, 6_001)] }),
+            "more than what is left",
+        ),
+        (
+            serde_json::json!({ "lines": [part(1, -1_000)] }),
+            "the wrong sign",
+        ),
+        (
+            serde_json::json!({ "lines": [part(3, -1_001)] }),
+            "more of a deduction than what is left",
+        ),
+        (
+            serde_json::json!({ "lines": [part(3, i64::MIN)] }),
+            "a quantity whose size does not fit",
+        ),
+        (
+            serde_json::json!({ "lines": [part(1, 1_000), part(1, 1_000)] }),
+            "the same line twice",
+        ),
+        (
+            serde_json::json!({ "lines": [part(9, 1_000)] }),
+            "a line that is not there",
+        ),
+        (serde_json::json!({ "lines": [] }), "no lines"),
+    ] {
+        let (status, body) = invoice(body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}: {body}");
+    }
+    let (status, _) = invoice(serde_json::json!({ "linjer": [part(1, 1_000)] })).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a misspelt field never means all of it"
+    );
+
+    let row = async || {
+        let (_, list) = request(&state, "GET", &orders, &token, None).await;
+        list["documents"][0].clone()
+    };
+    let numbers = |row: &serde_json::Value| -> Vec<i64> {
+        let invoices = row["invoices"].as_array().unwrap();
+        invoices
+            .iter()
+            .map(|i| i["invoice_no"].as_i64().unwrap())
+            .collect()
+    };
+    let open = row().await;
+    assert_eq!(open["status"], "bekreftet", "the rest is still to come");
+    assert_eq!(numbers(&open), [1]);
+    let (_, read) = request(
+        &state,
+        "GET",
+        &format!("/companies/{company}/quotes/{id}"),
+        &token,
+        None,
+    )
+    .await;
+    let invoiced: Vec<_> = read["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["line_no"].as_i64().unwrap(),
+                l["invoiced_milli"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(invoiced, [(1, 4_000), (2, 0), (3, -1_000)]);
+
+    // No lines named: everything that is left, and nothing more.
+    let (status, last) = invoice(serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{last}");
+    assert_eq!(
+        last["gross_ore"], 12_375_00,
+        "(6 × 1 000 + 4 000 − 100) + 25 %"
+    );
+    let done = row().await;
+    assert_eq!(done["status"], "fakturert");
+    assert_eq!(numbers(&done), [1, 2]);
+    let (status, _) = invoice(serde_json::json!({ "lines": [part(1, 1_000)] })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "nothing is left");
 }
 
 /// "Deres referanse" (#221) through the API, end to end: where it comes

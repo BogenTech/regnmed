@@ -145,6 +145,7 @@ pub(crate) const TABLES: &[(&str, &str, Rows)] = &[
         "salgsdokument_line",
         Of("dokument_id", "salgsdokument"),
     ),
+    ("salg", "order_line_invoiced", Of("invoice_id", "invoice")),
     ("salg", "product", Company),
     ("salg", "inventory_movement", Company),
     ("salg", "utsendelse", Company),

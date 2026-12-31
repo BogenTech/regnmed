@@ -2,8 +2,8 @@
 //! chain before the invoice, outside the ledger. Tilbud are freely
 //! editable until akseptert/avslått; an ordre is a frozen confirmation;
 //! converting an ordre runs the normal atomic invoice path and links
-//! the whole chain for traceability. One ordre → one faktura (no
-//! delfakturering in v1).
+//! the whole chain for traceability. An ordre can be invoiced in parts as
+//! it is delivered; what is left is computed from `order_line_invoiced`.
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
@@ -315,7 +315,10 @@ pub async fn quote_to_order(
 
 /// A confirmed ordre becomes an invoice through the NORMAL atomic path
 /// (gap-free number, KID, posting, PDF) — ordre status and invoice link
-/// commit in the same transaction. One ordre → one faktura.
+/// commit in the same transaction. `parts` is what was delivered, as (line
+/// number, quantity); None invoices everything that is left. The ordre is
+/// fakturert when nothing is.
+#[allow(clippy::too_many_arguments)]
 pub async fn order_to_invoice(
     pool: &PgPool,
     company_id: Uuid,
@@ -324,6 +327,7 @@ pub async fn order_to_invoice(
     due_date: NaiveDate,
     delivery_date: NaiveDate,
     delivery_place: Option<&str>,
+    parts: Option<&[(i32, i64)]>,
     created_by: &str,
 ) -> Result<IssuedInvoice> {
     let mut tx = pool.begin().await?;
@@ -342,6 +346,17 @@ pub async fn order_to_invoice(
         "ordren er allerede fakturert"
     );
 
+    // The ordre row is locked, so no other invoice takes the same quantity.
+    let left: Vec<(Uuid, i32, i64)> = sqlx::query_as(
+        "select l.id, l.line_no,
+                (l.quantity_milli - coalesce((select sum(i.quantity_milli)
+                     from order_line_invoiced i where i.order_line_id = l.id), 0))::bigint
+         from salgsdokument_line l where l.dokument_id = $1 order by l.line_no",
+    )
+    .bind(order_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let now = quantities_now(&left, parts)?;
     let lines = load_lines(pool, order_id).await?;
     let draft = InvoiceDraft {
         language: None,
@@ -361,10 +376,12 @@ pub async fn order_to_invoice(
         document_text: None,
         lines: lines
             .iter()
-            .map(|l| InvoiceLineDraft {
+            .zip(&now)
+            .filter(|(_, quantity)| **quantity != 0)
+            .map(|(l, quantity)| InvoiceLineDraft {
                 description: l.description.clone(),
                 account_number: l.account_number.clone(),
-                quantity_milli: l.quantity_milli,
+                quantity_milli: *quantity,
                 unit_price_ore: l.unit_price_ore,
                 discount_bp: l.discount_bp,
                 vat_code: l.vat_code.clone(),
@@ -375,17 +392,57 @@ pub async fn order_to_invoice(
             .collect(),
     };
     let issued = create_invoice_in(pool, &mut tx, company_id, &draft, created_by, None).await?;
-    sqlx::query(
-        "update salgsdokument set status = 'fakturert', invoice_id = $3, updated_at = now()
-         where id = $1 and company_id = $2",
-    )
-    .bind(order_id)
-    .bind(company_id)
-    .bind(issued.invoice_id)
-    .execute(&mut *tx)
-    .await?;
+    for ((line_id, _, _), quantity) in left.iter().zip(&now).filter(|(_, q)| **q != 0) {
+        sqlx::query(
+            "insert into order_line_invoiced (order_line_id, invoice_id, quantity_milli)
+             values ($1, $2, $3)",
+        )
+        .bind(line_id)
+        .bind(issued.invoice_id)
+        .bind(quantity)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if left.iter().zip(&now).all(|((_, _, left), now)| left == now) {
+        sqlx::query(
+            "update salgsdokument set status = 'fakturert', invoice_id = $3, updated_at = now()
+             where id = $1 and company_id = $2",
+        )
+        .bind(order_id)
+        .bind(company_id)
+        .bind(issued.invoice_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(issued)
+}
+
+/// How much of each ordre line this invoice takes, in line order. `left` is
+/// (id, line number, what is left); a line not among the parts is 0.
+fn quantities_now(left: &[(Uuid, i32, i64)], parts: Option<&[(i32, i64)]>) -> Result<Vec<i64>> {
+    let Some(parts) = parts else {
+        return Ok(left.iter().map(|(_, _, left)| *left).collect());
+    };
+    let mut now = vec![0; left.len()];
+    for &(line_no, quantity) in parts {
+        let at = left
+            .iter()
+            .position(|(_, no, _)| *no == line_no)
+            .with_context(|| format!("ordren har ingen linje {line_no}"))?;
+        ensure!(now[at] == 0, "linje {line_no} er oppgitt to ganger");
+        let open = left[at].2;
+        // A line can be negative (a deduction), and is then used up downwards.
+        ensure!(
+            quantity != 0
+                && quantity.signum() == open.signum()
+                && quantity.unsigned_abs() <= open.unsigned_abs(),
+            "linje {line_no}: antallet er mer enn det som gjenstår på ordren"
+        );
+        now[at] = quantity;
+    }
+    ensure!(!parts.is_empty(), "velg minst én linje å fakturere");
+    Ok(now)
 }
 
 async fn load_lines(pool: &PgPool, document_id: Uuid) -> Result<Vec<SalesLineDraft>> {
@@ -418,6 +475,9 @@ async fn load_lines(pool: &PgPool, document_id: Uuid) -> Result<Vec<SalesLineDra
 /// by its NUMBER (what the portal and the request speak), not its id.
 #[derive(Debug)]
 pub struct DocumentLine {
+    pub line_no: i32,
+    /// How much of an ordre line is on an invoice already.
+    pub invoiced_milli: i64,
     pub product: Option<String>,
     pub description: String,
     pub account_number: String,
@@ -448,7 +508,9 @@ pub async fn document_lines(
     }
     let rows = sqlx::query(
         "select p.nummer, l.description, l.account_number, l.quantity_milli, l.unit_price_ore,
-                l.vat_code, l.avdeling, l.prosjekt, l.discount_bp
+                l.vat_code, l.avdeling, l.prosjekt, l.discount_bp, l.line_no,
+                coalesce((select sum(i.quantity_milli) from order_line_invoiced i
+                          where i.order_line_id = l.id), 0)::bigint as invoiced_milli
          from salgsdokument_line l
          left join product p on p.id = l.product_id
          where l.dokument_id = $1 order by l.line_no",
@@ -459,6 +521,8 @@ pub async fn document_lines(
     Ok(Some(
         rows.iter()
             .map(|r| DocumentLine {
+                line_no: r.get("line_no"),
+                invoiced_milli: r.get("invoiced_milli"),
                 product: r.get("nummer"),
                 description: r.get("description"),
                 account_number: r.get("account_number"),
@@ -484,7 +548,8 @@ pub struct SalesDocumentRow {
     pub status: String,
     pub net_ore: i64,
     pub quote_no: Option<i64>,
-    pub invoice_no: Option<i64>,
+    /// The invoices an ordre has become so far, oldest first.
+    pub invoices: Vec<(Uuid, i64)>,
     pub buyer_reference: Option<String>,
     pub document_text: Option<String>,
 }
@@ -496,7 +561,7 @@ pub async fn list_sales_documents(
 ) -> Result<Vec<SalesDocumentRow>> {
     let rows = sqlx::query(
         "select s.id, s.kind, s.doc_no, p.party_no, p.name as party_name, s.doc_date,
-                s.status, t.doc_no as tilbud_no, i.invoice_no, s.buyer_reference, s.document_text,
+                s.status, t.doc_no as tilbud_no, inv.ids, inv.numbers, s.buyer_reference, s.document_text,
                 coalesce((select sum(round(l.quantity_milli * l.unit_price_ore / 1000.0)
                                      - round(round(l.quantity_milli * l.unit_price_ore / 1000.0)
                                              * l.discount_bp / 10000.0))
@@ -505,7 +570,13 @@ pub async fn list_sales_documents(
          from salgsdokument s
          join party p on p.id = s.party_id
          left join salgsdokument t on t.id = s.tilbud_id
-         left join invoice i on i.id = s.invoice_id
+         cross join lateral (
+             select coalesce(array_agg(i.id order by i.invoice_no), '{}') as ids,
+                    coalesce(array_agg(i.invoice_no order by i.invoice_no), '{}') as numbers
+             from invoice i
+             where i.id in (select o.invoice_id from salgsdokument_line l
+                            join order_line_invoiced o on o.order_line_id = l.id
+                            where l.dokument_id = s.id)) inv
          where s.company_id = $1 and ($2::text is null or s.kind = $2)
          order by s.kind, s.doc_no",
     )
@@ -525,7 +596,11 @@ pub async fn list_sales_documents(
             status: r.get("status"),
             net_ore: r.get("netto_ore"),
             quote_no: r.get("tilbud_no"),
-            invoice_no: r.get("invoice_no"),
+            invoices: r
+                .get::<Vec<Uuid>, _>("ids")
+                .into_iter()
+                .zip(r.get::<Vec<i64>, _>("numbers"))
+                .collect(),
             buyer_reference: r.get("buyer_reference"),
             document_text: r.get("document_text"),
         })

@@ -5,7 +5,7 @@
 //! - POST     /companies/{id}/quotes/{qid}/status    sendt|akseptert|avslatt
 //! - POST     /companies/{id}/quotes/{qid}/order     akseptert tilbud → ordre
 //! - GET/POST /companies/{id}/orders            list / create direct ordre
-//! - POST     /companies/{id}/orders/{oid}/invoice   ordre → faktura
+//! - POST     /companies/{id}/orders/{oid}/invoice   ordre → faktura, all or a part
 //! - GET      /companies/{id}/quotes/{qid}/pdf, /orders/{oid}/pdf
 //!
 //! Reading is open to every access level; everything else requires
@@ -106,7 +106,9 @@ async fn list_kind(
             "status": d.status,
             "netto_ore": d.net_ore,
             "tilbud_no": d.quote_no,
-            "invoice_no": d.invoice_no,
+            "invoices": d.invoices.iter().map(|(id, no)| json!({
+                "id": id, "invoice_no": no,
+            })).collect::<Vec<_>>(),
             "buyer_reference": d.buyer_reference,
             "tekst": d.document_text,
         })).collect::<Vec<_>>(),
@@ -142,6 +144,8 @@ pub async fn document_lines(
         .ok_or(ApiError::NotFound)?;
     Ok(Json(json!({
         "lines": lines.iter().map(|l| json!({
+            "line_no": l.line_no,
+            "invoiced_milli": l.invoiced_milli,
             "produkt": l.product,
             "description": l.description,
             "account": l.account_number,
@@ -237,7 +241,17 @@ pub async fn quote_to_order(
     Ok(Json(json!({ "order_id": order_id, "doc_no": doc_no })))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderPart {
+    line_no: i32,
+    /// Thousandths, at most what is left on the line.
+    quantity_milli: i64,
+}
+
+// A misspelt `lines` must not invoice the whole ordre.
 #[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct ToInvoiceRequest {
     invoice_date: Option<chrono::NaiveDate>,
     due_date: Option<chrono::NaiveDate>,
@@ -246,6 +260,8 @@ pub struct ToInvoiceRequest {
     delivery_date: Option<chrono::NaiveDate>,
     #[serde(rename = "leveringssted")]
     delivery_place: Option<String>,
+    /// What was delivered, for a part delivery; omitted = all that is left.
+    lines: Option<Vec<OrderPart>>,
 }
 
 pub async fn order_to_invoice(
@@ -265,6 +281,12 @@ pub async fn order_to_invoice(
         .due_date
         .unwrap_or(invoice_date + chrono::Days::new(14));
     let created_by = person.display();
+    let parts: Option<Vec<(i32, i64)>> = request.lines.map(|lines| {
+        lines
+            .iter()
+            .map(|l| (l.line_no, l.quantity_milli))
+            .collect()
+    });
     let issued = regnmed_db::order_to_invoice(
         &state.pool,
         company_id,
@@ -273,6 +295,7 @@ pub async fn order_to_invoice(
         due_date,
         request.delivery_date.unwrap_or(invoice_date),
         request.delivery_place.as_deref(),
+        parts.as_deref(),
         created_by,
     )
     .await
