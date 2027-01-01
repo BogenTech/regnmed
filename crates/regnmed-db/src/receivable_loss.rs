@@ -196,6 +196,13 @@ pub async fn write_off_invoice(
         .bind(invoice.party_id)
         .execute(&mut *tx)
         .await?;
+    // A credit note has taken the VAT back, also while it is not matched yet.
+    let credited: bool =
+        sqlx::query_scalar("select exists (select 1 from invoice where credits_invoice_id = $1)")
+            .bind(invoice_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    ensure!(!credited, "Faktura {n} er kreditert og kan ikke tapsføres");
     let open = crate::party_items(&mut *tx, company_id, invoice.party_id, false)
         .await?
         .into_iter()

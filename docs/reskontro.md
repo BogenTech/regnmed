@@ -201,6 +201,11 @@ innbetaling som ikke er tilbakeført, kan ikke tilbakeføres (innbetalingen
 først). Merk: som for en tilbakeført innbetaling ligger det gjenåpnede
 kravet på speilposten, ikke på fakturaen, så fakturaen viser «Betalt».
 
+**Kreditnota eller tap, aldri begge:** begge tar mva-en tilbake, så den
+ene nekter når den andre finnes. Begge sjekkene gjøres under partens lås
+i transaksjonen som bokfører, så to samtidige kall kan ikke gå forbi
+hverandre.
+
 **Ikke dekket:** fakturaer i valuta (føres som manuelt bilag), åpne
 poster som ikke er fakturaer i regnmed (importerte åpne poster, gebyr- og
 renteposter fra purring — de har ingen mva å korrigere og kan føres
@@ -315,7 +320,9 @@ nullstiller det). Revisjonsrapportens **kontroll 4** avstemmer derfor
   nektet, `tapPåKrav`-linjer i tapsperioden og meldingens fradrag;
   innbetaling i en senere periode med merknad og tak; angring i rett
   rekkefølge og at alt nuller seg, også spesifikasjonen. Sett feile med
-  markøren fjernet fra spesifikasjonsspørringen.
+  markøren fjernet fra spesifikasjonsspørringen. En kreditnota som alt er
+  underveis når kravet tapsføres, nektes (sett feile med sjekken før
+  transaksjonen).
 - `regnmed-api/tests/grupper/invoice.rs`
   `a_lost_claim_is_written_off_and_recovered_through_the_api` — en
   leser kan ikke tapsføre, ukjent grunnlag gir 400, fakturasiden viser

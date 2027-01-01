@@ -289,6 +289,29 @@ pub async fn create_invoice_in(
     .fetch_one(&mut **tx)
     .await?
     .get("last_number");
+    // Checked here, not before the transaction: the counter row above makes
+    // credit notes take turns, and the party's lock (the same one
+    // receivable_loss takes) makes this one wait for a write-off.
+    if let Some(credited) = credits_invoice_id {
+        crate::customer_advance::lock_party(tx, party_id).await?;
+        let (already_credited, written_off): (bool, bool) = sqlx::query_as(
+            "select exists (select 1 from invoice c where c.credits_invoice_id = $1),
+                    exists (select 1 from receivable_loss l
+                            where l.invoice_id = $1 and l.kind = 'write_off'
+                              and not exists (select 1 from voucher r
+                                              where r.reverses_voucher_id = l.voucher_id))",
+        )
+        .bind(credited)
+        .fetch_one(&mut **tx)
+        .await?;
+        ensure!(!already_credited, "fakturaen er allerede kreditert");
+        // The write-off already took the VAT back (tapPåKrav); a credit note
+        // would correct it a second time.
+        ensure!(
+            !written_off,
+            "fakturaen er tapsført; tilbakefør tapsføringen i Hovedbok før den krediteres"
+        );
+    }
     // The agreed layout binds only while there is an agreement; without
     // one no bank constrains the stored KID (#104).
     let kid_format = if company.get::<bool, _>("kid_avtale") {
@@ -690,14 +713,7 @@ pub async fn credit_invoice(
                 (select abs(e.valutabelop_cent) - coalesce((
                             select sum(m.valuta_cent) from reskontro_match m
                             where e.id in (m.entry_a, m.entry_b)), 0)::bigint
-                 from entry e where e.id = i.receivable_entry_id) as open_cent,
-                (select exists (select 1 from invoice c where c.credits_invoice_id = i.id))
-                    as already_credited,
-                (select exists (select 1 from receivable_loss l
-                                where l.invoice_id = i.id and l.kind = 'write_off'
-                                  and not exists (select 1 from voucher r
-                                                  where r.reverses_voucher_id = l.voucher_id)))
-                    as written_off
+                 from entry e where e.id = i.receivable_entry_id) as open_cent
          from invoice i
          join party p on p.id = i.party_id
          where i.id = $1 and i.company_id = $2 and i.credits_invoice_id is null",
@@ -707,16 +723,6 @@ pub async fn credit_invoice(
     .fetch_optional(pool)
     .await?
     .context("no such invoice (or it is itself a kreditnota)")?;
-    ensure!(
-        !original.get::<bool, _>("already_credited"),
-        "invoice is already credited"
-    );
-    // The write-off already took the VAT back (tapPåKrav); a credit note
-    // would correct it a second time.
-    ensure!(
-        !original.get::<bool, _>("written_off"),
-        "fakturaen er tapsført; tilbakefør tapsføringen i Hovedbok før den krediteres"
-    );
 
     let line_rows = sqlx::query(
         "select l.description, l.account_number, l.quantity_milli, l.unit_price_ore, l.vat_code,
