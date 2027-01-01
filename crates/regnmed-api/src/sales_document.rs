@@ -6,6 +6,7 @@
 //! - POST     /companies/{id}/quotes/{qid}/order     akseptert tilbud → ordre
 //! - GET/POST /companies/{id}/orders            list / create direct ordre
 //! - POST     /companies/{id}/orders/{oid}/invoice   ordre → faktura, all or a part
+//! - POST     /companies/{id}/orders/{oid}/close     the rest is never delivered
 //! - GET      /companies/{id}/quotes/{qid}/pdf, /orders/{oid}/pdf
 //!
 //! Reading is open to every access level; everything else requires
@@ -307,6 +308,19 @@ pub async fn order_to_invoice(
         "gross_ore": issued.gross_ore,
         "voucher": format!("{}-{}", issued.fiscal_year, issued.voucher_number),
     })))
+}
+
+/// Closes an ordre whose rest will never be delivered. One way.
+pub async fn close_order(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, order_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require(&state, person.person_id, company_id, Right::QuoteWrite).await?;
+    regnmed_db::close_order(&state.pool, company_id, order_id)
+        .await
+        .map_err(ApiError::domain)?;
+    Ok(Json(json!({ "status": "lukket" })))
 }
 
 /// Tilbud/ordrebekreftelse as PDF — rendered on demand from current

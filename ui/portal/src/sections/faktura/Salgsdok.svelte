@@ -1,7 +1,7 @@
 <script>
   // Tilbud→ordre→faktura (#31): utenfor hovedboken, redigerbar til
   // akseptert; enveis statuser, én ordre per tilbud. The one-way steps —
-  // rejecting a tilbud and invoicing an ordre — ask first.
+  // rejecting a tilbud, invoicing and closing an ordre — ask first.
   import { api, post } from "../../lib/api.js";
   import { kr, formatDate } from "../../lib/format.js";
   import { toast } from "../../lib/toast.svelte.js";
@@ -21,6 +21,7 @@
     bekreftet: ["Bekreftet", "badge-warning badge-soft"],
     delvis: ["Delvis fakturert", "badge-info badge-soft"],
     fakturert: ["Fakturert", "badge-success badge-soft"],
+    lukket: ["Lukket", "badge-ghost"],
   };
   const editable = (q) => q.status === "utkast" || q.status === "sendt";
 
@@ -48,8 +49,25 @@
     }
   }
 
-  // An ordre is open until all of it is invoiced.
+  // An ordre is open until all of it is invoiced, or the rest is given up.
   const orderStatus = (o) => STATUS[o.status === "bekreftet" && o.invoices.length ? "delvis" : o.status] || [o.status, "badge-ghost"];
+
+  async function closeOrder(o) {
+    const ok = await bekreft(
+      (o.invoices.length ? "Fakturaene som er laget, blir stående. " : "") +
+        "Ordren kan ikke faktureres eller åpnes igjen etterpå.",
+      { tittel: "Lukke ordre O-" + o.doc_no + "?", ok: "Lukk ordren", farlig: true },
+    );
+    if (!ok) return;
+    try {
+      await post("/companies/" + companyId + "/orders/" + o.id + "/close", {});
+      if (invoicing?.id === o.id) invoicing = null;
+      toast("Ordre O-" + o.doc_no + " er lukket", true);
+      onDone();
+    } catch (error) {
+      toast(error.message, false);
+    }
+  }
 
   function saved() {
     form = null;
@@ -198,6 +216,7 @@
                 <div class="flex flex-wrap gap-1 justify-end">
                   {#if o.status === "bekreftet"}
                     <button class="btn btn-xs btn-primary" onclick={() => tilFaktura(o)}>Lag faktura</button>
+                    <button class="btn btn-xs btn-ghost" aria-label={"Lukk ordre O-" + o.doc_no} onclick={() => closeOrder(o)}>Lukk</button>
                   {/if}
                   <button class="btn btn-xs btn-ghost" aria-label={"Last ned ordre O-" + o.doc_no + " som PDF"} onclick={() => pdf("ordre", o)}>PDF</button>
                 </div>

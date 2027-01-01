@@ -563,6 +563,64 @@ async fn an_order_is_invoiced_in_parts_as_it_is_delivered() {
     assert_eq!(numbers(&done), [1, 2]);
     let (status, _) = invoice(serde_json::json!({ "lines": [part(1, 1_000)] })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "nothing is left");
+
+    // An ordre whose rest never comes: closed, and then nothing more.
+    let (status, short) = request(
+        &state,
+        "POST",
+        &orders,
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "lines": [{ "description": "Bord", "quantity_milli": 3_000, "unit_price_ore": 1_000_00, "vat_code": "3" }],
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{short}");
+    let short = format!("{orders}/{}", short["id"].as_str().unwrap());
+    let send = async |path: String, body: serde_json::Value| {
+        request(&state, "POST", &path, &token, Some(body.to_string())).await
+    };
+    let (status, body) = send(
+        format!("{short}/invoice"),
+        serde_json::json!({ "lines": [part(1, 1_000)] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let other = regnmed_db::create_company(&state.pool, &unique_orgnumber(), "Annet AS")
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, other, person, "admin")
+        .await
+        .unwrap();
+    let through_other = short.replace(&company.to_string(), &other.to_string());
+    for (path, why) in [
+        (format!("{through_other}/close"), "another company's ordre"),
+        (format!("{orders}/{id}/close"), "all of it is invoiced"),
+    ] {
+        let (status, body) = send(path, serde_json::json!({})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}: {body}");
+    }
+
+    let (status, body) = send(format!("{short}/close"), serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = request(&state, "GET", &orders, &token, None).await;
+    let closed = list["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| short.ends_with(o["id"].as_str().unwrap()))
+        .unwrap();
+    assert_eq!(closed["status"], "lukket");
+    assert_eq!(numbers(closed), [3], "its invoice is still there");
+    for path in [format!("{short}/invoice"), format!("{short}/close")] {
+        let (status, body) = send(path, serde_json::json!({})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
 }
 
 /// "Deres referanse" (#221) through the API, end to end: where it comes

@@ -962,6 +962,11 @@ kubectl -n regnmed logs -l job-name=<jobb> --prefix --tail=-1
 - **`activeDeadlineSeconds` sletter podden som kjører.** Det gjelder
   `job-watch` og `regnmed-agent-sweep`: loggen fra et forsøk som henger til
   fristen går tapt, mens tidligere feilede forsøk står igjen.
+- **`job-watch` har 15 minutters frist**, selv om den bruker sekunder. En
+  slipp pinner et image som fortsatt bygges (rundt 8 minutter), og kubelet
+  venter inntil 5 minutter mellom forsøkene på å hente det. Med 2 minutter
+  feilet kjøringen under en slipp (2026-12-31). Fristen må være under de 30
+  minuttene som gjør dommen gammel.
 
 Verifisert i test 2026-11-22 med engangs-Jobber bygd fra
 `regnmed-anchor`, med en database som ikke svarer: `Never` beholdt begge

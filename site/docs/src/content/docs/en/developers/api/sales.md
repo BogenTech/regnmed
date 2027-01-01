@@ -45,6 +45,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | GET | `/companies/{company_id}/invoices/{invoice_id}/utsendelser` | `FAKTURA_LES` |
 | GET | `/companies/{company_id}/orders` | — |
 | POST | `/companies/{company_id}/orders` | — |
+| POST | `/companies/{company_id}/orders/{order_id}/close` | `TILBUD_SKRIV` |
 | POST | `/companies/{company_id}/orders/{order_id}/invoice` | `TILBUD_SKRIV` |
 | GET | `/companies/{company_id}/orders/{order_id}/pdf` | `TILBUD_LES` |
 | GET | `/companies/{company_id}/parties` | `RESKONTRO_LES` |
