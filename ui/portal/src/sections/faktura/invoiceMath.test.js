@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lineNetOre, vatOfBase, milliHours, discountOre, parseDiscountBp, discountText } from "./invoiceMath.js";
+import { lineNetOre, vatOfBase, milliHours, discountOre, parseDiscountBp, discountText, creditNoteText } from "./invoiceMath.js";
 
 // The same cases regnmed-core rounds; a drift here shows the user a sum
 // the issued invoice will not have.
@@ -37,4 +37,14 @@ test("a line discount rounds like regnmed-core and parses as typed", () => {
   assert.equal(parseDiscountBp("x"), null);
   assert.equal(discountText(1250), "12,5");
   assert.equal(discountText(0), "");
+});
+
+// Crediting a paid invoice settles nothing: the customer has money coming.
+test("a credit note says what the customer has coming", () => {
+  assert.match(creditNoteText({ remaining_ore: 0 }), /gjort opp/);
+  assert.match(creditNoteText({ remaining_ore: -1450000 }), /Kunden har 14.500,00 kr til gode/);
+  assert.match(
+    creditNoteText({ remaining_ore: -115000, valuta: "CHF", remaining_valuta_cent: -10000 }),
+    /Kunden har 100,00 CHF til gode/,
+  );
 });
