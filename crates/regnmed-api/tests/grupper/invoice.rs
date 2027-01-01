@@ -354,18 +354,50 @@ async fn invoice_to_payment_to_credit_note_loop() {
     assert_eq!(payment["invoice_no"], 1, "KID resolved to the invoice");
 
     // Credit note: negates, posts, auto-matches — nothing open afterwards.
-    let (status, credit) = request(
-        &state,
-        "POST",
-        &format!("/companies/{company}/invoices/{invoice_id}/credit-note"),
-        &token,
-        None,
-        false,
-    )
-    .await;
+    // Sent twice at once, with the invoice counter held from outside so
+    // both are under way before either can finish: only one is issued.
+    let mut held = state.pool.begin().await.unwrap();
+    sqlx::query("select 1 from invoice_counter where company_id = $1 for update")
+        .bind(company)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let uri = format!("/companies/{company}/invoices/{invoice_id}/credit-note");
+    let (first, second, ()) = tokio::join!(
+        request(&state, "POST", &uri, &token, None, false),
+        request(&state, "POST", &uri, &token, None, false),
+        async {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            held.rollback().await.unwrap();
+        },
+    );
+    let ((status, credit), (refused_status, refused)) = if first.0 == StatusCode::OK {
+        (first, second)
+    } else {
+        (second, first)
+    };
     assert_eq!(status, StatusCode::OK, "body: {credit}");
+    assert_eq!(refused_status, StatusCode::BAD_REQUEST, "body: {refused}");
+    assert!(
+        refused.to_string().contains("allerede kreditert"),
+        "{refused}"
+    );
     assert_eq!(credit["invoice_no"], 2, "no gap despite the failed attempt");
     assert_eq!(credit["gross_ore"], -12_500_00);
+
+    // Nor can a credited claim be written off: its VAT is already back.
+    let refused = regnmed_db::write_off_invoice(
+        &state.pool,
+        company,
+        Uuid::parse_str(&invoice_id).unwrap(),
+        chrono::Utc::now().date_naive(),
+        regnmed_core::receivable_loss::Ground::OtherwiseClear,
+        "Kunden er borte",
+        "test",
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.to_string().contains("er kreditert"), "{refused}");
 
     let (_, open) = request(
         &state,

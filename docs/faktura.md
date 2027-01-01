@@ -39,7 +39,10 @@ reversing-voucher rule.
 - **Kreditnota**: same lines negated (signs flow through the whole
   computation), `credits_invoice_id` links the pair, and the two
   receivable entries are auto-matched in reskontro for whatever remained
-  open. Double-crediting is rejected.
+  open. An invoice is credited at most once, and never while it is written
+  off: both are checked inside the issuing transaction, where the invoice
+  counter makes credit notes take turns, so two requests at once cannot
+  both get through.
 
 ## Salgsdokumentet som PDF (#32)
 
@@ -586,7 +589,9 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
 - `regnmed-api/tests/grupper/invoice.rs` (real Postgres, also CI) — the whole
   loop over HTTP: issue (12 500 kr, valid KID), failed attempt burns no
   number, chain verifies, OCR payment resolves the invoice by KID,
-  kreditnota auto-settles, double-credit rejected.
+  kreditnota auto-settles, double-credit rejected — also when the two
+  requests arrive at once (seen to issue two kreditnotaer with the check
+  before the transaction), and a credited invoice cannot be written off.
   `a_migrated_company_continues_its_invoice_series`: en leser kan se
   serien men ikke sette den, 0 nektes, start på 1 (telleren på null) og
   retting før første faktura, første faktura bærer 2045 med KID-en fra

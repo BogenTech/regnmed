@@ -39,7 +39,7 @@ fn entry(account: &str, amount: i64, party_no: Option<&str>, note: Option<String
     }
 }
 
-async fn lock_party(tx: &mut Transaction<'_, Postgres>, party_id: Uuid) -> Result<()> {
+pub(crate) async fn lock_party(tx: &mut Transaction<'_, Postgres>, party_id: Uuid) -> Result<()> {
     // Same lock as every other match on this party (subledger::match_items).
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
         .bind(party_id)

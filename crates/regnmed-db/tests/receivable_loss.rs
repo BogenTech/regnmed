@@ -202,6 +202,19 @@ async fn a_lost_claim_is_written_off_with_its_vat_and_recovered_in_part() {
     .unwrap_err();
     assert!(err.to_string().contains("bokettersyn"), "{err}");
 
+    // A credit note already under way when the claim is written off, held
+    // back at the invoice counter: it must see the write-off.
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("select 1 from invoice_counter where company_id = $1 for update")
+        .bind(company)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let late_credit = tokio::spawn({
+        let pool = pool.clone();
+        async move { regnmed_db::credit_invoice(&pool, company, invoice, "test").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let write_off = regnmed_db::write_off_invoice(
         &pool,
         company,
@@ -213,6 +226,12 @@ async fn a_lost_claim_is_written_off_with_its_vat_and_recovered_in_part() {
     )
     .await
     .unwrap();
+
+    held.rollback().await.unwrap();
+    let Err(late) = late_credit.await.unwrap() else {
+        panic!("the credit note missed a write-off made while it waited");
+    };
+    assert!(late.to_string().contains("tapsført"), "{late}");
 
     // The claim is gone and the invoice says why.
     assert_eq!(balance(&pool, company, "1500").await, 0);
