@@ -1136,6 +1136,7 @@ pub async fn post_from_bank_line(
                 continue;
             }
         };
+        crate::subledger::ensure_standard_account(&mut tx, company_id, account).await?;
         let (net, vat, vat_account) = match part.vat_code.as_deref() {
             Some(code) => {
                 let direction = regnmed_core::vat::direction(code);

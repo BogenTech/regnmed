@@ -287,6 +287,10 @@ enn å importere halvt.
   avvises, og en faktura betales alltid den dagen pengene kom. Er det
   tilbakebetalt mer enn det er solgt for i en termin, er linjen negativ, og
   en konto i klasse 3 kan da ha utgående mva med minus.
+- **Standardkontoer legges til av seg selv**: er motkontoen i
+  standardkontoplanen, men ikke brukt i selskapet før, blir den opprettet i
+  samme transaksjon. Det gjelder likt for portalen, API-et og agenter. En
+  deaktivert konto, og et nummer utenfor standarden, avvises.
 - **Én banklinje på flere fakturaer**: en linje i `linjer` kan i stedet for
   `konto` peke på en utstedt faktura (`invoice_id`). Slik føres én
   innbetaling for flere fakturaer, også fra ulike kunder, og en utbetaling

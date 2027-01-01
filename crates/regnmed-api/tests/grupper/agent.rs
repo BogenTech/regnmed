@@ -536,6 +536,43 @@ async fn every_tool_in_the_table_still_matches_the_api() {
     assert_eq!(left.len(), 1, "bare timefakturaen står åpen: {open}");
     assert!(!paid.iter().any(|id| left.contains(&id.as_str())), "{open}");
 
+    // ---- Sales from before New Year, paid out after it ----
+    let csv = "Dato;Forklaring;Beløp\n04.01.2027;Vipps;970,00\n";
+    ok(
+        "bank_importer",
+        &calls(
+            &server,
+            "bank_importer",
+            json!({"fil": skriv_midlertidig("utbetaling.csv", csv.as_bytes()), "account": "1920"}),
+        )
+        .await,
+    );
+    let recon = ok(
+        "bank_avstemming",
+        &calls(&server, "bank_avstemming", json!({"account": "1920"})).await,
+    );
+    let sold = ok(
+        "bank_bokfor_linje",
+        &calls(
+            &server,
+            "bank_bokfor_linje",
+            json!({"linje": recon["unmatched_bank"][0]["bank_transaction_id"], "linjer": [
+                // A standard account the company has not used yet.
+                {"konto": "3200", "belop_ore": 100_000, "dato": "2026-12-31"},
+                {"konto": "7770", "belop_ore": -3_000, "dato": "2026-12-31"},
+            ]}),
+        )
+        .await,
+    );
+    let year = |v: &Value| v["voucher"].as_str().unwrap()[..4].to_string();
+    assert_eq!(year(&sold), "2027", "{sold}");
+    assert_eq!(year(&sold["earlier"][0]), "2026", "{sold}");
+    // The server does not check the schema, but a model's client does.
+    let tool = regnmed_mcp::tool::find("bank_bokfor_linje").unwrap();
+    let schema: Value = serde_json::from_str(&regnmed_mcp::tool::schema(tool)).unwrap();
+    let item = &schema["properties"]["linjer"]["items"]["properties"];
+    assert_eq!(item["dato"]["type"], "string", "{item}");
+
     // Every READ tool in the table must be covered above. A tool added
     // without a line here is a tool nothing checks.
     let mut covered: Vec<&str> = argumenter.keys().copied().collect();

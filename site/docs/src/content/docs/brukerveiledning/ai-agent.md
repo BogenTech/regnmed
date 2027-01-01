@@ -34,6 +34,8 @@ Timer og utlegg agenten fører, er dine. Bilag den bokfører, er merket med båd
 
 **Innbetalinger i banken:** Be for eksempel agenten om å «bokføre innbetalingene fra kunder». Den kan føre én innbetaling på flere fakturaer. Den er bedt om å gjøre det bare når bankteksten nevner fakturaene eller kunden og beløpet stemmer på øret, og ellers spørre deg.
 
+**Utbetaling fra Vipps eller kortterminal:** Er selskapet ikke mva-registrert, kan agenten føre utbetalingen for deg. Fortell den hva du solgte for, hva gebyret var og hvilken dag salget var, for det står ikke i banken. Er salget fra før nyttår, fører den det på salgsdagen. Er selskapet mva-registrert, bokfører du utbetalingen selv i [Bank](/brukerveiledning/bank/), der du velger mva-satsen.
+
 **Koble fra:** åpne Profil i brukermenyen og velg **Tilkoblede programmer**. Agenten mister tilgangen innen en time. Mister du tilgangen til et selskap, mister agenten den samtidig.
 
 **For administratoren:** Kortet **Personlige agenter** viser hvem som har koblet til hva, og når det sist ble brukt. Der kan du også slå av personlige agenter for hele selskapet. Det virker med en gang. Personlige agenter teller ikke med i pakkens grense for integrasjoner og agenter.
