@@ -351,7 +351,9 @@ pub async fn order_to_invoice(
     let left: Vec<(Uuid, i32, i64)> = sqlx::query_as(
         "select l.id, l.line_no,
                 (l.quantity_milli - coalesce((select sum(i.quantity_milli)
-                     from order_line_invoiced i where i.order_line_id = l.id), 0))::bigint
+                     from order_line_invoiced i where i.order_line_id = l.id
+                       and not exists (select 1 from invoice c
+                                       where c.credits_invoice_id = i.invoice_id)), 0))::bigint
          from salgsdokument_line l where l.dokument_id = $1 order by l.line_no",
     )
     .bind(order_id)
@@ -417,6 +419,29 @@ pub async fn order_to_invoice(
     }
     tx.commit().await?;
     Ok(issued)
+}
+
+/// A credited invoice no longer counts against the ordre it came from, so a
+/// fakturert ordre has something left again. A lukket one stays closed.
+/// Every such ordre is written, whatever its status: the row lock makes this
+/// wait for an invoice that is just finishing the ordre and see what it left.
+/// Called before any counter is locked, the order order_to_invoice locks in.
+pub(crate) async fn reopen_credited_order(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    invoice_id: Uuid,
+) -> Result<()> {
+    sqlx::query(
+        "update salgsdokument
+         set invoice_id = null, updated_at = now(),
+             status = case status when 'fakturert' then 'bekreftet' else status end
+         where id in (select l.dokument_id from order_line_invoiced o
+                      join salgsdokument_line l on l.id = o.order_line_id
+                      where o.invoice_id = $1)",
+    )
+    .bind(invoice_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Closes an ordre whose rest will never be delivered. What is invoiced
@@ -496,7 +521,7 @@ async fn load_lines(pool: &PgPool, document_id: Uuid) -> Result<Vec<SalesLineDra
 #[derive(Debug)]
 pub struct DocumentLine {
     pub line_no: i32,
-    /// How much of an ordre line is on an invoice already.
+    /// How much of an ordre line is on an invoice that is not credited.
     pub invoiced_milli: i64,
     pub product: Option<String>,
     pub description: String,
@@ -530,7 +555,10 @@ pub async fn document_lines(
         "select p.nummer, l.description, l.account_number, l.quantity_milli, l.unit_price_ore,
                 l.vat_code, l.avdeling, l.prosjekt, l.discount_bp, l.line_no,
                 coalesce((select sum(i.quantity_milli) from order_line_invoiced i
-                          where i.order_line_id = l.id), 0)::bigint as invoiced_milli
+                          where i.order_line_id = l.id
+                            and not exists (select 1 from invoice c
+                                            where c.credits_invoice_id = i.invoice_id)), 0)::bigint
+                    as invoiced_milli
          from salgsdokument_line l
          left join product p on p.id = l.product_id
          where l.dokument_id = $1 order by l.line_no",
@@ -558,6 +586,13 @@ pub async fn document_lines(
 }
 
 #[derive(Debug)]
+pub struct OrderInvoice {
+    pub id: Uuid,
+    pub invoice_no: i64,
+    pub credited: bool,
+}
+
+#[derive(Debug)]
 pub struct SalesDocumentRow {
     pub id: Uuid,
     pub kind: String,
@@ -569,7 +604,7 @@ pub struct SalesDocumentRow {
     pub net_ore: i64,
     pub quote_no: Option<i64>,
     /// The invoices an ordre has become so far, oldest first.
-    pub invoices: Vec<(Uuid, i64)>,
+    pub invoices: Vec<OrderInvoice>,
     pub buyer_reference: Option<String>,
     pub document_text: Option<String>,
 }
@@ -581,7 +616,7 @@ pub async fn list_sales_documents(
 ) -> Result<Vec<SalesDocumentRow>> {
     let rows = sqlx::query(
         "select s.id, s.kind, s.doc_no, p.party_no, p.name as party_name, s.doc_date,
-                s.status, t.doc_no as tilbud_no, inv.ids, inv.numbers, s.buyer_reference, s.document_text,
+                s.status, t.doc_no as tilbud_no, inv.ids, inv.numbers, inv.credited, s.buyer_reference, s.document_text,
                 coalesce((select sum(round(l.quantity_milli * l.unit_price_ore / 1000.0)
                                      - round(round(l.quantity_milli * l.unit_price_ore / 1000.0)
                                              * l.discount_bp / 10000.0))
@@ -592,7 +627,10 @@ pub async fn list_sales_documents(
          left join salgsdokument t on t.id = s.tilbud_id
          cross join lateral (
              select coalesce(array_agg(i.id order by i.invoice_no), '{}') as ids,
-                    coalesce(array_agg(i.invoice_no order by i.invoice_no), '{}') as numbers
+                    coalesce(array_agg(i.invoice_no order by i.invoice_no), '{}') as numbers,
+                    coalesce(array_agg(exists (select 1 from invoice c
+                                               where c.credits_invoice_id = i.id)
+                                       order by i.invoice_no), '{}') as credited
              from invoice i
              where i.id in (select o.invoice_id from salgsdokument_line l
                             join order_line_invoiced o on o.order_line_id = l.id
@@ -620,6 +658,12 @@ pub async fn list_sales_documents(
                 .get::<Vec<Uuid>, _>("ids")
                 .into_iter()
                 .zip(r.get::<Vec<i64>, _>("numbers"))
+                .zip(r.get::<Vec<bool>, _>("credited"))
+                .map(|((id, invoice_no), credited)| OrderInvoice {
+                    id,
+                    invoice_no,
+                    credited,
+                })
                 .collect(),
             buyer_reference: r.get("buyer_reference"),
             document_text: r.get("document_text"),

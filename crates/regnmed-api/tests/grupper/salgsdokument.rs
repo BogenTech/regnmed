@@ -621,6 +621,72 @@ async fn an_order_is_invoiced_in_parts_as_it_is_delivered() {
         let (status, body) = send(path, serde_json::json!({})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
+
+    // A credited invoice gives its quantity back to the ordre.
+    let credit = async |invoice: &serde_json::Value| {
+        let invoice = invoice["invoice_id"].as_str().unwrap();
+        send(
+            format!("/companies/{company}/invoices/{invoice}/credit-note"),
+            serde_json::json!({}),
+        )
+        .await
+    };
+    let (status, body) = credit(&first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let reopened = row().await;
+    assert_eq!(reopened["status"], "bekreftet");
+    assert_eq!(
+        numbers(&reopened),
+        [1, 2],
+        "the credited one is still there"
+    );
+    assert_eq!(reopened["invoices"][0]["credited"], true);
+    assert_eq!(reopened["invoices"][1]["credited"], false);
+    let (status, body) = invoice(serde_json::json!({ "lines": [part(1, 4_001)] })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "only what was credited");
+    assert!(body.to_string().contains("gjenstår"), "{body}");
+    let (status, again) = invoice(serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["gross_ore"], 4_875_00, "what the first one took");
+    assert_eq!(row().await["status"], "fakturert");
+
+    // The credit note meets the invoice that finishes the ordre: it waits,
+    // and the ordre does not end up fakturert with something left on it.
+    let order_id = Uuid::parse_str(&id).unwrap();
+    let set_status = "update salgsdokument set status = $2 where id = $1";
+    sqlx::query(set_status)
+        .bind(order_id)
+        .bind("bekreftet")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let mut finishing = state.pool.begin().await.unwrap();
+    sqlx::query(set_status)
+        .bind(order_id)
+        .bind("fakturert")
+        .execute(&mut *finishing)
+        .await
+        .unwrap();
+    let ((status, body), ()) = tokio::join!(credit(&again), async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        finishing.commit().await.unwrap();
+    });
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(row().await["status"], "bekreftet");
+
+    // A closed ordre stays closed.
+    let (status, body) =
+        credit(&serde_json::json!({ "invoice_id": closed["invoices"][0]["id"] })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = request(&state, "GET", &orders, &token, None).await;
+    let closed = list["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| short.ends_with(o["id"].as_str().unwrap()))
+        .unwrap();
+    assert_eq!(closed["status"], "lukket");
+    assert_eq!(closed["invoices"][0]["credited"], true);
 }
 
 /// "Deres referanse" (#221) through the API, end to end: where it comes

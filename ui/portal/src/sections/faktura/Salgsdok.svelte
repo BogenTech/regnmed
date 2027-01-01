@@ -50,7 +50,8 @@
   }
 
   // An ordre is open until all of it is invoiced, or the rest is given up.
-  const orderStatus = (o) => STATUS[o.status === "bekreftet" && o.invoices.length ? "delvis" : o.status] || [o.status, "badge-ghost"];
+  // A credited invoice put its quantity back.
+  const orderStatus = (o) => STATUS[o.status === "bekreftet" && o.invoices.some((i) => !i.credited) ? "delvis" : o.status] || [o.status, "badge-ghost"];
 
   async function closeOrder(o) {
     const ok = await bekreft(
@@ -207,7 +208,7 @@
                 {#if o.invoices.length}
                   <span class="block text-xs">
                     faktura
-                    {#each o.invoices as i, n (i.id)}{n ? ", " : ""}<a class="link" href={"#/c/" + companyId + "/faktura/" + i.id}>{i.invoice_no}</a>{/each}
+                    {#each o.invoices as i, n (i.id)}{n ? ", " : ""}<a class="link" href={"#/c/" + companyId + "/faktura/" + i.id}>{i.invoice_no}</a>{i.credited ? " (kreditert)" : ""}{/each}
                   </span>
                 {/if}
               </td>

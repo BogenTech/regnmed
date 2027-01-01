@@ -26,7 +26,7 @@ En utstedt faktura kan ikke endres. Er den feil, trykker du «Lag kreditnota» p
 - Er fakturaen ubetalt, kobles de to postene mot hverandre automatisk, og beløpet er ute av reskontroen.
 - En faktura kan bare krediteres én gang.
 
-Skal fakturaen gjøres om, lager du en ny etter at kreditnotaen er på plass. Se også «Gjenta» under.
+Skal fakturaen gjøres om, lager du en ny etter at kreditnotaen er på plass. Se også «Gjenta» under. Kom fakturaen fra en ordre, lager du den nye fra ordren: det som ble kreditert, ligger der igjen. Ordren kan ikke endres, så er det prisen eller teksten på den som er feil, lager du en vanlig faktura og lukker ordren.
 
 ## Repeterende faktura
 
@@ -107,6 +107,8 @@ Fanen **Tilbud og ordre** følger den kommersielle kjeden før fakturaen. Den li
 3. **Lag faktura** fra ordren. Skjemaet er fylt ut med alt som gjenstår. Sett leveringsdatoen, se over og trykk «Utsted faktura».
 
 **Leverer du i flere omganger**, skriver du hvor mye som er levert på hver linje før du utsteder fakturaen. Skriv 0 på linjer som ikke er levert. Resten blir stående på ordren, som får statusen «Delvis fakturert», og neste gang du trykker «Lag faktura», foreslås det som gjenstår. Fakturanumrene står ved ordren.
+
+**Krediterer du en faktura som kom fra en ordre**, går antallene tilbake på ordren, og du kan fakturere dem på nytt med «Lag faktura». Den krediterte fakturaen står fortsatt ved ordren, merket «kreditert». Skal varene ikke faktureres på nytt, lukker du ordren. En lukket ordre åpnes ikke av en kreditnota.
 
 **Skal resten aldri leveres**, trykker du «Lukk» på ordren. Du kan også lukke en ordre du ikke har fakturert noe av. Fakturaene som er laget, blir stående, men ordren kan ikke faktureres eller åpnes igjen. Trenger du den likevel, lager du et nytt tilbud.
 

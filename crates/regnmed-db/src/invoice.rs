@@ -275,6 +275,10 @@ pub async fn create_invoice_in(
         );
     }
 
+    if let Some(credited) = credits_invoice_id {
+        crate::sales_document::reopen_credited_order(tx, credited).await?;
+    }
+
     let invoice_no: i64 = sqlx::query(
         "insert into invoice_counter (company_id, last_number) values ($1, 1)
          on conflict (company_id)
