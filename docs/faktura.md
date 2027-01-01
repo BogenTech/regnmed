@@ -444,7 +444,8 @@ kjøringen med ett trykk.
   invoices) — a rejected tilbud is history, not a hole.
 - **One-way statuses**: tilbud utkast → sendt → akseptert | avslått
   (accepting straight from utkast is allowed); ordre bekreftet →
-  fakturert | lukket. At most one ordre per tilbud (unique index); converting an
+  fakturert | lukket, and fakturert → bekreftet only when a credit note puts
+  something back. At most one ordre per tilbud (unique index); converting an
   ordre runs the NORMAL atomic invoice path (number, KID, posting,
   stored PDF) and links the chain tilbud → ordre → invoice — the ordre
   status flip and the invoice commit together.
@@ -457,8 +458,14 @@ kjøringen med ett trykk.
   ta det samme; mer enn det som gjenstår nektes. Ordren er `fakturert`
   først når ingenting gjenstår. Dette er for det som ER levert: en faktura
   med mva før levering er ikke lov (bokføringsforskriften § 5-2-6), og en
-  forhåndsbetaling føres som forskudd (under). En kreditnota gjør ikke
-  ordren åpen igjen.
+  forhåndsbetaling føres som forskudd (under).
+- **Kreditert ordrefaktura**: en faktura som er kreditert, teller ikke mot
+  ordren, så det den tok, kan faktureres på nytt. Raden i
+  `order_line_invoiced` blir stående; resten beregnes uten de krediterte.
+  En `fakturert` ordre blir `bekreftet` igjen i samme transaksjon som
+  kreditnotaen, og ordreraden låses først, så en faktura som fullfører
+  ordren samtidig, ikke kan la den stå som `fakturert`. En lukket ordre
+  forblir lukket. Skal varene ikke faktureres på nytt, lukkes ordren.
 - **Lukket ordre**: skal resten aldri leveres, lukkes ordren med
   `POST …/orders/{oid}/close` (status `lukket`, migrasjon 0163). Det går
   også før noe er fakturert. Fakturaene som er laget, blir stående og er
@@ -626,7 +633,9 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
   KID/betalingsinfo, one-way trapp, ordre copied losslessly (one per
   tilbud), fakturering through the ordinary path (chain + stored PDF
   verify, links carried), avslått path keeps the number series
-  gap-free, direct ordre.
+  gap-free, direct ordre. Another test invoices an ordre in parts, closes
+  one, and credits a part: the quantity is back, also when the credit note
+  meets the invoice that finishes the ordre, and a closed ordre stays closed.
 - `regnmed-api/tests/grupper/bulk_invoice.rs` (real Postgres, also CI) —
   a run is planned without issuing (unknown customer and a non-positive
   total refused, a repeated customer billed once), issuing bills those

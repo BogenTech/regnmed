@@ -107,8 +107,8 @@ async fn list_kind(
             "status": d.status,
             "netto_ore": d.net_ore,
             "tilbud_no": d.quote_no,
-            "invoices": d.invoices.iter().map(|(id, no)| json!({
-                "id": id, "invoice_no": no,
+            "invoices": d.invoices.iter().map(|i| json!({
+                "id": i.id, "invoice_no": i.invoice_no, "credited": i.credited,
             })).collect::<Vec<_>>(),
             "buyer_reference": d.buyer_reference,
             "tekst": d.document_text,
