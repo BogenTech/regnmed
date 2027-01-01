@@ -384,16 +384,19 @@ pub async fn match_items(
     amount_ore: i64,
     matched_by: &str,
 ) -> Result<Uuid> {
-    match_amount(
-        pool, company_id, entry_a, entry_b, amount_ore, None, matched_by,
+    let mut tx = pool.begin().await?;
+    let id = match_amount(
+        &mut tx, company_id, entry_a, entry_b, amount_ore, None, matched_by,
     )
-    .await
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// [`match_items`] that also closes `valuta_cent` of both entries, for a
 /// credit note issued at the invoice's own rate.
 pub(crate) async fn match_amount(
-    pool: &PgPool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     company_id: Uuid,
     entry_a: Uuid,
     entry_b: Uuid,
@@ -402,7 +405,6 @@ pub(crate) async fn match_amount(
     matched_by: &str,
 ) -> Result<Uuid> {
     ensure!(amount_ore > 0, "beløpet må være positivt");
-    let mut tx = pool.begin().await?;
     let party_id: Option<Uuid> = sqlx::query_scalar(
         "select a.party_id
          from entry a
@@ -416,7 +418,7 @@ pub(crate) async fn match_amount(
     .bind(company_id)
     .bind(entry_a)
     .bind(entry_b)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     let party_id =
         party_id.context("postene må tilhøre samme part og samme reskontrokonto i selskapet")?;
@@ -425,10 +427,10 @@ pub(crate) async fn match_amount(
     // cannot both consume the same open amount.
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
         .bind(party_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
-    let items = party_items(&mut *tx, company_id, party_id, false).await?;
+    let items = party_items(&mut **tx, company_id, party_id, false).await?;
     let remaining = |id: Uuid| {
         items
             .iter()
@@ -461,9 +463,8 @@ pub(crate) async fn match_amount(
     .bind(amount_ore)
     .bind(valuta_cent)
     .bind(matched_by)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(id)
 }
 
