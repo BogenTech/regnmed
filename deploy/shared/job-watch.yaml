@@ -44,7 +44,10 @@ spec:
   failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
-      activeDeadlineSeconds: 120
+      # It runs for seconds, but a release pins an image that is still being
+      # built, and the kubelet then waits up to 5 minutes between pulls. Must
+      # stay under the 30 minutes that make the verdict stale.
+      activeDeadlineSeconds: 900
       template:
         metadata:
           labels:

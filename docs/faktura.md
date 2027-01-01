@@ -444,7 +444,7 @@ kjøringen med ett trykk.
   invoices) — a rejected tilbud is history, not a hole.
 - **One-way statuses**: tilbud utkast → sendt → akseptert | avslått
   (accepting straight from utkast is allowed); ordre bekreftet →
-  fakturert. At most one ordre per tilbud (unique index); converting an
+  fakturert | lukket. At most one ordre per tilbud (unique index); converting an
   ordre runs the NORMAL atomic invoice path (number, KID, posting,
   stored PDF) and links the chain tilbud → ordre → invoice — the ordre
   status flip and the invoice commit together.
@@ -458,8 +458,15 @@ kjøringen med ett trykk.
   først når ingenting gjenstår. Dette er for det som ER levert: en faktura
   med mva før levering er ikke lov (bokføringsforskriften § 5-2-6), og en
   forhåndsbetaling føres som forskudd (under). En kreditnota gjør ikke
-  ordren åpen igjen. En ordre der resten aldri skal leveres, kan ikke
-  lukkes ennå; den blir stående som delvis fakturert.
+  ordren åpen igjen.
+- **Lukket ordre**: skal resten aldri leveres, lukkes ordren med
+  `POST …/orders/{oid}/close` (status `lukket`, migrasjon 0163). Det går
+  også før noe er fakturert. Fakturaene som er laget, blir stående og er
+  fortsatt koblet til ordren, og det som ikke ble fakturert, vises av
+  antallene på linjene. Enveis: en lukket ordre kan verken faktureres
+  eller åpnes igjen, og tilbudet den kom fra får ikke en ny ordre. En
+  lukking som treffer samtidig med en faktura, venter på ordreraden og
+  ser statusen fakturaen etterlot.
 - **PDF on demand**: TILBUD/ORDREBEKREFTELSE rendered from current
   state with the same layout (no KID, no betalingsinformasjon — not
   payable); the stored, hash-verified document arrives with the
@@ -472,6 +479,7 @@ kjøringen med ett trykk.
 | `POST …/quotes/{qid}/order` | akseptert tilbud → ordre (lines copied) |
 | `GET/POST /companies/{id}/orders` | ordrer (direct creation allowed) |
 | `POST …/orders/{oid}/invoice` | ordre → faktura (ordinary path), alt eller en del |
+| `POST …/orders/{oid}/close` | lukk en ordre der resten ikke skal leveres |
 | `GET …/quotes/{qid}/pdf`, `…/orders/{oid}/pdf` | on-demand documents |
 
 ## Not yet (deliberate)

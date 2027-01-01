@@ -341,10 +341,11 @@ pub async fn order_to_invoice(
     .fetch_optional(&mut *tx)
     .await?
     .context("no such ordre")?;
-    ensure!(
-        order.get::<String, _>("status") == "bekreftet",
-        "ordren er allerede fakturert"
-    );
+    match order.get::<String, _>("status").as_str() {
+        "bekreftet" => {}
+        "lukket" => bail!("ordren er lukket"),
+        _ => bail!("ordren er allerede fakturert"),
+    }
 
     // The ordre row is locked, so no other invoice takes the same quantity.
     let left: Vec<(Uuid, i32, i64)> = sqlx::query_as(
@@ -416,6 +417,25 @@ pub async fn order_to_invoice(
     }
     tx.commit().await?;
     Ok(issued)
+}
+
+/// Closes an ordre whose rest will never be delivered. What is invoiced
+/// stays as it is, and nothing more can be. An invoice being issued holds
+/// the row, so this waits for it and then sees the status it left.
+pub async fn close_order(pool: &PgPool, company_id: Uuid, order_id: Uuid) -> Result<()> {
+    let closed = sqlx::query(
+        "update salgsdokument set status = 'lukket', updated_at = now()
+         where id = $1 and company_id = $2 and kind = 'ordre' and status = 'bekreftet'",
+    )
+    .bind(order_id)
+    .bind(company_id)
+    .execute(pool)
+    .await?;
+    ensure!(
+        closed.rows_affected() == 1,
+        "fant ingen åpen ordre å lukke: den er allerede fakturert eller lukket"
+    );
+    Ok(())
 }
 
 /// How much of each ordre line this invoice takes, in line order. `left` is
@@ -728,8 +748,8 @@ pub async fn salgsdokument_pdf(
     Ok((filename, pdf))
 }
 
-/// Guard used by tests: an avslått or fakturert dokument never moves
-/// again except ordre→fakturert via ordre_to_invoice.
+/// Guard used by tests: an avslått, fakturert or lukket dokument never moves
+/// again.
 pub async fn salgsdokument_status(
     pool: &PgPool,
     company_id: Uuid,

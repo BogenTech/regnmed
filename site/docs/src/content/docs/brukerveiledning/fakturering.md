@@ -108,6 +108,8 @@ Fanen **Tilbud og ordre** følger den kommersielle kjeden før fakturaen. Den li
 
 **Leverer du i flere omganger**, skriver du hvor mye som er levert på hver linje før du utsteder fakturaen. Skriv 0 på linjer som ikke er levert. Resten blir stående på ordren, som får statusen «Delvis fakturert», og neste gang du trykker «Lag faktura», foreslås det som gjenstår. Fakturanumrene står ved ordren.
 
+**Skal resten aldri leveres**, trykker du «Lukk» på ordren. Du kan også lukke en ordre du ikke har fakturert noe av. Fakturaene som er laget, blir stående, men ordren kan ikke faktureres eller åpnes igjen. Trenger du den likevel, lager du et nytt tilbud.
+
 Fakturer bare det du har levert. Har kunden betalt på forhånd, registrerer du det som [forskudd](#forskudd-fra-kunden).
 
 Tilbud og ordre har hver sin nummerserie uten hull. Et avslått tilbud er historikk, ikke et hull. PDF-en for tilbud og ordre lages når du trykker «PDF», uten KID og betalingsinformasjon, fordi de ikke kan betales.
@@ -166,7 +168,6 @@ En **kontantfaktura** er for salg som er betalt ved levering. Det er et eget dok
 
 ## Hva som ikke er bygget
 
-- Å lukke en ordre der resten aldri skal leveres. Den blir stående som delvis fakturert.
 - Proratering og abonnement per bruker i repeterende maler. Malene har faste linjer.
 
 :::note[Hva skjer bak kulissene]

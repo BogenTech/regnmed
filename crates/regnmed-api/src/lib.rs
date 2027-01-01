@@ -1555,6 +1555,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(sales_document::order_to_invoice),
         )
         .route(
+            "/companies/{company_id}/orders/{order_id}/close",
+            axum::routing::post(sales_document::close_order),
+        )
+        .route(
             "/companies/{company_id}/orders/{order_id}/pdf",
             get(sales_document::pdf),
         )
