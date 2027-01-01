@@ -150,7 +150,7 @@
               <td class="text-right tabular-nums whitespace-nowrap">{kr(q.netto_ore)}</td>
               <td>
                 <div class="flex flex-wrap gap-1 justify-end">
-                  {#if q.status === "akseptert"}
+                  {#if q.status === "akseptert" && !orders.some((o) => o.tilbud_no === q.doc_no)}
                     <button class="btn btn-xs btn-primary" onclick={() => tilOrdre(q)}>Lag ordre</button>
                   {/if}
                   {#if editable(q)}

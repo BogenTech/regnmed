@@ -103,7 +103,7 @@ Er en faktura feil, bruker du kreditnota i stedet. Fakturaer i utenlandsk valuta
 Fanen **Tilbud og ordre** følger den kommersielle kjeden før fakturaen. Den ligger utenfor hovedboken: ingenting bokføres.
 
 1. **Nytt tilbud.** Tilbud kan endres fritt så lenge de er utkast eller sendt. Bruk «Merk som sendt» når det er sendt, så «Akseptert» eller «Avslått». Et avslått tilbud kan ikke tas opp igjen, og portalen spør før du avslår.
-2. **Lag ordre** fra et akseptert tilbud. Linjene kopieres uendret. Det kan bare finnes én ordre per tilbud, og ordren er låst.
+2. **Lag ordre** fra et akseptert tilbud. Linjene kopieres uendret. Det kan bare finnes én ordre per tilbud, så knappen forsvinner når ordren er laget. Ordren er låst.
 3. **Lag faktura** fra ordren. Skjemaet er fylt ut med alt som gjenstår. Sett leveringsdatoen, se over og trykk «Utsted faktura».
 
 **Leverer du i flere omganger**, skriver du hvor mye som er levert på hver linje før du utsteder fakturaen. Skriv 0 på linjer som ikke er levert. Resten blir stående på ordren, som får statusen «Delvis fakturert», og neste gang du trykker «Lag faktura», foreslås det som gjenstår. Fakturanumrene står ved ordren.
