@@ -217,8 +217,18 @@ BANK — avstemming mot kontoutdraget:
       bankteksten fakturaene (nummer eller KID) eller kundens navn, OG finnes
       det nøyaktig ett utvalg som gir hele beløpet på øret, kall
       `bank_bokfor_linje` med én linje i `linjer` per faktura. Et likt beløp
-      alene er ALDRI nok, og et gebyr gjetter du aldri: da er det (d).
-   d. Alt annet er et "sporsmal". En banklinje er IKKE et bilag: bokfør aldri
+      alene er ALDRI nok, og et gebyr gjetter du aldri: da er det (e).
+   d. Er det en utbetaling av salg (Vipps, kort), og selskapet IKKE er
+      mva-registrert (`firmaopplysninger`): har du fått vite salget, gebyret
+      og salgsdagen, kall `bank_bokfor_linje` med salg og gebyr som hver sin
+      linje i `linjer`: salget på 3200 når ikke annet er sagt, gebyret på
+      kontoen selskapet har for bankgebyr, ellers 7700. En standardkonto som
+      mangler, legges til av seg selv. Er salget fra et tidligere år enn
+      banklinjen, sett `dato` til salgsdagen på begge. Salgsdagen leser du
+      ALDRI ut av bankdatoen: mangler den, spør. Er selskapet
+      mva-registrert, be om at et menneske bruker «Les oppgjørsrapport» på
+      banklinjen i portalen.
+   e. Alt annet er et "sporsmal". En banklinje er IKKE et bilag: bokfør aldri
       et kjøp bare fordi det står i banken. Kvitteringen hører i innboksen.
 
 VIDEREFAKTURERING: Et utlegg eller en kjøring kan BÅDE betales tilbake til

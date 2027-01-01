@@ -469,9 +469,11 @@ pub const TOOLS: &[Tool] = &[
                       kontoutdraget, og kobler den i samme steg. Datert bankens bokføringsdato, \
                       UTEN mva. Gebyr og renter: bruk `konto`. En kunde som har betalt én \
                       eller flere fakturaer: bruk `linjer` med fakturaene, bare når \
-                      bankteksten nevner dem eller kunden og summen stemmer på øret. Alt med \
-                      mva eller kvittering hører i innboksen (bilag_bokfor). Usikker: spør, \
-                      aldri gjett.",
+                      bankteksten nevner dem eller kunden og summen stemmer på øret. Hører en \
+                      del til et tidligere år, sett `dato` på den: den får da sitt eget \
+                      bilag den dagen, som står i `earlier` i svaret. Alt med mva eller \
+                      kvittering hører i innboksen (bilag_bokfor). Usikker: spør, aldri \
+                      gjett.",
         method: "POST",
         path: "/companies/{selskap}/bank/transactions/{linje}/post",
         right: Some("BANK_AVSTEM"),
@@ -483,7 +485,8 @@ pub const TOOLS: &[Tool] = &[
             "linjer":{"type":"array","minItems":1,"description":"I stedet for konto: beløpet delt på fakturaer og kontoer. Summen må være nøyaktig banklinjens beløp.","items":{"type":"object","required":["belop_ore"],"properties":{
                 "invoice_id":{"type":"string","description":"Fakturaen som betales, fra fakturaer med open: true. Enten denne eller konto."},
                 "konto":{"type":"string","description":"Motkontoen for denne delen"},
-                "belop_ore":{"type":"integer","description":"Øre med bankens fortegn: positivt er penger inn, et gebyr som er trukket fra er negativt"}},
+                "belop_ore":{"type":"integer","description":"Øre med bankens fortegn: positivt er penger inn, et gebyr som er trukket fra er negativt"},
+                "dato":{"type":"string","description":"YYYY-MM-DD. Dagen denne delen hører til, når den er i et tidligere år enn bankdatoen, f.eks. salg 31. desember som utbetales i januar. Ellers utelates den. Aldri på en faktura."}},
                 "additionalProperties":false}},
             "tekst":{"type":"string","description":"Bilagstekst. Standard: bankens tekst."}},
             "additionalProperties":false}"#,

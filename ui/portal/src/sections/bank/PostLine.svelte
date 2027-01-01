@@ -170,11 +170,6 @@
     if (!ready || busy) return;
     busy = true;
     try {
-      for (const nr of new Set(rows.filter((r) => r.kind !== INVOICE).map((r) => r.account.trim()))) {
-        if (!chart.kontoer.some((k) => k.number === nr) && chart.standard.some((s) => s.number === nr)) {
-          await post(base + "/accounts", { number: nr });
-        }
-      }
       const parts = rows.map((r, i) => ({
         ...(r.kind === INVOICE ? { invoice_id: r.invoice } : { konto: r.account.trim(), vat_code: r.vat || null, dato: earlier(r) ? r.date : null }),
         belop_ore: out ? -amounts[i] : amounts[i],
