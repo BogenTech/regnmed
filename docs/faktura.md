@@ -42,7 +42,9 @@ reversing-voucher rule.
   open. An invoice is credited at most once, and never while it is written
   off: both are checked inside the issuing transaction, where the invoice
   counter makes credit notes take turns, so two requests at once cannot
-  both get through.
+  both get through. The match is made in that same transaction under the
+  customer's lock, so a payment recorded meanwhile waits and finds nothing
+  open: a kreditnota is issued AND matched, or not at all.
 
 ## Salgsdokumentet som PDF (#32)
 
@@ -592,6 +594,9 @@ utkast eller sendt (`GET`/`PUT …/quotes/{qid}`).
   kreditnota auto-settles, double-credit rejected — also when the two
   requests arrive at once (seen to issue two kreditnotaer with the check
   before the transaction), and a credited invoice cannot be written off.
+  `a_payment_recorded_by_hand_settles_the_invoice` also queues a payment
+  behind a kreditnota (seen to answer with an error for an issued
+  kreditnota when the match had its own transaction).
   `a_migrated_company_continues_its_invoice_series`: en leser kan se
   serien men ikke sette den, 0 nektes, start på 1 (telleren på null) og
   retting før første faktura, første faktura bærer 2045 med KID-en fra

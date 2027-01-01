@@ -710,10 +710,8 @@ pub async fn credit_invoice(
                 i.invoice_date, i.delivery_date, i.delivery_place, i.buyer_reference, i.language,
                 (select e.kurs_micro from entry e where e.id = i.receivable_entry_id)
                     as kurs_micro,
-                (select abs(e.valutabelop_cent) - coalesce((
-                            select sum(m.valuta_cent) from reskontro_match m
-                            where e.id in (m.entry_a, m.entry_b)), 0)::bigint
-                 from entry e where e.id = i.receivable_entry_id) as open_cent
+                (select e.valutabelop_cent from entry e where e.id = i.receivable_entry_id)
+                    as currency_cent
          from invoice i
          join party p on p.id = i.party_id
          where i.id = $1 and i.company_id = $2 and i.credits_invoice_id is null",
@@ -798,15 +796,26 @@ pub async fn credit_invoice(
     // The credit note itself releases what the advance paid back to 2900
     // and matches that much against its own receivable (#90).
     let prepaid: i64 = original.get("prepaid_ore");
-    let credit = create_invoice(pool, company_id, &draft, created_by, Some(invoice_id)).await?;
+    // Issued and matched in one transaction, under the party lock that
+    // create_invoice_in takes: a payment cannot come in between.
+    let mut tx = pool.begin().await?;
+    let credit = create_invoice_in(
+        pool,
+        &mut tx,
+        company_id,
+        &draft,
+        created_by,
+        Some(invoice_id),
+    )
+    .await?;
     let credit_entry: Uuid =
         sqlx::query_scalar("select receivable_entry_id from invoice where id = $1")
             .bind(credit.invoice_id)
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await?;
 
     // Match the credit against whatever is still open on the original.
-    let items = crate::subledger::party_items(pool, company_id, party_id, false).await?;
+    let items = crate::subledger::party_items(&mut *tx, company_id, party_id, false).await?;
     let remaining = items
         .iter()
         .find(|i| i.entry_id == original_entry)
@@ -817,9 +826,14 @@ pub async fn credit_invoice(
     if creditable > 0 {
         // The original closes in its currency too. The rate is its own, so
         // there is no exchange difference to book.
-        let open_cent: Option<i64> = original.get("open_cent");
+        let open_cent = match original.get::<Option<i64>, _>("currency_cent") {
+            Some(cent) => {
+                Some(crate::subledger::currency_remaining(&mut tx, original_entry, cent).await?)
+            }
+            None => None,
+        };
         crate::subledger::match_amount(
-            pool,
+            &mut tx,
             company_id,
             original_entry,
             credit_entry,
@@ -829,6 +843,7 @@ pub async fn credit_invoice(
         )
         .await?;
     }
+    tx.commit().await?;
     Ok(credit)
 }
 

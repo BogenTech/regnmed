@@ -196,7 +196,7 @@ pub async fn write_off_invoice(
         .bind(invoice.party_id)
         .execute(&mut *tx)
         .await?;
-    // A credit note has taken the VAT back, also while it is not matched yet.
+    // A credit note has taken the VAT back, also if its match was undone.
     let credited: bool =
         sqlx::query_scalar("select exists (select 1 from invoice where credits_invoice_id = $1)")
             .bind(invoice_id)

@@ -637,10 +637,82 @@ async fn a_payment_recorded_by_hand_settles_the_invoice() {
     assert_eq!(detail["remaining_ore"], 0);
     assert_eq!(detail["settlements"].as_array().unwrap().len(), 2);
 
+    // A payment recorded while the invoice is being credited, queued behind
+    // it on the customer's lock: the credit note settles the invoice before
+    // it lets go, so the payment finds nothing open.
+    let (status, issued) = request(
+        &state,
+        "POST",
+        &format!("/companies/{company}/invoices"),
+        &token,
+        Some(
+            serde_json::json!({
+                "party_no": party_no,
+                "invoice_date": "2026-02-01",
+                "due_date": "2026-02-15",
+                "lines": [{
+                    "description": "Konsulentbistand",
+                    "quantity_milli": 1000,
+                    "unit_price_ore": 1_000_00,
+                    "vat_code": "3",
+                }],
+            })
+            .to_string(),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    let contested = format!(
+        "/companies/{company}/invoices/{}",
+        issued["invoice_id"].as_str().unwrap()
+    );
+    let mut held = state.pool.begin().await.unwrap();
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended(id::text, 0))
+         from party where company_id = $1 and party_no = $2",
+    )
+    .bind(company)
+    .bind(&party_no)
+    .execute(&mut *held)
+    .await
+    .unwrap();
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(400));
+    let (credit_uri, pay_uri) = (
+        format!("{contested}/credit-note"),
+        format!("{contested}/payments"),
+    );
+    let (credit, payment, ()) = tokio::join!(
+        request(&state, "POST", &credit_uri, &token, None, false),
+        async {
+            pause().await;
+            let body = serde_json::json!({"dato": "2026-03-05", "belop_ore": 1_250_00});
+            request(
+                &state,
+                "POST",
+                &pay_uri,
+                &token,
+                Some(body.to_string()),
+                true,
+            )
+            .await
+        },
+        async {
+            pause().await;
+            pause().await;
+            held.rollback().await.unwrap();
+        },
+    );
+    assert_eq!(credit.0, StatusCode::OK, "{}", credit.1);
+    assert_eq!(payment.0, StatusCode::BAD_REQUEST, "{}", payment.1);
+    let (_, detail) = request(&state, "GET", &contested, &token, None, false).await;
+    assert_eq!(detail["status"], "credited");
+    assert_eq!(detail["remaining_ore"], 0);
+
     let report = regnmed_db::verify_chain(&state.pool, company)
         .await
         .unwrap();
-    assert_eq!(report.vouchers_checked, 3);
+    assert_eq!(report.vouchers_checked, 5);
 }
 
 /// Tap på krav (#83) through the API: a reader cannot write a claim off;
