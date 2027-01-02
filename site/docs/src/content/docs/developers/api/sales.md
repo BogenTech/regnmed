@@ -36,6 +36,7 @@ Tabellen er generert fra rutetabellen i `crates/regnmed-api/src/lib.rs` (`script
 | POST | `/companies/{company_id}/invoices/{invoice_id}/loss/recovery` | `FAKTURA_SKRIV`, `BILAG_BOKFOR` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/payments` | `FAKTURA_SKRIV`, `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/invoices/{invoice_id}/pdf` | `FAKTURA_LES` |
+| POST | `/companies/{company_id}/invoices/{invoice_id}/refunds` | `FAKTURA_SKRIV`, `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/invoices/{invoice_id}/reminders` | `PURRING_LES` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/reminders` | `PURRING_SKRIV` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/reminders/pause` | `PURRING_SKRIV` |

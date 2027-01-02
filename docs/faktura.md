@@ -511,6 +511,7 @@ Purring, forsinkelsesrente og inkassovarsel: shipped — docs/purring.md.
 | `GET /companies/{id}/invoices?status=&q=&limit=&offset=` | list with reskontro remaining and a DERIVED `status` per invoice (`open`, `overdue`, `paid`, `credited`, `credit_note` — computed in SQL from the reskontro and the due date, never stored). `status` filters (`open` = open or overdue, `credit` = kreditnotaer and what they credit), `q` matches an exact invoice number or KID or part of the customer's name, `limit` (≤ 200) pages newest first. The response carries `total` and per-status `counts` for the filter. Without `limit`: every invoice, oldest first, as before. `open=true` keeps its old meaning (anything with a remainder, kreditnotaer included) |
 | `GET /companies/{id}/invoices/{iid}` | one invoice: header, status, the stored lines (`net_ore`/`vat_ore` as issued), the kreditnota link either way, the customer's e-mail, the voucher it was posted on (`voucher_id`, `voucher`) and `settlements` — every payment and kreditnota matched against the receivable, each with its voucher |
 | `POST /companies/{id}/invoices/{iid}/payments` | record a payment by hand (`dato`, `belop_ore`, `konto` 19xx, default 1920): one voucher money-account / receivable WITH the party, matched against the invoice in the same transaction under the party's reskontro lock. Requires `FAKTURA_SKRIV` and `BILAG_BOKFOR`; refuses more than is open, a date in the future, a non-19xx account and a kreditnota; a currency invoice also needs `valuta_cent`, and the exchange difference is posted in the same transaction (docs/valuta.md); `?preview=true` answers the result and posts nothing; the attestation policy governs it like any manual voucher |
+| `POST /companies/{id}/invoices/{iid}/refunds` | record money paid back to the customer, on a kreditnota whose invoice was already paid. Same body, rights, rules, `?preview=true` and answer as `/payments`, with the money going out: receivable WITH the party / money account, matched against the kreditnota. Refuses more than the customer has coming, and an ordinary invoice; `/payments` in turn refuses a kreditnota, so money is never booked the wrong way by aiming at the wrong document. `remaining_ore` is negative while something is left |
 | `GET /companies/{id}/quotes/{qid}` | a tilbud's or ordre's lines as stored (product by number), for editing |
 | `POST /companies/{id}/invoices/{iid}/credit-note` | full kreditnota |
 | `GET /companies/{id}/invoices/{iid}/pdf` | the stored salgsdokument (hash-checked) |
@@ -543,6 +544,11 @@ listen» — bare foreslått når timene selv sier hvem de tilhører),
 ordre → faktura og «Lag forfalte nå» på repeterende fakturaer. Etter
 utstedelse lander brukeren på fakturaen, der «Send til kunde» er neste
 steg. Et avslått tilbud kan ikke tas opp igjen, og spør derfor også.
+
+**Registrer tilbakebetaling** står på kreditnotaen når fakturaen alt var
+betalt, så kunden har penger til gode. Det er samme skjema og samme
+bokføring som en innbetaling, med pengene ut. Beløpet bokføres når det er
+betalt; regnmed sender ikke betalingen.
 
 **Registrer innbetaling** står på fakturaen for penger som ikke kommer
 gjennom bankavstemmingen — kontant, Vipps, en enkeltinnbetaling. Den

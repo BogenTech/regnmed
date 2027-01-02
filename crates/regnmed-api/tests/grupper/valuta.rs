@@ -586,6 +586,25 @@ async fn a_currency_invoice_is_paid_from_the_invoice() {
     assert_eq!(after["remaining_valuta_cent"], 0);
     assert_eq!(balance(&state, company, "8060").await, -10_00);
 
+    // Crediting the invoice paid at a gain and paying 100 CHF back for less
+    // than the 1 150 kr it is booked at is a gain too, and closes the note.
+    let uri = format!("{full}/credit-note");
+    let (status, note) = request(&state, "POST", &uri, &token, Some("{}".into())).await;
+    assert_eq!(status, StatusCode::OK, "{note}");
+    let note = format!("{base}/invoices/{}", note["invoice_id"].as_str().unwrap());
+    let uri = format!("{note}/refunds");
+    let body = serde_json::json!({
+        "dato": "2026-07-11", "belop_ore": 1_120_00, "valuta_cent": 100_00,
+    });
+    let (status, refund) = request(&state, "POST", &uri, &token, Some(body.to_string())).await;
+    assert_eq!(status, StatusCode::OK, "{refund}");
+    assert_eq!(refund["agio_ore"], 30_00);
+    assert_eq!(refund["remaining_ore"], 0);
+    assert_eq!(refund["remaining_valuta_cent"], 0);
+    assert_eq!(detail(&note).await["remaining_valuta_cent"], 0);
+    assert_eq!(balance(&state, company, "8060").await, -40_00);
+    assert_eq!(balance(&state, company, "1500").await, 0);
+
     // Every party entry is closed, payments and transfers included.
     let open: i64 = sqlx::query_scalar(
         "select count(*) from subledger_entry_open o join voucher v on v.id = o.voucher_id

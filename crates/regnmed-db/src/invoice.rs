@@ -1353,6 +1353,11 @@ pub async fn set_invoice_series_start(
 ///
 /// `preview` runs exactly the same posting and rolls it back, so what the
 /// user is shown before confirming cannot differ from what is booked.
+///
+/// `refund` is the same thing the other way: money paid back to the
+/// customer, settling a kreditnota that has something left because the
+/// invoice was already paid. The caller says which of the two it means,
+/// so a payment aimed at the wrong document is refused, never turned round.
 #[allow(clippy::too_many_arguments)]
 pub async fn register_invoice_payment(
     pool: &PgPool,
@@ -1362,6 +1367,7 @@ pub async fn register_invoice_payment(
     amount_ore: i64,
     currency_cent: Option<i64>,
     account: &str,
+    refund: bool,
     preview: bool,
     created_by: &str,
 ) -> Result<InvoicePayment> {
@@ -1370,7 +1376,7 @@ pub async fn register_invoice_payment(
         .await?;
     ensure!(
         payment_date <= today,
-        "innbetalingsdatoen kan ikke være fram i tid"
+        "betalingsdatoen kan ikke være fram i tid"
     );
     let mut tx = pool.begin().await?;
     if account == "1920" {
@@ -1385,6 +1391,7 @@ pub async fn register_invoice_payment(
         currency_cent,
         account,
         None,
+        refund,
         created_by,
     )
     .await?;
@@ -1405,8 +1412,9 @@ pub struct InvoicePayment {
     /// Realized exchange difference: positive is a gain (8060), negative
     /// a loss (8160). Always 0 for a NOK invoice.
     pub agio_ore: i64,
-    /// Still open on the invoice afterwards.
+    /// Still open on the invoice afterwards; negative on a kreditnota.
     pub remaining_ore: i64,
+    /// The same in the invoice's currency, without sign.
     pub remaining_currency_cent: Option<i64>,
 }
 
@@ -1421,13 +1429,15 @@ pub(crate) struct PaidInvoice {
 }
 
 /// What every payment of an issued invoice must pass, whichever way it is
-/// booked: a positive amount, no credit note, no more than is open.
+/// booked: a positive amount, no more than is open, and a kreditnota when
+/// the money goes out (`refund`), an invoice when it comes in.
 pub(crate) async fn check_invoice_payment(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     company_id: Uuid,
     invoice_id: Uuid,
     amount_ore: i64,
     currency_cent: Option<i64>,
+    refund: bool,
 ) -> Result<PaidInvoice> {
     ensure!(amount_ore > 0, "beløpet må være større enn null");
     let row = sqlx::query(
@@ -1445,17 +1455,25 @@ pub(crate) async fn check_invoice_payment(
     .await?
     .context("fakturaen finnes ikke")?;
     let invoice_no: i64 = row.get("invoice_no");
+    let is_credit_note = row.get::<Option<Uuid>, _>("credits_invoice_id").is_some();
     ensure!(
-        row.get::<Option<Uuid>, _>("credits_invoice_id").is_none(),
-        "en kreditnota betales ikke inn — den er allerede ført mot fakturaen den krediterer"
+        refund || !is_credit_note,
+        "en kreditnota betales ikke inn. Har kunden penger til gode, registrerer du en \
+         tilbakebetaling på kreditnotaen"
     );
+    ensure!(
+        !refund || is_credit_note,
+        "en tilbakebetaling registreres på kreditnotaen, ikke på fakturaen"
+    );
+    let document = if refund { "kreditnota" } else { "faktura" };
     // The payment in the invoice's currency, at the rate the bank gave.
     let currency = match (row.get::<Option<String>, _>("valuta"), currency_cent) {
         (None, None) => None,
-        (None, Some(_)) => bail!("faktura {invoice_no} er i kroner og har ikke noe valutabeløp"),
+        (None, Some(_)) => bail!("{document} {invoice_no} er i kroner og har ikke noe valutabeløp"),
         (Some(code), None) => bail!(
-            "faktura {invoice_no} er i {code}. Registrer innbetalingen på fakturaen, der du også \
-             oppgir beløpet i {code}, så føres kursforskjellen. Banklinjen kobles til bilaget etterpå."
+            "{document} {invoice_no} er i {code}. Registrer betalingen på siden til {document}en, \
+             der du også oppgir beløpet i {code}, så føres kursforskjellen. Banklinjen kobles til \
+             bilaget etterpå."
         ),
         (Some(code), Some(cent)) => {
             ensure!(cent > 0, "beløpet i {code} må være større enn null");
@@ -1485,8 +1503,14 @@ pub(crate) async fn check_invoice_payment(
         .await?
         .into_iter()
         .find(|i| i.entry_id == receivable_entry)
-        .map_or(0, |i| i.remaining_ore);
-    ensure!(open > 0, "faktura {invoice_no} har ikke noe utestående");
+        .map_or(0, |i| {
+            if refund {
+                -i.remaining_ore
+            } else {
+                i.remaining_ore
+            }
+        });
+    ensure!(open > 0, "{document} {invoice_no} har ikke noe utestående");
     // In valuta the kroner may exceed what is open (that is the gain);
     // the currency amount may not.
     let open_cent = match row.get::<Option<i64>, _>("valutabelop_cent") {
@@ -1498,14 +1522,14 @@ pub(crate) async fn check_invoice_payment(
     match (&currency, open_cent) {
         (Some(c), Some(rest)) => ensure!(
             c.amount_cent <= rest,
-            "faktura {invoice_no} har bare {} {code} utestående, så {} {code} kan ikke registreres",
+            "{document} {invoice_no} har bare {} {code} utestående, så {} {code} kan ikke registreres",
             regnmed_core::Ore(rest),
             regnmed_core::Ore(c.amount_cent),
             code = c.code
         ),
         _ => ensure!(
             amount_ore <= open,
-            "faktura {invoice_no} har bare {} kr utestående, så {} kr kan ikke registreres",
+            "{document} {invoice_no} har bare {} kr utestående, så {} kr kan ikke registreres",
             regnmed_core::Ore(open),
             regnmed_core::Ore(amount_ore)
         ),
@@ -1523,8 +1547,8 @@ pub(crate) async fn check_invoice_payment(
 /// Closes `amount_ore` of the receivable with the payment's entry.
 pub(crate) async fn match_invoice_payment(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    receivable_entry: Uuid,
-    payment_entry: Uuid,
+    debit_entry: Uuid,
+    credit_entry: Uuid,
     amount_ore: i64,
     matched_by: &str,
 ) -> Result<()> {
@@ -1533,8 +1557,8 @@ pub(crate) async fn match_invoice_payment(
          values ($1,$2,$3,$4,$5)",
     )
     .bind(Uuid::now_v7())
-    .bind(receivable_entry)
-    .bind(payment_entry)
+    .bind(debit_entry)
+    .bind(credit_entry)
     .bind(amount_ore)
     .bind(matched_by)
     .execute(&mut **tx)
@@ -1556,6 +1580,7 @@ pub(crate) async fn register_invoice_payment_in(
     currency_cent: Option<i64>,
     account: &str,
     note: Option<String>,
+    refund: bool,
     created_by: &str,
 ) -> Result<InvoicePayment> {
     // Only where money can actually land: kontanter, bank, clearing.
@@ -1563,7 +1588,7 @@ pub(crate) async fn register_invoice_payment_in(
         account.len() == 4
             && account.starts_with("19")
             && account.bytes().all(|b| b.is_ascii_digit()),
-        "innbetalingen må føres på en bank- eller kassekonto (19xx), ikke {account}"
+        "betalingen må føres på en bank- eller kassekonto (19xx), ikke {account}"
     );
     let account_exists: bool = sqlx::query_scalar(
         "select exists (select 1 from account where company_id = $1 and number = $2 and active)",
@@ -1584,35 +1609,52 @@ pub(crate) async fn register_invoice_payment_in(
         party_no,
         currency,
         open_cent,
-    } = check_invoice_payment(tx, company_id, invoice_id, amount_ore, currency_cent).await?;
+    } = check_invoice_payment(
+        tx,
+        company_id,
+        invoice_id,
+        amount_ore,
+        currency_cent,
+        refund,
+    )
+    .await?;
+    // Money in is a debit on the money account, money out a credit.
+    let sign = if refund { -1 } else { 1 };
+    let signed = |factor: i64| {
+        currency.clone().map(|c| regnmed_core::currency::Currency {
+            amount_cent: factor * c.amount_cent,
+            ..c
+        })
+    };
     let draft = regnmed_core::voucher::VoucherDraft {
         journal_code: "GL".into(),
         voucher_date: payment_date,
-        description: format!("Innbetaling faktura {invoice_no}"),
+        description: if refund {
+            format!("Tilbakebetaling kreditnota {invoice_no}")
+        } else {
+            format!("Innbetaling faktura {invoice_no}")
+        },
         reverses: None,
         entries: vec![
             regnmed_core::voucher::EntryDraft {
                 account_number: account.to_string(),
-                amount: regnmed_core::Ore(amount_ore),
+                amount: regnmed_core::Ore(sign * amount_ore),
                 vat_code: None,
                 description: note,
                 party_no: None,
                 department: None,
                 project: None,
-                currency: currency.clone(),
+                currency: signed(sign),
             },
             regnmed_core::voucher::EntryDraft {
                 account_number: receivable_account,
-                amount: regnmed_core::Ore(-amount_ore),
+                amount: regnmed_core::Ore(-sign * amount_ore),
                 vat_code: None,
                 description: None,
                 party_no: Some(party_no),
                 department: None,
                 project: None,
-                currency: currency.clone().map(|c| regnmed_core::currency::Currency {
-                    amount_cent: -c.amount_cent,
-                    ..c
-                }),
+                currency: signed(-sign),
             },
         ],
     };
@@ -1625,12 +1667,17 @@ pub(crate) async fn register_invoice_payment_in(
             .bind(posted.id)
             .fetch_one(&mut **tx)
             .await?;
+    let (debit_entry, credit_entry) = if refund {
+        (payment_entry, receivable_entry)
+    } else {
+        (receivable_entry, payment_entry)
+    };
     let agio_ore = if let Some(c) = &currency {
         crate::subledger::match_valuta_in(
             tx,
             company_id,
-            receivable_entry,
-            payment_entry,
+            debit_entry,
+            credit_entry,
             c.amount_cent,
             "8060",
             "8160",
@@ -1639,7 +1686,7 @@ pub(crate) async fn register_invoice_payment_in(
         )
         .await?
     } else {
-        match_invoice_payment(tx, receivable_entry, payment_entry, amount_ore, created_by).await?;
+        match_invoice_payment(tx, debit_entry, credit_entry, amount_ore, created_by).await?;
         0
     };
     let remaining_ore: i64 = sqlx::query_scalar(

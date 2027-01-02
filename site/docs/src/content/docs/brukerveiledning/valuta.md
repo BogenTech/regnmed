@@ -40,6 +40,8 @@ Kontoutskriften importerer du som vanlig under Bank. Bankposten kobles mot bilag
 
 Har banken trukket et gebyr av beløpet, blir gebyret en del av kursforskjellen.
 
+Betaler du penger tilbake på en kreditnota i valuta, gjør du det samme med **Registrer tilbakebetaling** på kreditnotaen.
+
 :::caution
 Kontroller beløpene før du bokfører. En innbetaling i valuta kan ikke løses opp i reskontroen. Tilbakefører du bilaget i Hovedbok, står fakturaen fortsatt som betalt, og beløpet blir liggende som en åpen post på kunden.
 :::

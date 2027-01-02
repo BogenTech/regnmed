@@ -36,6 +36,7 @@ The table is generated from the route table in `crates/regnmed-api/src/lib.rs` (
 | POST | `/companies/{company_id}/invoices/{invoice_id}/loss/recovery` | `FAKTURA_SKRIV`, `BILAG_BOKFOR` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/payments` | `FAKTURA_SKRIV`, `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/invoices/{invoice_id}/pdf` | `FAKTURA_LES` |
+| POST | `/companies/{company_id}/invoices/{invoice_id}/refunds` | `FAKTURA_SKRIV`, `BILAG_BOKFOR` |
 | GET | `/companies/{company_id}/invoices/{invoice_id}/reminders` | `PURRING_LES` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/reminders` | `PURRING_SKRIV` |
 | POST | `/companies/{company_id}/invoices/{invoice_id}/reminders/pause` | `PURRING_SKRIV` |

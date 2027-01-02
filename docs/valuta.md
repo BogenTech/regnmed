@@ -96,7 +96,10 @@ betalingen og kursforskjellen havner i samme periode.
 - 8060, 8160 og 1920 legges til i kontoplanen ved første bruk.
 
 En kreditnota lukker det åpne valutabeløpet på fakturaen sammen med
-kronene, uten agio.
+kronene, uten agio. Var fakturaen betalt, føres tilbakebetalingen med
+`POST …/invoices/{iid}/refunds` på kreditnotaen, etter de samme reglene:
+betales det tilbake færre kroner enn kreditnotaen er bokført til, er
+forskjellen en gevinst.
 
 ## Urealisert kursregulering
 
