@@ -36,6 +36,7 @@ metadata:
   name: postgres
   namespace: regnmed
 spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   instances: 2
   # Ubuntu 26.04's AppArmor stops a container's processes signalling each
   # other, and Postgres hangs at its first connection — the same trap as
