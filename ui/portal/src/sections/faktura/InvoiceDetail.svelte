@@ -11,7 +11,7 @@
   import { download } from "../../lib/download.js";
   import { forgetInvoiceRoute, prepareInvoiceSend, sendInvoice } from "../../lib/utsendelse.js";
   import { dispatchStatus } from "../../lib/ehf.js";
-  import { discountText } from "./invoiceMath.js";
+  import { creditNoteText, discountText } from "./invoiceMath.js";
   import Card from "../../components/Card.svelte";
   import InvoiceStatus, { daysOverdue } from "./InvoiceStatus.svelte";
   import PurringForm from "./PurringForm.svelte";
@@ -96,7 +96,7 @@
           (recoverable ? " Kommer det likevel penger, registrer dem her, så tas mva-fradraget tilbake." : ""),
         action: recoverable ? "recovery" : null,
       };
-    return { text: "Kreditnotaen er ført mot fakturaen den krediterer.", action: null };
+    return { text: creditNoteText(inv), action: null };
   });
 
   async function moneyAccounts() {
