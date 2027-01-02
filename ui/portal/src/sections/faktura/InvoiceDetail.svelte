@@ -49,6 +49,7 @@
   let canRecordPayment = $derived(
     harRett(companyId, "FAKTURA_SKRIV") && harRett(companyId, "BILAG_BOKFOR"),
   );
+  let refundable = $derived(!!inv && inv.is_credit_note && inv.remaining_ore < 0 && canRecordPayment);
   let payable = $derived(
     !!inv && !inv.is_credit_note && inv.remaining_ore > 0 && canRecordPayment,
   );
@@ -96,7 +97,7 @@
           (recoverable ? " Kommer det likevel penger, registrer dem her, så tas mva-fradraget tilbake." : ""),
         action: recoverable ? "recovery" : null,
       };
-    return { text: creditNoteText(inv), action: null };
+    return { text: creditNoteText(inv), action: refundable ? "refund" : null };
   });
 
   async function moneyAccounts() {
@@ -110,13 +111,48 @@
 
   const defaultAccount = (choices) => (choices.some(([n]) => n === "1920") ? "1920" : choices[0][0]);
 
+  // A refund on a credit note is the same form and the same booking as a
+  // payment on an invoice, with the money going out. Only the words differ.
+  const settlementWords = (invoice) =>
+    invoice.is_credit_note
+      ? {
+          url: "/refunds",
+          ok: "Registrer tilbakebetaling",
+          title: "Registrer tilbakebetaling på kreditnota " + invoice.invoice_no,
+          confirm: "Bokføre tilbakebetalingen på kreditnota " + invoice.invoice_no + "?",
+          amount: "Beløp dere betalte tilbake",
+          kroner: "Beløp ut av konto (kr)",
+          account: "Pengene gikk ut fra",
+          open: "Kunden har til gode ",
+          part: "Dere kan også betale tilbake en del av det.",
+          done: "Kreditnotaen er da gjort opp.",
+          posted: "Tilbakebetalingen",
+          against: "kreditnotaen",
+        }
+      : {
+          url: "/payments",
+          ok: "Registrer innbetaling",
+          title: "Registrer innbetaling på faktura " + invoice.invoice_no,
+          confirm: "Bokføre innbetalingen på faktura " + invoice.invoice_no + "?",
+          amount: "Beløp kunden betalte",
+          kroner: "Beløp inn på konto (kr)",
+          account: "Pengene kom inn på",
+          open: "Utestående er ",
+          part: "Et mindre beløp er en delbetaling.",
+          done: "Fakturaen er da betalt.",
+          posted: "Innbetalingen",
+          against: "fakturaen",
+        };
+
   // In currency the person states two amounts: what the money settles, and
   // the kroner that reached the bank. The server answers the exchange
   // difference (?preview=true books nothing), and only a yes posts it.
   async function recordCurrencyPayment() {
     // Held from the start: Back while a dialog is open changes `inv` and `base`.
     const invoice = inv;
-    const url = base + "/payments";
+    const words = settlementWords(invoice);
+    const url = base + words.url;
+    const openOre = Math.abs(invoice.remaining_ore);
     const code = invoice.valuta;
     const choices = await moneyAccounts();
     let answer = {
@@ -131,22 +167,22 @@
     const address = location.hash;
     while (location.hash === address) {
       answer = await skjema(
-        "Registrer innbetaling på faktura " + invoice.invoice_no,
+        words.title,
         [
           { navn: "dato", etikett: "Betalt dato", type: "date", standard: answer.dato },
           {
             navn: "valutabelop",
-            etikett: "Beløp kunden betalte (" + code + ")",
+            etikett: words.amount + " (" + code + ")",
             standard: answer.valutabelop,
-            hjelp: "Utestående er " + kr(invoice.remaining_valuta_cent) + " " + code + ". Et mindre beløp er en delbetaling.",
+            hjelp: words.open + kr(invoice.remaining_valuta_cent) + " " + code + ". " + words.part,
           },
           {
             navn: "belop",
-            etikett: "Beløp inn på konto (kr)",
+            etikett: words.kroner,
             standard: answer.belop,
-            hjelp: "Kronebeløpet på kontoutskriften. Det utestående er bokført til " + kr(invoice.remaining_ore) + " kr.",
+            hjelp: "Kronebeløpet på kontoutskriften. Det utestående er bokført til " + kr(openOre) + " kr.",
           },
-          { navn: "konto", etikett: "Pengene kom inn på", type: "select", standard: answer.konto, valg: choices },
+          { navn: "konto", etikett: words.account, type: "select", standard: answer.konto, valg: choices },
         ],
         { ok: "Se kursforskjellen", melding: problem ?? "Ingenting bokføres før du har sett kursforskjellen." },
       );
@@ -167,17 +203,17 @@
               ? "Kurstapet på " + kr(-p.agio_ore) + " kr føres på konto 8160."
               : "Det er ingen kursforskjell.";
         const rest = p.remaining_valuta_cent
-          ? "Utestående etterpå er " + kr(p.remaining_valuta_cent) + " " + code + " (" + kr(p.remaining_ore) + " kr)."
-          : "Fakturaen er da betalt.";
+          ? "Utestående etterpå er " + kr(p.remaining_valuta_cent) + " " + code + " (" + kr(Math.abs(p.remaining_ore)) + " kr)."
+          : words.done;
         const ok = await bekreft(
           kr(cent) + " " + code + " ble til " + kr(ore) + " kr, kurs " +
             (ore / cent).toFixed(4).replace(".", ",") + ". " + difference + " " + rest,
-          { tittel: "Bokføre innbetalingen på faktura " + invoice.invoice_no + "?", ok: "Registrer innbetaling", avbryt: "Endre" },
+          { tittel: words.confirm, ok: words.ok, avbryt: "Endre" },
         );
         problem = null;
         if (!ok) continue;
         const posted = await post(url, body);
-        toast("Innbetalingen er registrert (bilag " + posted.voucher + ")", true);
+        toast(words.posted + " er registrert (bilag " + posted.voucher + ")", true);
         load();
         return;
       } catch (e) {
@@ -188,28 +224,30 @@
 
   async function recordPayment() {
     if (inv.valuta) return recordCurrencyPayment();
+    const words = settlementWords(inv);
+    const open = kr(Math.abs(inv.remaining_ore));
     const choices = await moneyAccounts();
     const answer = await skjema(
-      "Registrer innbetaling på faktura " + inv.invoice_no,
+      words.title,
       [
         { navn: "dato", etikett: "Betalt dato", type: "date", standard: today() },
         {
           navn: "belop",
           etikett: "Beløp (kr)",
-          standard: kr(inv.remaining_ore),
-          hjelp: "Utestående er " + kr(inv.remaining_ore) + " kr. Et mindre beløp er en delbetaling.",
+          standard: open,
+          hjelp: words.open + open + " kr. " + words.part,
         },
         {
           navn: "konto",
-          etikett: "Pengene kom inn på",
+          etikett: words.account,
           type: "select",
           standard: defaultAccount(choices),
           valg: choices,
         },
       ],
       {
-        ok: "Registrer innbetaling",
-        melding: "Innbetalingen bokføres og avstemmes mot fakturaen. Den kan ikke slettes, bare tilbakeføres i Hovedbok.",
+        ok: words.ok,
+        melding: words.posted + " bokføres og avstemmes mot " + words.against + ". Den kan ikke slettes, bare tilbakeføres i Hovedbok.",
       },
     );
     if (!answer) return;
@@ -221,12 +259,12 @@
       return;
     }
     try {
-      const posted = await post(base + "/payments", {
+      const posted = await post(base + words.url, {
         dato: answer.dato,
         belop_ore: amount,
         konto: answer.konto,
       });
-      toast("Innbetalingen er registrert (bilag " + posted.voucher + ")", true);
+      toast(words.posted + " er registrert (bilag " + posted.voucher + ")", true);
       load();
     } catch (e) {
       toast(e.message, false);
@@ -452,6 +490,8 @@
           </button>
         {:else if next.action === "payment"}
           <button class="btn btn-primary" onclick={recordPayment}>Registrer innbetaling</button>
+        {:else if next.action === "refund"}
+          <button class="btn btn-primary" onclick={recordPayment}>Registrer tilbakebetaling</button>
         {:else if next.action === "recovery"}
           <button class="btn btn-primary" onclick={recover}>Registrer innbetaling</button>
         {/if}

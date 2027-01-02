@@ -294,6 +294,7 @@ støttetilgang (docs/auth.md §8).
 | `/companies/{company_id}/invoices/{invoice_id}/ehf` | GET |
 | `/companies/{company_id}/invoices/{invoice_id}/payments` | POST |
 | `/companies/{company_id}/invoices/{invoice_id}/pdf` | GET |
+| `/companies/{company_id}/invoices/{invoice_id}/refunds` | POST |
 | `/companies/{company_id}/invoices/{invoice_id}/reminders` | GET POST |
 | `/companies/{company_id}/invoices/{invoice_id}/reminders/{reminder_id}` | GET |
 | `/companies/{company_id}/invoices/{invoice_id}/reminders/{reminder_id}/send` | POST |

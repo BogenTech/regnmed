@@ -709,10 +709,73 @@ async fn a_payment_recorded_by_hand_settles_the_invoice() {
     assert_eq!(detail["status"], "credited");
     assert_eq!(detail["remaining_ore"], 0);
 
+    // Crediting the paid invoice leaves the customer with money coming,
+    // and a refund settles the credit note: first in part, then the rest.
+    let send = async |uri: String, body: serde_json::Value| {
+        request(&state, "POST", &uri, &token, Some(body.to_string()), true).await
+    };
+    let invoice_uri = format!("/companies/{company}/invoices/{invoice_id}");
+    let refund = |date: &str, ore: i64| serde_json::json!({"dato": date, "belop_ore": ore});
+    let (status, error) = send(format!("{invoice_uri}/refunds"), refund("2026-03-06", 100)).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "an invoice is not refunded"
+    );
+    assert!(error.to_string().contains("kreditnotaen"), "{error}");
+    let (status, credited) =
+        send(format!("{invoice_uri}/credit-note"), serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{credited}");
+    let note = format!(
+        "/companies/{company}/invoices/{}",
+        credited["invoice_id"].as_str().unwrap()
+    );
+    let (status, error) = send(format!("{note}/payments"), refund("2026-03-06", 100)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "nothing is paid in on it");
+    assert!(error.to_string().contains("tilbakebetaling"), "{error}");
+    let (status, error) = send(format!("{note}/refunds"), refund("2026-03-06", 12_500_01)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "more than is owed");
+    assert!(error.to_string().contains("12500,00"), "{error}");
+
+    let sub = format!("test|{}", Uuid::new_v4());
+    let reader = regnmed_db::ensure_person(&state.pool, &sub, Some("Leser"), None)
+        .await
+        .unwrap();
+    regnmed_db::ensure_company_member(&state.pool, company, reader, "les")
+        .await
+        .unwrap();
+    let reader = idp.token(&sub, "Leser");
+    let uri = format!("{note}/refunds");
+    let body = refund("2026-03-06", 100).to_string();
+    let (status, _) = request(&state, "POST", &uri, &reader, Some(body), true).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a reader pays nothing back");
+
+    let (status, part) = send(format!("{note}/refunds"), refund("2026-03-06", 2_500_00)).await;
+    assert_eq!(status, StatusCode::OK, "{part}");
+    assert_eq!(part["remaining_ore"], -10_000_00);
+    let (status, rest) = send(format!("{note}/refunds"), refund("2026-03-07", 10_000_00)).await;
+    assert_eq!(status, StatusCode::OK, "{rest}");
+    assert_eq!(rest["remaining_ore"], 0);
+    let (_, detail) = request(&state, "GET", &note, &token, None, false).await;
+    assert_eq!(detail["remaining_ore"], 0);
+    assert_eq!(detail["settlements"][1]["voucher_id"], rest["voucher_id"]);
+    let (status, _) = send(format!("{note}/refunds"), refund("2026-03-07", 1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "nothing left to pay back");
+    let money: i64 = sqlx::query_scalar(
+        "select sum(e.amount_ore)::bigint from entry e
+         join voucher v on v.id = e.voucher_id join account a on a.id = e.account_id
+         where v.company_id = $1 and a.number = '1920' and v.voucher_date >= '2026-03-06'",
+    )
+    .bind(company)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(money, -12_500_00, "the money left the bank");
+
     let report = regnmed_db::verify_chain(&state.pool, company)
         .await
         .unwrap();
-    assert_eq!(report.vouchers_checked, 5);
+    assert_eq!(report.vouchers_checked, 8);
 }
 
 /// Tap på krav (#83) through the API: a reader cannot write a claim off;

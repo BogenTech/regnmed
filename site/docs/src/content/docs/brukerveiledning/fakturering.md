@@ -24,7 +24,9 @@ En utstedt faktura kan ikke endres. Er den feil, trykker du «Lag kreditnota» p
 - Kreditnotaen er hele fakturaen med omvendt fortegn, og kobles til originalen.
 - Kreditnotaen leveringsdateres med originalens leveringsdato, siden den krediterer akkurat den leveringen.
 - Er fakturaen ubetalt, kobles de to postene mot hverandre automatisk, og beløpet er ute av reskontroen.
-- Er fakturaen helt eller delvis betalt, har kunden penger til gode. Kreditnotaen viser hvor mye. Skal beløpet trekkes fra en annen faktura, åpner du kunden under **Kunder** og avstemmer kreditnotaen mot fakturaen i reskontroen på siden. Tilbakebetaling til kunden kan ikke føres i portalen ennå.
+- Er fakturaen helt eller delvis betalt, har kunden penger til gode. Kreditnotaen viser hvor mye.
+  - **Betaler du tilbake**, gjør du det i banken og trykker **Registrer tilbakebetaling** på kreditnotaen. regnmed sender ikke betalingen, den bokfører den. Kommer den senere på kontoutskriften, kobler du banklinjen til bilaget.
+  - **Skal beløpet trekkes fra en annen faktura**, åpner du kunden under **Kunder** og avstemmer kreditnotaen mot fakturaen i reskontroen på siden.
 - En faktura kan bare krediteres én gang.
 
 Skal fakturaen gjøres om, lager du en ny etter at kreditnotaen er på plass. Se også «Gjenta» under. Kom fakturaen fra en ordre, lager du den nye fra ordren: det som ble kreditert, ligger der igjen. Ordren kan ikke endres, så er det prisen eller teksten på den som er feil, lager du en vanlig faktura og lukker ordren.

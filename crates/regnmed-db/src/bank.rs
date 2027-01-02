@@ -1117,9 +1117,10 @@ pub async fn post_from_bank_line(
                     date == booking_date,
                     "en innbetaling på faktura føres den dagen pengene kom i banken"
                 );
-                let invoice =
-                    crate::invoice::check_invoice_payment(&mut tx, company_id, *id, gross, None)
-                        .await?;
+                let invoice = crate::invoice::check_invoice_payment(
+                    &mut tx, company_id, *id, gross, None, false,
+                )
+                .await?;
                 let mut counter = entry(
                     &invoice.receivable_account,
                     -gross,
@@ -1307,6 +1308,7 @@ pub async fn settle_invoice_from_bank_line(
         None,
         &line.get::<String, _>("bank_account"),
         Some(note),
+        false,
         created_by,
     )
     .await?;

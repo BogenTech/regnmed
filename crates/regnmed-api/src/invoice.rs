@@ -4,6 +4,7 @@
 //! - GET  /companies/{id}/invoices?open=true          list with remaining
 //! - POST /companies/{id}/invoices/{invoice_id}/credit-note
 //! - POST /companies/{id}/invoices/{invoice_id}/payments  record a payment
+//! - POST /companies/{id}/invoices/{invoice_id}/refunds  record money paid back on a credit note
 //!
 //! Reading is open to every access level; issuing and crediting require
 //! bokforing or admin.
@@ -419,6 +420,36 @@ pub async fn register_payment(
     if !access.has(Right::VoucherPost) {
         return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
     }
+    settle(state, person, company_id, invoice_id, query, request, false).await
+}
+
+/// Records money paid back to the customer on a credit note whose invoice
+/// was already paid: the same rights, rules and answer as
+/// [`register_payment`], with the money going out.
+pub async fn register_refund(
+    State(state): State<AppState>,
+    person: AuthPerson,
+    Path((company_id, invoice_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<PaymentQuery>,
+    Json(request): Json<PaymentRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let access = require(&state, person.person_id, company_id, Right::InvoiceWrite).await?;
+    if !access.has(Right::VoucherPost) {
+        return Err(ApiError::Forbidden(Right::VoucherPost.slug()));
+    }
+    settle(state, person, company_id, invoice_id, query, request, true).await
+}
+
+/// Books the money, either way; the caller has checked the rights.
+async fn settle(
+    state: AppState,
+    person: AuthPerson,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    query: PaymentQuery,
+    request: PaymentRequest,
+    refund: bool,
+) -> Result<Json<serde_json::Value>, ApiError> {
     refuse_machine_posting(&state, &person, company_id).await?;
     let created_by = person.display();
     let payment = regnmed_db::register_invoice_payment(
@@ -429,6 +460,7 @@ pub async fn register_payment(
         request.amount_ore,
         request.valuta_cent,
         request.account.as_deref().unwrap_or("1920"),
+        refund,
         query.preview,
         created_by,
     )
